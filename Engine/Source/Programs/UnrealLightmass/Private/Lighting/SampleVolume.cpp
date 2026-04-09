@@ -274,7 +274,7 @@ void FStaticLightingSystem::BeginCalculateVolumeSamples()
 				// Increase DynamicObjectSettings.SurfaceLightSampleSpacing to reduce light sample number
 				float OldMaxSurfaceLightSamples = DynamicObjectSettings.SurfaceLightSampleSpacing;
 				DynamicObjectSettings.SurfaceLightSampleSpacing = DynamicObjectSettings.SurfaceLightSampleSpacing * FMath::Sqrt((float)LandscapeEstimateNum / DynamicObjectSettings.MaxSurfaceLightSamples);
-				UE_LOG(LogLightmass, Log, TEXT("Too many LightSamples : DynamicObjectSettings.SurfaceLightSampleSpacing is increased from %g to %g"), OldMaxSurfaceLightSamples, DynamicObjectSettings.SurfaceLightSampleSpacing);
+				UE_LOGF(LogLightmass, Log, "Too many LightSamples : DynamicObjectSettings.SurfaceLightSampleSpacing is increased from %g to %g", OldMaxSurfaceLightSamples, DynamicObjectSettings.SurfaceLightSampleSpacing);
 				LandscapeEstimateNum = DynamicObjectSettings.MaxSurfaceLightSamples;
 			}
 		}

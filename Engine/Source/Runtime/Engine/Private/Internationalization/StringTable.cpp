@@ -126,7 +126,7 @@ public:
 				const FNameBuilder PackageName(InStringTableAsset->GetPackage()->GetFName());
 				if (PackageName.ToView().StartsWith(PluginPackageRoot))
 				{
-					UE_LOG(LogStringTable, Log, TEXT("Removing string table '%s' from keep-alive list"), *InStringTableAsset->GetName());
+					UE_LOGF(LogStringTable, Log, "Removing string table '%ls' from keep-alive list", *InStringTableAsset->GetName());
 					return true;
 				}
 

@@ -557,7 +557,7 @@ FTexelAllocation FParticleCurveTexture::AddCurve(const TArray<FColor>& CurveSamp
 				FMemory::Memcpy(PendingCurve.Samples, CurveSamples.GetData(), TexelAllocation.Size * sizeof(FColor));
 				return TexelAllocation;
 			}
-			UE_LOG(LogParticles, Warning, TEXT("FParticleCurveTexture: Failed to allocate %d texels for a curve (may need to increase the size of GParticleCurveTextureSizeX or GParticleCurveTextureSizeY)."), CurveSamples.Num());
+			UE_LOGF(LogParticles, Warning, "FParticleCurveTexture: Failed to allocate %d texels for a curve (may need to increase the size of GParticleCurveTextureSizeX or GParticleCurveTextureSizeY).", CurveSamples.Num());
 
 			return TexelAllocation;
 		}

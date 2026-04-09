@@ -166,7 +166,7 @@ void FDefaultGameMoviePlayer::Initialize(FSlateRenderer& InSlateRenderer, TShare
 	}
 
 	LLM_SCOPE_BYNAME(TEXT("SlateMoviePlayer"));
-	UE_LOG(LogMoviePlayer, Log, TEXT("Initializing movie player"));
+	UE_LOGF(LogMoviePlayer, Log, "Initializing movie player");
 
 	FDefaultGameMoviePlayer* InMoviePlayer = this;
 	ENQUEUE_RENDER_COMMAND(RegisterMoviePlayerTickable)(
@@ -248,7 +248,7 @@ void FDefaultGameMoviePlayer::OnMainWindowClosed(const TSharedRef<SWindow>& Wind
 
 void FDefaultGameMoviePlayer::Shutdown()
 {
-	UE_LOG(LogMoviePlayer, Log, TEXT("Shutting down movie player"));
+	UE_LOGF(LogMoviePlayer, Log, "Shutting down movie player");
 
 	FMoviePlayerProxy::UnregisterServer();
 	TSharedPtr<SWindow> MainWindowShared = MainWindow.Pin();
@@ -301,7 +301,7 @@ void FDefaultGameMoviePlayer::PassLoadingScreenWindowBackToGame() const
 	}
 	else
 	{
-		UE_LOG(LogMoviePlayer, Warning, TEXT("PassLoadingScreenWindowBackToGame failed.  No Window") );
+		UE_LOGF(LogMoviePlayer, Warning, "PassLoadingScreenWindowBackToGame failed.  No Window" );
 	}
 }
 
@@ -310,7 +310,7 @@ void FDefaultGameMoviePlayer::SetupLoadingScreen(const FLoadingScreenAttributes&
 	if (!CanPlayMovie())
 	{
 		LoadingScreenAttributes = FLoadingScreenAttributes();
-		UE_LOG(LogMoviePlayer, Warning, TEXT("Initial loading screen disabled from BaseDeviceProfiles.ini: r.AndroidDisableThreadedRenderingFirstLoad=1"));
+		UE_LOGF(LogMoviePlayer, Warning, "Initial loading screen disabled from BaseDeviceProfiles.ini: r.AndroidDisableThreadedRenderingFirstLoad=1");
 	}
 	else
 	{
@@ -649,7 +649,7 @@ void FDefaultGameMoviePlayer::BlockingStarted()
 {
 	if ((bIsPlayOnBlockingEnabled) && (bIsSlateThreadAllowed))
 	{
-		UE_LOG(LogMoviePlayer, Verbose, TEXT("BlockingStarted %d"), BlockingRefCount);
+		UE_LOGF(LogMoviePlayer, Verbose, "BlockingStarted %d", BlockingRefCount);
 		BlockingRefCount++;
 		PlayMovie();
 	}
@@ -675,7 +675,7 @@ void FDefaultGameMoviePlayer::BlockingTick()
 			// Callbacks.
 			OnMoviePlaybackTick().Broadcast((float)DeltaTime);
 
-			UE_LOG(LogMoviePlayer, VeryVerbose, TEXT("BlockingTick deltatime:%f"), DeltaTime);
+			UE_LOGF(LogMoviePlayer, VeryVerbose, "BlockingTick deltatime:%f", DeltaTime);
 		}
 	}
 }
@@ -689,7 +689,7 @@ void FDefaultGameMoviePlayer::BlockingFinished()
 		// and this can cause a hang.
 		if (LoadingScreenIsPrepared() && IsMovieCurrentlyPlaying())
 		{
-			UE_LOG(LogMoviePlayer, Verbose, TEXT("BlockingFinished. Refcount: %d."), BlockingRefCount);
+			UE_LOGF(LogMoviePlayer, Verbose, "BlockingFinished. Refcount: %d.", BlockingRefCount);
 			WaitForMovieToFinish();
 		}
 
@@ -929,7 +929,7 @@ void FDefaultGameMoviePlayer::OnPreLoadMap(const FString& LevelName)
 {
 	if (bIsPlayOnBlockingEnabled == false)
 	{
-		UE_LOG(LogMoviePlayer, Verbose, TEXT("PreLoadMap"));
+		UE_LOGF(LogMoviePlayer, Verbose, "PreLoadMap");
 		FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
 
 		if (PlayMovie())
@@ -943,7 +943,7 @@ void FDefaultGameMoviePlayer::OnPostLoadMap(UWorld* LoadedWorld)
 {
 	if (bIsPlayOnBlockingEnabled == false)
 	{
-		UE_LOG(LogMoviePlayer, Verbose, TEXT("PostLoadMap"));
+		UE_LOGF(LogMoviePlayer, Verbose, "PostLoadMap");
 		if (!LoadingScreenAttributes.bAllowEngineTick)
 		{
 			// If engine tick is enabled, we don't want to tick here and instead want to run from the WaitForMovieToFinish call in LaunchEngineLoop

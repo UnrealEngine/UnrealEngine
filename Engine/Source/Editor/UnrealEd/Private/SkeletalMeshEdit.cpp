@@ -376,7 +376,7 @@ bool UnFbx::FFbxImporter::IsValidAnimationData(TArray<FbxNode*>& SortedLinks, TA
 		for (int32 BoneIndex = 0; BoneIndex < SortedLinks.Num(); BoneIndex++)
 		{
 			FString BoneName = MakeName(SortedLinks[BoneIndex]->GetName());
-			UE_LOG(LogFbx, Log, TEXT("SortedLinks :(%d) %s"), BoneIndex, *BoneName );
+			UE_LOGF(LogFbx, Log, "SortedLinks :(%d) %ls", BoneIndex, *BoneName );
 		}
 
 		//The animation timespan must use the original fbx framerate so the frame number match the DCC frame number
@@ -912,7 +912,7 @@ bool UnFbx::FFbxImporter::ValidateAnimStack(TArray<FbxNode*>& SortedLinks, TArra
 	// set current anim stack
 	Scene->SetCurrentAnimationStack(CurAnimStack);
 
-	UE_LOG(LogFbx, Log, TEXT("Parsing AnimStack %s"),UTF8_TO_TCHAR(CurAnimStack->GetName()));
+	UE_LOGF(LogFbx, Log, "Parsing AnimStack %ls",UTF8_TO_TCHAR(CurAnimStack->GetName()));
 
 	bool bValidAnimStack = true;
 
@@ -1942,7 +1942,7 @@ void UnFbx::FFbxImporter::ImportBlendShapeCurves(FAnimCurveImportSettings& AnimI
 						}
 						else
 						{
-							UE_LOG(LogFbx, Warning, TEXT("CurveName(%s) is skipped because it only contains invalid values."), *ChannelName);
+							UE_LOGF(LogFbx, Warning, "CurveName(%ls) is skipped because it only contains invalid values.", *ChannelName);
 						}
 					}
 

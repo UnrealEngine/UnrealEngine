@@ -200,7 +200,7 @@ bool FPointerUpgrader::TryUpgradesInFile(const FString& FilenameToUpgrade, TCons
 	TArray<FString> FileContentsToUpgrade;
 	if (!LoadFileToStringArrayWithNewlines(FileContentsToUpgrade, OriginalBOM, *FilenameToUpgrade))
 	{
-		UE_LOG(LogUnrealObjectPtrTool, Error, TEXT("Unable to load file to upgrade: %s"), *FilenameToUpgrade);
+		UE_LOGF(LogUnrealObjectPtrTool, Error, "Unable to load file to upgrade: %ls", *FilenameToUpgrade);
 		return true;
 	}
 
@@ -209,7 +209,7 @@ bool FPointerUpgrader::TryUpgradesInFile(const FString& FilenameToUpgrade, TCons
 	{
 		if (((MemberDeclaration.LineNumber-MemberDeclaration.LineCount) < 0) || (MemberDeclaration.LineNumber > FileContentsToUpgrade.Num()))
 		{
-			UE_LOG(LogUnrealObjectPtrTool, Error, TEXT("Member declaration line '%d' is out of range for the lines (%d) in file '%s' "), MemberDeclaration.LineNumber, FileContentsToUpgrade.Num(), *FilenameToUpgrade);
+			UE_LOGF(LogUnrealObjectPtrTool, Error, "Member declaration line '%d' is out of range for the lines (%d) in file '%ls' ", MemberDeclaration.LineNumber, FileContentsToUpgrade.Num(), *FilenameToUpgrade);
 			continue;
 		}
 
@@ -225,7 +225,7 @@ bool FPointerUpgrader::TryUpgradesInFile(const FString& FilenameToUpgrade, TCons
 		{
 			if (!LinesToUpgrade.Contains(*UpgradedTypeName))
 			{
-				UE_LOG(LogUnrealObjectPtrTool, Warning, TEXT("%s(%d): Type name string '%s' not found for upgrading, skipping upgrading this line:\n\t%s"), *FilenameToUpgrade, MemberDeclaration.LineNumber, *MemberDeclaration.TypeName, *LinesToUpgrade.TrimStartAndEnd());
+				UE_LOGF(LogUnrealObjectPtrTool, Warning, "%ls(%d): Type name string '%ls' not found for upgrading, skipping upgrading this line:\n\t%ls", *FilenameToUpgrade, MemberDeclaration.LineNumber, *MemberDeclaration.TypeName, *LinesToUpgrade.TrimStartAndEnd());
 			}
 			continue;
 		}
@@ -243,7 +243,7 @@ bool FPointerUpgrader::TryUpgradesInFile(const FString& FilenameToUpgrade, TCons
 
 		bChangesMadeToFileContents = true;
 		TotalUpgradesPerformed++;
-		UE_LOG(LogUnrealObjectPtrTool, Display, TEXT("%s(%d): %s\n\tFrom:\t%s\n\tTo:\t%s"), *FilenameToUpgrade, MemberDeclaration.LineNumber, EnumHasAllFlags(BehaviorFlags, EPointerUpgradeBehaviorFlags::PreviewOnly) ? TEXT("Previewing upgrade") : TEXT("Upgrading"), *OriginalLinesToUpgrade.TrimStartAndEnd(), *LinesToUpgrade.TrimStartAndEnd());
+		UE_LOGF(LogUnrealObjectPtrTool, Display, "%ls(%d): %ls\n\tFrom:\t%ls\n\tTo:\t%ls", *FilenameToUpgrade, MemberDeclaration.LineNumber, EnumHasAllFlags(BehaviorFlags, EPointerUpgradeBehaviorFlags::PreviewOnly) ? TEXT("Previewing upgrade") : TEXT("Upgrading"), *OriginalLinesToUpgrade.TrimStartAndEnd(), *LinesToUpgrade.TrimStartAndEnd());
 	}
 
 	if (bChangesMadeToFileContents)
@@ -278,11 +278,11 @@ bool FPointerUpgrader::TryFlushPendingWrites(FPendingWrites& PendingWrites)
 		FileSCCCommand.ReplaceInline(TEXT("{Filenames}"), *CompositeFilenamesBuilder);
 		if (EnumHasAllFlags(BehaviorFlags, EPointerUpgradeBehaviorFlags::PreviewOnly))
 		{
-			UE_LOG(LogUnrealObjectPtrTool, Display, TEXT("Would perform SCC command: %s"), *FileSCCCommand);
+			UE_LOGF(LogUnrealObjectPtrTool, Display, "Would perform SCC command: %ls", *FileSCCCommand);
 		}
 		else
 		{
-			UE_LOG(LogUnrealObjectPtrTool, Display, TEXT("Perform SCC command: %s"), *FileSCCCommand);
+			UE_LOGF(LogUnrealObjectPtrTool, Display, "Perform SCC command: %ls", *FileSCCCommand);
 		}
 
 		if (!EnumHasAllFlags(BehaviorFlags, EPointerUpgradeBehaviorFlags::PreviewOnly))
@@ -293,7 +293,7 @@ bool FPointerUpgrader::TryFlushPendingWrites(FPendingWrites& PendingWrites)
 			FProcHandle ProcHandle = FPlatformProcess::CreateProc(*Cmd, *Params, false, false, false, nullptr, 0, nullptr, nullptr);
 			if (!ProcHandle.IsValid())
 			{
-				UE_LOG(LogUnrealObjectPtrTool, Error, TEXT("Failed to perform SCC command: %s"), *FileSCCCommand);
+				UE_LOGF(LogUnrealObjectPtrTool, Error, "Failed to perform SCC command: %ls", *FileSCCCommand);
 				return false;
 			}
 
@@ -304,7 +304,7 @@ bool FPointerUpgrader::TryFlushPendingWrites(FPendingWrites& PendingWrites)
 
 			if (RetCode != 0)
 			{
-				UE_LOG(LogUnrealObjectPtrTool, Error, TEXT("SCC command returned an unexpected return code: %d"), RetCode);
+				UE_LOGF(LogUnrealObjectPtrTool, Error, "SCC command returned an unexpected return code: %d", RetCode);
 				return false;
 			}
 		}
@@ -314,14 +314,14 @@ bool FPointerUpgrader::TryFlushPendingWrites(FPendingWrites& PendingWrites)
 	{
 		if (EnumHasAllFlags(BehaviorFlags, EPointerUpgradeBehaviorFlags::PreviewOnly))
 		{
-			UE_LOG(LogUnrealObjectPtrTool, Display, TEXT("File would be modified and saved: %s"), *PendingWrite.Key);
+			UE_LOGF(LogUnrealObjectPtrTool, Display, "File would be modified and saved: %ls", *PendingWrite.Key);
 		}
 		else
 		{
-			UE_LOG(LogUnrealObjectPtrTool, Display, TEXT("Saving modified file: %s"), *PendingWrite.Key);
+			UE_LOGF(LogUnrealObjectPtrTool, Display, "Saving modified file: %ls", *PendingWrite.Key);
 			if (!SaveStringArrayWithNewlinesToFile(PendingWrite.Value.Contents, PendingWrite.Value.BOM, *PendingWrite.Key))
 			{
-				UE_LOG(LogUnrealObjectPtrTool, Error, TEXT("Failed to save upgraded file: %s"), *PendingWrite.Key);
+				UE_LOGF(LogUnrealObjectPtrTool, Error, "Failed to save upgraded file: %ls", *PendingWrite.Key);
 				return false;
 			}
 		}
@@ -639,7 +639,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	if (!UpgradeListResult.IsValid())
 	{
-		UE_LOG(LogUnrealObjectPtrTool, Error, TEXT("Upgrade log parsing error: %s"), *UpgradeListResult.GetError());
+		UE_LOGF(LogUnrealObjectPtrTool, Error, "Upgrade log parsing error: %ls", *UpgradeListResult.GetError());
 		return 1;
 	}
 
@@ -650,11 +650,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	if (EnumHasAllFlags(BehaviorFlags, EPointerUpgradeBehaviorFlags::PreviewOnly))
 	{
-		UE_LOG(LogUnrealObjectPtrTool, Display, TEXT("Previewed upgrade successfully.  %d upgrades found; %d upgrades would be performed"), PointerUpgrader.GetTotalUpgradesFound(), PointerUpgrader.GetTotalUpgradesPerformed());
+		UE_LOGF(LogUnrealObjectPtrTool, Display, "Previewed upgrade successfully.  %d upgrades found; %d upgrades would be performed", PointerUpgrader.GetTotalUpgradesFound(), PointerUpgrader.GetTotalUpgradesPerformed());
 	}
 	else
 	{
-		UE_LOG(LogUnrealObjectPtrTool, Display, TEXT("Upgraded successfully.  %d upgrades found; %d upgrades performed"), PointerUpgrader.GetTotalUpgradesFound(), PointerUpgrader.GetTotalUpgradesPerformed());
+		UE_LOGF(LogUnrealObjectPtrTool, Display, "Upgraded successfully.  %d upgrades found; %d upgrades performed", PointerUpgrader.GetTotalUpgradesFound(), PointerUpgrader.GetTotalUpgradesPerformed());
 	}
 
 	return 0;

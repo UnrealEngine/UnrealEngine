@@ -81,7 +81,7 @@ void* FNullDynamicRHI::GetStaticBuffer(size_t Size)
 
 	if (!bLogOnce && (IsRunningDedicatedServer()))
 	{
-		UE_LOG(LogRHI, Log, TEXT("NullRHI preferably does not allocate memory on the server. Try to change the caller to avoid doing allocs in when FApp::ShouldUseNullRHI() is true."));
+		UE_LOGF(LogRHI, Log, "NullRHI preferably does not allocate memory on the server. Try to change the caller to avoid doing allocs in when FApp::ShouldUseNullRHI() is true.");
 		bLogOnce = true;
 	}
 #endif

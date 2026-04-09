@@ -166,12 +166,12 @@ FString ULightMapTexture2D::GetDesc()
 #if WITH_EDITOR
 static void DumpLightmapSizeOnDisk()
 {
-	UE_LOG(LogLightMap,Log,TEXT("Lightmap size on disk"));
-	UE_LOG(LogLightMap,Log,TEXT("Source (KB),Source is Compressed,Platform Data (KB),Lightmap"));
+	UE_LOGF(LogLightMap,Log,"Lightmap size on disk");
+	UE_LOGF(LogLightMap,Log,"Source (KB),Source is Compressed,Platform Data (KB),Lightmap");
 	for (TObjectIterator<ULightMapTexture2D> It; It; ++It)
 	{
 		ULightMapTexture2D* Lightmap = *It;
-		UE_LOG(LogLightMap,Log,TEXT("%f,%d,%f,%s"),
+		UE_LOGF(LogLightMap,Log,"%f,%d,%f,%ls",
 			Lightmap->Source.GetSizeOnDisk() / 1024.0f,
 			Lightmap->Source.IsSourceCompressed(),
 			Lightmap->CalcTextureMemorySizeEnum(TMC_AllMips) / 1024.0f,

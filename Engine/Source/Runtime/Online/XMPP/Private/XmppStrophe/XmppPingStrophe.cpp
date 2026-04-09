@@ -124,13 +124,13 @@ bool FXmppPingStrophe::ReceiveStanza(const FStropheStanza& IncomingStanza)
 
 void FXmppPingStrophe::ResetPingTimer()
 {
-	UE_LOG(LogXmpp, VeryVerbose, TEXT("Resetting timer for Client-To-Server XMPP Ping"));
+	UE_LOGF(LogXmpp, VeryVerbose, "Resetting timer for Client-To-Server XMPP Ping");
 	TimeSinceLastClientPing = 0.0f;
 }
 
 void FXmppPingStrophe::ResetPongTimer()
 {
-	UE_LOG(LogXmpp, VeryVerbose, TEXT("Resetting timer for Client-To-Server XMPP Pong"));
+	UE_LOGF(LogXmpp, VeryVerbose, "Resetting timer for Client-To-Server XMPP Pong");
 
 	bWaitingForPong = false;
 	bHasReceievedServerPong = false;
@@ -165,7 +165,7 @@ void FXmppPingStrophe::ReplyToPing(FXmppPingReceivedInfo&& ReceivedPing)
 
 void FXmppPingStrophe::SendClientPing()
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("Sending Client-To-Server XMPP Ping"));
+	UE_LOGF(LogXmpp, Verbose, "Sending Client-To-Server XMPP Ping");
 
 	FStropheStanza ClientPing(ConnectionManager, Strophe::SN_IQ);
 	{
@@ -205,11 +205,11 @@ void FXmppPingStrophe::CheckXmppPongTimeout(float DeltaTime)
 		if (SecondsSinceLastServerPong >= XmppServer.PingTimeout)
 		{
 			++MissedPongs;
-			UE_LOG(LogXmpp, Warning, TEXT("XMPP Ping Timeout of %0.2f seconds reached, of %d/%d allowed"), XmppServer.PingTimeout, MissedPongs, XmppServer.MaxPingRetries);
+			UE_LOGF(LogXmpp, Warning, "XMPP Ping Timeout of %0.2f seconds reached, of %d/%d allowed", XmppServer.PingTimeout, MissedPongs, XmppServer.MaxPingRetries);
 			if (MissedPongs > XmppServer.MaxPingRetries)
 			{
 				// We have detected a timeout, so disconnect from xmpp
-				UE_LOG(LogXmpp, Warning, TEXT("Max missed XMPP pings detected (%d/%d)"), MissedPongs, XmppServer.MaxPingRetries);
+				UE_LOGF(LogXmpp, Warning, "Max missed XMPP pings detected (%d/%d)", MissedPongs, XmppServer.MaxPingRetries);
 				ResetPongTimer();
 				ConnectionManager.Logout();
 			}

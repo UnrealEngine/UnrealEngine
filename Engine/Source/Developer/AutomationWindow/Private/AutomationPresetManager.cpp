@@ -93,7 +93,7 @@ bool FAutomationTestPresetManager::SavePreset(const AutomationPresetRef Preset)
 	FString JsonString;
 	if (!FJsonObjectConverter::UStructToJsonObjectString(Preset.Get(), JsonString))
 	{
-		UE_LOG(LogAutomationPreset, Error, TEXT("Could not convert preset file '%s' to JSON string"), *Preset->GetName().ToString());
+		UE_LOGF(LogAutomationPreset, Error, "Could not convert preset file '%ls' to JSON string", *Preset->GetName().ToString());
 		return false;
 	}
 
@@ -115,7 +115,7 @@ bool FAutomationTestPresetManager::SavePreset(const AutomationPresetRef Preset)
 
 	if (!FFileHelper::SaveStringToFile(JsonString, *PresetFileName, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		UE_LOG(LogAutomationPreset, Error, TEXT("Could not save preset file '%s'"), *Preset->GetID().ToString());
+		UE_LOGF(LogAutomationPreset, Error, "Could not save preset file '%ls'", *Preset->GetID().ToString());
 		return false;
 	}
 
@@ -151,7 +151,7 @@ void FAutomationTestPresetManager::LoadPresets()
 			}
 			else
 			{
-				UE_LOG(LogAutomationPreset, Warning, TEXT("Could not read preset file '%s'. Make sure the file is encoded in UTF-8 without BOM."), *PresetFilePath);
+				UE_LOGF(LogAutomationPreset, Warning, "Could not read preset file '%ls'. Make sure the file is encoded in UTF-8 without BOM.", *PresetFilePath);
 			}
 
 			delete PresetFileReader;

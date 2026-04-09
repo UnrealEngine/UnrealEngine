@@ -870,7 +870,7 @@ static void HandleMergeInsert(UObject* Object, const TUniquePtr<DiffNode>& Node)
 	}
 
 	// if you get this warning it's likely because of a type mismatch between the objects being merged.
-	UE_LOG(LogSourceControl, Warning, TEXT("Data loss in Merge: property: [%s] in object: %s"), *ToPropertySoftPath(Node).ToDisplayName(), *Object->GetName())
+	UE_LOGF(LogSourceControl, Warning, "Data loss in Merge: property: [%ls] in object: %ls", *ToPropertySoftPath(Node).ToDisplayName(), *Object->GetName())
 }
 
 // removes Node->ValueA from Node->Parent->ValueA
@@ -920,7 +920,7 @@ static void HandleMergeRemove(UObject* Object, const TUniquePtr<DiffNode>& Node)
 	}
 	
 	// if you get this warning it's likely because of a type mismatch between the objects being merged.
-	UE_LOG(LogSourceControl, Warning, TEXT("Data loss in Merge: property: [%s] in object: %s"), *ToPropertySoftPath(Node).ToDisplayName(), *Object->GetName())
+	UE_LOGF(LogSourceControl, Warning, "Data loss in Merge: property: [%ls] in object: %ls", *ToPropertySoftPath(Node).ToDisplayName(), *Object->GetName())
 }
 
  /**

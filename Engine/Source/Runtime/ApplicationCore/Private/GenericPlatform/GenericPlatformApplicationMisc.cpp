@@ -103,7 +103,7 @@ void FGenericPlatformApplicationMisc::RequestMinimize()
 
 bool FGenericPlatformApplicationMisc::IsThisApplicationForeground()
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::IsThisApplicationForeground not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::IsThisApplicationForeground not implemented on this platform");
 	return false;
 }
 

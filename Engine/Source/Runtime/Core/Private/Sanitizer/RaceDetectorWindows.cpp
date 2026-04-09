@@ -940,7 +940,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 			if (PrefixStart[Index] != 0x90)
 			{
 
-				UE_LOG(LogRaceDetector, Fatal, TEXT("The function at address %p doesn't have a patchable prefix or was already patched by another system"), ThunkFunctionAddress);
+				UE_LOGF(LogRaceDetector, Fatal, "The function at address %p doesn't have a patchable prefix or was already patched by another system", ThunkFunctionAddress);
 				return;
 			}
 		}
@@ -948,14 +948,14 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		uint16* FunctionStart = (uint16*)(ThunkFunctionStart);
 		if (*FunctionStart != 0xC3C3 /* RETs */ && *FunctionStart != 0x9066 /* Two byte NOP */)
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("The function at address %p doesn't have a patchable entry or was already patched by another system"), ThunkFunctionAddress);
+			UE_LOGF(LogRaceDetector, Fatal, "The function at address %p doesn't have a patchable entry or was already patched by another system", ThunkFunctionAddress);
 			return;
 		}
 
 		unsigned long OldProtection;
 		if (!VirtualProtect(reinterpret_cast<void*>(PrefixStart), INSTRUMENTATION_HOTPATCH_TOTAL_NOPS, PAGE_EXECUTE_READWRITE, &OldProtection))
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Unable to change page protection for hotpatching at %p (error %d)"), ThunkFunctionAddress, GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Unable to change page protection for hotpatching at %p (error %d)", ThunkFunctionAddress, GetLastError());
 		}
 
 		// Set up the unconditional absolute jump
@@ -973,7 +973,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		// Restore old protection
 		if (!VirtualProtect(reinterpret_cast<void*>(PrefixStart), INSTRUMENTATION_HOTPATCH_TOTAL_NOPS, OldProtection, &OldProtection))
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Unable to restore page protection for hotpatching at %p (error %d)"), ThunkFunctionAddress, GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Unable to restore page protection for hotpatching at %p (error %d)", ThunkFunctionAddress, GetLastError());
 		}
 	}
 
@@ -986,7 +986,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		unsigned long OldProtection;
 		if (!VirtualProtect(PrefixStart, INSTRUMENTATION_HOTPATCH_TOTAL_NOPS, PAGE_EXECUTE_READWRITE, &OldProtection))
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Unable to change page protection for hotpatching at %p (error %d)"), ThunkFunctionAddress, GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Unable to change page protection for hotpatching at %p (error %d)", ThunkFunctionAddress, GetLastError());
 		}
 
 		// Make sure there is no jmp left, equivalent to deactivation.
@@ -999,7 +999,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		// Restore old protection
 		if (!VirtualProtect(PrefixStart, INSTRUMENTATION_HOTPATCH_TOTAL_NOPS, OldProtection, &OldProtection))
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Unable to restore page protection for hotpatching at %p (error %d)"), ThunkFunctionAddress, GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Unable to restore page protection for hotpatching at %p (error %d)", ThunkFunctionAddress, GetLastError());
 		}
 	}
 
@@ -1010,7 +1010,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		unsigned long OldProtection;
 		if (!VirtualProtect(reinterpret_cast<void*>(ThunkFunctionStart - INSTRUMENTATION_HOTPATCH_PREFIX_NOPS), INSTRUMENTATION_HOTPATCH_TOTAL_NOPS, PAGE_EXECUTE_READWRITE, &OldProtection))
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Unable to change page protection for hotpatching at %p (error %d)"), ThunkFunctionAddress, GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Unable to change page protection for hotpatching at %p (error %d)", ThunkFunctionAddress, GetLastError());
 		}
 
 		// Set up a relative jump to the beginning of the prefix section
@@ -1021,7 +1021,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		// Restore old protection
 		if (!VirtualProtect(reinterpret_cast<void*>(ThunkFunctionStart - INSTRUMENTATION_HOTPATCH_PREFIX_NOPS), INSTRUMENTATION_HOTPATCH_TOTAL_NOPS, OldProtection, &OldProtection))
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Unable to restore page protection for hotpatching at %p (error %d)"), ThunkFunctionAddress, GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Unable to restore page protection for hotpatching at %p (error %d)", ThunkFunctionAddress, GetLastError());
 		}
 	}
 
@@ -1032,7 +1032,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		unsigned long OldProtection;
 		if (!VirtualProtect(reinterpret_cast<void*>(ThunkFunctionStart - INSTRUMENTATION_HOTPATCH_PREFIX_NOPS), INSTRUMENTATION_HOTPATCH_TOTAL_NOPS, PAGE_EXECUTE_READWRITE, &OldProtection))
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Unable to change page protection for hotpatching at %p (error %d)"), ThunkFunctionAddress, GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Unable to change page protection for hotpatching at %p (error %d)", ThunkFunctionAddress, GetLastError());
 		}
 
 		/* Replace NOP by RETs to further improve perf when instructed to do so */
@@ -1049,7 +1049,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		// Restore old protection
 		if (!VirtualProtect(reinterpret_cast<void*>(ThunkFunctionStart - INSTRUMENTATION_HOTPATCH_PREFIX_NOPS), INSTRUMENTATION_HOTPATCH_TOTAL_NOPS, OldProtection, &OldProtection))
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Unable to restore page protection for hotpatching at %p (error %d)"), ThunkFunctionAddress, GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Unable to restore page protection for hotpatching at %p (error %d)", ThunkFunctionAddress, GetLastError());
 		}
 	}
 	
@@ -1272,12 +1272,12 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		ShadowBitmapBase = (UPTRINT)VirtualAlloc(nullptr, ShadowSize + ShadowBitmapSize + DirtyShadowBitmapSize, MEM_RESERVE, PAGE_READWRITE);
 		if (!ShadowBitmapBase)
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Failed to reserve shadow memory (err: %d)"), GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Failed to reserve shadow memory (err: %d)", GetLastError());
 		}
 
 		if (!VirtualAlloc((LPVOID)ShadowBitmapBase, ShadowBitmapSize + DirtyShadowBitmapSize, MEM_COMMIT, PAGE_READWRITE))
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Failed to commit shadow memory bitmap (err: %d)"), GetLastError());
+			UE_LOGF(LogRaceDetector, Fatal, "Failed to commit shadow memory bitmap (err: %d)", GetLastError());
 		}
 
 		ShadowBitmapEnd = ShadowBitmapBase + ShadowBitmapSize;
@@ -1656,7 +1656,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES int DetourBootFunctions()
 	LONG Result = DetourTransactionCommit();
 	if (Result != NO_ERROR)
 	{
-		UE_LOG(LogRaceDetector, Fatal, TEXT("Could not install detoured boot functions (error %d)"), Result);
+		UE_LOGF(LogRaceDetector, Fatal, "Could not install detoured boot functions (error %d)", Result);
 		return Result;
 	}
 

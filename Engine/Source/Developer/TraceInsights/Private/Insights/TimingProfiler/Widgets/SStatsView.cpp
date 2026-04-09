@@ -1070,7 +1070,7 @@ void SStatsView::ApplyFiltering()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.1)
 	{
-		UE_LOG(LogTimingProfiler, Log, TEXT("[Counters] Tree view filtered in %.3fs (%d counters)"),
+		UE_LOGF(LogTimingProfiler, Log, "[Counters] Tree view filtered in %.3fs (%d counters)",
 			TotalTime, StatsNodes.Num());
 	}
 }
@@ -1490,7 +1490,7 @@ void SStatsView::CreateGroups()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.1)
 	{
-		UE_LOG(LogTimingProfiler, Log, TEXT("[Counters] Tree view grouping updated in %.3fs (%d counters)"),
+		UE_LOGF(LogTimingProfiler, Log, "[Counters] Tree view grouping updated in %.3fs (%d counters)",
 			TotalTime, StatsNodes.Num());
 	}
 }
@@ -1623,7 +1623,7 @@ void SStatsView::SortTreeNodes()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.1)
 	{
-		UE_LOG(LogTimingProfiler, Log, TEXT("[Counters] Tree view sorted (%s, %c) in %.3fs (%d counters)"),
+		UE_LOGF(LogTimingProfiler, Log, "[Counters] Tree view sorted (%ls, %c) in %.3fs (%d counters)",
 			CurrentSorter.IsValid() ? *CurrentSorter->GetShortName().ToString() : TEXT("N/A"),
 			(ColumnSortMode == EColumnSortMode::Type::Descending) ? TEXT('D') : TEXT('A'),
 			TotalTime, StatsNodes.Num());
@@ -2135,7 +2135,7 @@ void SStatsView::RebuildTree(bool bResync)
 	if (TotalTime > 0.01)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-		UE_LOG(LogTimingProfiler, Log, TEXT("[Counters] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d counters (%d added)"),
+		UE_LOGF(LogTimingProfiler, Log, "[Counters] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d counters (%d added)",
 			TotalTime, SyncTime, TotalTime - SyncTime, StatsNodes.Num(), AddedNodeCount);
 	}
 }
@@ -2429,7 +2429,7 @@ void SStatsView::ContextMenu_Export_Execute()
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported aggregated counter stats to file in %.3fs (\"%s\")."), TotalTime, *Filename);
+	UE_LOGF(TraceInsights, Log, "Exported aggregated counter stats to file in %.3fs (\"%ls\").", TotalTime, *Filename);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

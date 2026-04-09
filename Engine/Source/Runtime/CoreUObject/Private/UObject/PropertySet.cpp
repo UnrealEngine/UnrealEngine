@@ -436,7 +436,7 @@ void FSetProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*>
 
 bool FSetProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8>* MetaData) const
 {
-	UE_LOG( LogProperty, Error, TEXT( "Replicated TSets are not supported." ) );
+	UE_LOGF( LogProperty, Error, "Replicated TSets are not supported." );
 	return 1;
 }
 
@@ -1026,7 +1026,7 @@ EConvertFromTypeResult FSetProperty::ConvertFromType(const FPropertyTag& Tag, FS
 	// if we could not convert the property ourself, then indicate that calling code needs to advance the property
 	if (!bConversionSucceeded)
 	{
-		UE_LOG(LogClass, Warning, TEXT("Set Element Type mismatch in %s - Previous (%s) Current (%s) for package: %s"),
+		UE_LOGF(LogClass, Warning, "Set Element Type mismatch in %ls - Previous (%ls) Current (%ls) for package: %ls",
 			*WriteToString<32>(Tag.Name), *WriteToString<32>(InnerPropertyTag.GetType()), *WriteToString<32>(UE::FPropertyTypeName(ElementProp)), *UnderlyingArchive.GetArchiveName());
 	}
 

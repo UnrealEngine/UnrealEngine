@@ -310,7 +310,7 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 
 		if (Ar.IsError())
 		{
-			UE_LOG(LogStaticMesh, Error, TEXT("Error while deserializing Mesh Card derived data for %s from DDC (key %s)"), *Mesh->GetPathName(), *InDDCKey);
+			UE_LOGF(LogStaticMesh, Error, "Error while deserializing Mesh Card derived data for %ls from DDC (key %ls)", *Mesh->GetPathName(), *InDDCKey);
 		}
 	}
 	else
@@ -367,12 +367,12 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 
 					if (!MeshBuilderModule.BuildMeshVertexPositions(Ref, SourceMeshData.TriangleIndices, SourceMeshData.VertexPositions, SourceMeshData.Sections))
 					{
-						UE_LOG(LogStaticMesh, Error, TEXT("Failed to build static mesh. See previous line(s) for details."));
+						UE_LOGF(LogStaticMesh, Error, "Failed to build static mesh. See previous line(s) for details.");
 					}
 				}
 				else
 				{
-					UE_LOG(LogStaticMesh, Warning, TEXT("Nanite Assembly doesn't have a valid part reference. See previous line(s) for details."));
+					UE_LOGF(LogStaticMesh, Warning, "Nanite Assembly doesn't have a valid part reference. See previous line(s) for details.");
 				}
 			}
 
@@ -394,7 +394,7 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 					return nullptr;
 				}
 
-				UE_LOG(LogStaticMesh, Error, TEXT("Failed to build static mesh. See previous line(s) for details."));
+				UE_LOGF(LogStaticMesh, Error, "Failed to build static mesh. See previous line(s) for details.");
 			}
 		}
 
@@ -737,7 +737,7 @@ void FCardRepresentationAsyncQueue::AddTask(FAsyncCardRepresentationTask* Task)
 		Build(Task);
 	}
 #else
-	UE_LOG(LogStaticMesh,Fatal,TEXT("Tried to build a card representation without editor support (this should have been done during cooking)"));
+	UE_LOGF(LogStaticMesh,Fatal,"Tried to build a card representation without editor support (this should have been done during cooking)");
 #endif
 }
 
@@ -952,7 +952,7 @@ void FCardRepresentationAsyncQueue::BlockUntilBuildComplete(UStaticMesh* InStati
 #endif
 		)
 	{
-		UE_LOG(LogStaticMesh, Display, TEXT("Main thread blocked for %.3fs for async card representation build of %s to complete!  This can happen if the mesh is rebuilt excessively."),
+		UE_LOGF(LogStaticMesh, Display, "Main thread blocked for %.3fs for async card representation build of %ls to complete!  This can happen if the mesh is rebuilt excessively.",
 			(float)(FPlatformTime::Seconds() - StartTime), 
 			*InStaticMesh->GetName());
 	}
@@ -1204,7 +1204,7 @@ void FCardRepresentationAsyncQueue::Shutdown()
 {
 	CancelAllOutstandingBuilds();
 
-	UE_LOG(LogStaticMesh, Log, TEXT("Abandoning remaining async card representation tasks for shutdown"));
+	UE_LOGF(LogStaticMesh, Log, "Abandoning remaining async card representation tasks for shutdown");
 	ThreadPool.Reset();
 }
 

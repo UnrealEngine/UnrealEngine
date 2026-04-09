@@ -212,7 +212,7 @@ void TActorDescList<DescType>::AddActorDescriptor(DescType* ActorDesc)
 
 	if (TUniquePtr<DescType>* ExistingActorDesc = ActorsByGuid.FindRef(ActorDesc->GetGuid()))
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("Duplicated actor descriptor detected:\n\tExisting: %s\n\t     New: %s"), 
+		UE_LOGF(LogWorldPartition, Error, "Duplicated actor descriptor detected:\n\tExisting: %ls\n\t     New: %ls", 
 			*ExistingActorDesc->Get()->ToString(FWorldPartitionActorDesc::EToStringMode::Full), *ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Full));
 	}
 	else
@@ -230,7 +230,7 @@ void TActorDescList<DescType>::RemoveActorDescriptor(DescType* ActorDesc)
 	
 	if (!ActorsByGuid.Remove(ActorDesc->GetGuid()))
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("Removing unknown actor descriptor: %s"), *ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Full));
+		UE_LOGF(LogWorldPartition, Error, "Removing unknown actor descriptor: %ls", *ActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Full));
 	}
 }
 

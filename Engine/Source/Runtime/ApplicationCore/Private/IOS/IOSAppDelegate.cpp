@@ -138,7 +138,7 @@ static void SignalHandler(int32 Signal, struct __siginfo* Info, void* Context)
 		
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, (ucontext_t*)Context);
-		UE_LOG(LogIOS, Error, TEXT("%s"), ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogIOS, Error, "%ls", ANSI_TO_TCHAR(StackTrace));
 		FMemory::Free(StackTrace);
 		
 		GError->HandleError();
@@ -280,7 +280,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 #if BUILD_EMBEDDED_APP
 	if (CachedDelegate == nil)
 	{
-		UE_LOG(LogIOS, Fatal, TEXT("Currently, a native app embedding Unreal must have the AppDelegate subclass from IOSAppDelegate."));
+		UE_LOGF(LogIOS, Fatal, "Currently, a native app embedding Unreal must have the AppDelegate subclass from IOSAppDelegate.");
 
 		// if we are embedded, but CachedDelegate is nil, then that means the delegate was not an IOSAppDelegate subclass,
 		// so we need to do a switcheroo - but this is unlikely to work well
@@ -612,8 +612,8 @@ static IOSAppDelegate* CachedDelegate = nil;
 	{
 		NSUInteger InterruptionType = [[[notification userInfo] objectForKey:AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
 		NSNumber* InterruptionOption = [[notification userInfo] objectForKey:AVAudioSessionInterruptionOptionKey];
-		UE_CLOG(InterruptionType == AVAudioSessionInterruptionTypeBegan, LogIOSAudioSession, Log, TEXT("AudioSession interruption notification: Began"));
-		UE_CLOG(InterruptionType == AVAudioSessionInterruptionTypeEnded, LogIOSAudioSession, Log, TEXT("AudioSession interruption notification: Ended"));
+		UE_CLOGF(InterruptionType == AVAudioSessionInterruptionTypeBegan, LogIOSAudioSession, Log, "AudioSession interruption notification: Began");
+		UE_CLOGF(InterruptionType == AVAudioSessionInterruptionTypeEnded, LogIOSAudioSession, Log, "AudioSession interruption notification: Ended");
 
 		[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 		{
@@ -643,7 +643,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 
 	[[NSNotificationCenter defaultCenter] addObserverForName:AVAudioSessionRouteChangeNotification object : nil queue : nil usingBlock : ^ (NSNotification *notification)
 	{
-		UE_LOG(LogIOSAudioSession, Log, TEXT("AVAudioSessionRouteChange: UserInfo: [%s] CurrentRoute: [%s]"), *FString([[notification userInfo]description]), *FString([[[AVAudioSession sharedInstance] currentRoute] description]));
+		UE_LOGF(LogIOSAudioSession, Log, "AVAudioSessionRouteChange: UserInfo: [%ls] CurrentRoute: [%ls]", *FString([[notification userInfo]description]), *FString([[[AVAudioSession sharedInstance] currentRoute] description]));
 
 		NSUInteger RouteChangeReason = [[[notification userInfo] objectForKey:AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
 		[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
@@ -801,12 +801,12 @@ static IOSAppDelegate* CachedDelegate = nil;
 		[[[AVAudioSession sharedInstance] mode] compare:Mode] != NSOrderedSame ||
 		[[AVAudioSession sharedInstance] categoryOptions] != TestOptions)
 	{
-		UE_LOG(LogIOSAudioSession, Log, TEXT("Setting AVAudioSession category to Category:%s Mode:%s Options:%x"), *FString(Category), *FString(Mode), Options);
+		UE_LOGF(LogIOSAudioSession, Log, "Setting AVAudioSession category to Category:%ls Mode:%ls Options:%x", *FString(Category), *FString(Mode), Options);
 
 		[[AVAudioSession sharedInstance] setCategory:Category mode:Mode options:Options error:&ActiveError];
 		if (ActiveError)
 		{
-			UE_LOG(LogIOSAudioSession, Error, TEXT("Failed to set AVAudioSession category to Category:%s (current %s) Mode:%s (current %s) Options:%x (current %x)! [Error = %s]."), 
+			UE_LOGF(LogIOSAudioSession, Error, "Failed to set AVAudioSession category to Category:%ls (current %ls) Mode:%ls (current %ls) Options:%x (current %x)! [Error = %ls].", 
 				   *FString(Category), *FString([[AVAudioSession sharedInstance] category]), 
 				   *FString(Mode), *FString([[AVAudioSession sharedInstance] mode]), 
 				   Options, [[AVAudioSession sharedInstance] categoryOptions] & ~AVAudioSessionCategoryOptionMixWithOthers, 
@@ -820,7 +820,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 		[[AVAudioSession sharedInstance] setActive:bActive error:&ActiveError];
 		if (ActiveError)
 		{
-			UE_LOG(LogIOSAudioSession, Error, TEXT("Failed to set audio session to active = %d [Error = %s]"), bActive, *FString([ActiveError description]));
+			UE_LOGF(LogIOSAudioSession, Error, "Failed to set audio session to active = %d [Error = %ls]", bActive, *FString([ActiveError description]));
 		}
 	}
 }
@@ -902,7 +902,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 	{
 		if (GEnabledAudioFeatures[static_cast<uint8>(Feature)] == 0)
 		{
-			UE_LOG(LogIOSAudioSession, Warning, TEXT("Attempted to disable audio feature that is already disabled"));
+			UE_LOGF(LogIOSAudioSession, Warning, "Attempted to disable audio feature that is already disabled");
 		}
 		else
 		{
@@ -1706,11 +1706,11 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 			FPlatformProcess::Sleep(0.05f);
 			if(ResignTask->IsComplete())
 			{
-				UE_LOG(LogTemp, Display, TEXT("Task was completed before time."));
+				UE_LOGF(LogTemp, Display, "Task was completed before time.");
 				break;
 			}
 		}
-		UE_LOG(LogTemp, Display, TEXT("Done with entering background tasks time."));
+		UE_LOGF(LogTemp, Display, "Done with entering background tasks time.");
     }
     
 // fix for freeze on tvOS, moving to applicationDidEnterBackground. Not making the changes for iOS platforms as the bug does not happen and could bring some side effets.
@@ -1757,7 +1757,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	
 	__block UIBackgroundTaskIdentifier BackgroundTaskId = UIBackgroundTaskInvalid;	
 	BackgroundTaskId = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
-		UE_LOG(LogIOS, Warning, TEXT("Background task expired before completing FIOSCoreDelegates::OnWillResignActive broadcast"));
+		UE_LOGF(LogIOS, Warning, "Background task expired before completing FIOSCoreDelegates::OnWillResignActive broadcast");
 		[[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
 	}];
 	
@@ -1792,7 +1792,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 
 	__block UIBackgroundTaskIdentifier BackgroundTaskId = UIBackgroundTaskInvalid;	
 	BackgroundTaskId = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
-		UE_LOG(LogIOS, Warning, TEXT("Background task expired before completing FCoreDelegates::ApplicationWillEnterBackgroundDelegate broadcast"));
+		UE_LOGF(LogIOS, Warning, "Background task expired before completing FCoreDelegates::ApplicationWillEnterBackgroundDelegate broadcast");
         [[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
     }];
 	
@@ -1958,7 +1958,7 @@ extern double GCStartTime;
 
 -(void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
 {
-	UE_LOG(LogTemp, Display, TEXT("Received RemoteNotification"));
+	UE_LOGF(LogTemp, Display, "Received RemoteNotification");
 	completionHandler(UIBackgroundFetchResultNoData);
 }
 
@@ -1980,7 +1980,7 @@ extern double GCStartTime;
 		[token appendFormat : @"%02.2hhX", data[i]];
 	}
 
-	UE_LOG(LogTemp, Display, TEXT("Device Token: %s"), *FString(token));
+	UE_LOGF(LogTemp, Display, "Device Token: %ls", *FString(token));
 
     FFunctionGraphTask::CreateAndDispatchWhenReady([Token]()
     {
@@ -1992,7 +1992,7 @@ extern double GCStartTime;
 {
 	FString errorDescription([error description]);
 	
-	UE_LOG(LogTemp, Warning, TEXT("FAILED to register for remote notificaiton: %s"), *errorDescription);
+	UE_LOGF(LogTemp, Warning, "FAILED to register for remote notificaiton: %ls", *errorDescription);
     FFunctionGraphTask::CreateAndDispatchWhenReady([errorDescription]()
     {
 		FCoreDelegates::ApplicationFailedToRegisterForRemoteNotificationsDelegate.Broadcast(errorDescription);
@@ -2321,7 +2321,7 @@ CORE_API bool IOSShowDashboardUI()
     self.BatteryLevel = ((int)([Device batteryLevel] * 100));
 	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
-		UE_LOG(LogIOS, Display, TEXT("Battery Level Changed: %d"), self.BatteryLevel);
+		UE_LOGF(LogIOS, Display, "Battery Level Changed: %d", self.BatteryLevel);
 		return true;
 	}];
 #endif
@@ -2335,7 +2335,7 @@ CORE_API bool IOSShowDashboardUI()
     self.bBatteryState = State == UIDeviceBatteryStateUnplugged || State == UIDeviceBatteryStateUnknown;
 	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
 	{
-		UE_LOG(LogIOS, Display, TEXT("Battery State Changed: %d"), self.bBatteryState);
+		UE_LOGF(LogIOS, Display, "Battery State Changed: %d", self.bBatteryState);
 		return true;
 	}];
 #endif
@@ -2358,7 +2358,7 @@ CORE_API bool IOSShowDashboardUI()
     
     [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
      {
-        UE_LOG(LogIOS, Display, TEXT("Temperature Changed: %s"), *Level);
+        UE_LOGF(LogIOS, Display, "Temperature Changed: %ls", *Level);
         FCoreDelegates::OnTemperatureChange.Broadcast(Severity);
         return true;
     }];
@@ -2371,7 +2371,7 @@ CORE_API bool IOSShowDashboardUI()
     [FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
      {
         bool bInLowPowerMode = [[NSProcessInfo processInfo] isLowPowerModeEnabled];
-        UE_LOG(LogIOS, Display, TEXT("Low Power Mode Changed: %d"), bInLowPowerMode);
+        UE_LOGF(LogIOS, Display, "Low Power Mode Changed: %d", bInLowPowerMode);
         FCoreDelegates::OnLowPowerMode.Broadcast(bInLowPowerMode);
         return true;
     }];
@@ -2429,7 +2429,7 @@ CORE_API bool IOSShowDashboardUI()
 	}
 	else
 	{
-		UE_LOG(LogIOS, Warning, TEXT("Failed to deliver notification after retrying for 10 seconds."));
+		UE_LOGF(LogIOS, Warning, "Failed to deliver notification after retrying for 10 seconds.");
 
 	}
 }

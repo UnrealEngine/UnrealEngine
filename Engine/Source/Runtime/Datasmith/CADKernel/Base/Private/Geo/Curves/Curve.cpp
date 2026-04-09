@@ -80,7 +80,7 @@ TSharedPtr<FCurve> FCurve::Rebound(const FLinearBoundary& InBoundary)
 {
 	if (FMath::IsNearlyEqual(InBoundary.Min, GetUMin()) && FMath::IsNearlyEqual(InBoundary.Max, GetUMax()))
 	{
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Invalid rebound (UMin and UMax are nearly equal) on curve %d\n"), GetId());
+		UE_LOGF(LogCADKernelBase, Verbose, "Invalid rebound (UMin and UMax are nearly equal) on curve %d\n", GetId());
 		TSharedPtr<FEntity> Entity = AsShared();
 		return StaticCastSharedPtr<FCurve>(Entity);
 	}
@@ -104,13 +104,13 @@ TSharedPtr<FCurve> FCurve::MakeBoundedCurve(const FLinearBoundary& InBoundary)
 
 	if (NewBoundary.IsDegenerated())
 	{
-		UE_LOG(LogCADKernelBase, Warning, TEXT("Invalid bounds (u1=%f u2=%f) on curve %d\n"), NewBoundary.Min, NewBoundary.Max, GetId());
+		UE_LOGF(LogCADKernelBase, Warning, "Invalid bounds (u1=%f u2=%f) on curve %d\n", NewBoundary.Min, NewBoundary.Max, GetId());
 		return TSharedPtr<FCurve>();
 	}
 
 	if (FMath::IsNearlyEqual(NewBoundary.Min, GetUMin()) && FMath::IsNearlyEqual(NewBoundary.Max, GetUMax()))
 	{
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Invalid rebound (UMin and UMax are nearly equal) on curve %d\n"), GetId());
+		UE_LOGF(LogCADKernelBase, Verbose, "Invalid rebound (UMin and UMax are nearly equal) on curve %d\n", GetId());
 		return TSharedPtr<FCurve>();
 	}
 

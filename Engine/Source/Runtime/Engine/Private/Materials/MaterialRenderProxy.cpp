@@ -417,7 +417,7 @@ IAllocatedVirtualTexture* FMaterialRenderProxy::AllocateVTStack(FRHICommandListB
 				if (!TextureResource->IsProxy())
 #endif
 				{
-					UE_LOG(LogMaterial, Warning, TEXT("Material '%s' expects texture '%s' to be Virtual"),
+					UE_LOGF(LogMaterial, Warning, "Material '%ls' expects texture '%ls' to be Virtual",
 						*GetFriendlyName(), *Texture->GetName());
 				}
 				continue;
@@ -547,7 +547,7 @@ void FMaterialRenderProxy::EvaluateUniformExpressions(FRHICommandListBase& RHICm
 		{
 			if (!UniformBuffer->IsValid())
 			{
-				UE_LOG(LogMaterial, Fatal, TEXT("The Uniformbuffer needs to be valid if it has been set"));
+				UE_LOGF(LogMaterial, Fatal, "The Uniformbuffer needs to be valid if it has been set");
 			}
 
 			/**
@@ -661,7 +661,7 @@ void FMaterialRenderProxy::CacheUniformExpressions(FRHICommandListBase& RHICmdLi
 
 	if (IsMarkedForGarbageCollection())
 	{
-		UE_LOG(LogMaterial, Fatal, TEXT("Cannot queue the Expression Cache for Material %s when it is about to be deleted"), *MaterialName);
+		UE_LOGF(LogMaterial, Fatal, "Cannot queue the Expression Cache for Material %ls when it is about to be deleted", *MaterialName);
 	}
 	StartCacheUniformExpressions();
 
@@ -681,7 +681,7 @@ void FMaterialRenderProxy::CacheUniformExpressions_GameThread(bool bRecreateUnif
 {
 	if (FApp::CanEverRender())
 	{
-		UE_LOG(LogMaterial, VeryVerbose, TEXT("Caching uniform expressions for material: %s"), *GetFriendlyName());
+		UE_LOGF(LogMaterial, VeryVerbose, "Caching uniform expressions for material: %ls", *GetFriendlyName());
 
 		FMaterialRenderProxy* RenderProxy = this;
 		ENQUEUE_RENDER_COMMAND(FCacheUniformExpressionsCommand)(
@@ -941,7 +941,7 @@ void FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(FRHICommandLis
 			FMaterialRenderProxy* MaterialProxy = *It;
 			if (MaterialProxy->IsDeleted())
 			{
-				UE_LOG(LogMaterial, Fatal, TEXT("FMaterialRenderProxy deleted and GC mark was: %i"), MaterialProxy->IsMarkedForGarbageCollection());
+				UE_LOGF(LogMaterial, Fatal, "FMaterialRenderProxy deleted and GC mark was: %i", MaterialProxy->IsMarkedForGarbageCollection());
 			}
 
 			UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel)

@@ -1130,12 +1130,12 @@ bool FFbxImporter::OpenFile(FString Filename)
 	GWarn->EndSlowTask();
 	if( !bImportStatus )  // Problem with the file to be imported
 	{
-		UE_LOG(LogFbx, Error,TEXT("Call to FbxImporter::Initialize() failed."));
-		UE_LOG(LogFbx, Warning, TEXT("Error returned: %s"), UTF8_TO_TCHAR(Importer->GetStatus().GetErrorString()));
+		UE_LOGF(LogFbx, Error,"Call to FbxImporter::Initialize() failed.");
+		UE_LOGF(LogFbx, Warning, "Error returned: %ls", UTF8_TO_TCHAR(Importer->GetStatus().GetErrorString()));
 
 		if (Importer->GetStatus().GetCode() == FbxStatus::eInvalidFileVersion )
 		{
-			UE_LOG(LogFbx, Warning, TEXT("FBX version number for this FBX SDK is %d.%d.%d"),
+			UE_LOGF(LogFbx, Warning, "FBX version number for this FBX SDK is %d.%d.%d",
 				SDKMajor, SDKMinor, SDKRevision);
 		}
 
@@ -1425,7 +1425,7 @@ bool FFbxImporter::ImportFile(FString Filename, bool bPreventMaterialNameClash /
 {
 	if (Scene)
 	{
-		UE_LOG(LogFbx, Error, TEXT("FBX Scene already loaded from %s"), *Filename);
+		UE_LOGF(LogFbx, Error, "FBX Scene already loaded from %ls", *Filename);
 		return false;
 	}
 
@@ -1439,7 +1439,7 @@ bool FFbxImporter::ImportFile(FString Filename, bool bPreventMaterialNameClash /
 
 	// Create the Scene
 	Scene = FbxScene::Create(SdkManager,"");
-	UE_LOG(LogFbx, Log, TEXT("Loading FBX Scene from %s"), *Filename);
+	UE_LOGF(LogFbx, Log, "Loading FBX Scene from %ls", *Filename);
 
 	int32 FileMajor, FileMinor, FileRevision;
 
@@ -1474,7 +1474,7 @@ bool FFbxImporter::ImportFile(FString Filename, bool bPreventMaterialNameClash /
 	// output result
 	if(bStatus)
 	{
-		UE_LOG(LogFbx, Log, TEXT("FBX Scene Loaded Succesfully"));
+		UE_LOGF(LogFbx, Log, "FBX Scene Loaded Succesfully");
 		CurPhase = IMPORTED;
 	}
 	else

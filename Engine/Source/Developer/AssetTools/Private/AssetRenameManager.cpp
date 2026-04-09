@@ -144,7 +144,7 @@ bool FAssetRenameManager::RenameAssets(const TArray<FAssetRenameData>& AssetsAnd
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	if (AssetRegistryModule.Get().IsLoadingAssets())
 	{
-		UE_LOG(LogAssetTools, Warning, TEXT("Unable To Rename While Discovering Assets"));
+		UE_LOGF(LogAssetTools, Warning, "Unable To Rename While Discovering Assets");
 		return false;
 	}
 
@@ -318,7 +318,7 @@ bool FAssetRenameManager::RenameAssetsAndVariants(const TArray<FAssetRenameData>
 		if (bRevisionControlWasNeeded)
 		{
 			// Revision Control is not available. Renaming must fail.
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText().ToString());
+			UE_LOGF(LogAssetTools, Warning, "%ls", *LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText().ToString());
 			RenameInterrupted(InAssetsRenameData, LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText(), bWithDialog);
 			if (bWithDialog)
 			{
@@ -337,7 +337,7 @@ bool FAssetRenameManager::RenameAssetsAndVariants(const TArray<FAssetRenameData>
 				}
 			}
 
-			UE_LOG(LogAssetTools, Warning, TEXT("A file that needs to be renamed was detected in Revision Control but not on your disk."));
+			UE_LOGF(LogAssetTools, Warning, "A file that needs to be renamed was detected in Revision Control but not on your disk.");
 			RenameInterrupted(InAssetsRenameData, LocalizedAssetTools->GetFilesNeedToBeOnDiskWarningText(), bWithDialog);
 			if (bWithDialog)
 			{
@@ -355,7 +355,7 @@ bool FAssetRenameManager::RenameAssetsAndVariants(const TArray<FAssetRenameData>
 				if (!InAssetsRenameData.ContainsByPredicate([&AssetRenameData](const FAssetRenameData& InAssetRenameData) { return AssetRenameData.Asset == InAssetRenameData.Asset; }))
 				{
 					const FString& AssetNameStr = AssetRenameData.Asset->GetOuter()->GetName();
-					UE_LOG(LogAssetTools, Display, TEXT("Also trying to rename: %s"), *AssetNameStr);
+					UE_LOGF(LogAssetTools, Display, "Also trying to rename: %ls", *AssetNameStr);
 					NewAssetsAdded.Add(FText::AsCultureInvariant(AssetNameStr));
 				}
 			}
@@ -690,7 +690,7 @@ struct FSoftObjectPathRenameSerializer : public FArchiveUObject
 
 		if (CachedObjectPaths && Pkg && Pkg->GetFName() == PackageName)
 		{
-			UE_LOG(LogAssetTools, VeryVerbose, TEXT("Performance: Package unexpectedly modified during serialization by FSoftObjectPathRenameSerializer: %s"), *Pkg->GetFullName());
+			UE_LOGF(LogAssetTools, VeryVerbose, "Performance: Package unexpectedly modified during serialization by FSoftObjectPathRenameSerializer: %ls", *Pkg->GetFullName());
 		}
 	}
 
@@ -1220,12 +1220,12 @@ bool FAssetRenameManager::AutoCheckOut(TArray<UPackage*>& PackagesToCheckOut) co
 					FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(Package, EStateCacheUsage::Use);
 					if (SourceControlState->IsCheckedOutOther())
 					{
-						UE_LOG(LogAssetTools, Warning, TEXT("FAssetRenameManager::AutoCheckOut: package %s is already checked out by someone, will not check out"), *SourceControlState->GetFilename());
+						UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: package %ls is already checked out by someone, will not check out", *SourceControlState->GetFilename());
 						bSomethingFailed = true;
 					}
 					else if (!SourceControlState->IsCurrent())
 					{
-						UE_LOG(LogAssetTools, Warning, TEXT("FAssetRenameManager::AutoCheckOut: package %s is not at head, will not check out"), *SourceControlState->GetFilename());
+						UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: package %ls is not at head, will not check out", *SourceControlState->GetFilename());
 						bSomethingFailed = true;
 					}
 					else if (!SourceControlState->IsSourceControlled() || SourceControlState->CanEdit())
@@ -1239,7 +1239,7 @@ bool FAssetRenameManager::AutoCheckOut(TArray<UPackage*>& PackagesToCheckOut) co
 					bSomethingFailed = (SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), PackagesToCheckOut) != ECommandResult::Succeeded);
 					if (!bSomethingFailed)
 					{
-						UE_LOG(LogAssetTools, Warning, TEXT("FAssetRenameManager::AutoCheckOut: was not not able to auto checkout."));
+						UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: was not not able to auto checkout.");
 						PackagesToCheckOut.Empty();
 					}
 				}
@@ -1254,7 +1254,7 @@ bool FAssetRenameManager::AutoCheckOut(TArray<UPackage*>& PackagesToCheckOut) co
 
 				if (IFileManager::Get().FileExists(*PackageFilename) && IFileManager::Get().IsReadOnly(*PackageFilename))
 				{
-					UE_LOG(LogAssetTools, Warning, TEXT("FAssetRenameManager::AutoCheckOut: package %s is read-only, will not make writable"), *PackageFilename);
+					UE_LOGF(LogAssetTools, Warning, "FAssetRenameManager::AutoCheckOut: package %ls is read-only, will not make writable", *PackageFilename);
 					bSomethingFailed = true;
 				}
 				else
@@ -2116,7 +2116,7 @@ int32 FAssetRenameManager::ReportFailures(const TArray<FAssetRenameDataWithRefer
 		{
 			for (const FText& FailedRename : FailedRenames)
 			{
-				UE_LOG(LogAssetTools, Error, TEXT("%s"), *FailedRename.ToString());
+				UE_LOGF(LogAssetTools, Error, "%ls", *FailedRename.ToString());
 			}
 		}
 	}

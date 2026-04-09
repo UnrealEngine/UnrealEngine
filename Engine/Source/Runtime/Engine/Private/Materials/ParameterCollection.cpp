@@ -725,8 +725,8 @@ int32 UMaterialParameterCollection::GetTotalVectorStorage() const
 	{
 		NumVectors += FMath::DivideAndRoundUp(Collection->ScalarParameters.Num(), 4) + Collection->VectorParameters.Num();
 	}
-	UE_CLOG(NumVectors > GMaterialParameterCollectionMaxVectorStorage, LogMaterial, Warning,
-		TEXT("'%s' requires more than the maximum configured number of vectors of storage (%u) specified by the 'r.MPC.MaxVectorStorage' cvar."),
+	UE_CLOGF(NumVectors > GMaterialParameterCollectionMaxVectorStorage, LogMaterial, Warning,
+		"'%ls' requires more than the maximum configured number of vectors of storage (%u) specified by the 'r.MPC.MaxVectorStorage' cvar.",
 		*GetPathName(), GMaterialParameterCollectionMaxVectorStorage);
 	return NumVectors;
 }

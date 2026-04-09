@@ -193,7 +193,7 @@ void FPngImageWrapper::Compress(int32 Quality)
 #endif
 		{
 			CompressedData.Empty();
-			UE_LOG(LogImageWrapper, Error, TEXT("PNG Compress Error"));
+			UE_LOGF(LogImageWrapper, Error, "PNG Compress Error");
 			return;
 		}
 
@@ -221,7 +221,7 @@ void FPngImageWrapper::Compress(int32 Quality)
 				}
 				else
 				{
-					UE_LOG(LogImageWrapper, Warning, TEXT("PNG Quality ZlibLevel out of range %d"), Quality );
+					UE_LOGF(LogImageWrapper, Warning, "PNG Quality ZlibLevel out of range %d", Quality );
 				}
 			}
 
@@ -351,7 +351,7 @@ bool FPngImageWrapper::SetCompressed(const void* InCompressedData, int64 InCompr
 	else
 	{
 		// Other formats unsupported at present
-		UE_LOG(LogImageWrapper, Warning, TEXT("PNG Unsupported Format"));
+		UE_LOGF(LogImageWrapper, Warning, "PNG Unsupported Format");
 		return false;
 	}
 }
@@ -387,7 +387,7 @@ void FPngImageWrapper::UncompressPNGData(const ERGBFormat InFormat, const int32 
 	if (Height > PNG_UINT_32_MAX / sizeof(png_bytep))
 	{
 		RawData.Empty();
-		UE_LOG(LogImageWrapper, Error, TEXT("PNG image too high to process with libPNG"));
+		UE_LOGF(LogImageWrapper, Error, "PNG image too high to process with libPNG");
 		return;
 	}
 
@@ -418,7 +418,7 @@ void FPngImageWrapper::UncompressPNGData(const ERGBFormat InFormat, const int32 
 #endif
 		{
 			RawData.Empty();
-			UE_LOG(LogImageWrapper, Error, TEXT("PNG Decompress Error"));
+			UE_LOGF(LogImageWrapper, Error, "PNG Decompress Error");
 			return;
 		}
 
@@ -535,7 +535,7 @@ void FPngImageWrapper::UncompressPNGData(const ERGBFormat InFormat, const int32 
 		 *	an unhandled exception upon a CRC error. This code 
 		 *	catches our custom exception thrown in user_error_fn.
 		 */
-		UE_LOG(LogImageWrapper, Error, TEXT("FPNGImageCRCError: %s"), *e.ErrorText);
+		UE_LOGF(LogImageWrapper, Error, "FPNGImageCRCError: %ls", *e.ErrorText);
 	}
 #endif
 
@@ -592,7 +592,7 @@ bool FPngImageWrapper::LoadPNGHeader()
 		if (setjmp(png_jmpbuf(png_ptr)) != 0)
 #endif
 		{
-			UE_LOG(LogImageWrapper, Error, TEXT("PNG Header Error"));
+			UE_LOGF(LogImageWrapper, Error, "PNG Header Error");
 			return false;
 		}
 
@@ -646,7 +646,7 @@ bool FPngImageWrapper::LoadPNGHeader()
 			 *	an unhandled exception upon a CRC error. This code 
 			 *	catches our custom exception thrown in user_error_fn.
 			 */
-			UE_LOG(LogImageWrapper, Error, TEXT("FPNGImageCRCError: %s"), *e.ErrorText);
+			UE_LOGF(LogImageWrapper, Error, "FPNGImageCRCError: %ls", *e.ErrorText);
 			return false;
 		}
 #endif
@@ -680,7 +680,7 @@ void FPngImageWrapper::user_read_compressed(png_structp png_ptr, png_bytep data,
 	FPngImageWrapper* ctx = (FPngImageWrapper*)png_get_io_ptr(png_ptr);
 	if (IntFitsIn<int64>(length) == false)
 	{
-		UE_LOG(LogImageWrapper, Warning, TEXT("Bad PNG read length: %llu"), length);
+		UE_LOGF(LogImageWrapper, Warning, "Bad PNG read length: %llu", length);
 		ctx->SetError(TEXT("Invalid length in read_compressed")); // this doesn't seem to get logged on failure.
 		return;
 	}
@@ -720,7 +720,7 @@ void FPngImageWrapper::user_error_fn(png_structp png_ptr, png_const_charp error_
 		FString ErrorMsg = ANSI_TO_TCHAR(error_msg);
 		ctx->SetError(*ErrorMsg);
 
-		UE_LOG(LogImageWrapper, Error, TEXT("PNG Error(%s): %s"), ctx->DebugImageName != nullptr ? ctx->DebugImageName : TEXT(""), *ErrorMsg);
+		UE_LOGF(LogImageWrapper, Error, "PNG Error(%ls): %ls", ctx->DebugImageName != nullptr ? ctx->DebugImageName : TEXT(""), *ErrorMsg);
 
 	#if !PLATFORM_EXCEPTIONS_DISABLED
 		/** 
@@ -756,11 +756,11 @@ void FPngImageWrapper::user_warning_fn(png_structp png_ptr, png_const_charp warn
 	// extremely common in the wild, so manually detect and downgrade the verbosity of that
 	if (FPlatformString::Strncmp(warning_msg, "iCCP:", 5) == 0)
 	{
-		UE_LOG(LogImageWrapper, Verbose, TEXT("PNG Warning(%s) %s"), LocalDebugImageName != nullptr ? LocalDebugImageName : TEXT(""), ANSI_TO_TCHAR(warning_msg));
+		UE_LOGF(LogImageWrapper, Verbose, "PNG Warning(%ls) %ls", LocalDebugImageName != nullptr ? LocalDebugImageName : TEXT(""), ANSI_TO_TCHAR(warning_msg));
 	}
 	else
 	{
-		UE_LOG(LogImageWrapper, Warning, TEXT("PNG Warning(%s) %s"), LocalDebugImageName != nullptr ? LocalDebugImageName : TEXT(""), ANSI_TO_TCHAR(warning_msg));
+		UE_LOGF(LogImageWrapper, Warning, "PNG Warning(%ls) %ls", LocalDebugImageName != nullptr ? LocalDebugImageName : TEXT(""), ANSI_TO_TCHAR(warning_msg));
 	}
 }
 

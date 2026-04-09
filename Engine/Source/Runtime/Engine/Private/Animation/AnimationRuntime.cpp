@@ -1811,7 +1811,7 @@ void FAnimationRuntime::ExcludeBonesWithNoParents(const TArray<int32>& BoneIndic
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("ExcludeBonesWithNoParents: Filtering out bone (%s) since parent (%s) is missing"), 
+				UE_LOGF(LogAnimation, Warning, "ExcludeBonesWithNoParents: Filtering out bone (%ls) since parent (%ls) is missing", 
 					*RefSkeleton.GetBoneName(BoneIndex).ToString(), *RefSkeleton.GetBoneName(ParentBoneIndex).ToString());
 			}
 		}
@@ -2535,7 +2535,7 @@ void FAnimationRuntime::ConvertCSTransformToBoneSpace(const FTransform& Componen
 			break;
 
 		default:
-			UE_LOG(LogAnimation, Warning, TEXT("ConvertCSTransformToBoneSpace: Unknown BoneSpace %d"), (int32)Space);
+			UE_LOGF(LogAnimation, Warning, "ConvertCSTransformToBoneSpace: Unknown BoneSpace %d", (int32)Space);
 			break;
 	}
 }
@@ -2573,7 +2573,7 @@ void FAnimationRuntime::ConvertBoneSpaceTransformToCS(const FTransform& Componen
 			break;
 
 		default:
-			UE_LOG(LogAnimation, Warning, TEXT("ConvertBoneSpaceTransformToCS: Unknown BoneSpace %d"), (int32)Space);
+			UE_LOGF(LogAnimation, Warning, "ConvertBoneSpaceTransformToCS: Unknown BoneSpace %d", (int32)Space);
 			break;
 	}
 }
@@ -3013,7 +3013,7 @@ void FAnimationRuntime::RetargetBoneTransform(const USkeleton* SourceSkeleton, c
 						static bool bLogOnce = true;
 						if (bLogOnce)	// If there are several assets broken, we will skip all but first. This is done to avoid log spam.
 						{
-							UE_LOG(LogAnimation, Error, TEXT("RetargetBoneTransform: Trying to retarget an additive bone (%s) from SourceName (%s) with Source Skeleton (%s) and Target Skeleton (%s) that does not exist at RetargetTransforms Array. Please check the animation and its Base Pose Aimation and re-save them."),
+							UE_LOGF(LogAnimation, Error, "RetargetBoneTransform: Trying to retarget an additive bone (%ls) from SourceName (%ls) with Source Skeleton (%ls) and Target Skeleton (%ls) that does not exist at RetargetTransforms Array. Please check the animation and its Base Pose Aimation and re-save them.",
 								*SourceSkeleton->GetReferenceSkeleton().GetBoneName(SourceSkeletonBoneIndex).ToString()
 								, *SourceName.ToString()
 								, *SourceSkeleton->GetFullName()

@@ -149,7 +149,7 @@ bool FTexture2DMipDataProvider_IO::PollMips(const FTextureUpdateSyncOptions& Syn
 			StreamingManager.MarkMountedStateDirty(IORequest.FilenameHash);
 		}
 
-		UE_LOG(LogContentStreaming, Warning, TEXT("[%s] Texture stream in request failed due to IO error (Mip %d-%d)."), *TextureName.ToString(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+		UE_LOGF(LogContentStreaming, Warning, "[%ls] Texture stream in request failed due to IO error (Mip %d-%d).", *TextureName.ToString(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
 	}
 
 	ClearIORequests();

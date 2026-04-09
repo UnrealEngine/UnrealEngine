@@ -644,7 +644,7 @@ void FStaticMeshLODResources::SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerS
 	{
 		if (bNeedsCPUAccess && OwnerStaticMesh)
 		{
-			UE_LOG(LogStaticMesh, Log, TEXT("[%s] Mesh is marked for CPU read."), *OwnerStaticMesh->GetName());
+			UE_LOGF(LogStaticMesh, Log, "[%ls] Mesh is marked for CPU read.", *OwnerStaticMesh->GetName());
 		}
 	}
 
@@ -2466,7 +2466,7 @@ void FStaticMeshRenderData::SerializeInlineDataRepresentations(FArchive& Ar, USt
 #if !UE_BUILD_SHIPPING
 				if (Ar.IsSaving() && LOD.CardRepresentationData->ContainsNaN())
 				{
-					UE_LOG(LogStaticMesh, Display, TEXT("FStaticMeshRenderData::SerializeInlineDataRepresentations found NaN when saving CardRepresentationData of '%s'. LOD:%d"), *GetPathNameSafe(Owner), ResourceIndex);
+					UE_LOGF(LogStaticMesh, Display, "FStaticMeshRenderData::SerializeInlineDataRepresentations found NaN when saving CardRepresentationData of '%ls'. LOD:%d", *GetPathNameSafe(Owner), ResourceIndex);
 				}
 #endif // UE_BUILD_SHIPPING
 
@@ -2475,7 +2475,7 @@ void FStaticMeshRenderData::SerializeInlineDataRepresentations(FArchive& Ar, USt
 #if !UE_BUILD_SHIPPING
 				if (Ar.IsLoading() && LOD.CardRepresentationData->ContainsNaN())
 				{
-					UE_LOG(LogStaticMesh, Display, TEXT("FStaticMeshRenderData::SerializeInlineDataRepresentations found NaN when loading CardRepresentationData of '%s'. LOD:%d"), *GetPathNameSafe(Owner), ResourceIndex);
+					UE_LOGF(LogStaticMesh, Display, "FStaticMeshRenderData::SerializeInlineDataRepresentations found NaN when loading CardRepresentationData of '%ls'. LOD:%d", *GetPathNameSafe(Owner), ResourceIndex);
 				}
 #endif // UE_BUILD_SHIPPING
 			}
@@ -2678,7 +2678,7 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 #if !UE_BUILD_SHIPPING
 						if (LOD.DistanceFieldData->LocalSpaceMeshBounds.ContainsNaN())
 						{
-							UE_LOG(LogStaticMesh, Warning, TEXT("FStaticMeshRenderData::Serialize found NaN in DistanceFieldData of '%s'. LOD:%d"), *GetPathNameSafe(Owner), ResourceIndex);
+							UE_LOGF(LogStaticMesh, Warning, "FStaticMeshRenderData::Serialize found NaN in DistanceFieldData of '%ls'. LOD:%d", *GetPathNameSafe(Owner), ResourceIndex);
 						}
 #endif // UE_BUILD_SHIPPING
 						LOD.DistanceFieldData->Serialize(Ar, Owner);
@@ -2693,7 +2693,7 @@ void FStaticMeshRenderData::Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCo
 #if !UE_BUILD_SHIPPING
 	if (Bounds.ContainsNaN())
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("FStaticMeshRenderData::Serialize found NaN in Bounds of '%s'"), *GetPathNameSafe(Owner));
+		UE_LOGF(LogStaticMesh, Warning, "FStaticMeshRenderData::Serialize found NaN in Bounds of '%ls'", *GetPathNameSafe(Owner));
 	}
 #endif // !UE_BUILD_SHIPPING
 
@@ -3689,7 +3689,7 @@ public:
 	explicit FStaticMeshStatusMessageContext(const FText& InMessage)
 		: FScopedSlowTask(0, InMessage)
 	{
-		UE_LOG(LogStaticMesh,Display,TEXT("%s"),*InMessage.ToString());
+		UE_LOGF(LogStaticMesh,Display,"%ls",*InMessage.ToString());
 		MakeDialog();
 	}
 };
@@ -3702,7 +3702,7 @@ namespace StaticMeshDerivedDataTimings
 
 	static void DumpTimings()
 	{
-		UE_LOG(LogStaticMesh,Log,TEXT("Derived Data Times: Get=%.3fs Build=%.3fs ConvertLegacy=%.3fs"),
+		UE_LOGF(LogStaticMesh,Log,"Derived Data Times: Get=%.3fs Build=%.3fs ConvertLegacy=%.3fs",
 			FPlatformTime::ToSeconds(GetCycles),
 			FPlatformTime::ToSeconds(BuildCycles),
 			FPlatformTime::ToSeconds(ConvertCycles)
@@ -4206,11 +4206,8 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		}
 		else if (DerivedDataKey != NewDerivedDataKey)
 		{
-			UE_LOG(LogStaticMesh, Error,
-				TEXT("Indeterminism in FStaticMeshRenderData::Cache call to BuildStaticMeshDerivedDataKey. Using the previously computed RenderData even though the key is now different.")
-				TEXT("\n\tStaticMesh=%s, Platform=%s")
-				TEXT("\n\tPreviousKey=%s")
-				TEXT("\n\tCurrentKey =%s"),
+			UE_LOGF(LogStaticMesh, Error,
+				"Indeterminism in FStaticMeshRenderData::Cache call to BuildStaticMeshDerivedDataKey. Using the previously computed RenderData even though the key is now different." "\n\tStaticMesh=%ls, Platform=%ls" "\n\tPreviousKey=%ls" "\n\tCurrentKey =%ls",
 				*Owner->GetPathName(), *TargetPlatform->PlatformName(),
 				*DerivedDataKey, *NewDerivedDataKey);
 		}
@@ -4301,7 +4298,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			}
 
 			int32 T1 = FPlatformTime::Cycles();
-			UE_LOG(LogStaticMesh,Verbose,TEXT("Static mesh found in DDC [%fms] %s"),
+			UE_LOGF(LogStaticMesh,Verbose,"Static mesh found in DDC [%fms] %ls",
 				FPlatformTime::ToMilliseconds(T1-T0),
 				*Owner->GetPathName()
 				);
@@ -4317,7 +4314,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			checkf(!Owner->HasAnyFlags(RF_NeedLoad), TEXT("StaticMesh %s being PostLoaded before having been serialized - this suggests an async loading problem."), *GetPathNameSafe(Owner));
 			if (!Owner->IsMeshDescriptionValid(0))
 			{
-				UE_LOG(LogStaticMesh, Error, TEXT("Bad MeshDescription on %s"), *GetPathNameSafe(Owner));
+				UE_LOGF(LogStaticMesh, Error, "Bad MeshDescription on %ls", *GetPathNameSafe(Owner));
 				return;
 			}
 
@@ -4339,7 +4336,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 					}
 					else
 					{
-						UE_LOG(LogStaticMesh, Error, TEXT("Bad MeshDescription at lod index %d on %s"), LodIndex, *GetPathNameSafe(Owner));
+						UE_LOGF(LogStaticMesh, Error, "Bad MeshDescription at lod index %d on %ls", LodIndex, *GetPathNameSafe(Owner));
 					}
 				}
 
@@ -4361,7 +4358,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 						return;
 					}
 
-					UE_LOG(LogStaticMesh, Error, TEXT("Failed to build static mesh. See previous line(s) for details."));
+					UE_LOGF(LogStaticMesh, Error, "Failed to build static mesh. See previous line(s) for details.");
 					return;
 				}
 
@@ -4536,7 +4533,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 			}
 
 			double T1 = FPlatformTime::Seconds();
-			UE_LOG(LogStaticMesh,Log,TEXT("Built static mesh [%.2fs] %s"),
+			UE_LOGF(LogStaticMesh,Log,"Built static mesh [%.2fs] %ls",
 				T1-T0,
 				*Owner->GetPathName()
 				);
@@ -4614,7 +4611,7 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		}
 		else
 		{
-			UE_LOG(LogStaticMesh, Error, TEXT("Failed to generate distance field data for %s due to missing LODResource for LOD 0."), *Owner->GetPathName());
+			UE_LOGF(LogStaticMesh, Error, "Failed to generate distance field data for %ls due to missing LODResource for LOD 0.", *Owner->GetPathName());
 		}
 	}
 	else
@@ -4776,12 +4773,12 @@ void UStaticMesh::WaitUntilAsyncPropertyReleased(EStaticMeshAsyncProperties Asyn
 		
 		if (IsInGameThread())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogStaticMesh,
 				Verbose,
-				TEXT("Accessing property %s of the StaticMesh while it is still being built asynchronously will force it to be compiled before continuing. "
+				"Accessing property %ls of the StaticMesh while it is still being built asynchronously will force it to be compiled before continuing. "
 					 "For better performance, consider making the caller async aware so it can wait until the static mesh is ready to access this property."
-					 "To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console." ),
+					 "To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console.",
 				ToString(AsyncProperties)
 			);
 
@@ -6622,11 +6619,8 @@ FStaticMeshRenderData& UStaticMesh::GetPlatformStaticMeshRenderData(UStaticMesh*
 
 		if (PlatformRenderData->SupportedPlatforms.Contains(Platform) && IsRunningCookCommandlet())
 		{
-			UE_LOG(LogStaticMesh, Error,
-				TEXT("Indeterminism in GetPlatformStaticMeshRenderData call to BuildStaticMeshDerivedDataKey. Using the previously computed RenderData even though the key is now different.")
-				TEXT("\n\tStaticMesh=%s, Platform=%s")
-				TEXT("\n\tPreviousKey=%s")
-				TEXT("\n\tCurrentKey =%s"),
+			UE_LOGF(LogStaticMesh, Error,
+				"Indeterminism in GetPlatformStaticMeshRenderData call to BuildStaticMeshDerivedDataKey. Using the previously computed RenderData even though the key is now different." "\n\tStaticMesh=%ls, Platform=%ls" "\n\tPreviousKey=%ls" "\n\tCurrentKey =%ls",
 				*Mesh->GetPathName(), *Platform->PlatformName(),
 				*PlatformRenderData->DerivedDataKey, *PlatformDerivedDataKey);
 			break;
@@ -6709,12 +6703,11 @@ bool UStaticMesh::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Target
 	{
 		if (PlatformRenderData.NumCacheAttempts >= 2)
 		{
-			UE_LOG(LogStaticMesh, Error,
-				TEXT("Failed to recover Nanite streaming from DDC for '%s', even after multiple attempts. ")
-				TEXT("Abandoning the attempt to build the static mesh renderdata; the mesh will be broken at runtime."), *GetPathName());
+			UE_LOGF(LogStaticMesh, Error,
+				"Failed to recover Nanite streaming from DDC for '%ls', even after multiple attempts. " "Abandoning the attempt to build the static mesh renderdata; the mesh will be broken at runtime.", *GetPathName());
 			return true;
 		}
-		UE_LOG(LogStaticMesh, Log, TEXT("Failed to recover Nanite streaming from DDC for '%s'. Rebuilding and retrying."), *GetPathName());
+		UE_LOGF(LogStaticMesh, Log, "Failed to recover Nanite streaming from DDC for '%ls'. Rebuilding and retrying.", *GetPathName());
 
 		// This should be a very rare event
 		// For simplicity, just rebuild the entire RenderData, but preserve the CacheRetryData
@@ -7054,13 +7047,13 @@ bool UStaticMesh::RemoveUVChannel(int32 LODIndex, int32 UVChannelIndex)
 		{
 			if (UVChannelIndex == LODBuildSettings.SrcLightmapIndex)
 			{
-				UE_LOG(LogStaticMesh, Error, TEXT("RemoveUVChannel: To remove the lightmap source UV channel, disable \"Generate Lightmap UVs\" in the Build Settings."));
+				UE_LOGF(LogStaticMesh, Error, "RemoveUVChannel: To remove the lightmap source UV channel, disable \"Generate Lightmap UVs\" in the Build Settings.");
 				return false;
 			}
 
 			if (UVChannelIndex == LODBuildSettings.DstLightmapIndex)
 			{
-				UE_LOG(LogStaticMesh, Error, TEXT("RemoveUVChannel: To remove the lightmap destination UV channel, disable \"Generate Lightmap UVs\" in the Build Settings."));
+				UE_LOGF(LogStaticMesh, Error, "RemoveUVChannel: To remove the lightmap destination UV channel, disable \"Generate Lightmap UVs\" in the Build Settings.");
 				return false;
 			}
 		}
@@ -7410,7 +7403,7 @@ void UStaticMesh::Serialize(FArchive& Ar)
 		{
 			if (Ar.IsPersistent() && Ar.IsLoading() && (Ar.GetDebugSerializationFlags() & DSF_EnableCookerWarnings))
 			{
-				UE_LOG(LogStaticMesh, Warning, TEXT("Serialized NavCollision but it was null (%s) NavCollision will be created dynamicaly at cook time.  Please resave package %s."), *GetName(), *GetOutermost()->GetPathName());
+				UE_LOGF(LogStaticMesh, Warning, "Serialized NavCollision but it was null (%ls) NavCollision will be created dynamicaly at cook time.  Please resave package %ls.", *GetName(), *GetOutermost()->GetPathName());
 			}
 		}
 #endif
@@ -7418,7 +7411,7 @@ void UStaticMesh::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 	else if (bHasNavigationData && GetBodySetup() && (Ar.GetDebugSerializationFlags() & DSF_EnableCookerWarnings))
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("This StaticMeshes (%s) NavCollision will be created dynamicaly at cook time.  Please resave %s."), *GetName(), *GetOutermost()->GetPathName())
+		UE_LOGF(LogStaticMesh, Warning, "This StaticMeshes (%ls) NavCollision will be created dynamicaly at cook time.  Please resave %ls.", *GetName(), *GetOutermost()->GetPathName())
 	}
 #endif
 
@@ -7981,7 +7974,7 @@ void UStaticMesh::BeginPostLoadInternal(FStaticMeshPostLoadContext& Context)
 		{
 			// A stall is almost guaranteed during async build because mesh bounds are used extensively from many different places.
 			Context.bShouldComputeExtendedBounds = true;
-			UE_LOG(LogStaticMesh, Log, TEXT("%s should be resaved to improve async compilation performance."), *GetFullName());
+			UE_LOGF(LogStaticMesh, Log, "%ls should be resaved to improve async compilation performance.", *GetFullName());
 		}
 		else
 		{
@@ -8113,7 +8106,7 @@ void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 				if (GetBodySetup())
 				{
 					GetBodySetup()->InvalidatePhysicsData();
-					UE_LOG(LogStaticMesh, Warning, TEXT("Mesh %s is recomputing physics on load. It must be resaved before it will cook deterministically. Please resave %s."), *GetName(), *GetPathName());
+					UE_LOGF(LogStaticMesh, Warning, "Mesh %ls is recomputing physics on load. It must be resaved before it will cook deterministically. Please resave %ls.", *GetName(), *GetPathName());
 				}
 			}
 			bCleanUpRedundantMaterialPostLoad = false;
@@ -9274,7 +9267,7 @@ bool UStaticMesh::GetPhysicsTriMeshDataCheckComplex(struct FTriMeshCollisionData
 	// we must also check that the selected LOD has CPU data (see below)
 	if (!bAllowCPUAccess)
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("UStaticMesh::GetPhysicsTriMeshData: Triangle data from '%s' cannot be accessed at runtime on a mesh that isn't flagged as Allow CPU Access. This asset needs to be flagged as such (in the Advanced section)."), *GetFullName());
+		UE_LOGF(LogStaticMesh, Warning, "UStaticMesh::GetPhysicsTriMeshData: Triangle data from '%ls' cannot be accessed at runtime on a mesh that isn't flagged as Allow CPU Access. This asset needs to be flagged as such (in the Advanced section).", *GetFullName());
 		return false;
 	}
 #endif // #if !WITH_EDITORONLY_DATA
@@ -9300,7 +9293,7 @@ bool UStaticMesh::GetPhysicsTriMeshDataCheckComplex(struct FTriMeshCollisionData
 	// Make sure the LOD we selected actually has CPU data
 	if (!LOD.IndexBuffer.GetAllowCPUAccess())
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("UStaticMesh::GetPhysicsTriMeshData: CPU data not available on selected LOD (UseLODIndex=%d, LODForCollision=%d) on '%s'."), UseLODIndex, LODForCollision, *GetFullName());
+		UE_LOGF(LogStaticMesh, Warning, "UStaticMesh::GetPhysicsTriMeshData: CPU data not available on selected LOD (UseLODIndex=%d, LODForCollision=%d) on '%ls'.", UseLODIndex, LODForCollision, *GetFullName());
 		return false;
 	}
 
@@ -9328,7 +9321,7 @@ bool UStaticMesh::GetPhysicsTriMeshDataCheckComplex(struct FTriMeshCollisionData
 			{
 				if ((TriIdx + 2) >= static_cast<uint32>(Indices.Num()))
 				{
-					UE_LOG(LogStaticMesh, Error, TEXT("UStaticMesh::GetPhysicsTriMeshData: Triangle data from '%s' is unexpectedly missing."), *GetFullName());
+					UE_LOGF(LogStaticMesh, Error, "UStaticMesh::GetPhysicsTriMeshData: Triangle data from '%ls' is unexpectedly missing.", *GetFullName());
 					return false;
 				}
 				FTriIndices TriIndex;
@@ -10044,23 +10037,23 @@ void UStaticMesh::CheckLightMapUVs( UStaticMesh* InStaticMesh, TArray< FString >
 			switch(result)
 			{
 				case FLocal::UVCheck_OK:
-					UE_LOG(LogStaticMesh, Log, TEXT( "[%s, LOD %i] light map UVs OK" ), *InStaticMesh->GetName(), CurLODModelIndex );
+					UE_LOGF(LogStaticMesh, Log, "[%ls, LOD %i] light map UVs OK", *InStaticMesh->GetName(), CurLODModelIndex );
 					break;
 				case FLocal::UVCheck_Bad:
 					if( OverlappingLightMapUVTriangleCount > 0 )
 					{
-						UE_LOG(LogStaticMesh, Warning, TEXT( "[%s, LOD %i] %i triangles with overlapping UVs (of %i) (UV set %i)" ), *InStaticMesh->GetName(), CurLODModelIndex, OverlappingLightMapUVTriangleCount, RenderData.GetNumTriangles(), LightMapTextureCoordinateIndex );
+						UE_LOGF(LogStaticMesh, Warning, "[%ls, LOD %i] %i triangles with overlapping UVs (of %i) (UV set %i)", *InStaticMesh->GetName(), CurLODModelIndex, OverlappingLightMapUVTriangleCount, RenderData.GetNumTriangles(), LightMapTextureCoordinateIndex );
 					}
 					if( OutOfBoundsTriangleCount > 0 )
 					{
-						UE_LOG(LogStaticMesh, Warning, TEXT( "[%s, LOD %i] %i triangles with out-of-bound UVs (of %i) (UV set %i)" ), *InStaticMesh->GetName(), CurLODModelIndex, OutOfBoundsTriangleCount, RenderData.GetNumTriangles(), LightMapTextureCoordinateIndex );
+						UE_LOGF(LogStaticMesh, Warning, "[%ls, LOD %i] %i triangles with out-of-bound UVs (of %i) (UV set %i)", *InStaticMesh->GetName(), CurLODModelIndex, OutOfBoundsTriangleCount, RenderData.GetNumTriangles(), LightMapTextureCoordinateIndex );
 					}
 					break;
 				case FLocal::UVCheck_Missing:
-					UE_LOG(LogStaticMesh, Warning, TEXT( "[%s, LOD %i] missing light map UVs (Res %i, CoordIndex %i)" ), *InStaticMesh->GetName(), CurLODModelIndex, InStaticMesh->GetLightMapResolution(), InStaticMesh->GetLightMapCoordinateIndex() );
+					UE_LOGF(LogStaticMesh, Warning, "[%ls, LOD %i] missing light map UVs (Res %i, CoordIndex %i)", *InStaticMesh->GetName(), CurLODModelIndex, InStaticMesh->GetLightMapResolution(), InStaticMesh->GetLightMapCoordinateIndex() );
 					break;
 				case FLocal::UVCheck_NoTriangles:
-					UE_LOG(LogStaticMesh, Warning, TEXT( "[%s, LOD %i] doesn't have any triangles" ), *InStaticMesh->GetName(), CurLODModelIndex );
+					UE_LOGF(LogStaticMesh, Warning, "[%ls, LOD %i] doesn't have any triangles", *InStaticMesh->GetName(), CurLODModelIndex );
 					break;
 				default:
 					break;
@@ -10575,9 +10568,9 @@ void UStaticMesh::RecacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
 		UStaticMesh* Ref = (UStaticMesh*)StaticLoadAsset(UStaticMesh::StaticClass(), PartData.MeshObjectPath.GetAssetPath());
 		if (Ref == nullptr)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogStaticMesh, Warning,
-				TEXT("Failed to load static mesh %s when precaching Nanite Assembly references for %s."),
+				"Failed to load static mesh %ls when precaching Nanite Assembly references for %ls.",
 				*PartData.MeshObjectPath.GetAssetPathString(), *GetPathName()
 			);
 		}

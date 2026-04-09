@@ -42,14 +42,13 @@ static int sWildcardPredictHit = 0;
 static int sWildcardPredictMiss = 0;
 FAutoConsoleCommand StaticLoadTrackerDump(TEXT("CoreRedirects.WildcardPrediction.StatsDump"), TEXT(""), FConsoleCommandDelegate::CreateLambda([]()
 	{
-		UE_LOG(LogCoreRedirects, Log, TEXT("\n\n"
+		UE_LOGF(LogCoreRedirects, Log, "\n\n"
 			"==========================================\n"
 			"Dumping Wildcard Stats\n\n"
 			"Lookups:\t\t\t\t%d\n"
 			"Prediction Hit:\t\t\t%d\n"
 			"Prediction Miss:\t\t%d\n"
-			"=========================================="
-		),  sWildcardLookups, sWildcardPredictHit, sWildcardPredictMiss)
+			"==========================================",  sWildcardLookups, sWildcardPredictHit, sWildcardPredictMiss)
 	}));
 
 #define COREREDIRECT_STATS_UPDATE_PREDICTION_LOOKUP() do{ sWildcardLookups++; }while(false)
@@ -313,7 +312,7 @@ namespace UE::CoreRedirects::Private
 		if (!FCoreRedirects::ValidateAssetRedirects())
 		{
 			bSuccess = false;
-			UE_LOG(LogCoreRedirects, Error, TEXT("Failed asset redirect validation."));
+			UE_LOGF(LogCoreRedirects, Error, "Failed asset redirect validation.");
 		}
 
 		for (auto& Test : Tests)
@@ -323,7 +322,7 @@ namespace UE::CoreRedirects::Private
 			if (NewName.ToString().Equals(Test.Destination) != Test.ExpectTrue)
 			{
 				bSuccess = false;
-				UE_LOG(LogCoreRedirects, Error, TEXT("Failed %s. Source = %s was unexpectedly redirected to %s"),
+				UE_LOGF(LogCoreRedirects, Error, "Failed %ls. Source = %ls was unexpectedly redirected to %ls",
 					Test.TestDescription, Test.Origin, *NewName.ToString());
 			}
 			if (Test.ExpectTrue)
@@ -332,7 +331,7 @@ namespace UE::CoreRedirects::Private
 				if (!FCoreRedirects::FindPreviousNames(Test.RedirectFlags, NewName, OldNames))
 				{
 					bSuccess = false;
-					UE_LOG(LogCoreRedirects, Error, TEXT("Failed to FindPreviousNames for %s"), Test.Destination);
+					UE_LOGF(LogCoreRedirects, Error, "Failed to FindPreviousNames for %ls", Test.Destination);
 				}
 				else
 				{
@@ -348,7 +347,7 @@ namespace UE::CoreRedirects::Private
 					if (!bContainsName)
 					{
 						bSuccess = false;
-						UE_LOG(LogCoreRedirects, Error, TEXT("Failed to find expected previous name for %s"), Test.Destination);
+						UE_LOGF(LogCoreRedirects, Error, "Failed to find expected previous name for %ls", Test.Destination);
 					}
 				}
 			}
@@ -363,7 +362,7 @@ namespace UE::CoreRedirects::Private
 			if (!NewName.ToString().Equals(Test.Origin))
 			{
 				bSuccess = false;
-				UE_LOG(LogCoreRedirects, Error, TEXT("Found unexpected redirect from %s to %s"),
+				UE_LOGF(LogCoreRedirects, Error, "Found unexpected redirect from %ls to %ls",
 					Test.Origin, *NewName.ToString());
 			}
 		}
@@ -383,7 +382,7 @@ namespace UE::CoreRedirects::Private
 			if (!FCoreRedirects::ValidateAssetRedirects())
 			{
 				bSuccess = false;
-				UE_LOG(LogCoreRedirects, Error, TEXT("Failed asset redirect validation."));
+				UE_LOGF(LogCoreRedirects, Error, "Failed asset redirect validation.");
 			}
 		}
 		FCoreRedirects::RemoveAllAssetRedirects();
@@ -415,7 +414,7 @@ namespace UE::CoreRedirects::Private
 			if (FCoreRedirects::ValidateAssetRedirects())
 			{
 				bSuccess = false;
-				UE_LOG(LogCoreRedirects, Error, TEXT("Failed to detect erroneous chained redirect in ValidateAssetRedirects()"));
+				UE_LOGF(LogCoreRedirects, Error, "Failed to detect erroneous chained redirect in ValidateAssetRedirects()");
 			}
 			FCoreRedirects::RemoveAllAssetRedirects();
 		}
@@ -1775,7 +1774,7 @@ bool FCoreRedirects::RedirectNameAndValuesUnderReadLock(ECoreRedirectFlags Type,
 				{
 					if ((*FoundValueRedirect)->ValueChanges.OrderIndependentCompareEqual(Redirect->ValueChanges) == false)
 					{
-						UE_LOG(LogCoreRedirects, Error, TEXT("RedirectNameAndValues(%s) found multiple conflicting value redirects, %s and %s!"),
+						UE_LOGF(LogCoreRedirects, Error, "RedirectNameAndValues(%ls) found multiple conflicting value redirects, %ls and %ls!",
 							*OldObjectName.ToString(), *(*FoundValueRedirect)->OldName.ToString(), *Redirect->OldName.ToString());
 					}
 				}
@@ -1827,8 +1826,8 @@ bool FCoreRedirects::RedirectNameAndValuesUnderReadLock(ECoreRedirectFlags Type,
 
 		if (NewObjectName != ObjectName)
 		{
-			UE_CLOG(LockedContext.Get().IsInDebugMode(), LogCoreRedirects, Verbose,
-				TEXT("RedirectNameAndValues(%s) replaced by %s"), *ObjectName.ToString(), *NewObjectName.ToString());
+			UE_CLOGF(LockedContext.Get().IsInDebugMode(), LogCoreRedirects, Verbose,
+				"RedirectNameAndValues(%ls) replaced by %ls", *ObjectName.ToString(), *NewObjectName.ToString());
 			ObjectName = NewObjectName;
 		}
 		else
@@ -1869,7 +1868,7 @@ bool FCoreRedirects::ValidateAssetRedirectsUnderReadLock(FScopeCoreRedirectsRead
 					GetMatchingRedirects(ECoreRedirectFlags::Type_Asset, SearchName, MatchingRedirects);
 					for (const FCoreRedirect* MatchingRedirect : MatchingRedirects)
 					{
-						UE_LOG(LogCoreRedirects, Warning, TEXT("Found redirect from existing redirect. Chained redirects will not be followed. %s --> %s --> %s"),
+						UE_LOGF(LogCoreRedirects, Warning, "Found redirect from existing redirect. Chained redirects will not be followed. %ls --> %ls --> %ls",
 							*Redirect.OldName.ToString(), *SearchName.ToString(), *MatchingRedirect->NewName.ToString());
 						bValidationSucceeded = false;
 					}
@@ -1903,7 +1902,7 @@ const TMap<FString, FString>* FCoreRedirects::GetValueRedirects(ECoreRedirectFla
 
 	if (FoundRedirect && FoundRedirect->ValueChanges.Num() > 0)
 	{
-		UE_CLOG(LockedContext.Get().IsInDebugMode(), LogCoreRedirects, VeryVerbose, TEXT("GetValueRedirects found %d matches for %s"),
+		UE_CLOGF(LockedContext.Get().IsInDebugMode(), LogCoreRedirects, VeryVerbose, "GetValueRedirects found %d matches for %ls",
 			FoundRedirect->ValueChanges.Num(), *OldObjectName.ToString());
 
 		return &FoundRedirect->ValueChanges;
@@ -2061,7 +2060,7 @@ bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCo
 		}
 	}
 
-	UE_CLOG(bFound && LockedContext.Get().IsInDebugMode(), LogCoreRedirects, VeryVerbose, TEXT("FindPreviousNames found %d previous names for %s"), PreviousNames.Num(), *NewObjectName.ToString());
+	UE_CLOGF(bFound && LockedContext.Get().IsInDebugMode(), LogCoreRedirects, VeryVerbose, "FindPreviousNames found %d previous names for %ls", PreviousNames.Num(), *NewObjectName.ToString());
 
 	return bFound;
 }
@@ -2178,7 +2177,7 @@ bool FCoreRedirects::RunTests()
 {
 	bool bSuccess = true;
 
-	UE_LOG(LogCoreRedirects, Log, TEXT("Running FCoreRedirect Tests"));
+	UE_LOGF(LogCoreRedirects, Log, "Running FCoreRedirect Tests");
 
 	TArray<FCoreRedirect> NewRedirects;
 
@@ -2348,7 +2347,7 @@ bool FCoreRedirects::RunTests()
 			PrintRedirect(Test.Expected, ExpectedBuilder);
 			FCoreRedirect ActualRedirect = ValueRedirects ? *ValueRedirects : FCoreRedirect(Test.Expected.RedirectFlags, Test.Expected.OldName, ActualNewName);
 			PrintRedirect(ActualRedirect, ActualBuilder);
-			UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed:\nExpected:\t%s,\nActual:\t\t%s"), ExpectedBuilder.ToString(), ActualBuilder.ToString());
+			UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed:\nExpected:\t%ls,\nActual:\t\t%ls", ExpectedBuilder.ToString(), ActualBuilder.ToString());
 		}
 	}
 
@@ -2359,7 +2358,7 @@ bool FCoreRedirects::RunTests()
 	if (OldNames.Num() != 1 || OldNames[0].ToString() != TEXT("/Game/PackageOther.Class"))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: ReverseLookup (direct matching)!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: ReverseLookup (direct matching)!");
 	}
 	OldNames.Empty();
 
@@ -2368,7 +2367,7 @@ bool FCoreRedirects::RunTests()
 	if (OldNames.Num() != 1 || OldNames[0].ToString() != TEXT("/oldgame/TestPackage"))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: ReverseLookup (substring matching)!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: ReverseLookup (substring matching)!");
 	}
 	OldNames.Empty();
 
@@ -2377,7 +2376,7 @@ bool FCoreRedirects::RunTests()
 	if (OldNames.Num() != 1 || OldNames[0].ToString() != TEXT("/oldprefix_SomeGame/TestPackage"))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: ReverseLookup (prefix matching)!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: ReverseLookup (prefix matching)!");
 	}
 	OldNames.Empty();
 
@@ -2386,7 +2385,7 @@ bool FCoreRedirects::RunTests()
 	if (OldNames.Num() != 1 || OldNames[0].ToString() != TEXT("/TestGame/oldsuffix"))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: ReverseLookup (suffix matching)!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: ReverseLookup (suffix matching)!");
 	}
 	OldNames.Empty();
 
@@ -2394,65 +2393,65 @@ bool FCoreRedirects::RunTests()
 	if (FCoreRedirectObjectName(TEXT("/Foo/Foo.Foo:\nNew")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with \\n in the ObjectName as invalid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with \\n in the ObjectName as invalid");
 	}
 	if (FCoreRedirectObjectName(TEXT("/Foo/Foo.\nFoo:New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with \\n in the OuterName as invalid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with \\n in the OuterName as invalid");
 	}
 	if (FCoreRedirectObjectName(TEXT("/Foo/\nFoo.Foo:New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with \\n in the PackageName as invalid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with \\n in the PackageName as invalid");
 	}
 	if (FCoreRedirectObjectName(TEXT("/Foo/_Verse/Foo.Foo:\nNew")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with \\n in the ObjectName as invalid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with \\n in the ObjectName as invalid");
 	}
 	if (FCoreRedirectObjectName(TEXT("/Foo/_Verse/Foo.\nFoo:New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with \\n in the OuterName as invalid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with \\n in the OuterName as invalid");
 	}
 	if (FCoreRedirectObjectName(TEXT("/Foo/_Verse/\nFoo.Foo:New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with \\n in the PackageName as invalid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with \\n in the PackageName as invalid");
 	}
 
 	// Blueprints allow almost anything to be an ObjectName, but should complain about outers and package names with special characters
 	if (!FCoreRedirectObjectName(TEXT("/Foo/Foo.Foo:$New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with $ in the ObjectName as valid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with $ in the ObjectName as valid");
 	}
 	if (FCoreRedirectObjectName(TEXT("/Foo/Foo.$Foo:New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with $ in the OuterName as invalid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with $ in the OuterName as invalid");
 	}
 	if (FCoreRedirectObjectName(TEXT("/Foo/$Foo.Foo:New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with $ in the PackageName as invalid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report Object redirects with $ in the PackageName as invalid");
 	}
 	// Verse is much more permissive and allows $ anywhere
 	if (!FCoreRedirectObjectName(TEXT("/Foo/_Verse/Foo.Foo:$New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with $ in the ObjectName as valid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with $ in the ObjectName as valid");
 	}
 	if (!FCoreRedirectObjectName(TEXT("/Foo/_Verse/Foo.$Foo:New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with $ in the OuterName as valid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with $ in the OuterName as valid");
 	}
 	if (!FCoreRedirectObjectName(TEXT("/Foo/_Verse/$Foo.Foo:New")).HasValidCharacters(ECoreRedirectFlags::Type_Object))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with $ in the PackageName as valid"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: HasValidCharacters should report verse Object redirects with $ in the PackageName as valid");
 	}
 
 
@@ -2460,19 +2459,19 @@ bool FCoreRedirects::RunTests()
 	if (!IsKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/RemovedPackage"))))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: /Game/RemovedPackage should be removed!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: /Game/RemovedPackage should be removed!");
 	}
 
 	if (!IsKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/MissingLoadPackage"))))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: /Game/MissingLoadPackage should be removed!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: /Game/MissingLoadPackage should be removed!");
 	}
 
 	if (IsKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedPackage"))))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: /Game/NotRemovedPackage should be removed!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: /Game/NotRemovedPackage should be removed!");
 	}
 
 	AddKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedMissingLoad")), ECoreRedirectFlags::Option_MissingLoad);
@@ -2480,7 +2479,7 @@ bool FCoreRedirects::RunTests()
 	if (!IsKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedMissingLoad"))))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: /Game/NotRemovedMissingLoad should be removed now!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: /Game/NotRemovedMissingLoad should be removed now!");
 	}
 
 	RemoveKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedMissingLoad")), ECoreRedirectFlags::None);
@@ -2488,7 +2487,7 @@ bool FCoreRedirects::RunTests()
 	if (!IsKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedMissingLoad"))))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: RemoveKnownMissing of /Game/NotRemovedMissingLoad but with bIsMissingLoad=false should not have removed the redirect!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: RemoveKnownMissing of /Game/NotRemovedMissingLoad but with bIsMissingLoad=false should not have removed the redirect!");
 	}
 
 	RemoveKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedMissingLoad")), ECoreRedirectFlags::Option_MissingLoad);
@@ -2496,7 +2495,7 @@ bool FCoreRedirects::RunTests()
 	if (IsKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedMissingLoad"))))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: /Game/NotRemovedMissingLoad should no longer be removed!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: /Game/NotRemovedMissingLoad should no longer be removed!");
 	}
 
 	AddKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedPackage")), ECoreRedirectFlags::None);
@@ -2504,7 +2503,7 @@ bool FCoreRedirects::RunTests()
 	if (!IsKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedPackage"))))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: /Game/NotRemovedPackage should be removed now!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: /Game/NotRemovedPackage should be removed now!");
 	}
 
 	RemoveKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedPackage")), ECoreRedirectFlags::Option_MissingLoad);
@@ -2512,7 +2511,7 @@ bool FCoreRedirects::RunTests()
 	if (!IsKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedPackage"))))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: RemoveKnownMissing of /Game/NotRemovedPackage but with bIsMissingLoad=true should not have removed the redirect!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: RemoveKnownMissing of /Game/NotRemovedPackage but with bIsMissingLoad=true should not have removed the redirect!");
 	}
 
 	RemoveKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedPackage")), ECoreRedirectFlags::None);
@@ -2520,10 +2519,10 @@ bool FCoreRedirects::RunTests()
 	if (IsKnownMissing(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(TEXT("/Game/NotRemovedPackage"))))
 	{
 		bSuccess = false;
-		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: /Game/NotRemovedPackage should no longer be removed!"));
+		UE_LOGF(LogCoreRedirects, Error, "FCoreRedirect Test Failed: /Game/NotRemovedPackage should no longer be removed!");
 	}
 
-	UE_LOG(LogCoreRedirects, Log, TEXT("FCoreRedirect Test %s!"), (bSuccess ? TEXT("Passed") : TEXT("Failed")));
+	UE_LOGF(LogCoreRedirects, Log, "FCoreRedirect Test %ls!", (bSuccess ? TEXT("Passed") : TEXT("Failed")));
 	return bSuccess;
 }
 
@@ -2659,7 +2658,7 @@ void FCoreRedirects::AddAssetRedirects(const TMap<FSoftObjectPath, FSoftObjectPa
 		// Asset redirects are, by definition, not package redirects
 		if (Pair.Key.GetLongPackageFName().IsNone() || Pair.Value.GetAssetFName().IsNone())
 		{
-			UE_LOG(LogCoreRedirects, Warning, TEXT("Attempted to register asset redirector that was missing a package or object name. Redirector was from %s to %s"),
+			UE_LOGF(LogCoreRedirects, Warning, "Attempted to register asset redirector that was missing a package or object name. Redirector was from %ls to %ls",
 				*Pair.Key.ToString(), *Pair.Value.ToString());
 			NumSkipped++;
 			continue;
@@ -2706,8 +2705,8 @@ void FCoreRedirects::AddAssetRedirects(const TMap<FSoftObjectPath, FSoftObjectPa
 		}
 	}
 
-	UE_LOG(LogCoreRedirects, Display, 
-		TEXT("Object redirects provided to FCoreRedirects: %d. Redirects add: %d. Redirects skipped: %d"),
+	UE_LOGF(LogCoreRedirects, Display, 
+		"Object redirects provided to FCoreRedirects: %d. Redirects add: %d. Redirects skipped: %d",
 		InRedirects.Num(), NumAdded, NumSkipped);
 
 	if (LockedContext.Get().IsInDebugMode())
@@ -2791,17 +2790,17 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 
 						if (!bSuppressIterateWarning)
 						{
-							UE_LOG(LogCoreRedirects, Warning,
-								TEXT("ReadRedirectsFromIni(%s) Redirect %s is iterative. Iterative redirects are expensive, and should be used with caution."),
+							UE_LOGF(LogCoreRedirects, Warning,
+								"ReadRedirectsFromIni(%ls) Redirect %ls is iterative. Iterative redirects are expensive, and should be used with caution.",
 								*IniName, *ValueString);
 						}
 					}
 
 					if (bMatchWildcard || bMatchSubstring)
 					{
-						UE_CLOG(bMatchSubstring, LogCoreRedirects, Warning, TEXT("ReadRedirectsFromIni(%s) 'MatchSubstring=' is deprecated. "
-							"Please prefer `MatchWildcard=' instead for redirect %s.\n\t"
-							"For more information refer to the documentation in Engine/Config/BaseEngine.ini."), *IniName, *ValueString);
+						UE_CLOGF(bMatchSubstring, LogCoreRedirects, Warning, "ReadRedirectsFromIni(%ls) 'MatchSubstring=' is deprecated. "
+							"Please prefer `MatchWildcard=' instead for redirect %ls.\n\t"
+							"For more information refer to the documentation in Engine/Config/BaseEngine.ini.", *IniName, *ValueString);
 
 						constexpr FStringView WildcardMarker(TEXTVIEW("..."));
 						bool bMatchPrefix = OldName.EndsWith(WildcardMarker, ESearchCase::CaseSensitive);
@@ -2822,8 +2821,8 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 						if ((!bMatchPrefix && !bMatchSuffix && !bMatchSubstring)		  // No wildcards found and not handling MatchSubstring (no '...')
 							|| (WildcardCount > ((int)bMatchPrefix + (int)bMatchSuffix))) // Ensure we don't have more wildcards than necessary
 						{
-							UE_LOG(LogCoreRedirects, Error, TEXT("ReadRedirectsFromIni(%s) failed to parse OldName for wildcard redirect %s! "
-								"OldName must be of the form 'PrefixName...', '...SubstringName...' or '...SuffixName'. For more information refer to the documentation in Engine/Config/BaseEngine.ini."), *IniName, *ValueString);
+							UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse OldName for wildcard redirect %ls! "
+								"OldName must be of the form 'PrefixName...', '...SubstringName...' or '...SuffixName'. For more information refer to the documentation in Engine/Config/BaseEngine.ini.", *IniName, *ValueString);
 							continue;
 						}
 
@@ -2860,7 +2859,7 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 
 						if (!Buffer)
 						{
-							UE_LOG(LogCoreRedirects, Error, TEXT("ReadRedirectsFromIni(%s) failed to parse ValueChanges for redirect %s!"), *IniName, *ValueString);
+							UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse ValueChanges for redirect %ls!", *IniName, *ValueString);
 
 							// Remove added redirect
 							Redirect = nullptr;
@@ -2870,7 +2869,7 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 				}
 				else
 				{
-					UE_LOG(LogCoreRedirects, Error, TEXT("ReadRedirectsFromIni(%s) failed to parse type for redirect %s!"), *IniName, *ValueString);
+					UE_LOGF(LogCoreRedirects, Error, "ReadRedirectsFromIni(%ls) failed to parse type for redirect %ls!", *IniName, *ValueString);
 				}
 			}
 
@@ -2881,12 +2880,12 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 		}
 		else
 		{
-			UE_LOG(LogCoreRedirects, Verbose, TEXT("ReadRedirectsFromIni(%s) did not find any redirects"), *IniName);
+			UE_LOGF(LogCoreRedirects, Verbose, "ReadRedirectsFromIni(%ls) did not find any redirects", *IniName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogCoreRedirects, Warning, TEXT(" **** CORE REDIRECTS UNABLE TO INITIALIZE! **** "));
+		UE_LOGF(LogCoreRedirects, Warning, " **** CORE REDIRECTS UNABLE TO INITIALIZE! **** ");
 	}
 	return false;
 }
@@ -2901,7 +2900,7 @@ bool FCoreRedirects::AddRedirectList(TArrayView<const FCoreRedirect> Redirects, 
 bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirect> Redirects, const FString & SourceString, 
 	FScopeCoreRedirectsWriteLockedContext& LockedContext)
 {
-	UE_LOG(LogCoreRedirects, Verbose, TEXT("AddRedirect(%s) adding %d redirects"), *SourceString, Redirects.Num());
+	UE_LOGF(LogCoreRedirects, Verbose, "AddRedirect(%ls) adding %d redirects", *SourceString, Redirects.Num());
 
 	if (LockedContext.Get().IsInDebugMode() && LockedContext.Get().HasValidated())
 	{
@@ -2914,7 +2913,7 @@ bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirec
 	{
 		if (!NewRedirect.OldName.IsValid() || !NewRedirect.NewName.IsValid())
 		{
-			UE_LOG(LogCoreRedirects, Error, TEXT("AddRedirect(%s) failed to add redirect from %s to %s with empty name!"), *SourceString, *NewRedirect.OldName.ToString(), *NewRedirect.NewName.ToString());
+			UE_LOGF(LogCoreRedirects, Error, "AddRedirect(%ls) failed to add redirect from %ls to %ls with empty name!", *SourceString, *NewRedirect.OldName.ToString(), *NewRedirect.NewName.ToString());
 			continue;
 		}
 
@@ -2931,14 +2930,14 @@ bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirec
 			if (!NewRedirect.OldName.HasValidCharacters(NewRedirect.RedirectFlags)
 				|| !NewRedirect.NewName.HasValidCharacters(NewRedirect.RedirectFlags))
 			{
-				UE_LOG(LogCoreRedirects, Error, TEXT("AddRedirect(%s) failed to add redirect from %s to %s with invalid characters!"), *SourceString, *NewRedirect.OldName.ToString(), *NewRedirect.NewName.ToString());
+				UE_LOGF(LogCoreRedirects, Error, "AddRedirect(%ls) failed to add redirect from %ls to %ls with invalid characters!", *SourceString, *NewRedirect.OldName.ToString(), *NewRedirect.NewName.ToString());
 				continue;
 			}
 		}
 
 		if (NewRedirect.IsWildcardMatch())
 		{
-			UE_LOG(LogCoreRedirects, Verbose, TEXT("AddRedirect(%s) has wildcard redirect %s, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini."), *SourceString, *NewRedirect.OldName.ToString());
+			UE_LOGF(LogCoreRedirects, Verbose, "AddRedirect(%ls) has wildcard redirect %ls, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini.", *SourceString, *NewRedirect.OldName.ToString());
 		}
 		
 		if (AddSingleRedirectUnderWriteLock(NewRedirect, SourceString, LockedContext))
@@ -2969,7 +2968,7 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 
 	if (bPrintLogsDebugNullCook)
 	{
-		UE_LOG(LogCoreRedirects, Display, TEXT("[DebugNullCook] Adding redirector %s->%s from %s"), *NewRedirect.OldName.ToString(),
+		UE_LOGF(LogCoreRedirects, Display, "[DebugNullCook] Adding redirector %ls->%ls from %ls", *NewRedirect.OldName.ToString(),
 			*NewRedirect.NewName.ToString(), *SourceString);
 	}
 #endif // #if WITH_EDITOR
@@ -3028,22 +3027,21 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 				if (bBothHaveValueChanges)
 				{
 					// No warning when there are values changes to merge
-					UE_LOG(LogCoreRedirects, Verbose, TEXT("AddRedirect(%s) merging value redirects for %s"), *SourceString, *ExistingRedirect.NewName.ToString());
+					UE_LOGF(LogCoreRedirects, Verbose, "AddRedirect(%ls) merging value redirects for %ls", *SourceString, *ExistingRedirect.NewName.ToString());
 				}
 				else if (bOneIsPartialOtherIsFull)
 				{
-					UE_LOG(LogCoreRedirects, Warning, TEXT("AddRedirect(%s) found duplicate redirects for %s to %s, one a FullPath and the other ObjectName-only.")
-						TEXT(" This used to be required for StructRedirects but now you should remove the ObjectName-only redirect and keep the FullPath."),
+					UE_LOGF(LogCoreRedirects, Warning, "AddRedirect(%ls) found duplicate redirects for %ls to %ls, one a FullPath and the other ObjectName-only." " This used to be required for StructRedirects but now you should remove the ObjectName-only redirect and keep the FullPath.",
 						*SourceString, *ExistingRedirect.OldName.ToString(), *ExistingRedirect.NewName.ToString());
 				}
 				else
 				{
-					UE_LOG(LogCoreRedirects, Verbose, TEXT("AddRedirect(%s) ignoring duplicate redirects for %s to %s"), *SourceString, *ExistingRedirect.OldName.ToString(), *ExistingRedirect.NewName.ToString());
+					UE_LOGF(LogCoreRedirects, Verbose, "AddRedirect(%ls) ignoring duplicate redirects for %ls to %ls", *SourceString, *ExistingRedirect.OldName.ToString(), *ExistingRedirect.NewName.ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogCoreRedirects, Error, TEXT("AddRedirect(%s) found conflicting redirects for %s! Old: %s, New: %s"), *SourceString, *ExistingRedirect.OldName.ToString(), *ExistingRedirect.NewName.ToString(), *NewRedirect.NewName.ToString());
+				UE_LOGF(LogCoreRedirects, Error, "AddRedirect(%ls) found conflicting redirects for %ls! Old: %ls, New: %ls", *SourceString, *ExistingRedirect.OldName.ToString(), *ExistingRedirect.NewName.ToString(), *NewRedirect.NewName.ToString());
 			}
 			break;
 		}
@@ -3076,39 +3074,39 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 bool FCoreRedirects::RemoveRedirectList(TArrayView<const FCoreRedirect> Redirects, const FString& SourceString)
 {
 	FScopeCoreRedirectsWriteLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
-	UE_LOG(LogCoreRedirects, Verbose, TEXT("RemoveRedirect(%s) Removing %d redirects"), *SourceString, Redirects.Num());
+	UE_LOGF(LogCoreRedirects, Verbose, "RemoveRedirect(%ls) Removing %d redirects", *SourceString, Redirects.Num());
 
 	bool bRemovedAny = false;
 	for (const FCoreRedirect& RedirectToRemove : Redirects)
 	{
 		if (!RedirectToRemove.OldName.IsValid() || !RedirectToRemove.NewName.IsValid())
 		{
-			UE_LOG(LogCoreRedirects, Error, TEXT("RemoveRedirect(%s) failed to remove redirect from %s to %s with empty name!"), *SourceString, *RedirectToRemove.OldName.ToString(), *RedirectToRemove.NewName.ToString());
+			UE_LOGF(LogCoreRedirects, Error, "RemoveRedirect(%ls) failed to remove redirect from %ls to %ls with empty name!", *SourceString, *RedirectToRemove.OldName.ToString(), *RedirectToRemove.NewName.ToString());
 			continue;
 		}
 
 		if (RedirectToRemove.HasValueChanges())
 		{
-			UE_LOG(LogCoreRedirects, Error, TEXT("RemoveRedirect(%s) failed to remove redirect from %s to %s as it contains value changes!"), *SourceString, *RedirectToRemove.OldName.ToString(), *RedirectToRemove.NewName.ToString());
+			UE_LOGF(LogCoreRedirects, Error, "RemoveRedirect(%ls) failed to remove redirect from %ls to %ls as it contains value changes!", *SourceString, *RedirectToRemove.OldName.ToString(), *RedirectToRemove.NewName.ToString());
 			continue;
 		}
 
 		if (!RedirectToRemove.OldName.HasValidCharacters(RedirectToRemove.RedirectFlags) ||
 			!RedirectToRemove.NewName.HasValidCharacters(RedirectToRemove.RedirectFlags))
 		{
-			UE_LOG(LogCoreRedirects, Error, TEXT("RemoveRedirect(%s) failed to remove redirect from %s to %s with invalid characters!"), *SourceString, *RedirectToRemove.OldName.ToString(), *RedirectToRemove.NewName.ToString());
+			UE_LOGF(LogCoreRedirects, Error, "RemoveRedirect(%ls) failed to remove redirect from %ls to %ls with invalid characters!", *SourceString, *RedirectToRemove.OldName.ToString(), *RedirectToRemove.NewName.ToString());
 			continue;
 		}
 
 		if (RedirectToRemove.NewName.PackageName != RedirectToRemove.OldName.PackageName && RedirectToRemove.OldName.OuterName != NAME_None)
 		{
-			UE_LOG(LogCoreRedirects, Error, TEXT("RemoveRedirect(%s) failed to remove redirect, it's not valid to modify package from %s to %s while specifying outer!"), *SourceString, *RedirectToRemove.OldName.ToString(), *RedirectToRemove.NewName.ToString());
+			UE_LOGF(LogCoreRedirects, Error, "RemoveRedirect(%ls) failed to remove redirect, it's not valid to modify package from %ls to %ls while specifying outer!", *SourceString, *RedirectToRemove.OldName.ToString(), *RedirectToRemove.NewName.ToString());
 			continue;
 		}
 
 		if (RedirectToRemove.IsWildcardMatch())
 		{
-			UE_LOG(LogCoreRedirects, Verbose, TEXT("RemoveRedirect(%s) has wildcard redirect %s, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini."), *SourceString, *RedirectToRemove.OldName.ToString());
+			UE_LOGF(LogCoreRedirects, Verbose, "RemoveRedirect(%ls) has wildcard redirect %ls, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini.", *SourceString, *RedirectToRemove.OldName.ToString());
 		}
 
 		bRemovedAny |= RemoveSingleRedirectUnderWriteLock(RedirectToRemove, SourceString, LockedContext);
@@ -3219,7 +3217,7 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 			{
 				if (Redirect.NewName.PackageName.IsNone())
 				{
-					UE_LOG(LogCoreRedirects, Warning, TEXT("ValidateRedirect(%s) has missing package for Class redirect from %s to %s!"), *SourceString, *OldPath, *NewPath);
+					UE_LOGF(LogCoreRedirects, Warning, "ValidateRedirect(%ls) has missing package for Class redirect from %ls to %ls!", *SourceString, *OldPath, *NewPath);
 				}
 				else
 				{
@@ -3228,11 +3226,11 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 					{
 						if (NewPackage)
 						{
-							UE_LOG(LogCoreRedirects, Error, TEXT("ValidateRedirect(%s) failed to find destination Class for redirect from %s to %s with loaded package!"), *SourceString, *OldPath, *NewPath);
+							UE_LOGF(LogCoreRedirects, Error, "ValidateRedirect(%ls) failed to find destination Class for redirect from %ls to %ls with loaded package!", *SourceString, *OldPath, *NewPath);
 						}
 						else
 						{
-							UE_LOG(LogCoreRedirects, Log, TEXT("ValidateRedirect(%s) can't validate destination Class for redirect from %s to %s with unloaded package"), *SourceString, *OldPath, *NewPath);
+							UE_LOGF(LogCoreRedirects, Log, "ValidateRedirect(%ls) can't validate destination Class for redirect from %ls to %ls with unloaded package", *SourceString, *OldPath, *NewPath);
 						}
 					}
 				}
@@ -3242,7 +3240,7 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 			{
 				if (Redirect.NewName.PackageName.IsNone())
 				{
-					UE_LOG(LogCoreRedirects, Warning, TEXT("ValidateRedirect(%s) has missing package for Struct redirect from %s to %s!"), *SourceString, *OldPath, *NewPath);
+					UE_LOGF(LogCoreRedirects, Warning, "ValidateRedirect(%ls) has missing package for Struct redirect from %ls to %ls!", *SourceString, *OldPath, *NewPath);
 				}
 				else
 				{
@@ -3251,11 +3249,11 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 					{
 						if (NewPackage)
 						{
-							UE_LOG(LogCoreRedirects, Error, TEXT("ValidateRedirect(%s) failed to find destination Struct for redirect from %s to %s with loaded package!"), *SourceString, *OldPath, *NewPath);
+							UE_LOGF(LogCoreRedirects, Error, "ValidateRedirect(%ls) failed to find destination Struct for redirect from %ls to %ls with loaded package!", *SourceString, *OldPath, *NewPath);
 						}
 						else
 						{
-							UE_LOG(LogCoreRedirects, Log, TEXT("ValidateRedirect(%s) can't validate destination Struct for redirect from %s to %s with unloaded package"), *SourceString, *OldPath, *NewPath);
+							UE_LOGF(LogCoreRedirects, Log, "ValidateRedirect(%ls) can't validate destination Struct for redirect from %ls to %ls with unloaded package", *SourceString, *OldPath, *NewPath);
 						}
 					}
 				}
@@ -3268,7 +3266,7 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 					// If the name is the same that's fine and this is just for value redirects
 					if (Redirect.NewName != Redirect.OldName)
 					{
-						UE_LOG(LogCoreRedirects, Warning, TEXT("ValidateRedirect(%s) has missing package for Enum redirect from %s to %s!"), *SourceString, *OldPath, *NewPath);
+						UE_LOGF(LogCoreRedirects, Warning, "ValidateRedirect(%ls) has missing package for Enum redirect from %ls to %ls!", *SourceString, *OldPath, *NewPath);
 					}
 				}
 				else
@@ -3278,11 +3276,11 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 					{
 						if (NewPackage)
 						{
-							UE_LOG(LogCoreRedirects, Error, TEXT("ValidateRedirect(%s) failed to find destination Enum for redirect from %s to %s with loaded package!"), *SourceString, *OldPath, *NewPath);
+							UE_LOGF(LogCoreRedirects, Error, "ValidateRedirect(%ls) failed to find destination Enum for redirect from %ls to %ls with loaded package!", *SourceString, *OldPath, *NewPath);
 						}
 						else
 						{
-							UE_LOG(LogCoreRedirects, Log, TEXT("ValidateRedirect(%s) can't validate destination Enum for redirect from %s to %s with unloaded package"), *SourceString, *OldPath, *NewPath);
+							UE_LOGF(LogCoreRedirects, Log, "ValidateRedirect(%ls) can't validate destination Enum for redirect from %ls to %ls with unloaded package", *SourceString, *OldPath, *NewPath);
 						}
 					}
 				}

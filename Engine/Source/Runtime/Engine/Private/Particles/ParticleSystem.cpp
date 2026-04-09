@@ -377,7 +377,7 @@ void UParticleSystem::PostLoad()
 			// Empty emitter slots are ok with cooked content.
 			if( !FPlatformProperties::RequiresCookedData() && !GIsServer)
 			{
-				UE_LOG(LogParticles, Warning, TEXT("ParticleSystem contains empty emitter slots - %s"), *GetFullName());
+				UE_LOGF(LogParticles, Warning, "ParticleSystem contains empty emitter slots - %ls", *GetFullName());
 			}
 			continue;
 		}
@@ -394,7 +394,7 @@ void UParticleSystem::PostLoad()
 		{
 			if (Emitter->LODLevels.Num() == 0)
 			{
-				UE_LOG(LogParticles, Warning, TEXT("ParticleSystem contains emitter with no lod levels - %s - %s"), *GetFullName(), *Emitter->GetFullName());
+				UE_LOGF(LogParticles, Warning, "ParticleSystem contains emitter with no lod levels - %ls - %ls", *GetFullName(), *Emitter->GetFullName());
 				continue;
 			}
 
@@ -524,9 +524,9 @@ void UParticleSystem::PostLoad()
 					int32 EmitterLODCount = Emitter->LODLevels.Num();
 					if (EmitterLODCount != LODCount_0)
 					{
-						UE_LOG(LogParticles, Warning, TEXT("Emitter %d has mismatched LOD level count - expected %d, found %d. PS = %s"),
+						UE_LOGF(LogParticles, Warning, "Emitter %d has mismatched LOD level count - expected %d, found %d. PS = %ls",
 							EmitterIndex, LODCount_0, EmitterLODCount, *GetPathName());
-						UE_LOG(LogParticles, Warning, TEXT("Fixing up now... Package = %s"), *(GetOutermost()->GetPathName()));
+						UE_LOGF(LogParticles, Warning, "Fixing up now... Package = %ls", *(GetOutermost()->GetPathName()));
 
 						if (EmitterLODCount > LODCount_0)
 						{
@@ -538,7 +538,7 @@ void UParticleSystem::PostLoad()
 							{
 								if (Emitter->CreateLODLevel(NewLODIndex) != NewLODIndex)
 								{
-									UE_LOG(LogParticles, Warning, TEXT("Failed to add LOD level %d"), NewLODIndex);
+									UE_LOGF(LogParticles, Warning, "Failed to add LOD level %d", NewLODIndex);
 								}
 							}
 						}
@@ -696,7 +696,7 @@ void UParticleSystem::Serialize(FArchive& Ar)
 			// null out if detail mode doesn't match
 			if (Emitters[EmitterIdx] && !(Emitters[EmitterIdx]->DetailModeBitmask & CookTargetPlatformDetailModeMask))
 			{
-				UE_LOG(LogParticles, Display, TEXT("Pruning emitter, detail mode mismatch (PDM %i) (only works if platform can't change detail mode at runtime!): %s - set fx.PruneEmittersOnCookByDetailMode to 0 in DeviceProfile.ini for the target profile to avoid"), Emitters[EmitterIdx]->DetailModeBitmask, *Emitters[EmitterIdx]->EmitterName.ToString());
+				UE_LOGF(LogParticles, Display, "Pruning emitter, detail mode mismatch (PDM %i) (only works if platform can't change detail mode at runtime!): %ls - set fx.PruneEmittersOnCookByDetailMode to 0 in DeviceProfile.ini for the target profile to avoid", Emitters[EmitterIdx]->DetailModeBitmask, *Emitters[EmitterIdx]->EmitterName.ToString());
 				Emitters[EmitterIdx] = nullptr;
 			}
 		}
@@ -1210,7 +1210,7 @@ bool UParticleSystem::RemoveAllDuplicateModules(bool bInMarkForCooker, TMap<UObj
 								}
 								else
 								{
-									UE_LOG(LogParticles, Error, TEXT("Module already in replacement map - ABORTING CONVERSION!!!!"));
+									UE_LOGF(LogParticles, Error, "Module already in replacement map - ABORTING CONVERSION!!!!");
 									bRemoveDuplicates = false;
 								}
 								DupedModules->AddUnique(CheckModule);
@@ -1377,7 +1377,7 @@ void UParticleSystem::ComputeCanTickInAnyThread()
 							bIsElligibleForAsyncTick = false;
 							if (LogReasoningForAnyThreadTicking())
 							{
-								UE_LOG(LogParticles, Display, TEXT("Cannot tick %s in parallel because module %s in Emitter %s cannot tick in in parallel."), *GetFullName(), *Module->GetFullName(), *Emitter->GetFullName());
+								UE_LOGF(LogParticles, Display, "Cannot tick %ls in parallel because module %ls in Emitter %ls cannot tick in in parallel.", *GetFullName(), *Module->GetFullName(), *Emitter->GetFullName());
 							}
 							else
 							{
@@ -1392,7 +1392,7 @@ void UParticleSystem::ComputeCanTickInAnyThread()
 	}
 	if (LogReasoningForAnyThreadTicking() && bIsElligibleForAsyncTick)
 	{
-		UE_LOG(LogParticles, Display, TEXT("Can tick %s in parallel."), *GetFullName());
+		UE_LOGF(LogParticles, Display, "Can tick %ls in parallel.", *GetFullName());
 	}
 }
 

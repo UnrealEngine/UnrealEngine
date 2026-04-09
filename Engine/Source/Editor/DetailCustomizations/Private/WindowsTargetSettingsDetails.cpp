@@ -83,7 +83,7 @@ static FText GetFriendlyNameFromWindowsShaderPlatform(FName InShaderPlatformName
 		break;
 
 	default:
-		UE_LOG(LogEngine, Warning, TEXT("Unknown Windows target RHI %s"), *InShaderPlatformName.ToString());
+		UE_LOGF(LogEngine, Warning, "Unknown Windows target RHI %ls", *InShaderPlatformName.ToString());
 		FriendlyRHIName = LOCTEXT("UnknownRHI", "UnknownRHI");
 		break;
 	}

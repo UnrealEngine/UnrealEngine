@@ -614,12 +614,12 @@ bool UK2Node_Event::CanPasteHere(const UEdGraph* TargetGraph) const
 								&& !ImplementedInterfaceClasses.Contains(EventReference.GetMemberParentClass(GetBlueprintClassFromNode()));
 							if(bDisallowPaste)
 							{
-								UE_LOG(LogBlueprint, Log, TEXT("Cannot paste event node (%s) directly because the event signature class (%s) is incompatible with this Blueprint."), *GetFName().ToString(), EventReference.GetMemberParentClass(GetBlueprintClassFromNode()) ? *EventReference.GetMemberParentClass(GetBlueprintClassFromNode())->GetFName().ToString() : TEXT("NONE"));
+								UE_LOGF(LogBlueprint, Log, "Cannot paste event node (%ls) directly because the event signature class (%ls) is incompatible with this Blueprint.", *GetFName().ToString(), EventReference.GetMemberParentClass(GetBlueprintClassFromNode()) ? *EventReference.GetMemberParentClass(GetBlueprintClassFromNode())->GetFName().ToString() : TEXT("NONE"));
 							}
 						}
 						else
 						{
-							UE_LOG(LogBlueprint, Log, TEXT("Cannot paste event node (%s) directly because the event function (%s) is already handled."), *GetFName().ToString(), *EventReference.GetMemberName().ToString());
+							UE_LOGF(LogBlueprint, Log, "Cannot paste event node (%ls) directly because the event function (%ls) is already handled.", *GetFName().ToString(), *EventReference.GetMemberName().ToString());
 						}
 
 						if (!bDisallowPaste)
@@ -632,7 +632,7 @@ bool UK2Node_Event::CanPasteHere(const UEdGraph* TargetGraph) const
 					}
 					else
 					{
-						UE_LOG(LogBlueprint, Log, TEXT("Cannot paste event node (%s) directly because the event function (%s) is hidden by the Blueprint parent class (%s)."), *GetFName().ToString(), *EventReference.GetMemberName().ToString(), EventReference.GetMemberParentClass(GetBlueprintClassFromNode()) ? *EventReference.GetMemberParentClass(GetBlueprintClassFromNode())->GetFName().ToString() : TEXT("NONE"));
+						UE_LOGF(LogBlueprint, Log, "Cannot paste event node (%ls) directly because the event function (%ls) is hidden by the Blueprint parent class (%ls).", *GetFName().ToString(), *EventReference.GetMemberName().ToString(), EventReference.GetMemberParentClass(GetBlueprintClassFromNode()) ? *EventReference.GetMemberParentClass(GetBlueprintClassFromNode())->GetFName().ToString() : TEXT("NONE"));
 					}
 				}
 				else if(CustomFunctionName != NAME_None)
@@ -650,23 +650,23 @@ bool UK2Node_Event::CanPasteHere(const UEdGraph* TargetGraph) const
 								&& !ImplementedInterfaceClasses.Contains(EventReference.GetMemberParentClass(GetBlueprintClassFromNode()));
 							if(bDisallowPaste)
 							{
-								UE_LOG(LogBlueprint, Log, TEXT("Cannot paste event node (%s) directly because the custom event function (%s) with event signature name (%s) has an event signature class (%s) that is incompatible with this Blueprint."), *GetFName().ToString(), *CustomFunctionName.ToString(), *EventReference.GetMemberName().ToString(), EventReference.GetMemberParentClass(GetBlueprintClassFromNode()) ? *EventReference.GetMemberParentClass(GetBlueprintClassFromNode())->GetFName().ToString() : TEXT("NONE"));
+								UE_LOGF(LogBlueprint, Log, "Cannot paste event node (%ls) directly because the custom event function (%ls) with event signature name (%ls) has an event signature class (%ls) that is incompatible with this Blueprint.", *GetFName().ToString(), *CustomFunctionName.ToString(), *EventReference.GetMemberName().ToString(), EventReference.GetMemberParentClass(GetBlueprintClassFromNode()) ? *EventReference.GetMemberParentClass(GetBlueprintClassFromNode())->GetFName().ToString() : TEXT("NONE"));
 							}
 						}
 					}
 					else
 					{
-						UE_LOG(LogBlueprint, Log, TEXT("Cannot paste event node (%s) directly because the custom event function (%s) is already handled."), *GetFName().ToString(), *CustomFunctionName.ToString());
+						UE_LOGF(LogBlueprint, Log, "Cannot paste event node (%ls) directly because the custom event function (%ls) is already handled.", *GetFName().ToString(), *CustomFunctionName.ToString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Log, TEXT("Cannot paste event node (%s) directly because the event configuration is not specifically handled (EventSignatureName=%s, EventSignatureClass=%s)."), *GetFName().ToString(), *EventReference.GetMemberName().ToString(), EventReference.GetMemberParentClass(GetBlueprintClassFromNode()) ? *EventReference.GetMemberParentClass(GetBlueprintClassFromNode())->GetFName().ToString() : TEXT("NONE"));
+					UE_LOGF(LogBlueprint, Log, "Cannot paste event node (%ls) directly because the event configuration is not specifically handled (EventSignatureName=%ls, EventSignatureClass=%ls).", *GetFName().ToString(), *EventReference.GetMemberName().ToString(), EventReference.GetMemberParentClass(GetBlueprintClassFromNode()) ? *EventReference.GetMemberParentClass(GetBlueprintClassFromNode())->GetFName().ToString() : TEXT("NONE"));
 				}
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Log, TEXT("Cannot paste event node (%s) directly because it is flagged as an internal event."), *GetFName().ToString());
+				UE_LOGF(LogBlueprint, Log, "Cannot paste event node (%ls) directly because it is flagged as an internal event.", *GetFName().ToString());
 			}
 		}
 	}

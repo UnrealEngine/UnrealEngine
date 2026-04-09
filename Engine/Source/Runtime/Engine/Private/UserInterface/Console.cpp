@@ -2152,7 +2152,7 @@ void UConsole::FakeGotoState(FName NextStateName)
 
 void UConsole::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category)
 {
-	// e.g. UE_LOG(LogConsoleResponse, Display, TEXT("Test"));
+	// e.g. UE_LOGF(LogConsoleResponse, Display, "Test");
 	static const FName ConsoleResponseLog = FName("LogConsoleResponse");
 
 	if (Category == ConsoleResponseLog)

@@ -1066,7 +1066,7 @@ FReply SubmitToolWidget::CopyAllLogsClicked()
 
 	FSubmitToolCoreUtils::CopyDiagnosticFilesToClipboard(Files);
 
-	UE_LOG(LogSubmitTool,Display, TEXT("Log files have been copied to the clipboard"));
+	UE_LOGF(LogSubmitTool,Display, "Log files have been copied to the clipboard");
 	return FReply::Handled();
 }
 #endif

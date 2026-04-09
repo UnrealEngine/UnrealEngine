@@ -824,19 +824,19 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 		}
 
 		TotalNumCategories = LogProviderNumCategories;
-		UE_LOG(TraceInsights, Log, TEXT("[LogView] Total Log Categories: %d"), TotalNumCategories);
+		UE_LOGF(TraceInsights, Log, "[LogView] Total Log Categories: %d", TotalNumCategories);
 
 		Filter.SyncAvailableCategories(Categories);
 		const int32 NumAvailableLogCategories = Filter.GetAvailableLogCategories().Num();
 		if (DuplicatedCategories.Num() > 0)
 		{
-			UE_LOG(TraceInsights, Warning, TEXT("[LogView] Duplicated Log Categories: %d (+%dx)"), DuplicatedCategories.Num(), TotalNumCategories - NumAvailableLogCategories);
+			UE_LOGF(TraceInsights, Warning, "[LogView] Duplicated Log Categories: %d (+%dx)", DuplicatedCategories.Num(), TotalNumCategories - NumAvailableLogCategories);
 			for (const auto& KV : DuplicatedCategories)
 			{
-				UE_LOG(TraceInsights, Log, TEXT("[LogView]    \"%s\" (+%dx)"), *KV.Key.GetPlainNameString(), KV.Value);
+				UE_LOGF(TraceInsights, Log, "[LogView]    \"%ls\" (+%dx)", *KV.Key.GetPlainNameString(), KV.Value);
 			}
 		}
-		UE_LOG(TraceInsights, Log, TEXT("[LogView] Unique Log Categories: %d"), NumAvailableLogCategories);
+		UE_LOGF(TraceInsights, Log, "[LogView] Unique Log Categories: %d", NumAvailableLogCategories);
 
 		FilteredMessages.Reset();
 		TotalNumMessages = 0;
@@ -870,7 +870,7 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 					FilteringChangeNumber = Filter.GetChangeNumber();
 					FilteringAsyncTask = MakeUnique<FAsyncTask<FLogFilteringAsyncTask>>(FilteringStartIndex, FilteringEndIndex, Filter, SharedThis(this));
 #if !WITH_EDITOR
-					UE_LOG(TraceInsights, Log, TEXT("[LogView] Start async task for filtering by%s%s%s (\"%s\") (%d to %d)"),
+					UE_LOGF(TraceInsights, Log, "[LogView] Start async task for filtering by%ls%ls%ls (\"%ls\") (%d to %d)",
 						Filter.IsFilterSetByVerbosity() ? TEXT(" Verbosity,") : TEXT(""),
 						Filter.IsFilterSetByCategory() ? TEXT(" Category,") : TEXT(""),
 						Filter.IsFilterSetByText() ? TEXT(" Text") : TEXT(""),
@@ -922,7 +922,7 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 				uint64 DurationMs = FilteringStopwatch.GetAccumulatedTimeMs();
 				if (DurationMs > 10) // avoids spams
 				{
-					UE_LOG(TraceInsights, Log, TEXT("[LogView] Updated (no filter; %d added / %d total messages) in %llu ms."),
+					UE_LOGF(TraceInsights, Log, "[LogView] Updated (no filter; %d added / %d total messages) in %llu ms.",
 						NumAddedMessages, LogProviderNumMessages, DurationMs);
 				}
 #endif // !WITH_EDITOR
@@ -932,7 +932,7 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 		{
 			// Just reset. On next Tick() the list will grow if needed.
 #if !WITH_EDITOR
-			UE_LOG(TraceInsights, Log, TEXT("[LogView] RESET"));
+			UE_LOGF(TraceInsights, Log, "[LogView] RESET");
 #endif // !WITH_EDITOR
 			Cache.Reset();
 			FilteredMessages.Reset();
@@ -995,7 +995,7 @@ void SLogView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTim
 			{
 				int32 NumAsyncFilteredMessages = Task.GetEndIndex() - Task.GetStartIndex();
 				double Speed = static_cast<double>(NumAsyncFilteredMessages) / FilteringStopwatch.GetAccumulatedTime();
-				UE_LOG(TraceInsights, Log, TEXT("[LogView] Updated (%d added / %d async filtered / %d total messages) in %llu ms (%.2f messages/second)."),
+				UE_LOGF(TraceInsights, Log, "[LogView] Updated (%d added / %d async filtered / %d total messages) in %llu ms (%.2f messages/second).",
 					NumFilteredMessages, NumAsyncFilteredMessages, TotalNumMessages, DurationMs, Speed);
 			}
 #endif // !WITH_EDITOR
@@ -1147,7 +1147,7 @@ void SLogView::OnFilterChanged()
 {
 	const FString FilterText = FilterTextBox->GetText().ToString();
 #if !WITH_EDITOR
-	UE_LOG(TraceInsights, Log, TEXT("[LogView] OnFilterChanged: \"%s\""), *FilterText);
+	UE_LOGF(TraceInsights, Log, "[LogView] OnFilterChanged: \"%ls\"", *FilterText);
 #endif // !WITH_EDITOR
 	Cache.Reset();
 	FilteredMessages.Reset();
@@ -1908,7 +1908,7 @@ void SLogView::CopyRange() const
 	if (NumMessagesInSelectedRange > 0)
 	{
 		FPlatformApplicationMisc::ClipboardCopy(StringBuilder.ToString());
-		UE_LOG(TraceInsights, Log, TEXT("Copied %d logs to clipboard."), NumMessagesInSelectedRange);
+		UE_LOGF(TraceInsights, Log, "Copied %d logs to clipboard.", NumMessagesInSelectedRange);
 	}
 }
 
@@ -1952,7 +1952,7 @@ void SLogView::CopyAll() const
 	}
 
 	FPlatformApplicationMisc::ClipboardCopy(StringBuilder.ToString());
-	UE_LOG(TraceInsights, Log, TEXT("Copied %d logs to clipboard."), FilteredMessages.Num());
+	UE_LOGF(TraceInsights, Log, "Copied %d logs to clipboard.", FilteredMessages.Num());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2093,7 +2093,7 @@ void SLogView::SaveLogsToFile(bool bSaveLogsInSelectedRangeOnly) const
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Saved %d logs to file in %.3fs."), NumMessagesInSelectedRange, TotalTime);
+	UE_LOGF(TraceInsights, Log, "Saved %d logs to file in %.3fs.", NumMessagesInSelectedRange, TotalTime);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

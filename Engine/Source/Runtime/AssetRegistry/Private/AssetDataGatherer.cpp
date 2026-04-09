@@ -229,8 +229,8 @@ void FGatherSettings::Initialize()
 	LexFromString(DiscoverySetting, AssetRegistryDiscoveryCacheStr);
 	if (DiscoverySetting == EFeatureEnabledReadWrite::Invalid)
 	{
-		UE_LOG(LogAssetRegistry, Error,
-			TEXT("Invalid text \"%s\" for Engine.ini:[AssetRegistry]:AssetRegistryDiscoveryCache. Expected \"Never\", \"Default\", or \"AlwaysWrite\"."),
+		UE_LOGF(LogAssetRegistry, Error,
+			"Invalid text \"%ls\" for Engine.ini:[AssetRegistry]:AssetRegistryDiscoveryCache. Expected \"Never\", \"Default\", or \"AlwaysWrite\".",
 			*AssetRegistryDiscoveryCacheStr);
 		DiscoverySetting = EFeatureEnabledReadWrite::DefaultWriteDefaultRead;
 	}
@@ -308,7 +308,7 @@ void FGatherSettings::Initialize()
 	if (bAsyncEnabled && (!FPlatformProcess::SupportsMultithreading() || !FTaskGraphInterface::IsRunning()))
 	{
 		bAsyncEnabled = false;
-		UE_LOG(LogAssetRegistry, Warning, TEXT("Requested asynchronous asset data gather, but threading support is disabled. Performing a synchronous gather instead!"));
+		UE_LOGF(LogAssetRegistry, Warning, "Requested asynchronous asset data gather, but threading support is disabled. Performing a synchronous gather instead!");
 	}
 
 	CacheBaseFilename = AssetRegistryCacheRootFolder / (bGatherDependsData ? TEXT("CachedAssetRegistry") : TEXT("CachedAssetRegistryNoDeps"));
@@ -704,7 +704,7 @@ FScanDir* FScanDir::GetControllingDir(FStringView InRelPath, bool bIsDirectory, 
 	{
 		if (!bIsDirectory)
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("GetControllingDir called on %s with !bIsDirectory, but we have it recorded as a directory. Returning null."), *GetLocalAbsPath());
+			UE_LOGF(LogAssetRegistry, Warning, "GetControllingDir called on %ls with !bIsDirectory, but we have it recorded as a directory. Returning null.", *GetLocalAbsPath());
 			OutData = FInherited();
 			OutRelPath.Reset();
 			return nullptr;
@@ -1514,8 +1514,7 @@ void FMountDir::AddChildMount(FMountDir* ChildMount)
 	AddChildMountPath(RelPath);
 	if (bHasStartedScanning)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("AssetDataGatherer directory %.*s has already started scanning when a new mountpoint was added under it at %.*s. ")
-			TEXT("Assets in the new mount point may exist twice in the AssetRegistry under two different package names."),
+		UE_LOGF(LogAssetRegistry, Warning, "AssetDataGatherer directory %.*ls has already started scanning when a new mountpoint was added under it at %.*ls. " "Assets in the new mount point may exist twice in the AssetRegistry under two different package names.",
 			LocalAbsPath.Len(), *LocalAbsPath, ChildMount->LocalAbsPath.Len(), *ChildMount->LocalAbsPath);
 	}
 	UpdateDenyList();
@@ -1539,8 +1538,7 @@ void FMountDir::RemoveChildMount(FMountDir* ChildMount)
 	}
 	if (ChildMount->bHasStartedScanning)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("AssetDataGatherer directory %.*s has already started scanning when it was removed and merged into its parent mount at %.*s. ")
-			TEXT("Assets in the new mount point may exist twice in the AssetRegistry under two different package names."),
+		UE_LOGF(LogAssetRegistry, Warning, "AssetDataGatherer directory %.*ls has already started scanning when it was removed and merged into its parent mount at %.*ls. " "Assets in the new mount point may exist twice in the AssetRegistry under two different package names.",
 			ChildMount->LocalAbsPath.Len(), *ChildMount->LocalAbsPath, LocalAbsPath.Len(), *LocalAbsPath);
 	}
 	UpdateDenyList();
@@ -1828,7 +1826,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 							// Some setting has been applied to the ScanDir that requires a new scan
 							// Consume the invalidated flag and ignore the results of our scan
 							Data.ScanDir->SetScanInFlightInvalidated(false);
-							UE_LOG(LogAssetRegistry, Display, TEXT("ScanDir %s has been invalidated (Current State: %s). Will not scan."), *Data.ScanDir->GetLocalAbsPath(), (Data.ScanDir->IsValid() ? TEXT("valid") : TEXT("invalid")));
+							UE_LOGF(LogAssetRegistry, Display, "ScanDir %ls has been invalidated (Current State: %ls). Will not scan.", *Data.ScanDir->GetLocalAbsPath(), (Data.ScanDir->IsValid() ? TEXT("valid") : TEXT("invalid")));
 						}
 						else
 						{
@@ -1985,8 +1983,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 							break;
 						}
 					}
-					UE_LOG(LogAssetRegistry, Warning, TEXT("FAssetDataDiscovery::SetIsIdle(true) called when NumDirectoriesToScan == %d.\n")
-						TEXT("First incomplete scandir: %s"), LocalNumDirectoriesToScan, Incomplete ? *Incomplete->GetLocalAbsPath() : TEXT("<NoneFound>"));
+					UE_LOGF(LogAssetRegistry, Warning, "FAssetDataDiscovery::SetIsIdle(true) called when NumDirectoriesToScan == %d.\n" "First incomplete scandir: %ls", LocalNumDirectoriesToScan, Incomplete ? *Incomplete->GetLocalAbsPath() : TEXT("<NoneFound>"));
 				}
 				SetIsIdle(true, TickStartTime);
 				return;
@@ -2124,16 +2121,16 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 					LocalAbsPath = Buffer;
 					if (!FPathViews::TryMakeChildPathRelativeTo(Buffer, Data.DirLocalAbsPath, RelPath))
 					{
-						UE_LOG(LogAssetRegistry, Warning,
-							TEXT("IterateDirectory returned unexpected result %s which is not a child of the requested path %s."),
+						UE_LOGF(LogAssetRegistry, Warning,
+							"IterateDirectory returned unexpected result %ls which is not a child of the requested path %ls.",
 							IterFilename, Data.DirLocalAbsPath.ToString());
 						return true;
 					}
 				}
 				if (FPathViews::GetPathLeaf(RelPath).Len() != RelPath.Len())
 				{
-					UE_LOG(LogAssetRegistry, Warning,
-						TEXT("IterateDirectory returned unexpected result %s which is not a direct child of the requested path %s."),
+					UE_LOGF(LogAssetRegistry, Warning,
+						"IterateDirectory returned unexpected result %ls which is not a direct child of the requested path %ls.",
 						IterFilename, Data.DirLocalAbsPath.ToString());
 					return true;
 				}
@@ -2227,7 +2224,7 @@ void FAssetDataDiscovery::TickInternal(bool bTickAll)
 						{
 							bRunOnce = true;
 
-							UE_LOG(LogAssetRegistry, Warning, TEXT("Failed to FileJournalIterateDirectory, failing to cache this directory due to:\n  %s"), *OutError);
+							UE_LOGF(LogAssetRegistry, Warning, "Failed to FileJournalIterateDirectory, failing to cache this directory due to:\n  %ls", *OutError);
 
 							UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry Telemetry;
 							Telemetry.Directory = Data.DirLocalAbsPath.ToString();
@@ -2303,8 +2300,8 @@ void FAssetDataDiscovery::SetIsIdle(bool bInIsIdle, double& TickStartTime)
 
 			CumulativeDiscoveryTime += static_cast<float>(CurrentDiscoveryTime);
 			CumulativeDiscoveredFiles += NumDiscoveredFiles;
-			UE_LOG(LogAssetRegistry, Verbose,
-				TEXT("Discovery took %0.4f seconds to add %d files, Cumulative=%0.4f seconds to add %d."),
+			UE_LOGF(LogAssetRegistry, Verbose,
+				"Discovery took %0.4f seconds to add %d files, Cumulative=%0.4f seconds to add %d.",
 				CurrentDiscoveryTime, NumDiscoveredFiles, CumulativeDiscoveryTime, CumulativeDiscoveredFiles);
 			CurrentDiscoveryTime = 0.;
 		}
@@ -2345,7 +2342,7 @@ void FAssetDataDiscovery::GetAndTrimSearchResults(bool& bOutIsComplete, TArray<F
 	bOutIsComplete = bIsIdle;
 	if (bIsIdle && OutNumPathsToSearch != 0)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("FAssetDataDiscovery::GetAndTrimSearchResults is returning bIsIdle=true while OutNumPathsToSearch=%d."),
+		UE_LOGF(LogAssetRegistry, Warning, "FAssetDataDiscovery::GetAndTrimSearchResults is returning bIsIdle=true while OutNumPathsToSearch=%d.",
 			OutNumPathsToSearch);
 	}
 }
@@ -2507,8 +2504,8 @@ void FPathExistence::LoadExistenceData()
 		{
 			if (!TryFixSymlinkCapitalization(LocalAbsPath, CorrectedCapitalization))
 			{
-				UE_LOG(LogAssetRegistry, Warning,
-					TEXT("FPathExistence failed to gather correct capitalization from disk for %s, because GetFilenameOnDisk returned non-matching filename '%s'."),
+				UE_LOGF(LogAssetRegistry, Warning,
+					"FPathExistence failed to gather correct capitalization from disk for %ls, because GetFilenameOnDisk returned non-matching filename '%ls'.",
 					*LocalAbsPath, *CorrectedCapitalization);
 			}
 		}
@@ -2535,8 +2532,8 @@ void FPathExistence::LoadExistenceData()
 			{
 				if (!TryFixSymlinkCapitalization(LocalAbsPath, CorrectedCapitalization))
 				{
-					UE_LOG(LogAssetRegistry, Warning,
-						TEXT("FPathExistence failed to gather correct capitalization from disk for %s, because GetFilenameOnDisk returned non-matching filename '%s'."),
+					UE_LOGF(LogAssetRegistry, Warning,
+						"FPathExistence failed to gather correct capitalization from disk for %ls, because GetFilenameOnDisk returned non-matching filename '%ls'.",
 						*LocalAbsPath, *CorrectedCapitalization);
 				}
 			}
@@ -2585,7 +2582,7 @@ void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryP
 			FMountDir* MountDir = FindContainingMountPoint(QueryPath.GetLocalAbsPath());
 			if (!MountDir)
 			{
-				UE_LOG(LogAssetRegistry, Log, TEXT("SetPropertiesAndWait called on %s which is not in a mounted directory. Call will be ignored."),
+				UE_LOGF(LogAssetRegistry, Log, "SetPropertiesAndWait called on %ls which is not in a mounted directory. Call will be ignored.",
 					*QueryPath.GetLocalAbsPath());
 				continue;
 			}
@@ -2626,7 +2623,7 @@ void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryP
 			}
 			if (!ScanDir || !bIsMonitoredInThisCall)
 			{
-				UE_LOG(LogAssetRegistry, Verbose, TEXT("SetPropertiesAndWait called on %s which is not monitored. Call will be ignored."),
+				UE_LOGF(LogAssetRegistry, Verbose, "SetPropertiesAndWait called on %ls which is not monitored. Call will be ignored.",
 					*QueryPath.GetLocalAbsPath());
 				continue;
 			}
@@ -2673,7 +2670,7 @@ void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryP
 			{
 				// SetPropertiesAndWait is called for every ScanPathsSynchronous, and this is the first spot that checks for existence. 
 				// Some systems call ScanPathsSynchronous speculatively to scan whatever is present, so this log is verbose-only.
-				UE_LOG(LogAssetRegistry, Verbose, TEXT("SetPropertiesAndWait called on non-existent path %s. Call will be ignored."),
+				UE_LOGF(LogAssetRegistry, Verbose, "SetPropertiesAndWait called on non-existent path %ls. Call will be ignored.",
 					*QueryPath.GetLocalAbsPath());
 				continue;
 			}
@@ -2832,7 +2829,7 @@ void FAssetDataDiscovery::PrioritizeSearchPath(const FString& LocalAbsPath, EPri
 	FMountDir* MountDir = FindContainingMountPoint(LocalAbsPath);
 	if (!MountDir)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("FAssetDataGatherer::PrioritizeSearchPath called on unmounted path %.*s. Call will be ignored."),
+		UE_LOGF(LogAssetRegistry, Warning, "FAssetDataGatherer::PrioritizeSearchPath called on unmounted path %.*ls. Call will be ignored.",
 			LocalAbsPath.Len(), *LocalAbsPath);
 		return;
 	}
@@ -2880,8 +2877,8 @@ void FAssetDataDiscovery::TrySetDirectoryPropertiesInternal(FPathExistence& Quer
 	FMountDir* MountDir = FindContainingMountPoint(QueryPath.GetLocalAbsPath());
 	if (!MountDir)
 	{
-		UE_LOG(LogAssetRegistry, Warning,
-			TEXT("FAssetDataGatherer::SetDirectoryProperties called on unmounted path %s. Call will be ignored."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"FAssetDataGatherer::SetDirectoryProperties called on unmounted path %ls. Call will be ignored.",
 			*QueryPath.GetLocalAbsPath());
 		return;
 	}
@@ -3426,7 +3423,7 @@ TOptional<FBlockHeader> LoadBlockHeader(FMemoryView Data)
 
 	if (Header.Magic != BlockMagic)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("Wrong block magic (0x%x)"), Header.Magic);
+		UE_LOGF(LogAssetRegistry, Warning, "Wrong block magic (0x%x)", Header.Magic);
 		return {};
 	}
 
@@ -3514,7 +3511,7 @@ class FChecksumArchiveBase : public FArchiveProxy
 		InnerArchive.Serialize(HeaderData, sizeof(HeaderData));
 		if (InnerArchive.IsError())
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("Couldn't read block header"));
+			UE_LOGF(LogAssetRegistry, Warning, "Couldn't read block header");
 			return false;
 		}
 
@@ -3526,12 +3523,12 @@ class FChecksumArchiveBase : public FArchiveProxy
 
 			if (InnerArchive.IsError())
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Couldn't read block data"));
+				UE_LOGF(LogAssetRegistry, Warning, "Couldn't read block data");
 				return false;
 			}
 			else if (CalculateBlockChecksum(Block.GetRemaining()) != Header->Checksum)
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Wrong block checksum"));
+				UE_LOGF(LogAssetRegistry, Warning, "Wrong block checksum");
 				return false;
 			}
 
@@ -3586,7 +3583,7 @@ protected:
 
 			if (!LoadBlock())
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Integrity check failed, '%s' cache will be discarded"), *InnerArchive.GetArchiveName());
+				UE_LOGF(LogAssetRegistry, Warning, "Integrity check failed, '%ls' cache will be discarded", *InnerArchive.GetArchiveName());
 				SetError();
 				return;
 			}
@@ -3665,7 +3662,7 @@ private:
 			TOptional<FMemoryView> NextBlock = LoadNextBlock(RemainingBlocks);
 			if (!NextBlock)
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Integrity check failed, '%s' cache will be discarded"), *FileName);
+				UE_LOGF(LogAssetRegistry, Warning, "Integrity check failed, '%ls' cache will be discarded", *FileName);
 				SetError();
 				return;
 			}
@@ -3679,7 +3676,7 @@ private:
 	{
 		if (In.GetRemainingSize() < sizeof(FBlockHeader))
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("Couldn't read block header"));
+			UE_LOGF(LogAssetRegistry, Warning, "Couldn't read block header");
 			return {};
 		}
 
@@ -3687,14 +3684,14 @@ private:
 		{
 			if (Header->Size > In.GetRemainingSize())
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Incomplete block"));
+				UE_LOGF(LogAssetRegistry, Warning, "Incomplete block");
 				return {};
 			}
 
 			FMemoryView Block = In.Load(Header->Size);
 			if (CalculateBlockChecksum(Block) != Header->Checksum)
 			{
-				UE_LOG(LogAssetRegistry, Warning, TEXT("Wrong block checksum"));
+				UE_LOGF(LogAssetRegistry, Warning, "Wrong block checksum");
 				return {};
 			}
 
@@ -4234,13 +4231,13 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 					TotalCacheSize += CacheSize;
 				}, EParallelForFlags::BackgroundPriority);
 
-			UE_LOG(LogAssetRegistry, Display, TEXT("Asset registry cache written as %.1f MiB to %s_*.bin"),
-				static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename());
-			// Delete old name of monolithic cache file and old non-monolithic cache directory if they exist
-			IFileManager::Get().Delete(*GGatherSettings.GetLegacyCacheFilename(), false /* bRequireExists */,
-				true /* EvenReadOnly */, true /* Quiet */);
-			IFileManager::Get().DeleteDirectory(*GGatherSettings.GetLegacyNonMonolithicCacheDirectory(),
-				false /* bRequireExists */, true /* Tree */);
+		UE_LOGF(LogAssetRegistry, Display, "Asset registry cache written as %.1f MiB to %ls_*.bin",
+			static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename());
+		// Delete old name of monolithic cache file and old non-monolithic cache directory if they exist
+		IFileManager::Get().Delete(*GGatherSettings.GetLegacyCacheFilename(), false /* bRequireExists */,
+			true /* EvenReadOnly */, true /* Quiet */);
+		IFileManager::Get().DeleteDirectory(*GGatherSettings.GetLegacyNonMonolithicCacheDirectory(),
+			false /* bRequireExists */, true /* Tree */);
 
 			// Delete any other shards if number of shards was reduced
 			TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
@@ -4447,7 +4444,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			Payloads = UE::AssetDataGather::Private::LoadCacheFiles(CachePaths, bGatherCacheWriteEnabled);
 		}
 		ConsumeCacheFiles(MoveTemp(Payloads));
-		UE_LOG(LogAssetRegistry, Display, TEXT("AssetDataGatherer spent %.3fs loading caches %s_*.bin."),
+		UE_LOGF(LogAssetRegistry, Display, "AssetDataGatherer spent %.3fs loading caches %ls_*.bin.",
 			FPlatformTime::Seconds() - CacheLoadStartTime, *GGatherSettings.GetCacheBaseFilename());
 
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
@@ -4497,7 +4494,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			else if ((!DiskCachedAssetData->DependencyData.PackageName.IsEqual(PackageName, ENameCase::CaseSensitive) && DiskCachedAssetData->DependencyData.PackageName != NAME_None) ||
 				DiskCachedAssetData->Extension != FName(FPathViews::GetExtension(AssetFileData.LocalAbsPath)))
 			{
-				UE_LOG(LogAssetRegistry, Display, TEXT("Cached dependency data for package '%s' is invalid. Discarding cached data."), *PackageName.ToString());
+				UE_LOGF(LogAssetRegistry, Display, "Cached dependency data for package '%ls' is invalid. Discarding cached data.", *PackageName.ToString());
 				DiskCachedAssetData = nullptr;
 			}
 		}
@@ -4777,7 +4774,7 @@ bool FAssetDataGatherer::ReadAssetFile(const FString& AssetLongPackageName, cons
 			OutCanRetry = bAllowRetry;
 			if (!bAllowRetry)
 			{
-				UE_LOG(LogAssetRegistry, Display, TEXT("Package %s uses an unknown custom version and cannot be loaded for the AssetRegistry"), *AssetFilename);
+				UE_LOGF(LogAssetRegistry, Display, "Package %ls uses an unknown custom version and cannot be loaded for the AssetRegistry", *AssetFilename);
 			}
 		}
 		else
@@ -4850,8 +4847,7 @@ void FAssetDataGatherer::AddToCache(FName PackageName, FDiskCachedAssetData* Dis
 			// This is invalid - some systems in the engine (Cooker's FPackageNameCache) assume that package : filename is 1 : 1 - so issue a warning
 			// Because it is invalid, we don't fully support it here (our map is keyed only by packagename), and will remove from cache all but the last filename we find with the same packagename
 			// TODO: Turn this into a warning once all sample projects have fixed it
-			UE_LOG(LogAssetRegistry, Display, TEXT("Multiple files exist with the same package name %s but different extensions (%s and %s). ")
-				TEXT("This is invalid and will cause errors; merge or rename or delete one of the files."),
+			UE_LOGF(LogAssetRegistry, Display, "Multiple files exist with the same package name %ls but different extensions (%ls and %ls). " "This is invalid and will cause errors; merge or rename or delete one of the files.",
 				*PackageName.ToString(), *ValueInMap->Extension.ToString(), *DiskCachedAssetData->Extension.ToString());
 		}
 		ValueInMap = DiskCachedAssetData;
@@ -5374,7 +5370,7 @@ int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, co
 	}
 	else
 	{
-		UE_LOG(LogAssetRegistry, Error, TEXT("Failed to open file for write %s"), *TempFilename);
+		UE_LOGF(LogAssetRegistry, Error, "Failed to open file for write %ls", *TempFilename);
 		return 0;
 	}
 }
@@ -5400,7 +5396,7 @@ void SerializeCacheSave(FAssetRegistryWriter& Ar, const TArray<TPair<FName,FDisk
 		CachedData->SerializeForCache(Ar);
 	}
 
-	UE_LOG(LogAssetRegistry, Verbose, TEXT("Asset data gatherer serialized in %0.6f seconds"), FPlatformTime::Seconds() - SerializeStartTime);
+	UE_LOGF(LogAssetRegistry, Verbose, "Asset data gatherer serialized in %0.6f seconds", FPlatformTime::Seconds() - SerializeStartTime);
 #endif
 }
 
@@ -5409,7 +5405,7 @@ FCachePayload SerializeCacheLoad(FAssetRegistryReader& Ar)
 	double SerializeStartTime = FPlatformTime::Seconds();
 	ON_SCOPE_EXIT
 	{
-		UE_LOG(LogAssetRegistry, Verbose, TEXT("Asset data gatherer serialized in %0.6f seconds"), FPlatformTime::Seconds() - SerializeStartTime);
+		UE_LOGF(LogAssetRegistry, Verbose, "Asset data gatherer serialized in %0.6f seconds", FPlatformTime::Seconds() - SerializeStartTime);
 	};
 
 	// serialize number of objects
@@ -5574,11 +5570,11 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 				if (Version == FGatherSettings::CurrentVersion)
 				{
 					Payload = DoLoad(*Ar, File);
-					UE_CLOG(Payload.bSucceeded, LogAssetRegistry, Display,
-						TEXT("Asset registry cache read as %.1f MiB from %s"),
+					UE_CLOGF(Payload.bSucceeded, LogAssetRegistry, Display,
+						"Asset registry cache read as %.1f MiB from %ls",
 						static_cast<float>(Ar->TotalSize()) / 1024.f / 1024.f, *CacheFilename);
-					UE_CLOG(!Payload.bSucceeded, LogAssetRegistry, Warning,
-						TEXT("There was an error loading the asset registry cache from %s."),
+					UE_CLOGF(!Payload.bSucceeded, LogAssetRegistry, Warning,
+						"There was an error loading the asset registry cache from %ls.",
 						*CacheFilename);
 				}
 				else
@@ -5609,26 +5605,26 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 						{
 							AssetRegistryBackwardCompat::FChecksumViewReader ChecksummingReader(MoveTemp(FileReader), *CacheFilename);
 							Payload = DoLoad(ChecksummingReader, nullptr, Version);	// cannot pass the mmaped file, as we cannot map the data in old format
-							UE_CLOG(Payload.bSucceeded, LogAssetRegistry, Display,
-								TEXT("Asset registry older version (%d) cache read as %.1f MiB from %s."),
+							UE_CLOGF(Payload.bSucceeded, LogAssetRegistry, Display,
+								"Asset registry older version (%d) cache read as %.1f MiB from %ls.",
 								Version,
 								static_cast<float>(FileReader.GetTotalSize()) / 1024.f / 1024.f, *CacheFilename);
-							UE_CLOG(!Payload.bSucceeded, LogAssetRegistry, Warning,
-								TEXT("There was an error loading the asset registry cache in old format (version %d) using memory mapping from %s."),
+							UE_CLOGF(!Payload.bSucceeded, LogAssetRegistry, Warning,
+								"There was an error loading the asset registry cache in old format (version %d) using memory mapping from %ls.",
 								Version,
 								*CacheFilename);
 						}
 						else
 						#endif // UE_EDITOR && !UE_IS_COOKED_EDITOR
 						{
-							UE_LOG(LogAssetRegistry, Display,
-								TEXT("Asset registry older version (%d) cache is too old to read; discarding %s and regathering its data."),
+							UE_LOGF(LogAssetRegistry, Display,
+								"Asset registry older version (%d) cache is too old to read; discarding %ls and regathering its data.",
 								Version, *CacheFilename);
 						}
 					}
 					else
 					{
-						UE_LOG(LogAssetRegistry, Warning, TEXT("Corrupted AssetRegistry cache file %s"),
+						UE_LOGF(LogAssetRegistry, Warning, "Corrupted AssetRegistry cache file %ls",
 							*CacheFilename
 						);
 					}
@@ -5654,11 +5650,11 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 				if (Version == FGatherSettings::CurrentVersion)
 				{
 					Payload = DoLoad(*FileAr, nullptr);
-					UE_CLOG(Payload.bSucceeded, LogAssetRegistry, Display,
-						TEXT("Asset registry cache read as %.1f MiB from %s"),
+					UE_CLOGF(Payload.bSucceeded, LogAssetRegistry, Display,
+						"Asset registry cache read as %.1f MiB from %ls",
 						static_cast<float>(FileAr->TotalSize()) / 1024.f / 1024.f, *CacheFilename);
-					UE_CLOG(!Payload.bSucceeded, LogAssetRegistry, Warning,
-						TEXT("There was an error loading the asset registry cache from %s."),
+					UE_CLOGF(!Payload.bSucceeded, LogAssetRegistry, Warning,
+						"There was an error loading the asset registry cache from %ls.",
 						*CacheFilename);
 				}
 				else
@@ -5959,7 +5955,7 @@ void FAssetDataGatherer::SetIsIdle(bool bInIsIdle, double& TickStartTime)
 		{
 			bFinishedInitialDiscovery = true;
 
-			UE_LOG(LogAssetRegistry, Verbose, TEXT("Initial scan took %0.6f seconds (found %d cached assets, and loaded %d)"),
+			UE_LOGF(LogAssetRegistry, Verbose, "Initial scan took %0.6f seconds (found %d cached assets, and loaded %d)",
 				(float)CurrentSearchTime, NumCachedAssetFiles, NumUncachedAssetFiles);
 		}
 		SearchTimes.Add(CurrentSearchTime);
@@ -6083,7 +6079,7 @@ void FFileReadScheduler::ProcessReadContexts(TArray<TUniquePtr<UE::AssetDataGath
 						ReadContext->bCanAttemptAssetRetry = bAllowRetry;
 						if (!bAllowRetry)
 						{
-							UE_LOG(LogAssetRegistry, Display, TEXT("Package %s uses an unknown custom version and cannot be loaded for the AssetRegistry"), *ReadContext->AssetFileData.LocalAbsPath);
+							UE_LOGF(LogAssetRegistry, Display, "Package %ls uses an unknown custom version and cannot be loaded for the AssetRegistry", *ReadContext->AssetFileData.LocalAbsPath);
 						}
 					}
 					else
@@ -6121,7 +6117,7 @@ void FFileReadScheduler::ProcessReadContexts(TArray<TUniquePtr<UE::AssetDataGath
 		}
 		else
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("Package %s could not be opened during gathering. Package will be ignored."),
+			UE_LOGF(LogAssetRegistry, Warning, "Package %ls could not be opened during gathering. Package will be ignored.",
 				*ReadContext->AssetFileData.LocalAbsPath);
 			ReadContext->bResult = false;
 		}

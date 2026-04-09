@@ -52,7 +52,7 @@ static bool TestMatricesDoubleEqual(FMatrix44d& Mat0, FMatrix44d& Mat1, double T
 			double Diff = Mat0.M[Row][Column] - Mat1.M[Row][Column];
 			if (FMath::Abs(Diff) > Tolerance)
 			{
-				UE_LOG(LogUnrealColorManagementTest, Log, TEXT("Bad(%.8f) at [%i, %i]"), Diff, Row, Column);
+				UE_LOGF(LogUnrealColorManagementTest, Log, "Bad(%.8f) at [%i, %i]", Diff, Row, Column);
 				return false;
 			}
 		}

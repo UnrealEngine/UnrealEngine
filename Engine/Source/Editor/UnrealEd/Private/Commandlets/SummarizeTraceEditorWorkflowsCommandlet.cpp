@@ -118,34 +118,34 @@ int32 USummarizeTraceEditorWorkflowsCommandlet::Main(const FString& CmdLineParam
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogSummarizeTrace, Log, TEXT("SummarizeTraceEditorWorkflows"));
-		UE_LOG(LogSummarizeTrace, Log, TEXT("This commandlet will summarize a utrace into a csv to ease of parsing by reporting tool."));
-		UE_LOG(LogSummarizeTrace, Log, TEXT("Options:"));
-		UE_LOG(LogSummarizeTrace, Log, TEXT(" Required: -inputfile=<utrace path>   (The utrace you wish to process)"));
+		UE_LOGF(LogSummarizeTrace, Log, "SummarizeTraceEditorWorkflows");
+		UE_LOGF(LogSummarizeTrace, Log, "This commandlet will summarize a utrace into a csv to ease of parsing by reporting tool.");
+		UE_LOGF(LogSummarizeTrace, Log, "Options:");
+		UE_LOGF(LogSummarizeTrace, Log, " Required: -inputfile=<utrace path>   (The utrace you wish to process)");
 		return 0;
 	}
 
 	FString TraceFileName;
 	if (FParse::Value(*CmdLineParams, TEXT("inputfile="), TraceFileName, true))
 	{
-		UE_LOG(LogSummarizeTrace, Display, TEXT("Loading trace from %s"), *TraceFileName);
+		UE_LOGF(LogSummarizeTrace, Display, "Loading trace from %ls", *TraceFileName);
 	}
 	else
 	{
-		UE_LOG(LogSummarizeTrace, Error, TEXT("You must specify a utrace file using -inputfile=<path>"));
+		UE_LOGF(LogSummarizeTrace, Error, "You must specify a utrace file using -inputfile=<path>");
 		return 1;
 	}
 
 	if (!FPaths::FileExists(TraceFileName))
 	{
-		UE_LOG(LogSummarizeTrace, Error, TEXT("Trace file '%s' was not found"), *TraceFileName);
+		UE_LOGF(LogSummarizeTrace, Error, "Trace file '%ls' was not found", *TraceFileName);
 		return 1;
 	}
 
 	UE::Trace::FFileDataStream* DataStream = new UE::Trace::FFileDataStream();
 	if (!DataStream->Open(*TraceFileName))
 	{
-		UE_LOG(LogSummarizeTrace, Error, TEXT("Unable to open trace file '%s' for read"), *TraceFileName);
+		UE_LOGF(LogSummarizeTrace, Error, "Unable to open trace file '%ls' for read", *TraceFileName);
 		delete DataStream;
 		return 1;
 	}
@@ -218,7 +218,7 @@ int32 USummarizeTraceEditorWorkflowsCommandlet::Main(const FString& CmdLineParam
 		}
 		else 
 		{
-			UE_LOG(LogSummarizeTrace, Error, TEXT("Unrecognized bookmark: '%s', bookmark should end with either 'ProfileBegin' or 'ProfileEnd'"), *BookmarkAnnotation);
+			UE_LOGF(LogSummarizeTrace, Error, "Unrecognized bookmark: '%ls', bookmark should end with either 'ProfileBegin' or 'ProfileEnd'", *BookmarkAnnotation);
 		}
 	}
 
@@ -237,7 +237,7 @@ int32 USummarizeTraceEditorWorkflowsCommandlet::Main(const FString& CmdLineParam
 
 			if (!PlatformFile.DirectoryExists(*DirectoryPath))
 			{
-				UE_LOG(LogSummarizeTrace, Error, TEXT("Failed to create directory: '%s'"), *DirectoryPath);
+				UE_LOGF(LogSummarizeTrace, Error, "Failed to create directory: '%ls'", *DirectoryPath);
 				return 1;
 			}
 		}
@@ -264,7 +264,7 @@ TPair<int32, TArray<int32>> USummarizeTraceEditorWorkflowsCommandlet::ClipScopes
 		// Ensure the EndIndex is not less than BeginIndex
 		if (EndIdx < BeginIdx)
 		{
-			UE_LOG(LogSummarizeTrace, Error, TEXT("End index is smaller than begin index detected during clipping for ScopeName: '%s'"), *(Scope->Name));
+			UE_LOGF(LogSummarizeTrace, Error, "End index is smaller than begin index detected during clipping for ScopeName: '%ls'", *(Scope->Name));
 			EndIdx = BeginIdx;
 		}
 
@@ -279,12 +279,12 @@ TPair<int32, TArray<int32>> USummarizeTraceEditorWorkflowsCommandlet::ClipScopes
 TUniquePtr<IFileHandle> USummarizeTraceEditorWorkflowsCommandlet::OpenCSVFile(const FString& Path)
 {
 	FString CsvFileName = FPaths::Combine(Path, FPaths::SetExtension("Result", "csv"));
-	UE_LOG(LogSummarizeTrace, Display, TEXT("Writing %s..."), *CsvFileName);
+	UE_LOGF(LogSummarizeTrace, Display, "Writing %ls...", *CsvFileName);
 	TUniquePtr<IFileHandle> CsvHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*CsvFileName));
 
 	if (!CsvHandle)
 	{
-		UE_LOG(LogSummarizeTrace, Error, TEXT("Unable to open csv '%s' for write"), *CsvFileName);
+		UE_LOGF(LogSummarizeTrace, Error, "Unable to open csv '%ls' for write", *CsvFileName);
 	}
 
 	return CsvHandle;

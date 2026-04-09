@@ -172,7 +172,7 @@ UTextureRenderTarget2D* ALandscapeBlueprintBrushBase::Execute(const FLandscapeBr
 	if ((Result != nullptr) &&
 		((Result->SizeX != InParameters.CombinedResult->SizeX) || (Result->SizeY != InParameters.CombinedResult->SizeY)))
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("In landscape %s, the BP brush %s failed to render for (%s%s). Make sure the brush properly implements RenderLayer and returns a render target of the appropriate size: expected (%i, %i), actual (%i, %i). This brush will be skipped until then."), 
+		UE_LOGF(LogLandscape, Warning, "In landscape %ls, the BP brush %ls failed to render for (%ls%ls). Make sure the brush properly implements RenderLayer and returns a render target of the appropriate size: expected (%i, %i), actual (%i, %i). This brush will be skipped until then.", 
 			*OwningLandscape->GetActorLabel(), *GetActorLabel(), *UEnum::GetDisplayValueAsText(InParameters.LayerType).ToString(), *LayerDetailString, InParameters.CombinedResult->SizeX, InParameters.CombinedResult->SizeY, Result->SizeX, Result->SizeY);
 		Result = nullptr;
 	}
@@ -210,7 +210,7 @@ void ALandscapeBlueprintBrushBase::Initialize_Implementation(const FTransform& I
 void ALandscapeBlueprintBrushBase::RequestLandscapeUpdate(bool bInUserTriggered)
 {
 #if WITH_EDITOR
-	UE_LOG(LogLandscape, Verbose, TEXT("ALandscapeBlueprintBrushBase::RequestLandscapeUpdate"));
+	UE_LOGF(LogLandscape, Verbose, "ALandscapeBlueprintBrushBase::RequestLandscapeUpdate");
 	if (OwningLandscape)
 	{
 		uint32 ModeMask = 0;

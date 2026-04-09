@@ -582,11 +582,11 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 		}
 			break;
 		case EVisualLoggerShapeElement::Invalid:
-			UE_LOG(LogVisual, Warning, TEXT("Invalid element type"));
+			UE_LOGF(LogVisual, Warning, "Invalid element type");
 			break;
 
 		default:
-			UE_LOG(LogVisual, Warning, TEXT("Unhandled element type: %d"), int(ElementToDraw->GetType()));
+			UE_LOGF(LogVisual, Warning, "Unhandled element type: %d", int(ElementToDraw->GetType()));
 		}
 	}
 }

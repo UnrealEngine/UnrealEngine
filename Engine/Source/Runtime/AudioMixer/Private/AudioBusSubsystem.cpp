@@ -21,13 +21,13 @@ bool UAudioBusSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 void UAudioBusSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	UE_LOG(LogAudioMixer, Log, TEXT("Initializing Audio Bus Subsystem for audio device with ID %d"), GetMixerDevice()->DeviceID);
+	UE_LOGF(LogAudioMixer, Log, "Initializing Audio Bus Subsystem for audio device with ID %d", GetMixerDevice()->DeviceID);
 	InitDefaultAudioBuses();
 }
 
 void UAudioBusSubsystem::Deinitialize()
 {
-	UE_LOG(LogAudioMixer, Log, TEXT("Deinitializing Audio Bus Subsystem for audio device with ID %d"), GetMixerDevice() ? GetMixerDevice()->DeviceID : -1);
+	UE_LOGF(LogAudioMixer, Log, "Deinitializing Audio Bus Subsystem for audio device with ID %d", GetMixerDevice() ? GetMixerDevice()->DeviceID : -1);
 	ShutdownDefaultAudioBuses();
 }
 
@@ -272,7 +272,7 @@ void UAudioBusSubsystem::InitDefaultAudioBuses()
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Failed to initialize Default Audio Buses. Audio Settings not found."));
+		UE_LOGF(LogAudioMixer, Error, "Failed to initialize Default Audio Buses. Audio Settings not found.");
 	}
 }
 

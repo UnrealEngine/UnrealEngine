@@ -91,7 +91,7 @@ bool FSandboxPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine
 	if (CommandLineDirectory.IsEmpty() && bEntireEngineWillUseThisSandbox)
 	{
 		CommandLineDirectory = GetCookedSandboxDir();
-		UE_LOG(LogInit, Display, TEXT("No sandbox specified, assuming %s"), *CommandLineDirectory);
+		UE_LOGF(LogInit, Display, "No sandbox specified, assuming %ls", *CommandLineDirectory);
 
 		// Don't allow the default cooked sandbox to fallback to non-cooked assets
 		FileExclusionWildcards.AddUnique(TEXT("*.uasset"));
@@ -229,7 +229,7 @@ FString FSandboxPlatformFile::ConvertToSandboxPath( const TCHAR* Filename ) cons
 			{
 				// replace the start with InjectedTargetDirectory
 				FString NewPath = InjectedTargetDirectory + SandboxPath.Mid(InjectedSourceDirectory.Len());
-				UE_LOG(LogInit, Verbose, TEXT("Injected %s -->  %s"), *SandboxPath, *NewPath);
+				UE_LOGF(LogInit, Verbose, "Injected %ls -->  %ls", *SandboxPath, *NewPath);
 
 				// if (LowerLevel->DirectoryExists(*FPaths::GetPath(InjectedTargetDirectory)))
 				{
@@ -438,7 +438,7 @@ const FString& FSandboxPlatformFile::GetAbsoluteGameDirectory()
 	if (AbsoluteGameDirectory.IsEmpty())
 	{
 		AbsoluteGameDirectory = FPaths::ProjectDir();
-		UE_CLOG(AbsoluteGameDirectory.IsEmpty(), SandboxFile, Fatal, TEXT("SandboxFileWrapper tried to access project path before it was set."));
+		UE_CLOGF(AbsoluteGameDirectory.IsEmpty(), SandboxFile, Fatal, "SandboxFileWrapper tried to access project path before it was set.");
 		AbsoluteGameDirectory = FPaths::ConvertRelativePathToFull(AbsoluteGameDirectory);
 		// Strip .uproject filename
 		AbsoluteGameDirectory = FPaths::GetPath(AbsoluteGameDirectory);

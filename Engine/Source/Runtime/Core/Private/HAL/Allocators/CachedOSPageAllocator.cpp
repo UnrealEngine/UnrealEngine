@@ -46,7 +46,7 @@ void* FCachedOSPageAllocator::AllocateImpl(SIZE_T Size, uint32 CachedByteLimit, 
 			if (Found)
 			{
 				void* Result = Found->Ptr;
-				UE_CLOG(!Result, LogMemory, Fatal, TEXT("OS memory allocation cache has been corrupted!"));
+				UE_CLOGF(!Result, LogMemory, Fatal, "OS memory allocation cache has been corrupted!");
 				CachedTotal -= Found->ByteSize;
 				if (Found + 1 != Last)
 				{

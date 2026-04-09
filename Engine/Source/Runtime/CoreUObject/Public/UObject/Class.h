@@ -3691,21 +3691,21 @@ private:
 	inline static FString GetValueAsString_Internal( const TCHAR* EnumPath, const int64 EnumeratorValue)
 	{
 		UEnum* EnumClass = FindObject<UEnum>( nullptr, EnumPath );
-		UE_CLOG( !EnumClass, LogClass, Fatal, TEXT("Couldn't find enum '%s'"), EnumPath );
+		UE_CLOGF( !EnumClass, LogClass, Fatal, "Couldn't find enum '%ls'", EnumPath );
 		return EnumClass->GetNameStringByValue(EnumeratorValue);
 	}
 
 	inline static FString GetValueOrBitfieldAsString_Internal(const TCHAR* EnumPath, const int64 EnumeratorValue)
 	{
 		UEnum* EnumClass = FindObject<UEnum>(nullptr, EnumPath);
-		UE_CLOG(!EnumClass, LogClass, Fatal, TEXT("Couldn't find enum '%s'"), EnumPath);
+		UE_CLOGF(!EnumClass, LogClass, Fatal, "Couldn't find enum '%ls'", EnumPath);
 		return EnumClass->GetValueOrBitfieldAsString(EnumeratorValue);
 	}
 
 	inline static FText GetDisplayValueAsText_Internal( const TCHAR* EnumPath, const int64 EnumeratorValue )
 	{
 		UEnum* EnumClass = FindObject<UEnum>(nullptr, EnumPath);
-		UE_CLOG(!EnumClass, LogClass, Fatal, TEXT("Couldn't find enum '%s'"), EnumPath);
+		UE_CLOGF(!EnumClass, LogClass, Fatal, "Couldn't find enum '%ls'", EnumPath);
 		return EnumClass->GetDisplayNameTextByValue(EnumeratorValue);
 	}
 

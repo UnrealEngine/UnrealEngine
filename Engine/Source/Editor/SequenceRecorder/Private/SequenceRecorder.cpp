@@ -320,7 +320,7 @@ void FSequenceRecorder::ClearQueuedRecordings()
 {
 	if(IsRecording())
 	{
-		UE_LOG(LogAnimation, Display, TEXT("Couldnt clear queued recordings while recording is in progress"));
+		UE_LOGF(LogAnimation, Display, "Couldnt clear queued recordings while recording is in progress");
 	}
 	else
 	{
@@ -628,7 +628,7 @@ bool FSequenceRecorder::StartRecording(const FString& InPathToRecordTo, const FS
 	{
 		CurrentDelay = Settings->RecordingDelay;
 
-		UE_LOG(LogAnimation, Display, TEXT("Starting sequence recording with delay of %f seconds"), CurrentDelay);
+		UE_LOGF(LogAnimation, Display, "Starting sequence recording with delay of %f seconds", CurrentDelay);
 
 		return QueuedRecordings.Num() > 0;
 	}
@@ -699,7 +699,7 @@ bool FSequenceRecorder::StartRecordingInternal(UWorld* World)
 				ALevelSequenceActor* DupActorToTrigger = ActorToTrigger->GetWorld()->SpawnActor<ALevelSequenceActor>();
 				if (!DupActorToTrigger)
 				{
-					UE_LOG(LogAnimation, Display, TEXT("Unabled to spawn actor to trigger: (%s)"), *ActorToTrigger->GetPathName());
+					UE_LOGF(LogAnimation, Display, "Unabled to spawn actor to trigger: (%ls)", *ActorToTrigger->GetPathName());
 					continue;
 				}
 
@@ -718,7 +718,7 @@ bool FSequenceRecorder::StartRecordingInternal(UWorld* World)
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Display, TEXT("Level sequence (%s) is not initialized for playback"), *ActorToTrigger->GetPathName());
+					UE_LOGF(LogAnimation, Display, "Level sequence (%ls) is not initialized for playback", *ActorToTrigger->GetPathName());
 				}
 
 				DupActorsToTrigger.Add(DupActorToTrigger);
@@ -832,7 +832,7 @@ bool FSequenceRecorder::StartRecordingInternal(UWorld* World)
 
 		if (LevelSequence)
 		{
-			UE_LOG(LogAnimation, Display, TEXT("Started recording sequence %s"), *LevelSequence->GetPathName());
+			UE_LOGF(LogAnimation, Display, "Started recording sequence %ls", *LevelSequence->GetPathName());
 		}
 
 		// If we created an audio recorder at the start of the count down, then start recording
@@ -865,7 +865,7 @@ bool FSequenceRecorder::StartRecordingInternal(UWorld* World)
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Display, TEXT("'Create Level Sequence' needs to be enabled for audio recording"));
+				UE_LOGF(LogAnimation, Display, "'Create Level Sequence' needs to be enabled for audio recording");
 			}
 		}
 
@@ -889,7 +889,7 @@ bool FSequenceRecorder::StartRecordingInternal(UWorld* World)
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Display, TEXT("No recordings queued, aborting recording"));
+		UE_LOGF(LogAnimation, Display, "No recordings queued, aborting recording");
 	}
 
 	return false;
@@ -1143,7 +1143,7 @@ bool FSequenceRecorder::StopRecording(bool bAllowLooping)
 				}
 			}
 
-			UE_LOG(LogAnimation, Display, TEXT("Stopped recording sequence %s"), *LevelSequence->GetPathName());
+			UE_LOGF(LogAnimation, Display, "Stopped recording sequence %ls", *LevelSequence->GetPathName());
 
 			if (OnRecordingFinishedDelegate.IsBound())
 			{
@@ -1161,7 +1161,7 @@ bool FSequenceRecorder::StopRecording(bool bAllowLooping)
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Display, TEXT("Stopped recording, no sequence created"));
+		UE_LOGF(LogAnimation, Display, "Stopped recording, no sequence created");
 		return true;
 	}
 

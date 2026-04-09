@@ -1063,7 +1063,7 @@ bool UStaticMeshComponent::RemapActorTextureStreamingBuiltDataToLevel(const UAct
 		if (TextureLevelIndex == InvalidRegisteredStreamableTexture)
 		{
 			// If remapping failed, invalidate built texture streaming data (this should not happen with newly generated texture streaming build data)
-			UE_LOG(LogStaticMesh, Warning, TEXT("Clearing invalid texture streaming built data for %s"), *GetFullName());
+			UE_LOGF(LogStaticMesh, Warning, "Clearing invalid texture streaming built data for %ls", *GetFullName());
 			ClearStreamingTextureData();
 			return false;
 		}
@@ -1149,7 +1149,7 @@ bool UStaticMeshComponent::BuildTextureStreamingDataImpl(ETextureStreamingBuildT
 				}
 				else
 				{
-					UE_LOG(LogStaticMesh, Warning, TEXT("No texture streaming container found : Can't build texture streaming data for %s"), *GetFullName());
+					UE_LOGF(LogStaticMesh, Warning, "No texture streaming container found : Can't build texture streaming data for %ls", *GetFullName());
 					bBuildDataValid = false;
 				}
 			}
@@ -1621,12 +1621,12 @@ void UStaticMeshComponent::CachePaintedDataIfNecessary()
 					// At this point we can't resolve the colors, so just discard any isolated data we still have
 					if (CurCompLODInfo.OverrideVertexColors && CurCompLODInfo.OverrideVertexColors->GetNumVertices() > 0)
 					{
-						UE_LOG(LogStaticMesh, Warning, TEXT("Level requires re-saving! Outdated vertex color overrides have been discarded for %s %s LOD%d. "), *GetFullName(), *GetStaticMesh()->GetFullName(), LODIter.GetIndex());
+						UE_LOGF(LogStaticMesh, Warning, "Level requires re-saving! Outdated vertex color overrides have been discarded for %ls %ls LOD%d. ", *GetFullName(), *GetStaticMesh()->GetFullName(), LODIter.GetIndex());
 						CurCompLODInfo.ReleaseOverrideVertexColorsAndBlock();
 					}
 					else
 					{
-						UE_LOG(LogStaticMesh, Warning, TEXT("Unable to cache painted data for mesh component. Vertex color overrides will be lost if the mesh is modified. %s %s LOD%d."), *GetFullName(), *GetStaticMesh()->GetFullName(), LODIter.GetIndex() );
+						UE_LOGF(LogStaticMesh, Warning, "Unable to cache painted data for mesh component. Vertex color overrides will be lost if the mesh is modified. %ls %ls LOD%d.", *GetFullName(), *GetStaticMesh()->GetFullName(), LODIter.GetIndex() );
 					}
 				}
 			}
@@ -2283,7 +2283,7 @@ bool UStaticMeshComponent::ShouldCreateRenderState() const
 {
 	if (!Super::ShouldCreateRenderState())
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("ShouldCreateRenderState returned false for %s (Base class was false)"), *GetFullName());
+		UE_LOGF(LogStaticMesh, Verbose, "ShouldCreateRenderState returned false for %ls (Base class was false)", *GetFullName());
 		return false;
 	}
 
@@ -2293,14 +2293,14 @@ bool UStaticMeshComponent::ShouldCreateRenderState() const
 	// doesn't have to be run in the first place.
 	if (GetStaticMesh() == nullptr)
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("ShouldCreateRenderState returned false for %s (StaticMesh is null)"), *GetFullName());
+		UE_LOGF(LogStaticMesh, Verbose, "ShouldCreateRenderState returned false for %ls (StaticMesh is null)", *GetFullName());
 		return false;
 	}
 
 	// The render state will be recreated after compilation finishes in case it is skipped here.
 	if (GetStaticMesh()->IsCompiling())
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("ShouldCreateRenderState returned false for %s (StaticMesh is not ready)"), *GetFullName());
+		UE_LOGF(LogStaticMesh, Verbose, "ShouldCreateRenderState returned false for %ls (StaticMesh is not ready)", *GetFullName());
 		return false;
 	}
 	
@@ -3923,7 +3923,7 @@ FArchive& operator<<(FArchive& Ar,FStaticMeshComponentLODInfo& I)
 				//When IsSaving, we cannot have this situation since it is check before
 				if (I.OverrideVertexColors->GetNumVertices() <= 0 || I.OverrideVertexColors->GetStride() <= 0)
 				{
-					UE_LOG(LogStaticMesh, Log, TEXT("Loading a staticmesh component that is flag with override vertex color buffer, but the buffer is empty after loading(serializing) it. Resave the map to fix the component override vertex color data."));
+					UE_LOGF(LogStaticMesh, Log, "Loading a staticmesh component that is flag with override vertex color buffer, but the buffer is empty after loading(serializing) it. Resave the map to fix the component override vertex color data.");
 					//Avoid saving an empty array
 					delete I.OverrideVertexColors;
 					I.OverrideVertexColors = nullptr;

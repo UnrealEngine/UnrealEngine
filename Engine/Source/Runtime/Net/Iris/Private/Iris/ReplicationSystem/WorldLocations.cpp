@@ -111,7 +111,7 @@ void FWorldLocations::SetObjectInfo(FInternalNetRefIndex ObjectIndex, const FVec
 	// For now we just warn, this will be clamped by filter.
 	if (bHasCullDistanceChanged && MaxNetCullDistance > 0.f && NetCullDistance > MaxNetCullDistance)
 	{
-		UE_LOG(LogIrisNetCull, Verbose, TEXT("FWorldLocations::SetObjectInfo ReplicatedObject %s cull distance %f is above the max %f. Consider making object always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), NetCullDistance, MaxNetCullDistance);
+		UE_LOGF(LogIrisNetCull, Verbose, "FWorldLocations::SetObjectInfo ReplicatedObject %ls cull distance %f is above the max %f. Consider making object always relevant instead", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), NetCullDistance, MaxNetCullDistance);
 		ensureMsgf(false, TEXT("FWorldLocations::SetObjectInfo ReplicatedObject %s cull distance %f is above the max %f. Consider making object always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), NetCullDistance, MaxNetCullDistance);
 	}
 
@@ -132,7 +132,7 @@ bool FWorldLocations::SetCullDistanceOverride(FInternalNetRefIndex ObjectIndex, 
 			// For now we just warn, this will be clamped by filter.
 			if (MaxNetCullDistance > 0.f && CullDistance > MaxNetCullDistance)
 			{
-				UE_LOG(LogIrisNetCull, Verbose, TEXT("FWorldLocations::SetCullDistanceOverride ReplicatedObject %s cull distance %f is above the max %f. Consider making object always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CullDistance, MaxNetCullDistance);	
+				UE_LOGF(LogIrisNetCull, Verbose, "FWorldLocations::SetCullDistanceOverride ReplicatedObject %ls cull distance %f is above the max %f. Consider making object always relevant instead", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CullDistance, MaxNetCullDistance);	
 				ensureMsgf(false, TEXT("FWorldLocations::SetCullDistanceOverride ReplicatedObject %s cull distance %f is above the max %f. Consider making object always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CullDistance, MaxNetCullDistance);	
 			}
 

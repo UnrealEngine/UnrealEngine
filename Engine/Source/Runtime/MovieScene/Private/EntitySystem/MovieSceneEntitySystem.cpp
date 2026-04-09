@@ -787,7 +787,7 @@ void UMovieSceneEntitySystem::Run(FSystemTaskPrerequisites& InPrerequisites, FSy
 
 	Linker->EntityManager.IncrementSystemSerial();
 
-	UE_LOG(LogMovieSceneECS, Verbose, TEXT("Running moviescene system for phase %d: %s"), (int32)Phase, *GetName());
+	UE_LOGF(LogMovieSceneECS, Verbose, "Running moviescene system for phase %d: %ls", (int32)Phase, *GetName());
 	OnRun(InPrerequisites, Subsequents);
 }
 

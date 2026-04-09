@@ -85,8 +85,8 @@ const FHttpServerListenerConfig FHttpServerConfig::GetListenerConfig(uint32 Port
 		uint32 ConfiguredPort = 0;
 		if (!FParse::Value(*ListenerConfigStr, TEXT("Port="), ConfiguredPort))
 		{
-			UE_LOG(LogHttpServerConfig, Error,
-				TEXT("ListenerOverride: %s does not specify required Port parameter"),
+			UE_LOGF(LogHttpServerConfig, Error,
+				"ListenerOverride: %ls does not specify required Port parameter",
 				*ListenerConfigStr);
 			continue;
 		}

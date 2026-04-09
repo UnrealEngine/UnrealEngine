@@ -55,7 +55,7 @@ namespace ContentBrowserDataSubsystem
 				const FString& VirtualPath = Args[0];
 				FNameBuilder ConvertedPath;
 				EContentBrowserPathType PathType = IContentBrowserDataModule::Get().GetSubsystem()->TryConvertVirtualPath(VirtualPath, ConvertedPath);
-				UE_LOG(LogContentBrowserDataSubsystem, Log, TEXT("InputVirtualPath: %s, ConvertedPath: %s, ConvertedPathType: %s"), *VirtualPath, *ConvertedPath, *UEnum::GetValueAsString(PathType));
+				UE_LOGF(LogContentBrowserDataSubsystem, Log, "InputVirtualPath: %ls, ConvertedPath: %ls, ConvertedPathType: %ls", *VirtualPath, *ConvertedPath, *UEnum::GetValueAsString(PathType));
 			}
 		}
 	));
@@ -70,7 +70,7 @@ namespace ContentBrowserDataSubsystem
 				const FString& InternalPath = Args[0];
 				FNameBuilder ConvertedPath;
 				IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual(InternalPath, ConvertedPath);
-				UE_LOG(LogContentBrowserDataSubsystem, Log, TEXT("InputInternalPath: %s, ConvertedVirtualPath: %s"), *InternalPath, *ConvertedPath);
+				UE_LOGF(LogContentBrowserDataSubsystem, Log, "InputInternalPath: %ls, ConvertedVirtualPath: %ls", *InternalPath, *ConvertedPath);
 			}
 		}
 	));

@@ -42,7 +42,7 @@ void FPSCPool::Cleanup()
 		}
 		else
 		{
-			UE_LOG(LogParticles, Error, TEXT("Free element in the WorldPSCPool was null. Someone must be keeping a reference to a PSC that has been freed to the pool and then are manually destroying it."));
+			UE_LOGF(LogParticles, Error, "Free element in the WorldPSCPool was null. Someone must be keeping a reference to a PSC that has been freed to the pool and then are manually destroying it.");
 		}
 	}
 
@@ -107,7 +107,7 @@ UParticleSystemComponent* FPSCPool::Acquire(UWorld* World, UParticleSystem* Temp
 	MaxUsed = FMath::Max(MaxUsed, InUseComponents_Manual.Num() + InUseComponents_Auto.Num());
 #endif 
 
-	//UE_LOG(LogParticles, Log, TEXT("FPSCPool::Acquire() - World: %p - PSC: %p - Sys: %s"), World, RetElem.PSC, *Template->GetFullName());
+	//UE_LOGF(LogParticles, Log, "FPSCPool::Acquire() - World: %p - PSC: %p - Sys: %ls", World, RetElem.PSC, *Template->GetFullName());
 
 	return RetElem.PSC;
 }
@@ -116,7 +116,7 @@ void FPSCPool::Reclaim(UParticleSystemComponent* PSC, const float CurrentTimeSec
 {
 	check(PSC);
 
-	//UE_LOG(LogParticles, Log, TEXT("FPSCPool::Reclaim() - World: %p - PSC: %p - Sys: %s"), PSC->GetWorld(), PSC, *PSC->Template->GetFullName());
+	//UE_LOGF(LogParticles, Log, "FPSCPool::Reclaim() - World: %p - PSC: %p - Sys: %ls", PSC->GetWorld(), PSC, *PSC->Template->GetFullName());
 
 #if ENABLE_PSC_POOL_DEBUGGING
 	bool bWasInList = false;
@@ -131,7 +131,7 @@ void FPSCPool::Reclaim(UParticleSystemComponent* PSC, const float CurrentTimeSec
 
 	if (!bWasInList)
 	{
-		UE_LOG(LogParticles, Error, TEXT("World Particle System Pool is reclaiming a component that is not in it's InUse list!"));
+		UE_LOGF(LogParticles, Error, "World Particle System Pool is reclaiming a component that is not in it's InUse list!");
 	}
 #endif
 
@@ -197,12 +197,12 @@ void FPSCPool::KillUnusedComponents(float KillTime, UParticleSystem* Template)
 	// Clean up any in use components that have been cleared out from under the pool. This could happen in someone manually destroys a component for example.
 	if (InUseComponents_Manual.RemoveAllSwap([](const TWeakObjectPtr<UParticleSystemComponent>& WeakPtr) { return !WeakPtr.IsValid(); }) > 0)
 	{
-		UE_LOG(LogParticles, Log, TEXT("Manual Pooled PSC has been destroyed! Possibly via a DestroyComponent() call. You should not destroy these but rather call ReleaseToPool on the component so it can be re-used. |\t System: %s"), *Template->GetFullName());
+		UE_LOGF(LogParticles, Log, "Manual Pooled PSC has been destroyed! Possibly via a DestroyComponent() call. You should not destroy these but rather call ReleaseToPool on the component so it can be re-used. |\t System: %ls", *Template->GetFullName());
 	}
 
 	if (InUseComponents_Auto.RemoveAllSwap([](const TWeakObjectPtr<UParticleSystemComponent>& WeakPtr) { return !WeakPtr.IsValid(); }) > 0)
 	{
-		UE_LOG(LogParticles, Log, TEXT("Auto Pooled PSC has been destroyed! Possibly via a DestroyComponent() call. You should not destroy these manually. Just deactivate them and allow then to be reclaimed by the pool automatically. |\t System: %s"), *Template->GetFullName());
+		UE_LOGF(LogParticles, Log, "Auto Pooled PSC has been destroyed! Possibly via a DestroyComponent() call. You should not destroy these manually. Just deactivate them and allow then to be reclaimed by the pool automatically. |\t System: %ls", *Template->GetFullName());
 	}
 #endif
 }
@@ -256,13 +256,13 @@ UParticleSystemComponent* FWorldPSCPool::CreateWorldParticleSystem(UParticleSyst
 	check(World);
 	if (!Template)
 	{
-		UE_LOG(LogParticles, Warning, TEXT("Attempted CreateWorldParticleSystem() with a NULL Template!"));
+		UE_LOGF(LogParticles, Warning, "Attempted CreateWorldParticleSystem() with a NULL Template!");
 		return nullptr;
 	}
 
 	if (World->bIsTearingDown)
 	{
-		UE_LOG(LogParticles, Warning, TEXT("Failed to create pooled particle system as we are tearing the world down."));
+		UE_LOGF(LogParticles, Warning, "Failed to create pooled particle system as we are tearing the world down.");
 		return nullptr;
 	}
 
@@ -303,7 +303,7 @@ void FWorldPSCPool::ReclaimWorldParticleSystem(UParticleSystemComponent* PSC)
 	//If this component has been already destroyed we don't add it back to the pool. Just warn so users can fixup.
 	if (!IsValid(PSC))
 	{
-		UE_LOG(LogParticles, Log, TEXT("Pooled PSC has been destroyed! Possibly via a DestroyComponent() call. You should not destroy components set to auto destroy manually. \nJust deactivate them and allow them to destroy themselves or be reclaimed by the pool if pooling is enabled. | PSC: %p |\t System: %s"), PSC, *PSC->Template->GetFullName());
+		UE_LOGF(LogParticles, Log, "Pooled PSC has been destroyed! Possibly via a DestroyComponent() call. You should not destroy components set to auto destroy manually. \nJust deactivate them and allow them to destroy themselves or be reclaimed by the pool if pooling is enabled. | PSC: %p |\t System: %ls", PSC, *PSC->Template->GetFullName());
 		return;
 	}
 
@@ -324,7 +324,7 @@ void FWorldPSCPool::ReclaimWorldParticleSystem(UParticleSystemComponent* PSC)
 		FPSCPool* PSCPool = WorldParticleSystemPools.Find(PSC->Template);
 		if (!PSCPool)
 		{
-			UE_LOG(LogParticles, Warning, TEXT("WorldPSC Pool trying to reclaim a system for which it doesn't have a pool! Likely because SetTemplate() has been called on this PSC. | World: %p | PSC: %p | Sys: %s"), PSC->GetWorld(), PSC, *PSC->Template->GetFullName());
+			UE_LOGF(LogParticles, Warning, "WorldPSC Pool trying to reclaim a system for which it doesn't have a pool! Likely because SetTemplate() has been called on this PSC. | World: %p | PSC: %p | Sys: %ls", PSC->GetWorld(), PSC, *PSC->Template->GetFullName());
 			//Just add the new pool and reclaim to that one.
 			PSCPool = &WorldParticleSystemPools.Add(PSC->Template);
 		}
@@ -379,11 +379,11 @@ void FWorldPSCPool::Dump()
 		DumpStr += FString::Printf(TEXT("Free: %d (%uB) \t|\t Used(Auto - Manual): %d - %d (%uB) \t|\t MaxUsed: %d \t|\t System: %s\n"), Pool.FreeElements.Num(), FreeMemUsage, Pool.InUseComponents_Auto.Num(), Pool.InUseComponents_Manual.Num(), InUseMemUsage, Pool.MaxUsed, *System->GetFullName());
 	}
 
-	UE_LOG(LogParticles, Log, TEXT("***************************************"));
-	UE_LOG(LogParticles, Log, TEXT("*Particle System Pool Info - Total Mem = %.2fMB*"), TotalMemUsage / 1024.0f / 1024.0f);
-	UE_LOG(LogParticles, Log, TEXT("***************************************"));
-	UE_LOG(LogParticles, Log, TEXT("%s"), *DumpStr);
-	UE_LOG(LogParticles, Log, TEXT("***************************************"));
+	UE_LOGF(LogParticles, Log, "***************************************");
+	UE_LOGF(LogParticles, Log, "*Particle System Pool Info - Total Mem = %.2fMB*", TotalMemUsage / 1024.0f / 1024.0f);
+	UE_LOGF(LogParticles, Log, "***************************************");
+	UE_LOGF(LogParticles, Log, "%ls", *DumpStr);
+	UE_LOGF(LogParticles, Log, "***************************************");
 
 #endif
 }

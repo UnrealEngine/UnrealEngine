@@ -91,13 +91,13 @@ public:
 		for (int32 CategoryIdx = 0; CategoryIdx < CategoryStates.Num(); CategoryIdx++)
 		{
 			const FCategoryState& CategoryData = CategoryStates[CategoryIdx];
-			UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("category[%d] TextLinesRepCounter:%d ShapesRepCounter:%d"),
+			UE_LOGF(LogGameplayDebugReplication, Verbose, "category[%d] TextLinesRepCounter:%d ShapesRepCounter:%d",
 				CategoryIdx, CategoryData.TextLinesRepCounter, CategoryData.ShapesRepCounter);
 
 			for (int32 DataPackIdx = 0; DataPackIdx < CategoryData.DataPackStates.Num(); DataPackIdx++)
 			{
 				const FDataPackState& DataPack = CategoryData.DataPackStates[DataPackIdx];
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT(">>    data[%d] DataVersion:%d SyncCounter:%d DataOffset:%d"),
+				UE_LOGF(LogGameplayDebugReplication, Verbose, ">>    data[%d] DataVersion:%d SyncCounter:%d DataOffset:%d",
 					DataPackIdx, DataPack.DataVersion, DataPack.SyncCounter, DataPack.DataOffset);
 			}
 		}
@@ -206,7 +206,7 @@ void FGameplayDebuggerNetPack::ApplyToOwner()
 		}
 		
 		FGameplayDebuggerCategory& CategoryOb = Owner->Categories[FoundIndex].Get();
-		UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  CATEGORY[%d]:%s"), FoundIndex, *CategoryOb.GetCategoryName().ToString());
+		UE_LOGF(LogGameplayDebugReplication, Verbose, "  CATEGORY[%d]:%ls", FoundIndex, *CategoryOb.GetCategoryName().ToString());
 		
 		if (CategoryOb.bIsEnabled != SavedDataEntry.bIsEnabled)
 		{
@@ -217,13 +217,13 @@ void FGameplayDebuggerNetPack::ApplyToOwner()
 		if (SavedDataEntry.TextLines != CategoryOb.ReplicatedLines)
 		{
 
-			UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> received lines"));
+			UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> received lines");
 			CategoryOb.ReplicatedLines = SavedDataEntry.TextLines;
 		}
 
 		if (SavedDataEntry.Shapes != CategoryOb.ReplicatedShapes)
 		{
-			UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> received shapes"));
+			UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> received shapes");
 			CategoryOb.ReplicatedShapes = SavedDataEntry.Shapes;
 		}
 	}
@@ -314,7 +314,7 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 					if (DataPack.bNeedsConfirmation && !DataPack.bReceived && bHasOldStatePack)
 					{
 						FNetFastCategoryBaseState::FDataPackState& OldDataPackState = OldState->CategoryStates[Idx].DataPackStates[DataIdx];
-						UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("Checking packet confirmation for Category[%d].DataPack[%d] OldState(DataVersion:%d DataOffset:%d complete:%s) current(DataVersion:%d DataOffset:%d)"),
+						UE_LOGF(LogGameplayDebugReplication, Verbose, "Checking packet confirmation for Category[%d].DataPack[%d] OldState(DataVersion:%d DataOffset:%d complete:%ls) current(DataVersion:%d DataOffset:%d)",
 							Idx, DataIdx,
 							OldDataPackState.DataVersion, OldDataPackState.DataOffset,
 							(OldDataPackState.DataOffset == DataPack.Header.DataSize) && (OldDataPackState.DataVersion == DataPack.Header.DataVersion) ? TEXT("yes") : TEXT("no"),
@@ -349,12 +349,12 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 		{
 			if (OldState)
 			{
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("NetDeltaSerialize DUMP OldState"));
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "NetDeltaSerialize DUMP OldState");
 				OldState->DumpToLog();
 			}
 			if (NewState)
 			{
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("NetDeltaSerialize DUMP NewState"));
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "NetDeltaSerialize DUMP NewState");
 				NewState->DumpToLog();
 			}
 		}
@@ -367,7 +367,7 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 		int32 CategoryCount = SavedData.Num();
 		Writer << CategoryCount;
 
-		UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("NetDeltaSerialize WRITE START, OldState:%d"), OldState ? 1 : 0);
+		UE_LOGF(LogGameplayDebugReplication, Verbose, "NetDeltaSerialize WRITE START, OldState:%d", OldState ? 1 : 0);
 		for (int32 Idx = 0; Idx < SavedData.Num(); Idx++)
 		{
 			FGameplayDebuggerCategory& CategoryOb = Owner->Categories[Idx].Get();
@@ -388,18 +388,18 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 
 			if (ChangedCategories[Idx])
 			{
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  CATEGORY[%d]:%s"), Idx, *CategoryOb.GetCategoryName().ToString());
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "  CATEGORY[%d]:%ls", Idx, *CategoryOb.GetCategoryName().ToString());
 			}
 
 			if (ShouldUpdateTextLines)
 			{
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> replicate lines"));
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate lines");
 				Writer << SavedCategory.TextLines;
 			}
 
 			if (ShouldUpdateShapes)
 			{
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> replicate shapes"));
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate shapes");
 				Writer << SavedCategory.Shapes;
 			}
 
@@ -428,7 +428,7 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 						Writer.Serialize(DataPack.Data.GetData() + DataPack.Header.DataOffset, PacketSize);
 					}
 
-					UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> replicate data pack[%d] progress:%0.f%% (offset:%d packet:%d)"),
+					UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate data pack[%d] progress:%0.f%% (offset:%d packet:%d)",
 						DataIdx, DataPack.Header.DataSize ? (100.0f * (DataPack.Header.DataOffset + PacketSize) / DataPack.Header.DataSize) : 100.0f,
 						DataPack.Header.DataOffset, PacketSize);
 				}
@@ -438,7 +438,7 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 	else if (DeltaParms.Reader)
 	{
 		FBitReader& Reader = *DeltaParms.Reader;
-		UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("NetDeltaSerialize READ START"));
+		UE_LOGF(LogGameplayDebugReplication, Verbose, "NetDeltaSerialize READ START");
 
 		int32 CategoryCount = 0;
 		Reader << CategoryCount;
@@ -461,7 +461,7 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 				});
 
 			FGameplayDebuggerCategory& CategoryOb = (Owner->Categories.IsValidIndex(FoundIndex)) ? Owner->Categories[FoundIndex].Get() : DummyCategory;
-			UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  CATEGORY[%d]:%s"), FoundIndex, *CategoryOb.GetCategoryName().ToString());
+			UE_LOGF(LogGameplayDebugReplication, Verbose, "  CATEGORY[%d]:%ls", FoundIndex, *CategoryOb.GetCategoryName().ToString());
 
 			uint8 BaseFlags = Reader.ReadBit();
 			uint8 ShouldUpdateTextLines = Reader.ReadBit();
@@ -472,7 +472,7 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 
 			if (FoundIndex != INDEX_NONE && (int32)NumDataPacks != CategoryOb.ReplicatedDataPacks.Num())
 			{
-				UE_LOG(LogGameplayDebugReplication, Error, TEXT("Data pack count mismatch! received:%d expected:%d"), NumDataPacks, CategoryOb.ReplicatedDataPacks.Num());
+				UE_LOGF(LogGameplayDebugReplication, Error, "Data pack count mismatch! received:%d expected:%d", NumDataPacks, CategoryOb.ReplicatedDataPacks.Num());
 				Reader.SetError();
 				return false;
 			}
@@ -483,13 +483,13 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 
 			if (ShouldUpdateTextLines)
 			{
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> received lines"));
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> received lines");
 				Reader << CategoryOb.ReplicatedLines;
 			}
 
 			if (ShouldUpdateShapes)
 			{
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> received shapes"));
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> received shapes");
 				Reader << CategoryOb.ReplicatedShapes;
 			}
 
@@ -518,7 +518,7 @@ bool FGameplayDebuggerNetPack::NetDeltaSerialize(FNetDeltaSerializeInfo& DeltaPa
 					}
 
 					Owner->OnReceivedDataPackPacket(FoundIndex, DataIdx, DataPacket);
-					UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> replicate data pack[%d] progress:%.0f%%"), DataIdx, CategoryOb.ReplicatedDataPacks[DataIdx].GetProgress() * 100.0f);
+					UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate data pack[%d] progress:%.0f%%", DataIdx, CategoryOb.ReplicatedDataPacks[DataIdx].GetProgress() * 100.0f);
 				}
 			}
 		}
@@ -786,7 +786,7 @@ bool AGameplayDebuggerCategoryReplicator::ServerSetCategoryEnabled_Validate(int3
 
 void AGameplayDebuggerCategoryReplicator::ServerSetCategoryEnabled_Implementation(int32 CategoryId, bool bEnable)
 {
-	UE_LOG(LogGameplayDebugReplication, Error, TEXT("%hs is Deprecated. Use ServerSetCategoryNameEnabled"), __func__);
+	UE_LOGF(LogGameplayDebugReplication, Error, "%s is Deprecated. Use ServerSetCategoryNameEnabled", __func__);
 	SetCategoryEnabled(CategoryId, bEnable);
 }
 
@@ -815,7 +815,7 @@ bool AGameplayDebuggerCategoryReplicator::ServerSendCategoryInputEvent_Validate(
 
 void AGameplayDebuggerCategoryReplicator::ServerSendCategoryInputEvent_Implementation(int32 CategoryId, int32 HandlerId)
 {
-	UE_LOG(LogGameplayDebugReplication, Error, TEXT("%hs is Deprecated. Use ServerSendCategoryNameInputEvent"), __func__);
+	UE_LOGF(LogGameplayDebugReplication, Error, "%s is Deprecated. Use ServerSendCategoryNameInputEvent", __func__);
 	SendCategoryInputEvent(CategoryId, HandlerId);
 }
 
@@ -869,7 +869,7 @@ void AGameplayDebuggerCategoryReplicator::OnReceivedDataPackPacket(int32 Categor
 			else
 			{
 				// somewhere in the middle, discard packet
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("Error: received packet from the middle of content with different version, discarding! (category[%d]:%s, packet.DataVersion:%d packet.DataOffset:%d, data[%d].DataVersion:%d)"),
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "Error: received packet from the middle of content with different version, discarding! (category[%d]:%ls, packet.DataVersion:%d packet.DataOffset:%d, data[%d].DataVersion:%d)",
 					CategoryId, *Categories[CategoryId]->GetCategoryName().ToString(),
 					DataPacket.Header.DataVersion,
 					DataPacket.Header.DataOffset,
@@ -889,7 +889,7 @@ void AGameplayDebuggerCategoryReplicator::OnReceivedDataPackPacket(int32 Categor
 			else
 			{
 				// offset mismatch, discard packet
-				UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("Error: received packet doesn't match expected chunk, discarding! (category[%d]:%s, packet.DataOffset:%d, data[%d].DataOffset:%d data[%d].Data.Num:%d)"),
+				UE_LOGF(LogGameplayDebugReplication, Verbose, "Error: received packet doesn't match expected chunk, discarding! (category[%d]:%ls, packet.DataOffset:%d, data[%d].DataOffset:%d data[%d].Data.Num:%d)",
 					CategoryId, *Categories[CategoryId]->GetCategoryName().ToString(),
 					DataPacket.Header.DataOffset,
 					DataPackId, DataPack.Header.DataOffset,
@@ -901,7 +901,7 @@ void AGameplayDebuggerCategoryReplicator::OnReceivedDataPackPacket(int32 Categor
 		if (bIsPacketValid && (DataPack.Data.Num() == DataPack.Header.DataSize))
 		{
 			// complete
-			UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("Category[%d].DataPack[%d] RECEIVED, DataVersion:%d DataSize:%d SyncCounter:%d"),
+			UE_LOGF(LogGameplayDebugReplication, Verbose, "Category[%d].DataPack[%d] RECEIVED, DataVersion:%d DataSize:%d SyncCounter:%d",
 				CategoryId, DataPackId, DataPack.Header.DataVersion, DataPack.Header.DataSize, DataPack.Header.SyncCounter);
 
 			DataPack.OnReplicated();
@@ -995,7 +995,7 @@ void AGameplayDebuggerCategoryReplicator::CollectCategoryData(bool bForce)
 					const bool bWasDirty = DataPack.RequestReplication(DebugActor.SyncCounter);
 					if (bWasDirty)
 					{
-						UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("Category[%d].DataPack[%d] SENT, DataVersion:%d DataSize:%d SyncCounter:%d"),
+						UE_LOGF(LogGameplayDebugReplication, Verbose, "Category[%d].DataPack[%d] SENT, DataVersion:%d DataSize:%d SyncCounter:%d",
 							Idx, DataPackIdx, DataPack.Header.DataVersion, DataPack.Header.DataSize, DataPack.Header.SyncCounter);
 					}
 				}
@@ -1018,7 +1018,7 @@ void AGameplayDebuggerCategoryReplicator::SendDataPackPacket(FName CategoryName,
 		Params.Data.Append(DataPack.Data.GetData() + DataPack.Header.DataOffset, PacketSize);
 	}
 
-	UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> replicate data pack[%d] RPC progress:%0.f%% (offset:%d packet:%d)"),
+	UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate data pack[%d] RPC progress:%0.f%% (offset:%d packet:%d)",
 		DataPackIdx, DataPack.Header.DataSize ? (100.0f * (DataPack.Header.DataOffset + PacketSize) / DataPack.Header.DataSize) : 100.0f,
 		DataPack.Header.DataOffset, PacketSize);
 
@@ -1056,7 +1056,7 @@ void AGameplayDebuggerCategoryReplicator::ClientDataPackPacket_Implementation(co
 	OnReceivedDataPackPacket(FoundIndex, Params.DataPackIdx, DataPacket);
 
 	const FGameplayDebuggerCategory& CategoryOb = Categories[FoundIndex].Get();
-	UE_LOG(LogGameplayDebugReplication, Verbose, TEXT("  >> replicate data pack[%d] progress:%.0f%%"), Params.DataPackIdx, CategoryOb.ReplicatedDataPacks[Params.DataPackIdx].GetProgress() * 100.0f);	
+	UE_LOGF(LogGameplayDebugReplication, Verbose, "  >> replicate data pack[%d] progress:%.0f%%", Params.DataPackIdx, CategoryOb.ReplicatedDataPacks[Params.DataPackIdx].GetProgress() * 100.0f);	
 }
 
 bool AGameplayDebuggerCategoryReplicator::GetViewPoint(FVector& OutViewLocation, FVector& OutViewDirection) const

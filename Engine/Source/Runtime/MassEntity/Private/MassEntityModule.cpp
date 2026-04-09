@@ -26,9 +26,9 @@ void FMassEntityModule::StartupModule()
 #endif // WITH_UNREAL_DEVELOPER_TOOLS
 
 #if MASS_DO_PARALLEL
-	UE_LOG(LogMass, Log, TEXT("MassEntity running with MULTITHREADING support."));
+	UE_LOGF(LogMass, Log, "MassEntity running with MULTITHREADING support.");
 #else
-	UE_LOG(LogMass, Log, TEXT("MassEntity running in game thread."));
+	UE_LOGF(LogMass, Log, "MassEntity running in game thread.");
 #endif // MASS_DO_PARALLEL
 
 	UE::Mass::Relations::RegisterChildOfRelation();

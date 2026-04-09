@@ -115,7 +115,7 @@ bool UHierarchyElement::RemoveChildWithIdentity(FHierarchyElementIdentity ChildI
 
 	if(RemovedChildrenCount > 1)
 	{
-		UE_LOG(LogDataHierarchyEditor, Warning, TEXT("More than one child with the same identity has been found in parent %s"), *ToString());
+		UE_LOGF(LogDataHierarchyEditor, Warning, "More than one child with the same identity has been found in parent %ls", *ToString());
 	}
 	
 	bool bChildrenRemoved = RemovedChildrenCount > 0;
@@ -196,7 +196,7 @@ void UHierarchyElement::PostLoad()
 	if(bAnyChildNullptr)
 	{
 		UPackage* Package = GetPackage();
-		UE_LOG(LogDataHierarchyEditor, Warning, TEXT("HierarchyElement %s found nullptr child in asset %s. Removed all nullptr children. This is indicative of something wrong. Check if the hierarchy is still correct and fix it, if necessary."), *ToString(), *GetNameSafe(Package))	
+		UE_LOGF(LogDataHierarchyEditor, Warning, "HierarchyElement %ls found nullptr child in asset %ls. Removed all nullptr children. This is indicative of something wrong. Check if the hierarchy is still correct and fix it, if necessary.", *ToString(), *GetNameSafe(Package))	
 	}
 	
 	Super::PostLoad();

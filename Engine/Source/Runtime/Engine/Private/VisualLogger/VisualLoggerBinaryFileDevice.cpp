@@ -72,7 +72,7 @@ void FVisualLoggerBinaryFileDevice::StopRecordingToFile(double TimeStamp)
 		// rename file when we serialized some data
 		IFileManager::Get().Move(*NewFullFileName, *TempFullFilename, true);
 
-		UE_LOG(LogVisual, Display, TEXT("Vislog file saved: %s"), *NewFullFileName);
+		UE_LOGF(LogVisual, Display, "Vislog file saved: %ls", *NewFullFileName);
 	}
 	else
 	{

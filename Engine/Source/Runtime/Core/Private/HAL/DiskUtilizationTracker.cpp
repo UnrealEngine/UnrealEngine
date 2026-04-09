@@ -18,16 +18,16 @@ static FAutoConsoleCommand GDumpShortTermIOStats(
 	TEXT("Dumps short term disk I/O stats."),
 	FConsoleCommandDelegate::CreateLambda([]
 	{
-		UE_LOG(LogDiskIO, Display, TEXT("Disk I/O short term stats:"));
+		UE_LOGF(LogDiskIO, Display, "Disk I/O short term stats:");
 		GDiskUtilizationTracker.GetShortTermStats().Dump();
 	})
 );
 
 void FDiskUtilizationTracker::UtilizationStats::Dump() const
 {
-	UE_LOG(LogDiskIO, Display, TEXT("Total Reads: %llu Total Bytes Read: %llu"), TotalReads, TotalBytesRead);
-	UE_LOG(LogDiskIO, Display, TEXT("Total IO Time: %fs Total Idle Time: %fs"), TotalIOTime, TotalIdleTime);
-	UE_LOG(LogDiskIO, Display, TEXT("Read Throughput: %fMB/s Pct Time Idle: %f%%"), GetReadThrougputMBS(), GetPercentTimeIdle());
+	UE_LOGF(LogDiskIO, Display, "Total Reads: %llu Total Bytes Read: %llu", TotalReads, TotalBytesRead);
+	UE_LOGF(LogDiskIO, Display, "Total IO Time: %fs Total Idle Time: %fs", TotalIOTime, TotalIdleTime);
+	UE_LOGF(LogDiskIO, Display, "Read Throughput: %fMB/s Pct Time Idle: %f%%", GetReadThrougputMBS(), GetPercentTimeIdle());
 }
 
 float FDiskUtilizationTracker::GetThrottleRateMBS()
@@ -36,7 +36,7 @@ float FDiskUtilizationTracker::GetThrottleRateMBS()
 	FParse::Value(FCommandLine::Get(), TEXT("-ThrottleDiskIOMBS="), ThrottledThroughputMBs);
 	if (ThrottledThroughputMBs > 0.0f)
 	{
-		UE_LOG(LogDiskIO, Warning, TEXT("Disk IO will be throttled to %fMB/s"), ThrottledThroughputMBs);
+		UE_LOGF(LogDiskIO, Warning, "Disk IO will be throttled to %fMB/s", ThrottledThroughputMBs);
 	}
 
 	return ThrottledThroughputMBs;
@@ -51,7 +51,7 @@ void FDiskUtilizationTracker::StartRead(uint64 InReadBytes, uint64 InSeekDistanc
 	if (bReset)
 	{
 		ShortTermStats.Reset();
-		UE_LOG(LogDiskIO, Display, TEXT("Short term stats reset"));
+		UE_LOGF(LogDiskIO, Display, "Short term stats reset");
 		bBreak = true;
 	}
 

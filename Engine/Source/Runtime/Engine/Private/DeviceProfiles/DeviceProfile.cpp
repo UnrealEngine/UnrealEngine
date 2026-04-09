@@ -118,7 +118,7 @@ UDeviceProfile* UDeviceProfile::GetParentProfile(bool bIncludeDefaultObject) con
 
 void UDeviceProfile::BeginDestroy()
 {
-	UE_LOG(LogDeviceProfile, Verbose, TEXT("Device profile begin destroy: [%p] %s"), this, *GetName());
+	UE_LOGF(LogDeviceProfile, Verbose, "Device profile begin destroy: [%p] %ls", this, *GetName());
 
 	Super::BeginDestroy();
 }

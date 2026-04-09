@@ -411,7 +411,7 @@ namespace Math
 			if (LeftIndex < 0 || LeftIndex >= KnotVector.Num() ||
 				RightIndex < 0 || RightIndex >= KnotVector.Num())
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Invalid knot indices in ComputeBasisFunctions: LeftIndex=%d, RightIndex=%d"),
+				UE_LOGF(LogTemp, Warning, "Invalid knot indices in ComputeBasisFunctions: LeftIndex=%d, RightIndex=%d",
 					LeftIndex, RightIndex);
 				// Instead of continuing, we should zero out the basis and return.
 				OutBasis.SetNumZeroed(Degree + 1);

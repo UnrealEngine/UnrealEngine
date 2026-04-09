@@ -1114,7 +1114,7 @@ void SSkeletonTree::OnVirtualTargetBonePicked(FName TargetBoneName, TArray<TShar
 			FName NewVirtualBoneName;
 			if(!GetEditableSkeletonInternal()->HandleAddVirtualBone(SourceBoneName, TargetBoneName, NewVirtualBoneName))
 			{
-				UE_LOG(LogAnimation, Log, TEXT("Could not create space switch bone from %s to %s, it already exists"), *SourceBoneName.ToString(), *TargetBoneName.ToString());
+				UE_LOGF(LogAnimation, Log, "Could not create space switch bone from %ls to %ls, it already exists", *SourceBoneName.ToString(), *TargetBoneName.ToString());
 			}
 			else
 			{

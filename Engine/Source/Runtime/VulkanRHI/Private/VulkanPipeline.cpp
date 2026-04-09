@@ -2030,7 +2030,7 @@ static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPip
 	}
 	else
 	{
-  		UE_LOG(LogVulkanRHI, Error, TEXT("Android RemoteCompileServices Failed to create graphics pipeline (%s).\nShaders in pipeline %s"),*FailLog, *GfxShaderHashesToString(Shaders));
+  		UE_LOGF(LogVulkanRHI, Error, "Android RemoteCompileServices Failed to create graphics pipeline (%ls).\nShaders in pipeline %ls",*FailLog, *GfxShaderHashesToString(Shaders));
 	}
 	return Result;
 }
@@ -2197,7 +2197,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 		else
 		{
 			FString ShaderHashes = GfxShaderHashesToString(Shaders);
-			UE_LOG(LogVulkanRHI, Error, TEXT("Android RemoteCompileServices Failed to create graphics pipeline (%s).\nShaders in pipeline: %s"), *FailLog, *ShaderHashes);
+			UE_LOGF(LogVulkanRHI, Error, "Android RemoteCompileServices Failed to create graphics pipeline (%ls).\nShaders in pipeline: %ls", *FailLog, *ShaderHashes);
 		}
 	}
 #endif
@@ -2222,7 +2222,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 				{
 					VulkanRHI::vkGetPipelineCacheData(Device->GetHandle(), LocalPipelineCache, &Diff, nullptr);
 				}
-				UE_CLOG(Diff != PSOSize, LogVulkanRHI, Warning, TEXT("PSO service size mismatches engine size! [PSOService = %d, Game Process = %d]"), PSOSize, Diff);
+				UE_CLOGF(Diff != PSOSize, LogVulkanRHI, Warning, "PSO service size mismatches engine size! [PSOService = %d, Game Process = %d]", PSOSize, Diff);
 			}
 		}
 		else

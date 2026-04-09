@@ -225,7 +225,7 @@ void FMediaRecorder::TickRecording()
 			{
 				if (!bUnsupportedWarningShowed)
 				{
-					UE_LOG(LogMediaUtils, Warning, TEXT("Media Source type cannot be recorded by Sequence Recorder. Texture Sample Format '%s' is not supported by Media Recorder."), MediaTextureSampleFormat::EnumToString(Sample->GetFormat()));
+					UE_LOGF(LogMediaUtils, Warning, "Media Source type cannot be recorded by Sequence Recorder. Texture Sample Format '%ls' is not supported by Media Recorder.", MediaTextureSampleFormat::EnumToString(Sample->GetFormat()));
 					bUnsupportedWarningShowed = true;
 				}
 				continue;

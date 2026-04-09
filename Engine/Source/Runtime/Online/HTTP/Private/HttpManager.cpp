@@ -130,7 +130,7 @@ void FHttpManager::Initialize()
 
 		if (CVarHttpEventLoopEnableChance.GetValueOnGameThread() < 100 || !bUseEventLoop)
 		{
-			UE_LOG(LogHttp, Error, TEXT("Legacy http thread has been deprecated, please always use event loop thread instead."));
+			UE_LOGF(LogHttp, Error, "Legacy http thread has been deprecated, please always use event loop thread instead.");
 		}
 
 		Thread = CreateHttpThread();
@@ -159,7 +159,7 @@ void FHttpManager::Shutdown()
 		FScopeLock ScopeLock(&RequestLock);
 
 		// Don't emit these tracking logs in commandlet runs. Build system traps warnings during cook, and these are not truly fatal, but useful for tracking down shutdown issues.
-		UE_CLOG(ShouldOutputHttpWarnings() && Requests.Num(), LogHttp, Warning, TEXT("[FHttpManager::Shutdown] Unbinding delegates for %d outstanding Http Requests:"), Requests.Num());
+		UE_CLOGF(ShouldOutputHttpWarnings() && Requests.Num(), LogHttp, Warning, "[FHttpManager::Shutdown] Unbinding delegates for %d outstanding Http Requests:", Requests.Num());
 
 		// Clear delegates since they may point to deleted instances
 		for (TArray<FHttpRequestRef>::TIterator It(Requests); It; ++It)
@@ -168,7 +168,7 @@ void FHttpManager::Shutdown()
 			StaticCastSharedPtr<FHttpRequestImpl>(Request)->Shutdown();
 
 			// Don't emit these tracking logs in commandlet runs. Build system traps warnings during cook, and these are not truly fatal, but useful for tracking down shutdown issues.
-			UE_CLOG(ShouldOutputHttpWarnings(), LogHttp, Warning, TEXT("	verb=[%s] url=[%s] refs=[%d] status=%s"), *Request->GetVerb(), *Request->GetURL(), Request.GetSharedReferenceCount(), EHttpRequestStatus::ToString(Request->GetStatus()));
+			UE_CLOGF(ShouldOutputHttpWarnings(), LogHttp, Warning, "	verb=[%ls] url=[%ls] refs=[%d] status=%ls", *Request->GetVerb(), *Request->GetURL(), Request.GetSharedReferenceCount(), EHttpRequestStatus::ToString(Request->GetStatus()));
 		}
 	}
 
@@ -232,7 +232,7 @@ void FHttpManager::ReloadFlushTimeLimits()
 			
 			if ((HardLimitSeconds >= 0) && ((SoftLimitSeconds < 0) || (SoftLimitSeconds >= HardLimitSeconds)))
 			{
-				UE_CLOG(!IsRunningCommandlet(), LogHttp, Warning, TEXT("Soft limit[%.02f] is higher than the hard limit set[%.02f] in file [%s]. Please change the soft limit to a value lower than the hard limit for Flush to work correctly. - 1 is unlimited and therefore the highest possible value."), static_cast<float>(SoftLimitSeconds), static_cast<float>(HardLimitSeconds), *GEngineIni);
+				UE_CLOGF(!IsRunningCommandlet(), LogHttp, Warning, "Soft limit[%.02f] is higher than the hard limit set[%.02f] in file [%ls]. Please change the soft limit to a value lower than the hard limit for Flush to work correctly. - 1 is unlimited and therefore the highest possible value.", static_cast<float>(SoftLimitSeconds), static_cast<float>(HardLimitSeconds), *GEngineIni);
 				// we need to be absolutely sure that SoftLimitSeconds is always strictly less than HardLimitSeconds so remaining requests (if any) can be canceled before exiting
 				if (HardLimitSeconds > 0.0)
 				{
@@ -283,7 +283,7 @@ static void CheckNoDuplicatedProtocol(FStringView UrlStringView)
 	if (FoundIndex != INDEX_NONE)
 	{
 		FStringView Domain = UrlStringView.RightChop(FoundIndex + Delimiter.Len());
-		UE_CLOG(Domain.Contains(Delimiter), LogHttp, Warning, TEXT("Duplicated delimiter '://' found in url %.*s, is that intended?"), UrlStringView.Len(), UrlStringView.GetData());
+		UE_CLOGF(Domain.Contains(Delimiter), LogHttp, Warning, "Duplicated delimiter '://' found in url %.*ls, is that intended?", UrlStringView.Len(), UrlStringView.GetData());
 	}
 }
 
@@ -385,7 +385,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 	float SecondsToSleepForOutstandingThreadedRequests = 0.5f;
 	GConfig->GetFloat(TEXT("HTTP"), TEXT("RequestCleanupDelaySec"), SecondsToSleepForOutstandingThreadedRequests, GEngineIni);
 
-	UE_CLOG(!IsRunningCommandlet(), LogHttp, Verbose, TEXT("[FHttpManager::Flush] FlushReason [%s] FlushTimeSoftLimitSeconds [%.3fs] FlushTimeHardLimitSeconds [%.3fs] SecondsToSleepForOutstandingThreadedRequests [%.3fs]"), LexToString(FlushReason), FlushTimeSoftLimitSeconds, FlushTimeHardLimitSeconds, SecondsToSleepForOutstandingThreadedRequests);
+	UE_CLOGF(!IsRunningCommandlet(), LogHttp, Verbose, "[FHttpManager::Flush] FlushReason [%ls] FlushTimeSoftLimitSeconds [%.3fs] FlushTimeHardLimitSeconds [%.3fs] SecondsToSleepForOutstandingThreadedRequests [%.3fs]", LexToString(FlushReason), FlushTimeSoftLimitSeconds, FlushTimeHardLimitSeconds, SecondsToSleepForOutstandingThreadedRequests);
 
 	uint32 RequestsNum = 0;
 
@@ -394,7 +394,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 		RequestsNum = Requests.Num();
 	}
 
-	UE_CLOG(!IsRunningCommandlet() && RequestsNum, LogHttp, Verbose, TEXT("[FHttpManager::Flush] Cleanup starts for %d outstanding Http Requests."), RequestsNum);
+	UE_CLOGF(!IsRunningCommandlet() && RequestsNum, LogHttp, Verbose, "[FHttpManager::Flush] Cleanup starts for %d outstanding Http Requests.", RequestsNum);
 
 	double BeginWaitTime = FPlatformTime::Seconds();
 	double LastFlushTickTime = BeginWaitTime;
@@ -411,7 +411,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 		if (FlushTimeSoftLimitSeconds >= 0 && (AppTime - BeginWaitTime >= FlushTimeSoftLimitSeconds))
 		{
 			// Don't emit these tracking logs in commandlet runs. Build system traps warnings during cook, and these are not truly fatal, but useful for tracking down shutdown issues.
-			UE_CLOG(ShouldOutputHttpWarnings(), LogHttp, Warning, TEXT("[FHttpManager::Flush] FlushTimeSoftLimitSeconds [%.3fs] exceeded. Cancelling %d outstanding HTTP requests:"), FlushTimeSoftLimitSeconds, RequestsNum);
+			UE_CLOGF(ShouldOutputHttpWarnings(), LogHttp, Warning, "[FHttpManager::Flush] FlushTimeSoftLimitSeconds [%.3fs] exceeded. Cancelling %d outstanding HTTP requests:", FlushTimeSoftLimitSeconds, RequestsNum);
 
 			{
 				TArray<FHttpRequestRef> RequestsToCancel;
@@ -426,7 +426,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 					FHttpRequestRef& Request = *It;
 
 					// Don't emit these tracking logs in commandlet runs. Build system traps warnings during cook, and these are not truly fatal, but useful for tracking down shutdown issues.
-					UE_CLOG(ShouldOutputHttpWarnings(), LogHttp, Warning, TEXT("	verb=[%s] url=[%s] refs=[%d] status=%s"), *Request->GetVerb(), *Request->GetURL(), Request.GetSharedReferenceCount(), EHttpRequestStatus::ToString(Request->GetStatus()));
+					UE_CLOGF(ShouldOutputHttpWarnings(), LogHttp, Warning, "	verb=[%ls] url=[%ls] refs=[%d] status=%ls", *Request->GetVerb(), *Request->GetURL(), Request.GetSharedReferenceCount(), EHttpRequestStatus::ToString(Request->GetStatus()));
 
 					FScopedEnterBackgroundEvent(*Request->GetURL());
 
@@ -454,7 +454,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 					if (AppTime >= StallWarnTime)
 					{
 						// Don't emit these tracking logs in commandlet runs. Build system traps warnings during cook, and these are not truly fatal, but useful for tracking down shutdown issues.
-						UE_CLOG(ShouldOutputHttpWarnings(), LogHttp, Warning, TEXT("	Ticking HTTPThread for %d outstanding Http requests."), RequestsNum);
+						UE_CLOGF(ShouldOutputHttpWarnings(), LogHttp, Warning, "	Ticking HTTPThread for %d outstanding Http requests.", RequestsNum);
 						StallWarnTime = AppTime + 0.5;
 					}
 					Thread->Tick();
@@ -462,7 +462,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 				else
 				{
 					// Don't emit these tracking logs in commandlet runs. Build system traps warnings during cook, and these are not truly fatal, but useful for tracking down shutdown issues.
-					UE_CLOG(ShouldOutputHttpWarnings(), LogHttp, Warning, TEXT("	Sleeping %.3fs to wait for %d outstanding Http Requests."), SecondsToSleepForOutstandingThreadedRequests, RequestsNum);
+					UE_CLOGF(ShouldOutputHttpWarnings(), LogHttp, Warning, "	Sleeping %.3fs to wait for %d outstanding Http Requests.", SecondsToSleepForOutstandingThreadedRequests, RequestsNum);
 					FPlatformProcess::Sleep(SecondsToSleepForOutstandingThreadedRequests);
 				}
 			}
@@ -471,12 +471,12 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 		AppTime = FPlatformTime::Seconds();
 	}
 
-	UE_CLOG(!IsRunningCommandlet(), LogHttp, Verbose, TEXT("[FHttpManager::Flush] Cleanup ended after %.3fs. %d outstanding Http Requests."), AppTime - BeginWaitTime, RequestsNum);
+	UE_CLOGF(!IsRunningCommandlet(), LogHttp, Verbose, "[FHttpManager::Flush] Cleanup ended after %.3fs. %d outstanding Http Requests.", AppTime - BeginWaitTime, RequestsNum);
 
 	// Don't emit these tracking logs in commandlet runs. Build system traps warnings during cook, and these are not truly fatal, but useful for tracking down shutdown issues.
 	if (RequestsNum > 0 && (FlushTimeHardLimitSeconds > 0 && (AppTime - BeginWaitTime > FlushTimeHardLimitSeconds)) && ShouldOutputHttpWarnings())
 	{
-		UE_LOG(LogHttp, Warning, TEXT("[FHttpManager::Flush] FlushTimeHardLimitSeconds [%.3fs] exceeded. The following requests are being abandoned without being flushed:"), FlushTimeHardLimitSeconds);
+		UE_LOGF(LogHttp, Warning, "[FHttpManager::Flush] FlushTimeHardLimitSeconds [%.3fs] exceeded. The following requests are being abandoned without being flushed:", FlushTimeHardLimitSeconds);
 
 		FScopeLock ScopeLock(&RequestLock);
 
@@ -484,7 +484,7 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 		{
 			FHttpRequestRef& Request = *It;
 			//List the outstanding requests that are being abandoned without being canceled.
-			UE_LOG(LogHttp, Warning, TEXT("	verb=[%s] url=[%s] refs=[%d] status=%s"), *Request->GetVerb(), *Request->GetURL(), Request.GetSharedReferenceCount(), EHttpRequestStatus::ToString(Request->GetStatus()));
+			UE_LOGF(LogHttp, Warning, "	verb=[%ls] url=[%ls] refs=[%d] status=%ls", *Request->GetVerb(), *Request->GetURL(), Request.GetSharedReferenceCount(), EHttpRequestStatus::ToString(Request->GetStatus()));
 		}
 	}
 
@@ -571,7 +571,7 @@ void FHttpManager::AddRequest(const FHttpRequestRef& Request)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpManager_AddRequest);
 		FScopeLock ScopeLock(&RequestLock);
-		UE_CLOG(bFlushing, LogHttp, Warning, TEXT("Adding request %s to http manager while flushing"), *Request->GetURL());
+		UE_CLOGF(bFlushing, LogHttp, Warning, "Adding request %ls to http manager while flushing", *Request->GetURL());
 		Requests.Add(Request);
 	}
 

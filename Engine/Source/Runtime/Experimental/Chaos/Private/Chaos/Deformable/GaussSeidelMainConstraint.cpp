@@ -184,9 +184,9 @@ namespace Chaos::Softs
 
 		NewtonNorm = FMath::Sqrt(NewtonNorm);
 
-		UE_LOG(LogChaos, Display, TEXT("Current Iteration: %d"), CurrentIt);
+		UE_LOGF(LogChaos, Display, "Current Iteration: %d", CurrentIt);
 
-		UE_LOG(LogChaos, Display, TEXT("Newton Residual is %f"), NewtonNorm);
+		UE_LOGF(LogChaos, Display, "Newton Residual is %f", NewtonNorm);
 
 		PassedIters++;
 

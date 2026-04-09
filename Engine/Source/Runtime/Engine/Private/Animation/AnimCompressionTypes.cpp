@@ -1514,7 +1514,7 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 			OptionalBulk.ClearBulkDataFlags(BULKDATA_ForceInlinePayload);
 			OptionalBulk.Serialize(Ar, DataOwner);
 #else
-			UE_LOG(LogAnimation, Fatal, TEXT("Can't save animation as bulk data in non-editor builds!"));
+			UE_LOGF(LogAnimation, Fatal, "Can't save animation as bulk data in non-editor builds!");
 #endif
 		}
 		else
@@ -1633,7 +1633,7 @@ bool FCompressedAnimSequence::IsBoneDataValid(const UAnimSequence* AnimSequence,
 	const bool bValidCompressedData = !bHasBoneTracks || bHasValidCompressedBoneData;
 	if(bLogInformation && !bValidCompressedData)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("%s: Num Bone Tracks: %i\nNum Curves: %i\nCompressed bone data: %i (%i)\nCompressed curve data %i\nValid additive: %i"), *AnimSequence->GetName(), AnimSequence->GetDataModelInterface()->GetNumBoneTracks(), AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves(), CompressedDataStructure != nullptr ? 1 : 0, CompressedTrackToSkeletonMapTable.Num(), CompressedCurveByteStream.Num() != 0 ? 1 : 0, AnimSequence->IsValidAdditive() ? 1 : 0);
+		UE_LOGF(LogAnimation, Warning, "%ls: Num Bone Tracks: %i\nNum Curves: %i\nCompressed bone data: %i (%i)\nCompressed curve data %i\nValid additive: %i", *AnimSequence->GetName(), AnimSequence->GetDataModelInterface()->GetNumBoneTracks(), AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves(), CompressedDataStructure != nullptr ? 1 : 0, CompressedTrackToSkeletonMapTable.Num(), CompressedCurveByteStream.Num() != 0 ? 1 : 0, AnimSequence->IsValidAdditive() ? 1 : 0);
 	}
 	return bValidCompressedData;
 #else
@@ -1650,7 +1650,7 @@ bool FCompressedAnimSequence::IsCurveDataValid(const UAnimSequence* AnimSequence
 
 	if(bLogInformation && !bValidCompressedData)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Num Curves: %i\nCompressed curve data %i\nValid additive: %i"), AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves(), CompressedCurveByteStream.Num() != 0 ? 1 : 0, AnimSequence->IsValidAdditive() ? 1 : 0);
+		UE_LOGF(LogAnimation, Warning, "Num Curves: %i\nCompressed curve data %i\nValid additive: %i", AnimSequence->GetDataModelInterface()->GetNumberOfFloatCurves(), CompressedCurveByteStream.Num() != 0 ? 1 : 0, AnimSequence->IsValidAdditive() ? 1 : 0);
 	}
 
 	return bValidCompressedData;

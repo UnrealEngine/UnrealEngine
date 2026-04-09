@@ -7,7 +7,7 @@
 
 void FFindStronglyConnected::FindAllCycles()
 {
-	UE_LOG(LogObj, Log, TEXT("Finding Edges"));
+	UE_LOGF(LogObj, Log, "Finding Edges");
 	for( FThreadSafeObjectIterator It; It; ++It )
 	{
 		UObject* Object = *It;
@@ -21,14 +21,14 @@ void FFindStronglyConnected::FindAllCycles()
 				AllEdges.Add(Object, ArFind.References[Index]);
 				if (AllEdges.Num() % 25000 == 0)
 				{
-					UE_LOG(LogObj, Log, TEXT("Finding Edges %d"), AllEdges.Num());
+					UE_LOGF(LogObj, Log, "Finding Edges %d", AllEdges.Num());
 				}
 			}
 		}
 	}
-	UE_LOG(LogObj, Log, TEXT("Finding Edges Done %d"), AllEdges.Num());
+	UE_LOGF(LogObj, Log, "Finding Edges Done %d", AllEdges.Num());
 
-	UE_LOG(LogObj, Log, TEXT("Finding permanent objects"));
+	UE_LOGF(LogObj, Log, "Finding permanent objects");
 	TArray<UObject*> Fringe;
 	for (int32 Index = 0; Index < AllObjects.Num(); Index++)
 	{
@@ -75,13 +75,13 @@ void FFindStronglyConnected::FindAllCycles()
 			Edges.Add(It.Key(),It.Value());
 		}
 	}
-	UE_LOG(LogObj, Log, TEXT("Finding cycles"));
+	UE_LOGF(LogObj, Log, "Finding cycles");
 
 	for (int32 Index = 0; Index < TempObjects.Num(); Index++)
 	{
 		StrongConnect(TempObjects[Index]);
 	}
-	UE_LOG(LogObj, Log, TEXT("Finding simple cycles"));
+	UE_LOGF(LogObj, Log, "Finding simple cycles");
 	Stack.Empty();
 	NodeIndex.Empty();
 	PrimaryIndex = 1;

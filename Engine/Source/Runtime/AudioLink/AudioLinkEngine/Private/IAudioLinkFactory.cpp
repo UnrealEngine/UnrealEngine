@@ -26,7 +26,7 @@ IAudioLinkFactory::IAudioLinkFactory()
 	}
 	else
 	{
-		UE_LOG(LogAudioLink, Warning, TEXT("AudioLink is disabled, au.audiolink.enabled=0. Not registering factory."));
+		UE_LOGF(LogAudioLink, Warning, "AudioLink is disabled, au.audiolink.enabled=0. Not registering factory.");
 	}
 }
 

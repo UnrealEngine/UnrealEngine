@@ -841,8 +841,8 @@ void FOnDemandIoBackendStats::PrintPeriodicLogging()
 	static double LastLogTime = 0.0;
 	if (double Time = FPlatformTime::Seconds(); Time - LastLogTime > (double)GIasStatisticsLogInterval)
 	{
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Stats:"));
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("==============="));
+		UE_LOGF(LogIoStoreOnDemand, Log, "Stats:");
+		UE_LOGF(LogIoStoreOnDemand, Log, "===============");
 
 		static constexpr float OneOver1024 = 1.0f / 1024.0f;
 
@@ -860,18 +860,18 @@ void FOnDemandIoBackendStats::PrintPeriodicLogging()
 
 		if (BackendStatus.IsCacheEnabled())
 		{
-			UE_LOG(LogIoStoreOnDemand, Log, TEXT("StreamingCache: Count=%d, CachedKiB=%d, WrittenKiB=%d, ReadKiB=%d, EvictedKiB=%d, RejectedKiB=%d, Get=%d, Error=%d, Put=%d, PutReject=%d, PutExisting=%d"),
+			UE_LOGF(LogIoStoreOnDemand, Log, "StreamingCache: Count=%d, CachedKiB=%d, WrittenKiB=%d, ReadKiB=%d, EvictedKiB=%d, RejectedKiB=%d, Get=%d, Error=%d, Put=%d, PutReject=%d, PutExisting=%d",
 				(int32)GCacheCachedEntries.Get(), (int32)CCachedKiB, (int32)CWrittenKiB, (int32)CReadKiB,
 				(int32)CEvictedKiB, (int32)CRejectedKiB, CGetCount, CErrorCount, CPutCount, CPutRejectCount, CPutExistingCount);
 		}
 		else
 		{
-			UE_LOG(LogIoStoreOnDemand, Log, TEXT("StreamingCache: Disabled"));
+			UE_LOGF(LogIoStoreOnDemand, Log, "StreamingCache: Disabled");
 		}
 
 		auto HttpLog = [](const TCHAR* Title, EHttpRequestType Type)
 			{
-				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Http: Category: %s, DownloadedKiB=%d, Get=%d, Retry=%d, Cancel=%d, Error=%d, CurPending=%d, CurDurationMsAvg=%d, CurDurationMsMax=%d"),
+				UE_LOGF(LogIoStoreOnDemand, Log, "Http: Category: %ls, DownloadedKiB=%d, Get=%d, Retry=%d, Cancel=%d, Error=%d, CurPending=%d, CurDurationMsAvg=%d, CurDurationMsMax=%d",
 					Title,
 					(int32)((float)GHttpDownloadedBytes[(uint8)Type].Get() * OneOver1024),
 					(int32)GHttpGetCount[(uint8)Type].Get(),
@@ -893,7 +893,7 @@ void FOnDemandIoBackendStats::PrintPeriodicLogging()
 			const int64 CacheHitTotalPct 	= InstallerCounters.CacheHitTotalPct;
 			const double CacheHitAvgPct		= InstallCount > 0 ? double(CacheHitTotalPct) / double(InstallCount) : 0;
 
-			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Installer: InstallCount=%lld, AvgDuration: %d, AvgCacheHitPct=%.2lf"),
+			UE_LOGF(LogIoStoreOnDemand, Log, "Installer: InstallCount=%lld, AvgDuration: %d, AvgCacheHitPct=%.2lf",
 				InstallCount, int32(DurationAvgMs), CacheHitAvgPct);
 		}
 
@@ -904,7 +904,7 @@ void FOnDemandIoBackendStats::PrintPeriodicLogging()
 			{
 				const int64 WriteCount = InstallCacheCounters.FlushCount.Get();
 				const int64 WriteBytes = InstallCacheCounters.FlushedBytes.Get();
-				UE_LOG(LogIoStoreOnDemand, Log, TEXT("%s InstallCache: WriteCount=%lld, WriteBytes=%.2lf MiB"),
+				UE_LOGF(LogIoStoreOnDemand, Log, "%ls InstallCache: WriteCount=%lld, WriteBytes=%.2lf MiB",
 					LexToString(CasType), WriteCount, double(WriteBytes) / 1024.0 / 1024.0);
 			}
 		}

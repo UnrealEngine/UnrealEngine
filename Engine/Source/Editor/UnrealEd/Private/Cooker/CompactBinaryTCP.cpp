@@ -242,7 +242,7 @@ EConnectionStatus FCompactBinaryTCPImpl::PollSendBytes(FSocket* Socket, const vo
 				return EConnectionStatus::Incomplete;
 			}
 
-			UE_LOG(LogSockets, Log, TEXT("FCompactBinaryTCPImpl::PollSendBytes: Socket->Send(WriteSize==%d) failed with error %d and BytesSent == %d."),
+			UE_LOGF(LogSockets, Log, "FCompactBinaryTCPImpl::PollSendBytes: Socket->Send(WriteSize==%d) failed with error %d and BytesSent == %d.",
 				WriteSize, (int32)Error, BytesSent);
 
 			// Return values of false indicate the socket send failed with an error, but the error
@@ -250,7 +250,7 @@ EConnectionStatus FCompactBinaryTCPImpl::PollSendBytes(FSocket* Socket, const vo
 			// unless socket's ConnectionState has been set to error
 			if (Socket->GetConnectionState() == SCS_ConnectionError)
 			{
-				UE_LOG(LogSockets, Error, TEXT("Could not WritePacket to Socket. Socket is in the error state."));
+				UE_LOGF(LogSockets, Error, "Could not WritePacket to Socket. Socket is in the error state.");
 				return EConnectionStatus::Failed;
 			}
 

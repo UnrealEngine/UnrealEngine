@@ -49,8 +49,8 @@ EHttpConnectionContextState FHttpConnectionRequestReadContext::ReadStream(float 
 	}
 	else
 	{
-		UE_LOG(LogHttpConnectionRequestReadContext, Verbose,
-			TEXT("ElapsedIdleTime\t %f"), ElapsedIdleTime);
+		UE_LOGF(LogHttpConnectionRequestReadContext, Verbose,
+			"ElapsedIdleTime\t %f", ElapsedIdleTime);
 		ElapsedIdleTime = 0.0f;
 	}
 

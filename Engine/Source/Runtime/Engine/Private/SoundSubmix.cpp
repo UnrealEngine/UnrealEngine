@@ -480,7 +480,7 @@ void USoundSubmixBase::PostLoad()
 			{
 				if (!ensure(CastedChildSubmix->ParentSubmix == this))
 				{
-					UE_LOG(LogAudio, Warning, TEXT("Submix had a child submix that didn't explicitly mark this submix as a parent!"));
+					UE_LOGF(LogAudio, Warning, "Submix had a child submix that didn't explicitly mark this submix as a parent!");
 					ChildSubmixes.RemoveAtSwap(ChildIndex);
 				}
 			}
@@ -521,14 +521,14 @@ bool USoundSubmixWithParentBase::DynamicConnect(const UObject* WorldContextObjec
 {	
 	if (!WorldContextObject)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicConnect): World Context is null for [%s]"), *GetName());
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicConnect): World Context is null for [%ls]", *GetName());
 		return false;
 	}
 		
 	const UWorld* World = WorldContextObject->GetWorld();
 	if (!World)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicConnect): World is null for [%s]"), *GetName());		
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicConnect): World is null for [%ls]", *GetName());		
 		return false;
 	}
 
@@ -540,33 +540,33 @@ bool USoundSubmixWithParentBase::DynamicConnect(FAudioDeviceHandle Handle, USoun
 	if (!IsDynamic(false /* bIncludeAncestors */))
 	{
 		const USoundSubmixBase* DynamicAncestor = FindDynamicAncestor();
-		UE_CLOG(DynamicAncestor, LogAudio, Warning, TEXT("Submix (DynamicConnect): Dynamic Flag not set for [%s], you need its ancestor [%s]. Call FindDynamicAncestor on this submix to find it. Ignoring..." ), *GetName(), *DynamicAncestor->GetName());
-		UE_CLOG(!DynamicAncestor, LogAudio, Warning, TEXT("Submix (DynamicConnect): Dynamic Flag not set for [%s] or any of its parents, ignoring... "), *GetName());
+		UE_CLOGF(DynamicAncestor, LogAudio, Warning, "Submix (DynamicConnect): Dynamic Flag not set for [%ls], you need its ancestor [%ls]. Call FindDynamicAncestor on this submix to find it. Ignoring...", *GetName(), *DynamicAncestor->GetName());
+		UE_CLOGF(!DynamicAncestor, LogAudio, Warning, "Submix (DynamicConnect): Dynamic Flag not set for [%ls] or any of its parents, ignoring... ", *GetName());
 		return false;
 	}
 	if (!Handle.IsValid())
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicConnect): No valid audio device in this world for [%s]"), *GetName());
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicConnect): No valid audio device in this world for [%ls]", *GetName());
 		return false;
 	}
 
 	// Reject anything that's Soundfield related. That system is being retired/
 	if (Cast<USoundfieldSubmix>(this) || Cast<USoundfieldSubmix>(InParent))
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicConnect): Soundfield submixes do not support dynamic connections. Submix=%s, Parent=%s "), *GetName(), *GetNameSafe(InParent));
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicConnect): Soundfield submixes do not support dynamic connections. Submix=%ls, Parent=%ls ", *GetName(), *GetNameSafe(InParent));
 		return false;
 	}
 	
 	if (InParent && !SubmixUtils::AreSubmixFormatsCompatible(this, InParent))
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicConnect): Submix connot be connected are they are incompatible [%s] and [%s]"), *GetName(), *GetNameSafe(InParent));
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicConnect): Submix connot be connected are they are incompatible [%ls] and [%ls]", *GetName(), *GetNameSafe(InParent));
 		return false;
 	}
 
 	// Already part of the graph?
 	if (InParent && SubmixUtils::FindInGraph(InParent, this, true, Handle))
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicConnect): Submix [%s] is already part of the graph"), *GetName());
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicConnect): Submix [%ls] is already part of the graph", *GetName());
 		return false;
 	}
 
@@ -580,14 +580,14 @@ bool USoundSubmixWithParentBase::DynamicConnect(FAudioDeviceHandle Handle, USoun
 		if (CurrentParent)
 		{
 			CurrentParent->DynamicChildSubmixes.FindOrAdd(Id).ChildSubmixes.Remove(this);
-			UE_LOG(LogAudio, Verbose, TEXT("Submix (DynamicConnect): Reparenting [%s] and removing from it's parent [%s]"), *GetName(), *CurrentParent->GetName());
+			UE_LOGF(LogAudio, Verbose, "Submix (DynamicConnect): Reparenting [%ls] and removing from it's parent [%ls]", *GetName(), *CurrentParent->GetName());
 		}
 
 		CurrentParent = InParent;
 		if (CurrentParent)
 		{
 			CurrentParent->DynamicChildSubmixes.FindOrAdd(Id).ChildSubmixes.AddUnique(this);
-			UE_LOG(LogAudio, Verbose, TEXT("Submix (DynamicConnect): Reparenting [%s] and adding to it's new parent [%s]"), *GetName(), *CurrentParent->GetName());
+			UE_LOGF(LogAudio, Verbose, "Submix (DynamicConnect): Reparenting [%ls] and adding to it's new parent [%ls]", *GetName(), *CurrentParent->GetName());
 
 			// Disable our parents auto disable feature.
 			Handle->SetSubmixAutoDisable(Cast<USoundSubmix>(CurrentParent.Get()), false);
@@ -598,7 +598,7 @@ bool USoundSubmixWithParentBase::DynamicConnect(FAudioDeviceHandle Handle, USoun
 			this,
 			[&Handle, Id](USoundSubmixBase* Iter)-> void
 			{
-				UE_LOG(LogAudio, Verbose, TEXT("Submix (DynamicConnect): Registering [%s] with AudioDevice [%u]"), *Iter->GetName(), Id);
+				UE_LOGF(LogAudio, Verbose, "Submix (DynamicConnect): Registering [%ls] with AudioDevice [%u]", *Iter->GetName(), Id);
 				Handle->RegisterSoundSubmix(Iter, /* bInit*/ true);
 			});
 			
@@ -610,8 +610,8 @@ bool USoundSubmixWithParentBase::DynamicConnect(FAudioDeviceHandle Handle, USoun
 		return CurrentParent != nullptr;
 	}
 
-	UE_CLOG(InParent, LogAudio, Warning, TEXT("Submix (DynamicConnect): Submix [%s] was already connected to [%s]"), *GetName(), *GetNameSafe(CurrentParent));
-	UE_CLOG(InParent == nullptr, LogAudio, Warning, TEXT("Submix (DynamicConnect): Connecting a [%s] to a null parent, but our parent is already null"), *GetName());
+	UE_CLOGF(InParent, LogAudio, Warning, "Submix (DynamicConnect): Submix [%ls] was already connected to [%ls]", *GetName(), *GetNameSafe(CurrentParent));
+	UE_CLOGF(InParent == nullptr, LogAudio, Warning, "Submix (DynamicConnect): Connecting a [%ls] to a null parent, but our parent is already null", *GetName());
 	return false;
 
 }
@@ -620,14 +620,14 @@ bool USoundSubmixWithParentBase::DynamicDisconnect(const UObject* WorldContextOb
 {
 	if (!WorldContextObject)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicDisconnect): World Context is null for [%s]"), *GetName());
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicDisconnect): World Context is null for [%ls]", *GetName());
 		return false;
 	}
 		
 	const UWorld* World = WorldContextObject->GetWorld();
 	if (!World)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicDisconnect): World is null for [%s]"), *GetName());		
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicDisconnect): World is null for [%ls]", *GetName());		
 		return false;
 	}
 
@@ -638,13 +638,13 @@ bool USoundSubmixWithParentBase::DynamicDisconnect(FAudioDeviceHandle Handle)
 {
 	if (!Handle.IsValid())
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicDisconnect): No valid audio device in this world for [%s]"), *GetName());
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicDisconnect): No valid audio device in this world for [%ls]", *GetName());
 		return false;
 	}
 
 	if (!IsDynamic(false /* bIncludeAncestors */))
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicDisconnect): Dynamic Flag not set for [%s] ignoring."), *GetName());
+		UE_LOGF(LogAudio, Warning, "Submix (DynamicDisconnect): Dynamic Flag not set for [%ls] ignoring.", *GetName());
 		return false;
 	}
 
@@ -654,7 +654,7 @@ bool USoundSubmixWithParentBase::DynamicDisconnect(FAudioDeviceHandle Handle)
 
 	if (CurrentParent)
 	{
-		UE_LOG(LogAudio, Verbose, TEXT("Submix (DynamicDisconnect): Removing [%s] from it's parent [%s]"), *GetName(), *CurrentParent->GetName());
+		UE_LOGF(LogAudio, Verbose, "Submix (DynamicDisconnect): Removing [%ls] from it's parent [%ls]", *GetName(), *CurrentParent->GetName());
 
 		CurrentParent->DynamicChildSubmixes.FindOrAdd(Id).ChildSubmixes.Remove(this);
 		CurrentParent = nullptr;
@@ -672,12 +672,12 @@ bool USoundSubmixWithParentBase::DynamicDisconnect(FAudioDeviceHandle Handle)
 			Handle->RegisterSoundSubmix(this, false);
 		}
 		
-		UE_LOG(LogAudio, Verbose, TEXT("Submix (DynamicDisconnect): Unregistering [%s] with AudioDevice [%u]"), *GetName(), Id);
+		UE_LOGF(LogAudio, Verbose, "Submix (DynamicDisconnect): Unregistering [%ls] with AudioDevice [%u]", *GetName(), Id);
 
 		return true;
 	}
 
-	UE_LOG(LogAudio, Warning, TEXT("Submix (DynamicDisconnect): Submix was not connected to any dynamic parent [%s]"), *GetName());
+	UE_LOGF(LogAudio, Warning, "Submix (DynamicDisconnect): Submix was not connected to any dynamic parent [%ls]", *GetName());
 	return false;
 }
 
@@ -1079,7 +1079,7 @@ void UEndpointSubmix::PostLoad()
 	if (!EndpointTypeNames.Contains(EndpointType))
 	{
 		const FName DefaultEndpoint = IAudioEndpointFactory::GetTypeNameForDefaultEndpoint();
-		UE_LOG(LogAudio, Warning, TEXT("UEndpointSubmix [%s] has endpoint type [%s] which is not currently currently enabled. Changing to [%s]"),
+		UE_LOGF(LogAudio, Warning, "UEndpointSubmix [%ls] has endpoint type [%ls] which is not currently currently enabled. Changing to [%ls]",
 			*GetName(), *EndpointType.ToString(), *DefaultEndpoint.ToString());
 		EndpointType = DefaultEndpoint;
 	}
@@ -1097,7 +1097,7 @@ void USoundfieldSubmix::PostLoad()
 	if (!FactoryNames.Contains(SoundfieldEncodingFormat))
 	{
 		const FName NoEncoding = ISoundfieldFactory::GetFormatNameForNoEncoding();
-		UE_LOG(LogAudio, Warning, TEXT("SoundfieldSubmix [%s] has Encoding format [%s] which is not currently currently enabled. Changing to [%s]"),
+		UE_LOGF(LogAudio, Warning, "SoundfieldSubmix [%ls] has Encoding format [%ls] which is not currently currently enabled. Changing to [%ls]",
 			*GetName(), *SoundfieldEncodingFormat.ToString(), *NoEncoding.ToString());
 		SoundfieldEncodingFormat = NoEncoding;
 		SanitizeLinks();
@@ -1202,7 +1202,7 @@ void USoundfieldEndpointSubmix::PostLoad()
 	if (!SoundfieldEndpointTypeNames.Contains(SoundfieldEndpointType))
 	{
 		const FName DefaultEndpoint = ISoundfieldEndpointFactory::DefaultSoundfieldEndpointName();
-		UE_LOG(LogAudio, Warning, TEXT("USoundfieldEndpointSubmix [%s] has endpoint type [%s] which is not currently currently enabled. Changing to [%s]"),
+		UE_LOGF(LogAudio, Warning, "USoundfieldEndpointSubmix [%ls] has endpoint type [%ls] which is not currently currently enabled. Changing to [%ls]",
 			*GetName(), *SoundfieldEndpointType.ToString(), *DefaultEndpoint.ToString());
 		SoundfieldEndpointType = DefaultEndpoint;
 		SanitizeLinks();
@@ -1472,7 +1472,7 @@ void USoundSubmix::HandleVersionMigration(const int32 Version)
 					OutModulator.Value = Audio::ConvertToDecibels(InValue);
 				}
 
-				UE_LOG(LogAudio, Display, TEXT("SoundSubmix::HandleVersionMigration, ConvertToModulatedDb, Asset = %s, %s = %2.2f dB from %2.2f"), *GetName(), InParamName, OutModulator.Value, InValue);
+				UE_LOGF(LogAudio, Display, "SoundSubmix::HandleVersionMigration, ConvertToModulatedDb, Asset = %ls, %ls = %2.2f dB from %2.2f", *GetName(), InParamName, OutModulator.Value, InValue);
 			}
 		};
 
@@ -1491,7 +1491,7 @@ void USoundSubmix::HandleVersionMigration(const int32 Version)
 			if (OutValue.Value > 0.0f)
 			{
 				const float dbValue = Audio::ConvertToDecibels(OutValue.Value);
-				UE_LOG(LogAudio, Display, TEXT("SoundSubmix::HandleVersionMigration, ConvertToDb, Asset = %s, %s = %2.2f dB from %2.2f"), *GetName(), InName, dbValue, OutValue.Value)
+				UE_LOGF(LogAudio, Display, "SoundSubmix::HandleVersionMigration, ConvertToDb, Asset = %ls, %ls = %2.2f dB from %2.2f", *GetName(), InName, dbValue, OutValue.Value)
 				OutValue.Value = dbValue;
 			}
 		};

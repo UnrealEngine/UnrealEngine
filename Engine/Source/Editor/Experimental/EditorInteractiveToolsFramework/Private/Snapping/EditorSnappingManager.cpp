@@ -265,7 +265,7 @@ bool UEditorSceneSnappingManager::ExecuteSceneHitQueryPrimitiveTransform(const F
 				DebugData.LineEnd = FirstValidHitResult->Location;
 				DebugData.HitLabel = FString::Printf(TEXT("Actor: %s"), *FirstValidHitResult->GetActor()->GetActorLabel());
 
-				// UE_LOG(LogTemp, Warning, TEXT("Hit: %s"), *OutResult.HitResult.GetActor()->GetActorLabel());
+				// UE_LOGF(LogTemp, Warning, "Hit: %ls", *OutResult.HitResult.GetActor()->GetActorLabel());
 			}
 		}
 

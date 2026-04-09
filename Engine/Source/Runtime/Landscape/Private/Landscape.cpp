@@ -165,7 +165,7 @@ static void PrintNumLandscapeShadows()
 			NumShadowCasters++;
 		}
 	}
-	UE_LOG(LogLandscape, Log, TEXT("%d/%d landscape components cast shadows"), NumShadowCasters, NumComponents);
+	UE_LOGF(LogLandscape, Log, "%d/%d landscape components cast shadows", NumShadowCasters, NumComponents);
 }
 
 FAutoConsoleCommand CmdPrintNumLandscapeShadows(
@@ -474,7 +474,7 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 		const bool bNaniteContentDirty = !IsNaniteMeshUpToDate();
 		if (bNaniteContentDirty && IsRunningCookCommandlet())
 		{
-			UE_LOG(LogLandscape, Display, TEXT("Landscape Nanite out of date. Map requires resaving. Actor: '%s' Package: '%s'"), *GetActorNameOrLabel(), *GetPackage()->GetName());
+			UE_LOGF(LogLandscape, Display, "Landscape Nanite out of date. Map requires resaving. Actor: '%ls' Package: '%ls'", *GetActorNameOrLabel(), *GetPackage()->GetName());
 		}
 
 		// When nanite content is out of date update the source landscape components for each nanite component
@@ -500,7 +500,7 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 			FGraphEventRef FinalizeEvent = FFunctionGraphTask::CreateAndDispatchWhenReady([WeakComponent, WeakProxy, Name = GetActorNameOrLabel(), InTargetPlatform]() {
 				if (!WeakComponent.IsValid() || !WeakProxy.IsValid())
 				{
-					UE_LOG(LogLandscape, Log, TEXT("UpdateNaniteRepresentationAsync Component on: '%s' Is Invalid"), *Name);
+					UE_LOGF(LogLandscape, Log, "UpdateNaniteRepresentationAsync Component on: '%ls' Is Invalid", *Name);
 					return;
 				}
 				WeakComponent->InitializePlatformForLandscape(WeakProxy.Get(), InTargetPlatform);
@@ -1025,7 +1025,7 @@ void ULandscapeComponent::Serialize(FArchive& Ar)
 		FVector MinBox(0, 0, LandscapeDataAccess::GetLocalHeight(0));
 		FVector MaxBox(ComponentSizeQuads + 1, ComponentSizeQuads + 1, LandscapeDataAccess::GetLocalHeight(UINT16_MAX));
 		CachedLocalBox = FBox(MinBox, MaxBox);
-		UE_LOG(LogLandscape, Error, TEXT("The component %s has an invalid CachedLocalBox. It has been set to a conservative bounds, that may result in reduced visibility culling performance"), *GetName());
+		UE_LOGF(LogLandscape, Error, "The component %ls has an invalid CachedLocalBox. It has been set to a conservative bounds, that may result in reduced visibility culling performance", *GetName());
 	}
 
 	if (Ar.IsLoading() && Ar.CustomVer(FRenderingObjectVersion::GUID) < FRenderingObjectVersion::MapBuildDataSeparatePackage)
@@ -1137,7 +1137,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogLandscape, Fatal, TEXT("This platform requires cooked packages, and this landscape does not contain cooked data %s."), *GetName());
+		UE_LOGF(LogLandscape, Fatal, "This platform requires cooked packages, and this landscape does not contain cooked data %ls.", *GetName());
 	}
 
 #if WITH_EDITOR
@@ -1370,7 +1370,7 @@ void ULandscapeComponent::PostLoad()
 		if (CheckSectionBaseX != SectionBaseX ||
 			CheckSectionBaseY != SectionBaseY)
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("LandscapeComponent SectionBaseX disagrees with its location, attempted automated fix: '%s', %d,%d vs %d,%d."),
+			UE_LOGF(LogLandscape, Warning, "LandscapeComponent SectionBaseX disagrees with its location, attempted automated fix: '%ls', %d,%d vs %d,%d.",
 				*GetFullName(), SectionBaseX, SectionBaseY, CheckSectionBaseX, CheckSectionBaseY);
 			SectionBaseX = CheckSectionBaseX;
 			SectionBaseY = CheckSectionBaseY;
@@ -1386,7 +1386,7 @@ void ULandscapeComponent::PostLoad()
 		if (!FMath::IsNearlyEqual(CheckRelativeLocationX, LocalRelativeLocation.X, UE_DOUBLE_KINDA_SMALL_NUMBER) ||
 			!FMath::IsNearlyEqual(CheckRelativeLocationY, LocalRelativeLocation.Y, UE_DOUBLE_KINDA_SMALL_NUMBER))
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("LandscapeComponent RelativeLocation disagrees with its section base, attempted automated fix: '%s', %f,%f vs %f,%f."),
+			UE_LOGF(LogLandscape, Warning, "LandscapeComponent RelativeLocation disagrees with its section base, attempted automated fix: '%ls', %f,%f vs %f,%f.",
 				*GetFullName(), LocalRelativeLocation.X, LocalRelativeLocation.Y, CheckRelativeLocationX, CheckRelativeLocationY);
 			LocalRelativeLocation.X = CheckRelativeLocationX;
 			LocalRelativeLocation.Y = CheckRelativeLocationY;
@@ -1623,7 +1623,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Landscape component (%d, %d) Does not have a valid mobile combination material. To correct this issue, open the map in the editor and resave the map."), SectionBaseX, SectionBaseY);
+			UE_LOGF(LogLandscape, Error, "Landscape component (%d, %d) Does not have a valid mobile combination material. To correct this issue, open the map in the editor and resave the map.", SectionBaseX, SectionBaseY);
 		}
 	}
 #endif // UE_BUILD_SHIPPING
@@ -2254,7 +2254,7 @@ FPrimitiveSceneProxy* ULandscapeComponent::CreateSceneProxy()
 {
 	if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && UE::Landscape::GetLandscapePSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogLandscape, Verbose, TEXT("Skipping CreateSceneProxy for ULandscapeComponent %s (Its PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogLandscape, Verbose, "Skipping CreateSceneProxy for ULandscapeComponent %ls (Its PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 	
@@ -2327,7 +2327,7 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 {
 	if (HeightmapTexture == nullptr)
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("Tried to install EdgeFixup on component %s (proxy %s), but it had NO heightmap"), *GetPathName(), *GetLandscapeProxy()->GetPathName());
+		UE_LOGF(LogLandscape, Warning, "Tried to install EdgeFixup on component %ls (proxy %ls), but it had NO heightmap", *GetPathName(), *GetLandscapeProxy()->GetPathName());
 		return nullptr;
 	}
 
@@ -2771,13 +2771,13 @@ void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEdit
 
 	if (!InDestEditLayerGuid.IsValid() || !LandscapeProxy)
 	{
-		UE_LOG(LogLandscape, Error, TEXT("CopyComponentDataToEditLayer: Failed to copy data to component: %s. Destination edit layer guid is invalid or Proxy is not yet registered with ALandscape"), *GetName());
+		UE_LOGF(LogLandscape, Error, "CopyComponentDataToEditLayer: Failed to copy data to component: %ls. Destination edit layer guid is invalid or Proxy is not yet registered with ALandscape", *GetName());
 		return;
 	}
 
 	if (DestLayerComponentData == nullptr || !DestLayerComponentData->IsInitialized())
 	{
-		UE_LOG(LogLandscape, Error, TEXT("CopyComponentDataToEditLayer: Failed to copy data to component: %s. Destination edit layer data does not exist or is not initialized on component"), *GetName());
+		UE_LOGF(LogLandscape, Error, "CopyComponentDataToEditLayer: Failed to copy data to component: %ls. Destination edit layer data does not exist or is not initialized on component", *GetName());
 		return;
 	}
 
@@ -2801,7 +2801,7 @@ void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEdit
 
 	if (DataToCopy == nullptr || !DataToCopy->IsInitialized())
 	{
-		UE_LOG(LogLandscape, Error, TEXT("CopyComponentDataToEditLayer: Failed to copy data to destination layer for %s : Component: %s. Source layer GUID is invalid or data is not initialized properly"),
+		UE_LOGF(LogLandscape, Error, "CopyComponentDataToEditLayer: Failed to copy data to destination layer for %ls : Component: %ls. Source layer GUID is invalid or data is not initialized properly",
 			*LandscapeProxy->GetName(), *GetName());
 		return;
 	}
@@ -3423,8 +3423,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Couldn't load edit layer object associated with layer at index %i for landscape %s. This may happen when the edit layer class cannot be found "
-				"(for example, when a plugin is removed from the project). The layer will be deleted."), 
+			UE_LOGF(LogLandscape, Error, "Couldn't load edit layer object associated with layer at index %i for landscape %ls. This may happen when the edit layer class cannot be found "
+				"(for example, when a plugin is removed from the project). The layer will be deleted.", 
 				LayerIndex, *GetFullName());
 			ensure(DeleteLayer(LayerIndex));
 		}
@@ -3847,14 +3847,14 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 	ULandscapeInfo* Info = GetLandscapeInfo();
 	if (Info == nullptr)
 	{
-		UE_LOG(LogLandscape, Error, TEXT("RenderMergedTexture : Cannot render anything if there's no associated landscape info with this landscape (%s)"), *GetFullName());
+		UE_LOGF(LogLandscape, Error, "RenderMergedTexture : Cannot render anything if there's no associated landscape info with this landscape (%ls)", *GetFullName());
 		return false;
 	}
 
 	// Check render target validity :
 	if (OutRenderTarget == nullptr)
 	{
-		UE_LOG(LogLandscape, Error, TEXT("RenderMergedTexture : Missing render target"));
+		UE_LOGF(LogLandscape, Error, "RenderMergedTexture : Missing render target");
 		return false;
 	}
 
@@ -3868,13 +3868,13 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 	{
 		if (RenderTarget2D == nullptr)
 		{
-			UE_LOG(LogLandscape, Error, TEXT("RenderMergedTexture : Heightmap capture requires a UTextureRenderTarget2D"));
+			UE_LOGF(LogLandscape, Error, "RenderMergedTexture : Heightmap capture requires a UTextureRenderTarget2D");
 			return false;
 		}
 
 		if (!IsValidRenderTargetFormatHeightmap(RenderTargetFormat, bCompressHeight))
 	{
-			UE_LOG(LogLandscape, Warning, TEXT("RenderMergedTexture : invalid render target format for rendering heightmap (%s)"), GetPixelFormatString(RenderTargetFormat));
+			UE_LOGF(LogLandscape, Warning, "RenderMergedTexture : invalid render target format for rendering heightmap (%ls)", GetPixelFormatString(RenderTargetFormat));
 			return false;
 		}
 	}
@@ -3884,7 +3884,7 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 		int32 NumChannels = 0;
 		if (!IsValidRenderTargetFormatWeightmap(RenderTargetFormat, NumChannels))
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("RenderMergedTexture : invalid render target format for rendering weightmap (%s)"), GetPixelFormatString(RenderTargetFormat));
+			UE_LOGF(LogLandscape, Warning, "RenderMergedTexture : invalid render target format for rendering weightmap (%ls)", GetPixelFormatString(RenderTargetFormat));
 			return false;
 		}
 
@@ -3892,12 +3892,12 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 		{
 			if ((RenderTarget2D != nullptr) && (NumChannels < InWeightmapLayerNames.Num()))
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("RenderMergedTexture : Not enough channels available (%i) in render target to accomodate for all requested weightmaps (%i)"), NumChannels, InWeightmapLayerNames.Num());
+				UE_LOGF(LogLandscape, Warning, "RenderMergedTexture : Not enough channels available (%i) in render target to accomodate for all requested weightmaps (%i)", NumChannels, InWeightmapLayerNames.Num());
 				return false;
 			}
 			else if ((RenderTarget2DArray != nullptr) && ((NumChannels * RenderTarget2DArray->Slices) < InWeightmapLayerNames.Num()))
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("RenderMergedTexture : Not enough channels available (%i) in render target array to accomodate for all requested weightmaps (%i)"), NumChannels * RenderTarget2DArray->Slices, InWeightmapLayerNames.Num());
+				UE_LOGF(LogLandscape, Warning, "RenderMergedTexture : Not enough channels available (%i) in render target array to accomodate for all requested weightmaps (%i)", NumChannels * RenderTarget2DArray->Slices, InWeightmapLayerNames.Num());
 				return false;
 			}
 		}
@@ -3922,7 +3922,7 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 	FIntRect OverlappedComponentIndicesBoundingRect;
 	if (!Info->GetOverlappedComponents(FinalRenderAreaWorldTransform, FinalRenderAreaExtents, OverlappedComponents, OverlappedComponentIndicesBoundingRect))
 	{
-		UE_LOG(LogLandscape, Log, TEXT("RenderMergedTexture : nothing to render"));
+		UE_LOGF(LogLandscape, Log, "RenderMergedTexture : nothing to render");
 		return true;
 	}
 
@@ -4283,7 +4283,7 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 				}
 			}
 
-			UE_LOG(LogGrass, Verbose, TEXT("PRESAVE: landscape %s has %d / %d valid grass components (UseRuntimeGeneration %d Disable %d)"), *GetName(), ValidGrassCount, LandscapeComponents.Num(), GGrassMapUseRuntimeGeneration, bDisableRuntimeGrassMapGeneration);
+			UE_LOGF(LogGrass, Verbose, "PRESAVE: landscape %ls has %d / %d valid grass components (UseRuntimeGeneration %d Disable %d)", *GetName(), ValidGrassCount, LandscapeComponents.Num(), GGrassMapUseRuntimeGeneration, bDisableRuntimeGrassMapGeneration);
 		}
 	}
 
@@ -4318,7 +4318,7 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	{
 		if (LandscapeComponent->CanUpdatePhysicalMaterial() && LandscapeComponent->PhysicalMaterialTask.IsValid())
 		{
-			UE_LOG(LogLandscape, Display, TEXT("Completing landscape physical material before saving.  %s"), *LandscapeComponent->GetFullName());
+			UE_LOGF(LogLandscape, Display, "Completing landscape physical material before saving.  %ls", *LandscapeComponent->GetFullName());
 			if (LandscapeComponent->PhysicalMaterialTask.IsInProgress())
 			{
 				LandscapeComponent->PhysicalMaterialTask.Flush();
@@ -4331,7 +4331,7 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			}
 			else
 			{
-				UE_LOG(LogLandscape, Error, TEXT("Landscape physical material failed to complete before saving. That could be due to the landscape material failing to compile on this component (%s)"), *LandscapeComponent->GetFullName());
+				UE_LOGF(LogLandscape, Error, "Landscape physical material failed to complete before saving. That could be due to the landscape material failing to compile on this component (%ls)", *LandscapeComponent->GetFullName());
 			}
 		}
 
@@ -4344,11 +4344,11 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			bool bOldBoxIsConservative = LandscapeComponent->CachedLocalBox.IsInsideOrOn(OldCachedLocalBox);
 			if (bOldBoxIsConservative)
 			{
-				UE_LOG(LogLandscape, Display, TEXT("The component %s had non-optimal bounds.  The bounds have been recalculated (old CachedLocalBox: %s, new CachedLocalBox: %s)"), *LandscapeComponent->GetPathName(), *OldCachedLocalBox.ToString(), *LandscapeComponent->CachedLocalBox.ToString());
+				UE_LOGF(LogLandscape, Display, "The component %ls had non-optimal bounds.  The bounds have been recalculated (old CachedLocalBox: %ls, new CachedLocalBox: %ls)", *LandscapeComponent->GetPathName(), *OldCachedLocalBox.ToString(), *LandscapeComponent->CachedLocalBox.ToString());
 			}
 			else
 			{
-				UE_LOG(LogLandscape, Display, TEXT("The component %s had incorrect bounds.  The bounds have been recalculated (old CachedLocalBox: %s, new CachedLocalBox: %s)"), *LandscapeComponent->GetPathName(), *OldCachedLocalBox.ToString(), *LandscapeComponent->CachedLocalBox.ToString());
+				UE_LOGF(LogLandscape, Display, "The component %ls had incorrect bounds.  The bounds have been recalculated (old CachedLocalBox: %ls, new CachedLocalBox: %ls)", *LandscapeComponent->GetPathName(), *OldCachedLocalBox.ToString(), *LandscapeComponent->CachedLocalBox.ToString());
 			}
 			check(LandscapeComponent->CachedLocalBox.GetVolume() > 0.0);
 		}
@@ -4691,7 +4691,7 @@ void ALandscapeProxy::PostLoad()
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Unable to retrieve a root component for landscape proxy %s. The landscape will not work properly."), *GetFullName());
+			UE_LOGF(LogLandscape, Error, "Unable to retrieve a root component for landscape proxy %ls. The landscape will not work properly.", *GetFullName());
 		}
 	}
 
@@ -4740,7 +4740,7 @@ void ALandscapeProxy::PostLoad()
 			continue;
 		}
 
-		UE_LOG(LogGrass, Verbose, TEXT("POSTLOAD: component %s on landscape %s UseRuntimeGeneration %d Disable: %d data: %d"),
+		UE_LOGF(LogGrass, Verbose, "POSTLOAD: component %ls on landscape %ls UseRuntimeGeneration %d Disable: %d data: %d",
 			*Comp->GetName(),
 			*GetName(),
 			GGrassMapUseRuntimeGeneration, bDisableRuntimeGrassMapGeneration, Comp->GrassData->NumElements);
@@ -4751,7 +4751,7 @@ void ALandscapeProxy::PostLoad()
 		{
 			if (Comp->GrassData->HasData())
 			{
-				UE_LOG(LogGrass, Warning, TEXT("grass.GrassMap.UseRuntimeGeneration is enabled, but component %s on landscape %s has unnecessary grass data saved.  Ensure grass.GrassMap.UseRuntimeGeneration is enabled at cook time to reduce cooked data size."),
+				UE_LOGF(LogGrass, Warning, "grass.GrassMap.UseRuntimeGeneration is enabled, but component %ls on landscape %ls has unnecessary grass data saved.  Ensure grass.GrassMap.UseRuntimeGeneration is enabled at cook time to reduce cooked data size.",
 					*Comp->GetName(),
 					*GetName());
 
@@ -5419,7 +5419,7 @@ void ALandscapeStreamingProxy::SetSharedPropertyOverride(const FName& InProperty
 		
 		if (!ParentLandscape.IsValid())
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("Unable to retrieve the parent landscape's shared property value (ALandscapeStreamingProxy: %s, Property: %s). The proper value will be fixedup when reloading this proxy."),
+			UE_LOGF(LogLandscape, Warning, "Unable to retrieve the parent landscape's shared property value (ALandscapeStreamingProxy: %ls, Property: %ls). The proper value will be fixedup when reloading this proxy.",
 				   *GetFullName(), *InPropertyName.ToString());
 		}
 		else
@@ -5606,7 +5606,7 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 {
 	if (Landscape == nullptr)
 	{
-		UE_LOG(LogLandscape, Error, TEXT("FixupSharedData: Invalid parent ALandscape. Proxy failed to synchronize parent properties."));
+		UE_LOGF(LogLandscape, Error, "FixupSharedData: Invalid parent ALandscape. Proxy failed to synchronize parent properties.");
 		return;
 	}
 
@@ -5646,7 +5646,7 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 	// A bug in Create Layers From Materials allowed invalid layers to be generated unintentionally. Maps saved with invalid target layers crash on first merge
 	if (const FLandscapeTargetLayerSettings* InvalidTargetLayerSettings = TargetLayers.Find(FName()))
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("FixupSharedData: Removed invalid target layer. Batched merge requires all target layers to have a valid FName. Actor: '%s' Package: '%s'"), *GetActorNameOrLabel(), *GetPackage()->GetName());
+		UE_LOGF(LogLandscape, Warning, "FixupSharedData: Removed invalid target layer. Batched merge requires all target layers to have a valid FName. Actor: '%ls' Package: '%ls'", *GetActorNameOrLabel(), *GetPackage()->GetName());
 		if (bIsLandscapeInfoReady)
 		{
 			LandscapeInfo->DeleteLayer(InvalidTargetLayerSettings->LayerInfoObj, FName());
@@ -6134,7 +6134,7 @@ void ULandscapeInfo::FixupProxiesTransform(bool bDirty)
 		{
 			FIntPoint NewLandscapeSectionOffset = Proxy->GetSectionBase() - LandscapeSectionOffsetRem;
 
-			UE_LOG(LogLandscape, Warning, TEXT("Landscape section base is not multiple of component size, attempted automated fix: '%s', %d,%d vs %d,%d."),
+			UE_LOGF(LogLandscape, Warning, "Landscape section base is not multiple of component size, attempted automated fix: '%ls', %d,%d vs %d,%d.",
 				*Proxy->GetFullName(), Proxy->GetSectionBase().X, Proxy->GetSectionBase().Y, NewLandscapeSectionOffset.X, NewLandscapeSectionOffset.Y);
 
 			Proxy->SetSectionBase(NewLandscapeSectionOffset);
@@ -6510,7 +6510,7 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 			{
 				if (bIsLandscapeActor)
 				{
-					UE_LOG(LogLandscape, Log, TEXT("RegisterLandscapeActorWithProxyInternal: Automatically enabling edit layers on ALandscape: %s"), *Proxy->GetFullName());
+					UE_LOGF(LogLandscape, Log, "RegisterLandscapeActorWithProxyInternal: Automatically enabling edit layers on ALandscape: %ls", *Proxy->GetFullName());
 
 					// Create a default edit layer and copy the ALandscape data
 					// Streaming proxy data gets copied as proxies complete registration
@@ -6519,7 +6519,7 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 				}
 				else
 				{
-					UE_LOG(LogLandscape, Log, TEXT("RegisterLandscapeActorWithProxyInternal: Automatically enabling edit layers on Proxy: %s"), *Proxy->GetFullName());
+					UE_LOGF(LogLandscape, Log, "RegisterLandscapeActorWithProxyInternal: Automatically enabling edit layers on Proxy: %ls", *Proxy->GetFullName());
 
 					// As proxies are registered, copy the data to edit layer based landscape. Proxies with edit layer data will be flattened to the default layer
 					// Proxy data should not be copied before this point in registration to ensure data is fixed up
@@ -6616,7 +6616,7 @@ void ULandscapeInfo::RegisterActor(ALandscapeProxy* Proxy, bool bMapCheck, bool 
 		}
 		else if (LandscapeActor != Landscape)
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("Multiple landscape actors with the same GUID detected: %s vs %s"), *LandscapeActor->GetPathName(), *Landscape->GetPathName());
+			UE_LOGF(LogLandscape, Warning, "Multiple landscape actors with the same GUID detected: %ls vs %ls", *LandscapeActor->GetPathName(), *Landscape->GetPathName());
 		}
 #if WITH_EDITORONLY_DATA
 		Landscape->bIsRegisteredWithLandscapeInfo = true;
@@ -7520,7 +7520,7 @@ void ALandscapeProxy::SetSourceComponentsForNaniteComponents(bool bSetEmptyCompo
 		ULandscapeNaniteComponent* NaniteComponent = NaniteComponents[NaniteComponentIndex];
 		if (NaniteComponent == nullptr)
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("Landscape Nanite failed to set source components for NaniteComponents[%d]. Landscape Nanite requires rebuild. Actor: '%s' Package: '%s'"), NaniteComponentIndex, *GetActorNameOrLabel(), *GetPackage()->GetName());
+			UE_LOGF(LogLandscape, Warning, "Landscape Nanite failed to set source components for NaniteComponents[%d]. Landscape Nanite requires rebuild. Actor: '%ls' Package: '%ls'", NaniteComponentIndex, *GetActorNameOrLabel(), *GetPackage()->GetName());
 			continue;
 		}
 		// Optionally skip nanite components that already have valid source components set

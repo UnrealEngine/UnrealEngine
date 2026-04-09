@@ -705,7 +705,7 @@ bool FClassViewerFilter::IsUnloadedClassAllowed(const FClassViewerInitialization
 		}
 		else
 		{
-			UE_LOG(LogEditorClassViewer, Warning, TEXT("Blueprint class cannot be found: %s"), *GeneratedClassPathString);
+			UE_LOGF(LogEditorClassViewer, Warning, "Blueprint class cannot be found: %ls", *GeneratedClassPathString);
 		}
 	}
 

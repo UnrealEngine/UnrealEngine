@@ -103,7 +103,7 @@ void UParticleModuleColor::PostEditChangeProperty(FPropertyChangedEvent& Propert
 			if (LODLevel)
 			{
 				// The outer is incorrect - warn the user and handle it
-				UE_LOG(LogParticles, Warning, TEXT("UParticleModuleColor has an incorrect outer... run FixupEmitters on package %s"),
+				UE_LOGF(LogParticles, Warning, "UParticleModuleColor has an incorrect outer... run FixupEmitters on package %ls",
 					*(OuterObj->GetOutermost()->GetPathName()));
 				OuterObj = LODLevel->GetOuter();
 				UParticleEmitter* Emitter = Cast<UParticleEmitter>(OuterObj);
@@ -298,7 +298,7 @@ void UParticleModuleColorOverLife::PostEditChangeProperty(FPropertyChangedEvent&
 			if (LODLevel)
 			{
 				// The outer is incorrect - warn the user and handle it
-				UE_LOG(LogParticles, Warning, TEXT("UParticleModuleColorOverLife has an incorrect outer... run FixupEmitters on package %s"),
+				UE_LOGF(LogParticles, Warning, "UParticleModuleColorOverLife has an incorrect outer... run FixupEmitters on package %ls",
 					*(OuterObj->GetOutermost()->GetPathName()));
 				OuterObj = LODLevel->GetOuter();
 				UParticleEmitter* Emitter = Cast<UParticleEmitter>(OuterObj);
@@ -668,7 +668,7 @@ bool UParticleModuleColorScaleOverLife::PerformCustomMenuEntry(int32 InEntryInde
 	{
 		if (InEntryIndex == 0)
 		{
-			UE_LOG(LogParticles, Log, TEXT("Setup color scale over life for particle param!"));
+			UE_LOGF(LogParticles, Log, "Setup color scale over life for particle param!");
 			ColorScaleOverLife.Distribution = NewObject<UDistributionVectorParticleParameter>(this);
 			UDistributionVectorParticleParameter* ColorDist = Cast<UDistributionVectorParticleParameter>(ColorScaleOverLife.Distribution);
 			if (ColorDist)

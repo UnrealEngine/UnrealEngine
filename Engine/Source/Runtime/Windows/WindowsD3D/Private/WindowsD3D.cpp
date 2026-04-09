@@ -200,7 +200,7 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(DevicePtr.GetInitReference()));
 		if (FAILED(D3D12CreateDeviceResult))
 		{
-			UE_LOG(LogD3D, Log, TEXT("D3D12CreateDevice failed with code 0x%08X"), static_cast<int32>(D3D12CreateDeviceResult));
+			UE_LOGF(LogD3D, Log, "D3D12CreateDevice failed with code 0x%08X", static_cast<int32>(D3D12CreateDeviceResult));
 			return false;
 		}
 
@@ -298,12 +298,12 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 		if (FAILED(Result))
 		{
 			// Log any reason for failure to create test device. Extra debug help.
-			UE_LOG(LogD3D, Log, TEXT("D3D11CreateDevice failed with code 0x%08X"), static_cast<uint32>(Result));
+			UE_LOGF(LogD3D, Log, "D3D11CreateDevice failed with code 0x%08X", static_cast<uint32>(Result));
 
 			// Fatal error on 0x887A002D
 			if (DXGI_ERROR_SDK_COMPONENT_MISSING == Result)
 			{
-				UE_LOG(LogD3D, Fatal, TEXT("-d3ddebug was used but optional Graphics Tools were not found. Install them through the Manage Optional Features in windows. See: https://docs.microsoft.com/en-us/windows/uwp/gaming/use-the-directx-runtime-and-visual-studio-graphics-diagnostic-features"));
+				UE_LOGF(LogD3D, Fatal, "-d3ddebug was used but optional Graphics Tools were not found. Install them through the Manage Optional Features in windows. See: https://docs.microsoft.com/en-us/windows/uwp/gaming/use-the-directx-runtime-and-visual-studio-graphics-diagnostic-features");
 			}
 
 			return false;

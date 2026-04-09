@@ -120,13 +120,13 @@ void UDataTable::LoadStructData(FStructuredArchiveSlot Slot)
 	{
 		if (NumRows > 0 && Slot.GetUnderlyingArchive().UseUnversionedPropertySerialization())
 		{
-			UE_LOG(LogDataTable, Error, TEXT("Failed to load DataTable '%s' with %d rows. The rows can't be loaded with UnversionedPropertySerialization when the RowStruct is missing."), *GetPathName(), NumRows);
+			UE_LOGF(LogDataTable, Error, "Failed to load DataTable '%ls' with %d rows. The rows can't be loaded with UnversionedPropertySerialization when the RowStruct is missing.", *GetPathName(), NumRows);
 			Slot.GetUnderlyingArchive().SetError();
 			return;
 		}
 		if (!HasAnyFlags(RF_ClassDefaultObject) && GetOutermost() != GetTransientPackage())
 		{
-			UE_LOG(LogDataTable, Warning, TEXT("Missing RowStruct while loading DataTable '%s', NeedLoad: '%s'!"), *GetPathName(), HasAnyFlags(RF_NeedLoad) ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogDataTable, Warning, "Missing RowStruct while loading DataTable '%ls', NeedLoad: '%ls'!", *GetPathName(), HasAnyFlags(RF_NeedLoad) ? TEXT("true") : TEXT("false"));
 		}
 		LoadUsingStruct = FTableRowBase::StaticStruct();
 	}
@@ -162,7 +162,7 @@ void UDataTable::SaveStructData(FStructuredArchiveSlot Slot)
 	{
 		if (!HasAnyFlags(RF_ClassDefaultObject) && GetOutermost() != GetTransientPackage())
 		{
-			UE_LOG(LogDataTable, Error, TEXT("Missing RowStruct while saving DataTable '%s', NeedLoad: '%s'!"), *GetPathName(), HasAnyFlags(RF_NeedLoad) ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogDataTable, Error, "Missing RowStruct while saving DataTable '%ls', NeedLoad: '%ls'!", *GetPathName(), HasAnyFlags(RF_NeedLoad) ? TEXT("true") : TEXT("false"));
 		}
 		SaveUsingStruct = FTableRowBase::StaticStruct();
 	}
@@ -392,7 +392,7 @@ void UDataTable::PostLoad()
 		}
 		else
 		{
-			UE_LOG(LogDataTable, Error, TEXT("Unable to resolved RowStruct PathName from serialized short name '%s'!"), *RowStructName_DEPRECATED.ToString());
+			UE_LOGF(LogDataTable, Error, "Unable to resolved RowStruct PathName from serialized short name '%ls'!", *RowStructName_DEPRECATED.ToString());
 		}
 	}
 }
@@ -469,7 +469,7 @@ UScriptStruct& UDataTable::GetEmptyUsingStruct() const
 	{
 		if (!HasAnyFlags(RF_ClassDefaultObject) && GetOutermost() != GetTransientPackage())
 		{
-			UE_LOG(LogDataTable, Error, TEXT("Missing RowStruct while emptying DataTable '%s', NeedLoad: '%s'!"), *GetPathName(), HasAnyFlags(RF_NeedLoad) ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogDataTable, Error, "Missing RowStruct while emptying DataTable '%ls', NeedLoad: '%ls'!", *GetPathName(), HasAnyFlags(RF_NeedLoad) ? TEXT("true") : TEXT("false"));
 		}
 		EmptyUsingStruct = FTableRowBase::StaticStruct();
 	}
@@ -1053,12 +1053,12 @@ bool UDataTable::CommonTypeCheck(UScriptStruct* Type, const TCHAR* MethodName, c
 {
 	if (RowStruct == nullptr)
 	{
-		UE_LOG(LogDataTable, Error, TEXT("%s : DataTable '%s' has no RowStruct specified (%s)."), MethodName, *GetPathName(), ContextString);
+		UE_LOGF(LogDataTable, Error, "%ls : DataTable '%ls' has no RowStruct specified (%ls).", MethodName, *GetPathName(), ContextString);
 		return false;
 	}
 	else if (!RowStruct->IsChildOf(Type))
 	{
-		UE_LOG(LogDataTable, Error, TEXT("%s : Incorrect type specified for DataTable '%s' (%s)."), MethodName, *GetPathName(), ContextString);
+		UE_LOGF(LogDataTable, Error, "%ls : Incorrect type specified for DataTable '%ls' (%ls).", MethodName, *GetPathName(), ContextString);
 		return false;
 	}
 
@@ -1070,19 +1070,19 @@ uint8* UDataTable::FindRowInternal(UScriptStruct* Type, FName RowName, const TCH
 	// NOTE: not quite the same as CommonTypeCheck - if the IsChildOf() test below fails, only warn if bWarnIfRowMissing.
 	if(RowStruct == nullptr)
 	{
-		UE_LOG(LogDataTable, Error, TEXT("UDataTable::FindRow : '%s' specified no row for DataTable '%s'."), ContextString, *GetPathName());
+		UE_LOGF(LogDataTable, Error, "UDataTable::FindRow : '%ls' specified no row for DataTable '%ls'.", ContextString, *GetPathName());
 		return nullptr;
 	}
 
 	if(!RowStruct->IsChildOf(Type))
 	{
-		UE_CLOG(bWarnIfRowMissing, LogDataTable, Error, TEXT("UDataTable::FindRow : '%s' specified incorrect type for DataTable '%s'."), ContextString, *GetPathName());
+		UE_CLOGF(bWarnIfRowMissing, LogDataTable, Error, "UDataTable::FindRow : '%ls' specified incorrect type for DataTable '%ls'.", ContextString, *GetPathName());
 		return nullptr;
 	}
 
 	if(RowName.IsNone())
 	{
-		UE_CLOG(bWarnIfRowMissing, LogDataTable, Warning, TEXT("UDataTable::FindRow : '%s' requested invalid row 'None' from DataTable '%s'."), ContextString, *GetPathName());
+		UE_CLOGF(bWarnIfRowMissing, LogDataTable, Warning, "UDataTable::FindRow : '%ls' requested invalid row 'None' from DataTable '%ls'.", ContextString, *GetPathName());
 		return nullptr;
 	}
 
@@ -1091,7 +1091,7 @@ uint8* UDataTable::FindRowInternal(UScriptStruct* Type, FName RowName, const TCH
 	{
 		if (bWarnIfRowMissing)
 		{
-			UE_LOG(LogDataTable, Warning, TEXT("UDataTable::FindRow : '%s' requested row '%s' not in DataTable '%s'."), ContextString, *RowName.ToString(), *GetPathName());
+			UE_LOGF(LogDataTable, Warning, "UDataTable::FindRow : '%ls' requested row '%ls' not in DataTable '%ls'.", ContextString, *RowName.ToString(), *GetPathName());
 		}
 		return nullptr;
 	}

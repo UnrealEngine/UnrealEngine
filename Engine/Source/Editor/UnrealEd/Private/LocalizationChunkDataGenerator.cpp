@@ -178,7 +178,7 @@ void FLocalizationChunkDataGenerator::GenerateChunkDataFiles(const int32 InChunk
 				}
 				else
 				{
-					UE_LOG(LogLocalizationChunkDataGenerator, Error, TEXT("Failed to generate dummy meta-data for localization target '%s' when chunking localization data."), *ChunkTargetName);
+					UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to generate dummy meta-data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
 				}
 			}
 			continue;
@@ -202,7 +202,7 @@ void FLocalizationChunkDataGenerator::GenerateChunkDataFiles(const int32 InChunk
 			}
 			else
 			{
-				UE_LOG(LogLocalizationChunkDataGenerator, Error, TEXT("Failed to generate meta-data for localization target '%s' when chunking localization data."), *ChunkTargetName);
+				UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to generate meta-data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
 			}
 		}
 
@@ -225,7 +225,7 @@ void FLocalizationChunkDataGenerator::GenerateChunkDataFiles(const int32 InChunk
 			}
 			else
 			{
-				UE_LOG(LogLocalizationChunkDataGenerator, Error, TEXT("Failed to generate resource data for localization target '%s' when chunking localization data."), *ChunkTargetName);
+				UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to generate resource data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
 			}
 		}
 	}
@@ -267,7 +267,7 @@ void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
 					continue;
 				}
 
-				UE_LOG(LogLocalizationChunkDataGenerator, Log, TEXT("Loaded config for localization target '%s' (from: '%s')"), *LocalizationTarget, *PotentialConfigPath);
+				UE_LOGF(LogLocalizationChunkDataGenerator, Log, "Loaded config for localization target '%ls' (from: '%ls')", *LocalizationTarget, *PotentialConfigPath);
 
 				// Look for bSkipSourceCheck in any section of this config file
 				bool bSkipSourceCheck = false;
@@ -285,7 +285,7 @@ void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
 				return bSkipSourceCheck;
 			}
 
-			UE_LOG(LogLocalizationChunkDataGenerator, Log, TEXT("Could not find any config for localization target '%s'"), *LocalizationTarget);
+			UE_LOGF(LogLocalizationChunkDataGenerator, Log, "Could not find any config for localization target '%ls'", *LocalizationTarget);
 
 			return false;
 		};
@@ -301,7 +301,7 @@ void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
 		const FString SourceRootPath = FPaths::ProjectContentDir() / TEXT("Localization") / LocalizationTarget;
 		if (!FPaths::DirectoryExists(SourceRootPath))
 		{
-			UE_LOG(LogLocalizationChunkDataGenerator, Warning, TEXT("Failed to find localization target for '%s' when chunking localization data. Is it a valid project localization target? - %s"), *LocalizationTarget, *SourceRootPath);
+			UE_LOGF(LogLocalizationChunkDataGenerator, Warning, "Failed to find localization target for '%ls' when chunking localization data. Is it a valid project localization target? - %ls", *LocalizationTarget, *SourceRootPath);
 			continue;
 		}
 
@@ -313,7 +313,7 @@ void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
 			FTextLocalizationMetaDataResource SourceLocMeta;
 			if (!SourceLocMeta.LoadFromFile(SourceLocMetaFilename))
 			{
-				UE_LOG(LogLocalizationChunkDataGenerator, Error, TEXT("Failed to load meta-data for localization target '%s' when chunking localization data. Re-compile the localization target to generate the LocMeta file."), *LocalizationTarget);
+				UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to load meta-data for localization target '%ls' when chunking localization data. Re-compile the localization target to generate the LocMeta file.", *LocalizationTarget);
 				continue;
 			}
 
@@ -342,12 +342,12 @@ void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
 			FText LoadError;
 			if (CachedLocalizationTargetDataEntry.LocTextHelper->LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 			{
-				UE_LOG(LogLocalizationChunkDataGenerator, Log, TEXT("Loaded data for localization target '%s'"), *LocalizationTarget);
+				UE_LOGF(LogLocalizationChunkDataGenerator, Log, "Loaded data for localization target '%ls'", *LocalizationTarget);
 			}
 			else
 			{
 				CachedLocalizationTargetDataEntry.LocTextHelper.Reset();
-				UE_LOG(LogLocalizationChunkDataGenerator, Error, TEXT("Failed to load data for localization target '%s' when chunking localization data: %s"), *LocalizationTarget, *LoadError.ToString());
+				UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to load data for localization target '%ls' when chunking localization data: %ls", *LocalizationTarget, *LoadError.ToString());
 				continue;
 			}
 		}

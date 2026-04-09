@@ -271,7 +271,7 @@ void FTexture2DResource::WarnRequiresTightPackedMip(int32 SizeX,int32 SizeY,EPix
 
 	if ( Pitch != 0 && Pitch != ExpectedPitch )
 	{
-		UE_LOG(LogTexture,Warning,TEXT("Requires tight packed pitch, expected: %d (%dx%d = %d total), saw: %d"),
+		UE_LOGF(LogTexture,Warning,"Requires tight packed pitch, expected: %d (%dx%d = %d total), saw: %d",
 			ExpectedPitch,SizeX,SizeY,ExpectedSize,Pitch);
 	}
 }
@@ -294,14 +294,14 @@ void FTexture2DResource::GetData( uint32 MipIndex, void* Dest, uint32 DestPitch,
 
 	int64 DataSize = MipDataSize[MipIndex];
 
-	UE_LOG(LogTextureUpload,Verbose,TEXT("Size: %dx%d , EffectiveSize=%d BulkDataSize=%lld , SrcPitch=%d DestPitch=%d Format=%d, DestSize=%lld"),
+	UE_LOGF(LogTextureUpload,Verbose,"Size: %dx%d , EffectiveSize=%d BulkDataSize=%lld , SrcPitch=%d DestPitch=%d Format=%d, DestSize=%lld",
 		MipMap.SizeX,MipMap.SizeY,
 		EffectiveSize,DataSize,
 		SrcPitch,DestPitch, PixelFormat, DestSize);
 
 	if ((uint64)DataSize > DestSize)
 	{
-		UE_LOG(LogTextureUpload, Warning, TEXT("DestSize is reported smaller than BulkDataSize in upload! Either RHI is reporting wrong sizes or we are stomping memory! Size: %dx%d, EffectiveSize=%d, BulkDataSize=%lld, SrcPitch=%d, DestPitch=%d, Format=%d, DestSize=%lld"),
+		UE_LOGF(LogTextureUpload, Warning, "DestSize is reported smaller than BulkDataSize in upload! Either RHI is reporting wrong sizes or we are stomping memory! Size: %dx%d, EffectiveSize=%d, BulkDataSize=%lld, SrcPitch=%d, DestPitch=%d, Format=%d, DestSize=%lld",
 			MipMap.SizeX,MipMap.SizeY,
 			EffectiveSize,DataSize,
 			SrcPitch,DestPitch, PixelFormat, DestSize);

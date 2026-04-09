@@ -201,7 +201,7 @@ void USimpleConstructionScript::PostLoad()
 	if (!Blueprint)
 	{
 		// sometimes the PostLoad can be called, after the object was trashed, we dont want this
-		UE_LOG(LogBlueprint, Warning, TEXT("USimpleConstructionScript::PostLoad() '%s' cannot find its owner blueprint"), *GetPathName());
+		UE_LOGF(LogBlueprint, Warning, "USimpleConstructionScript::PostLoad() '%ls' cannot find its owner blueprint", *GetPathName());
 		return;
 	}
 #endif // WITH_EDITOR
@@ -325,7 +325,7 @@ void USimpleConstructionScript::PostLoad()
 								const FVector ComponentRelativeScale3D = SceneComponentTemplate->GetRelativeScale3D();
 								if (ComponentRelativeScale3D != FVector(1.0f, 1.0f, 1.0f))
 								{
-									UE_LOG(LogBlueprint, Warning, TEXT("%s: Found non-native root component custom scale for %s (%s) saved prior to being usable; reverting to default scale."), *BPGeneratedClass->GetName(), *Node->GetVariableName().ToString(), *ComponentRelativeScale3D.ToString());
+									UE_LOGF(LogBlueprint, Warning, "%ls: Found non-native root component custom scale for %ls (%ls) saved prior to being usable; reverting to default scale.", *BPGeneratedClass->GetName(), *Node->GetVariableName().ToString(), *ComponentRelativeScale3D.ToString());
 									SceneComponentTemplate->SetRelativeScale3D_Direct(FVector(1.0f, 1.0f, 1.0f));
 								}
 							}
@@ -428,7 +428,7 @@ void USimpleConstructionScript::FixupSceneNodeHierarchy()
 					// if it wasn't already in the RootSet, notify the user
 					if (PreAddNum < RootNodeListRef.Num())
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Found orphaned component ('%s') and added it to the Blueprint's root set. Please validate the component hierarchy is as wanted and resave."),
+						UE_LOGF(LogBlueprint, Warning, "Found orphaned component ('%ls') and added it to the Blueprint's root set. Please validate the component hierarchy is as wanted and resave.",
 							*Node->GetVariableName().ToString());
 					}
 				};
@@ -539,7 +539,7 @@ void USimpleConstructionScript::FixupSceneNodeHierarchy()
 			{
 				if (!ensure(Node->ParentComponentOrVariableName.IsNone() || Node->ParentComponentOrVariableName != PendingParent->GetVariableName()))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("Reparenting the '%s' component (now nested under '%s)' - possible cyclic linkage? Please validate the component hierarchy and resave the Blueprint."),
+					UE_LOGF(LogBlueprint, Warning, "Reparenting the '%ls' component (now nested under '%ls)' - possible cyclic linkage? Please validate the component hierarchy and resave the Blueprint.",
 						*Node->GetVariableName().ToString(),
 						*PendingParent->GetVariableName().ToString()
 					);
@@ -548,7 +548,7 @@ void USimpleConstructionScript::FixupSceneNodeHierarchy()
  
 				if (RootNodeList.Remove(Node))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("The '%s' component is being removed from the root set and nested under '%s' - possible cyclic linkage? Please validate the component hierarchy and resave the Blueprint."),
+					UE_LOGF(LogBlueprint, Warning, "The '%ls' component is being removed from the root set and nested under '%ls' - possible cyclic linkage? Please validate the component hierarchy and resave the Blueprint.",
 						*Node->GetVariableName().ToString(),
 						*PendingParent->GetVariableName().ToString()
 					);
@@ -583,7 +583,7 @@ void USimpleConstructionScript::FixupRootNodeParentReferences()
 	UClass* BPGeneratedClass = GetOwnerClass();
 	if(BPGeneratedClass == NULL)
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("USimpleConstructionScript::FixupRootNodeParentReferences() - owner class is NULL; skipping."));
+		UE_LOGF(LogBlueprint, Warning, "USimpleConstructionScript::FixupRootNodeParentReferences() - owner class is NULL; skipping.");
 		// cannot do the rest of fixup without a BPGC
 		return;
 	}
@@ -654,7 +654,7 @@ void USimpleConstructionScript::FixupRootNodeParentReferences()
 			// Clear parent info if we couldn't find the parent component instance
 			if(!bWasFound)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("USimpleConstructionScript::FixupRootNodeParentReferences() - Couldn't find %s parent component '%s' for '%s' in BlueprintGeneratedClass '%s' (it may have been removed)"), RootNode->bIsParentComponentNative ? TEXT("native") : TEXT("inherited"), *RootNode->ParentComponentOrVariableName.ToString(), *RootNode->GetVariableName().ToString(), *BPGeneratedClass->GetName());
+				UE_LOGF(LogBlueprint, Warning, "USimpleConstructionScript::FixupRootNodeParentReferences() - Couldn't find %ls parent component '%ls' for '%ls' in BlueprintGeneratedClass '%ls' (it may have been removed)", RootNode->bIsParentComponentNative ? TEXT("native") : TEXT("inherited"), *RootNode->ParentComponentOrVariableName.ToString(), *RootNode->GetVariableName().ToString(), *BPGeneratedClass->GetName());
 
 				RootNode->bIsParentComponentNative = false;
 				RootNode->ParentComponentOrVariableName = NAME_None;
@@ -1016,7 +1016,7 @@ void USimpleConstructionScript::RemoveNodeAndPromoteChildren(USCS_Node* Node)
 		if (!ensure(ParentNode))
 		{
 #if WITH_EDITOR
-			UE_LOG(LogBlueprint, Error, TEXT("RemoveNodeAndPromoteChildren(%s) failed to find a parent node in Blueprint %s, attaching children to the root"), *Node->GetName(), *GetBlueprint()->GetPathName());
+			UE_LOGF(LogBlueprint, Error, "RemoveNodeAndPromoteChildren(%ls) failed to find a parent node in Blueprint %ls, attaching children to the root", *Node->GetName(), *GetBlueprint()->GetPathName());
 #endif
 			ParentNode = GetDefaultSceneRootNode();
 		}

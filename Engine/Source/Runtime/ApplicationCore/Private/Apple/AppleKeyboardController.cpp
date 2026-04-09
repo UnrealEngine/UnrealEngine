@@ -74,7 +74,7 @@ FAppleKeyboardController::FAppleKeyboardController(const TSharedRef<FGenericAppl
 	}
 	else
 	{
-		UE_LOG(LogAppleController, Warning, TEXT("GCKeyboard API is not available in the current OS version. Physical keyboad dupport via FAppleKeyboardController will not be available."));	
+		UE_LOGF(LogAppleController, Warning, "GCKeyboard API is not available in the current OS version. Physical keyboad dupport via FAppleKeyboardController will not be available.");	
 	}
 }
 
@@ -147,7 +147,7 @@ void FAppleKeyboardController::HandleKeyChangeEvent(GCKeyCode keyCode, BOOL pres
 	NewKeyEvent.TranslatedKeyCode = KeyCodeToPlatformCodeTranslator.IsBound() ? KeyCodeToPlatformCodeTranslator.Execute(*NewKeyEvent.GCKeyCode) : *NewKeyEvent.GCKeyCode;
 	NewKeyEvent.CharCode = KeyCodeToCharTranslator.IsBound() ? KeyCodeToCharTranslator.Execute(*NewKeyEvent.GCKeyCode) : 0;
 	
-	UE_LOG(LogAppleController, Verbose, TEXT("[GC AppleKeyboardController %hs] Key State Changed | GC KeyCode [%u] | State [%s]"), __func__, *NewKeyEvent.GCKeyCode, pressed ? TEXT("True") : TEXT("False"));
+	UE_LOGF(LogAppleController, Verbose, "[GC AppleKeyboardController %s] Key State Changed | GC KeyCode [%u] | State [%ls]", __func__, *NewKeyEvent.GCKeyCode, pressed ? TEXT("True") : TEXT("False"));
 	
 	DeferredKeyEvents.Enqueue(NewKeyEvent);
 }
@@ -159,7 +159,7 @@ void FAppleKeyboardController::QueueExternalKeyChangeEvent(const FDeferredEvent&
 		return;
 	}
 
-	UE_LOG(LogAppleController, Verbose, TEXT("[GC AppleKeyboardController %hs] Key State Changed | KeyCode [%u] | State [%s]"), __func__, InExternalKeyEvent.TranslatedKeyCode, InExternalKeyEvent.KeyEventType ==  EKeyEvent::KeyDown ? TEXT("True") : TEXT("False"));
+	UE_LOGF(LogAppleController, Verbose, "[GC AppleKeyboardController %s] Key State Changed | KeyCode [%u] | State [%ls]", __func__, InExternalKeyEvent.TranslatedKeyCode, InExternalKeyEvent.KeyEventType ==  EKeyEvent::KeyDown ? TEXT("True") : TEXT("False"));
 	
 	DeferredKeyEvents.Enqueue(InExternalKeyEvent);
 }
@@ -179,7 +179,7 @@ void FAppleKeyboardController::QueueOneOffExternalKeyEvent(const FDeferredEvent&
 	EventCopy.KeyEventType = EKeyEvent::KeyUp;
 	QueueExternalKeyChangeEvent(EventCopy);
 	
-	UE_LOG(LogAppleController, Verbose, TEXT("[GC AppleKeyboardController %hs] Key State Changed | KeyCode [%u] | State [%s]"), __func__, InExternalKeyEvent.TranslatedKeyCode, InExternalKeyEvent.KeyEventType ==  EKeyEvent::KeyDown ? TEXT("True") : TEXT("False"));	
+	UE_LOGF(LogAppleController, Verbose, "[GC AppleKeyboardController %s] Key State Changed | KeyCode [%u] | State [%ls]", __func__, InExternalKeyEvent.TranslatedKeyCode, InExternalKeyEvent.KeyEventType ==  EKeyEvent::KeyDown ? TEXT("True") : TEXT("False"));	
 }
 
 FModifierKeysState FAppleKeyboardController::GetModifierKeys() const
@@ -237,9 +237,9 @@ FAppleKeyboardController::EKeyEvent FAppleKeyboardController::GetUpdatedKeyState
 
 void FAppleKeyboardController::DispatchEvent(const FDeferredEvent& InDeferredEvent)
 {
-	UE_LOG(LogAppleController,
+	UE_LOGF(LogAppleController,
 		   Verbose,
-		   TEXT("[GC AppleKeyboardController %hs] KeyCode [%u] | Type [%s] | Is Repeat [%s]"),
+		   "[GC AppleKeyboardController %s] KeyCode [%u] | Type [%ls] | Is Repeat [%ls]",
 		   __func__,
 		   InDeferredEvent.TranslatedKeyCode,
 		   InDeferredEvent.KeyEventType == EKeyEvent::KeyUp ? TEXT("UP") : TEXT("DOWN"),
@@ -351,7 +351,7 @@ void FAppleKeyboardController::UpdateAndDispatchRepeatEvents()
 
 void FAppleKeyboardController::HandleKeyboardConnected() 
 {
-	UE_LOG(LogAppleController, Verbose, TEXT("[GC AppleKeyboardController %hs] Handling Keyboard Connection "), __func__);
+	UE_LOGF(LogAppleController, Verbose, "[GC AppleKeyboardController %s] Handling Keyboard Connection ", __func__);
 
 	GCKeyboardInput* KeyboardInput = GCKeyboard.coalescedKeyboard ? GCKeyboard.coalescedKeyboard.keyboardInput : nullptr;
 	
@@ -373,7 +373,7 @@ void FAppleKeyboardController::HandleKeyboardConnected()
 
 void FAppleKeyboardController::HandleKeyboardDisconnected() 
 { 
-	UE_LOG(LogAppleController, Verbose, TEXT("[GC AppleKeyboardController %hs] Handling Keyboard Disconnection "), __func__);
+	UE_LOGF(LogAppleController, Verbose, "[GC AppleKeyboardController %s] Handling Keyboard Disconnection ", __func__);
 
 	OnAvailabilityChanged().Broadcast();
 	

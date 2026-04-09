@@ -123,7 +123,7 @@ void URectLightComponent::SetSourceTexture(UTexture* NewValue)
 	{
 		// Virtual textures aren't supported.
 		// We could add support in future, but we would need to force stream them before uploading to the RectLight Atlas so there would be little benefit for the added complexity.
-		UE_LOG(LogTemp, Warning, TEXT("RectLightComponent (%s) doesn't support Virtual Textures (%s)."), *GetName(), *NewValue->GetName())
+		UE_LOGF(LogTemp, Warning, "RectLightComponent (%ls) doesn't support Virtual Textures (%ls).", *GetName(), *NewValue->GetName())
 		return;
 	}
 

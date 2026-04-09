@@ -156,7 +156,7 @@ RHI_API void FRHIBreadcrumbNode::WriteCrashData(struct FCrashContextExtendedWrit
 	FCString::Snprintf(ReportName, UE_ARRAY_COUNT(ReportName), TEXT("Breadcrumbs_%s_%d"), ThreadName, ReportID++);
 
 	Writer.AddString(ReportName, String);
-	UE_LOG(LogRHI, Error, TEXT("%s"), String);
+	UE_LOGF(LogRHI, Error, "%ls", String);
 }
 
 RHI_API void FRHIBreadcrumbState::DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FRHIBreadcrumbRange>> const& QueueRanges, EVerbosity Verbosity) const
@@ -378,9 +378,9 @@ RHI_API void FRHIBreadcrumbState::DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FR
 
 	switch (Verbosity)
 	{
-	case EVerbosity::Log    : UE_LOG(LogRHI, Log    , TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree); break; 
-	case EVerbosity::Warning: UE_LOG(LogRHI, Warning, TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree); break;
-	case EVerbosity::Error  : UE_LOG(LogRHI, Error  , TEXT("Active GPU breadcrumbs:%s\r\n"), *Tree); break;
+	case EVerbosity::Log    : UE_LOGF(LogRHI, Log    , "Active GPU breadcrumbs:%ls\r\n", *Tree); break; 
+	case EVerbosity::Warning: UE_LOGF(LogRHI, Warning, "Active GPU breadcrumbs:%ls\r\n", *Tree); break;
+	case EVerbosity::Error  : UE_LOGF(LogRHI, Error  , "Active GPU breadcrumbs:%ls\r\n", *Tree); break;
 	}
 	
 }

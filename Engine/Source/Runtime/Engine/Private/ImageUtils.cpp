@@ -48,7 +48,7 @@ static IImageWrapperModule * GetOrLoadImageWrapperModule()
 
 		if ( ImageWrapperModule == nullptr )
 		{
-			UE_LOG(LogImageUtils,Error,TEXT("Not on GameThread, cannot load ImageWrapper.  Do on main thread in startup."));
+			UE_LOGF(LogImageUtils,Error,"Not on GameThread, cannot load ImageWrapper.  Do on main thread in startup.");
 
 			// LoadModule needs to be done on the Game thread as part of your initialization
 			//   before any thread tries to run this code
@@ -168,7 +168,7 @@ bool FImageUtils::ExportTextureSourceToDDS(TArray64<uint8> & OutData, UTexture *
 
 	if ( ! Source.IsValid() )
 	{
-		UE_LOG(LogImageUtils,Warning,TEXT("ExportTextureSourceToDDS: Texture does not have source (%s)"),*Texture->GetName());
+		UE_LOGF(LogImageUtils,Warning,"ExportTextureSourceToDDS: Texture does not have source (%ls)",*Texture->GetName());
 		return false;
 	}
 
@@ -257,16 +257,16 @@ bool FImageUtils::ExportTextureSourceToDDS(TArray64<uint8> & OutData, UTexture *
 	if ( RawFormat == ERawImageFormat::BGRE8 )
 	{
 		// convert BGRE to Linear float? or just export the bytes as they are in BGRA ?
-		UE_LOG(LogImageUtils,Warning,TEXT("DDS export to BGRE8 will write the bytes as they were in BGRA, not converted to float linear"));
+		UE_LOGF(LogImageUtils,Warning,"DDS export to BGRE8 will write the bytes as they were in BGRA, not converted to float linear");
 	}
 
-	UE_LOG(LogImageUtils,Display,TEXT("Exporting DDS Dimension=%d SizeX=%d SizeY=%d SizeZ=%d NumMips=%d ArraySize=%d"),Dimension, SizeX,SizeY,SizeZ,NumMips,ArraySize);	
+	UE_LOGF(LogImageUtils,Display,"Exporting DDS Dimension=%d SizeX=%d SizeY=%d SizeZ=%d NumMips=%d ArraySize=%d",Dimension, SizeX,SizeY,SizeZ,NumMips,ArraySize);	
 	
 	UE::DDS::EDDSError Error;
 	UE::DDS::FDDSFile * DDS = UE::DDS::FDDSFile::CreateEmpty(Dimension, SizeX,SizeY,SizeZ,NumMips,ArraySize, DXGIFormat,CreateFlags, &Error);
 	if ( DDS == nullptr || Error != UE::DDS::EDDSError::OK )
 	{
-		UE_LOG(LogImageUtils,Warning,TEXT("FDDSFile::CreateEmpty (Error=%d)"),(int)Error);			
+		UE_LOGF(LogImageUtils,Warning,"FDDSFile::CreateEmpty (Error=%d)",(int)Error);			
 		return false;
 	}
 	
@@ -309,7 +309,7 @@ bool FImageUtils::ExportTextureSourceToDDS(TArray64<uint8> & OutData, UTexture *
 	Error = DDS->WriteDDS(OutData);
 	if ( Error != UE::DDS::EDDSError::OK )
 	{
-		UE_LOG(LogImageUtils,Warning,TEXT("FDDSFile::WriteDDS failed (Error=%d)"),(int)Error);			
+		UE_LOGF(LogImageUtils,Warning,"FDDSFile::WriteDDS failed (Error=%d)",(int)Error);			
 		return false;
 	}
 
@@ -324,7 +324,7 @@ bool FImageUtils::ExportRenderTargetToDDS(TArray64<uint8> & OutData, UTextureRen
 	FImage Image;
 	if ( ! GetRenderTargetImage(TexRT,Image) )
 	{
-		UE_LOG(LogImageUtils,Warning,TEXT("ExportRenderTargetToDDS : GetRenderTargetImage failed"));
+		UE_LOGF(LogImageUtils,Warning,"ExportRenderTargetToDDS : GetRenderTargetImage failed");
 		return false;
 	}
 
@@ -380,7 +380,7 @@ bool FImageUtils::ExportRenderTargetToDDS(TArray64<uint8> & OutData, UTextureRen
 	UE::DDS::FDDSFile * DDS = UE::DDS::FDDSFile::CreateEmpty(Dimension, SizeX,SizeY,SizeZ,NumMips,ArraySize, DXGIFormat,CreateFlags, &Error);
 	if ( DDS == nullptr || Error != UE::DDS::EDDSError::OK )
 	{
-		UE_LOG(LogImageUtils,Warning,TEXT("FDDSFile::CreateEmpty (Error=%d)"),(int)Error);			
+		UE_LOGF(LogImageUtils,Warning,"FDDSFile::CreateEmpty (Error=%d)",(int)Error);			
 		return false;
 	}
 	
@@ -419,7 +419,7 @@ bool FImageUtils::ExportRenderTargetToDDS(TArray64<uint8> & OutData, UTextureRen
 	Error = DDS->WriteDDS(OutData);
 	if ( Error != UE::DDS::EDDSError::OK )
 	{
-		UE_LOG(LogImageUtils,Warning,TEXT("FDDSFile::WriteDDS failed (Error=%d)"),(int)Error);			
+		UE_LOGF(LogImageUtils,Warning,"FDDSFile::WriteDDS failed (Error=%d)",(int)Error);			
 		return false;
 	}
 
@@ -735,7 +735,7 @@ UTexture2D* FImageUtils::CreateTexture2D(int32 SrcWidth, int32 SrcHeight, const 
 	Tex2D->PostEditChange();
 	return Tex2D;
 #else
-	UE_LOG(LogImageUtils, Fatal,TEXT("CreateTexture2D not supported without WITH_EDITOR."));
+	UE_LOGF(LogImageUtils, Fatal,"CreateTexture2D not supported without WITH_EDITOR.");
 	return nullptr;
 #endif
 }
@@ -763,7 +763,7 @@ UTexture * FImageUtils::CreateTexture(ETextureClass TextureClass, const FImageVi
 		Tex = NewObject<UVolumeTexture>(Outer, FName(*Name), Flags);
 		break;
 	default:
-		UE_LOG(LogImageUtils, Fatal,TEXT("CreateTexture invalid TextureClass."));
+		UE_LOGF(LogImageUtils, Fatal,"CreateTexture invalid TextureClass.");
 		return nullptr;
 	}
 	
@@ -782,7 +782,7 @@ UTexture * FImageUtils::CreateTexture(ETextureClass TextureClass, const FImageVi
 
 	return Tex;
 #else
-	UE_LOG(LogImageUtils, Fatal,TEXT("CreateTexture not supported without WITH_EDITOR."));
+	UE_LOGF(LogImageUtils, Fatal,"CreateTexture not supported without WITH_EDITOR.");
 	return nullptr;
 #endif
 }
@@ -1303,7 +1303,7 @@ bool FImageUtils::ExportRenderTarget2DAsEXR(UTextureRenderTarget2D* TexRT, FArch
 
 bool FImageUtils::ExportTexture2DAsHDR(UTexture2D* Tex, FArchive& Ar)
 {
-	UE_LOG(LogImageUtils, Warning, TEXT("HDR file format is very lossy, use EXR or PNG instead.") );
+	UE_LOGF(LogImageUtils, Warning, "HDR file format is very lossy, use EXR or PNG instead." );
 	
 	FImage Image;
 	if ( ! GetTexture2DSourceImage(Tex,Image) )
@@ -1329,7 +1329,7 @@ bool FImageUtils::GetTexture2DSourceImage(UTexture2D* Texture, FImage & OutImage
 	return Texture->Source.GetMipImage(OutImage,0);
 #else
 
-	UE_LOG(LogImageUtils,Warning,TEXT("GetTexture2DSourceImage from PlatformData not implemented yet"));
+	UE_LOGF(LogImageUtils,Warning,"GetTexture2DSourceImage from PlatformData not implemented yet");
 
 	// @todo Oodle : could export texture from platformdata
 	// only a few formats would be possible to grab to an FImage
@@ -1364,12 +1364,12 @@ UTexture2D* FImageUtils::ImportFileAsTexture2D(const FString& Filename)
 
 		if(!NewTexture)
 		{
-			UE_LOG(LogImageUtils, Warning, TEXT("Error creating texture. %s is not a supported file format"), *Filename)
+			UE_LOGF(LogImageUtils, Warning, "Error creating texture. %ls is not a supported file format", *Filename)
 		}	
 	}
 	else
 	{
-		UE_LOG(LogImageUtils, Warning, TEXT("Error creating texture. %s could not be found"), *Filename)
+		UE_LOGF(LogImageUtils, Warning, "Error creating texture. %ls could not be found", *Filename)
 	}
 
 	return NewTexture;
@@ -1380,7 +1380,7 @@ UTexture2D* FImageUtils::ImportBufferAsTexture2D(TArrayView64<const uint8> Buffe
 	FImage Image;
 	if ( ! DecompressImage(Buffer.GetData(),Buffer.Num(), Image) )
 	{
-		UE_LOG(LogImageUtils, Warning, TEXT("Error creating texture. Couldn't determine the file format"));
+		UE_LOGF(LogImageUtils, Warning, "Error creating texture. Couldn't determine the file format");
 		return nullptr;
 	}
 
@@ -1396,7 +1396,7 @@ UTexture2D* FImageUtils::CreateTexture2DFromImage(const FImageView & Image)
 	UTexture2D* NewTexture = UTexture2D::CreateTransient(Image.SizeX, Image.SizeY, PixelFormat);
 	if (NewTexture == nullptr)
 	{
-		UE_LOG(LogImageUtils, Warning, TEXT("Error in CreateTransient"));
+		UE_LOGF(LogImageUtils, Warning, "Error in CreateTransient");
 		return nullptr;
 	}
 

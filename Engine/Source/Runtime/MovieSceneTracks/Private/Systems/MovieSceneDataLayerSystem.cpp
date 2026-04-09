@@ -299,7 +299,7 @@ EDataLayerUpdateFlags FDesiredLayerStates::Apply(FPreAnimatedDataLayerStorage* P
 			QueryState = EWorldPartitionRuntimeCellState::Unloaded;
 			break;
 		default:
-			UE_LOG(LogMovieScene, Error, TEXT("Unkown data layer state"));
+			UE_LOGF(LogMovieScene, Error, "Unkown data layer state");
 			return true;
 		}
 
@@ -341,7 +341,7 @@ EDataLayerUpdateFlags FDesiredLayerStates::Apply(FPreAnimatedDataLayerStorage* P
 						if (DesiredStateValue == EDataLayerRuntimeState::Activated && !IsDataLayerReady(DataLayer, EDataLayerRuntimeState::Loaded, false))
 						{
 							Flags |= EDataLayerUpdateFlags::FlushStreamingFull;
-							UE_LOG(LogMovieScene, Warning, TEXT("[UMovieSceneDataLayerSystem] Data layer with name '%s' is causing a full streaming flush (%s)"),
+							UE_LOGF(LogMovieScene, Warning, "[UMovieSceneDataLayerSystem] Data layer with name '%ls' is causing a full streaming flush (%ls)",
 								*DataLayer->GetDataLayerShortName(),
 								*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)DesiredStateValue).ToString());
 							
@@ -352,7 +352,7 @@ EDataLayerUpdateFlags FDesiredLayerStates::Apply(FPreAnimatedDataLayerStorage* P
 						else
 						{
 							Flags |= EDataLayerUpdateFlags::FlushStreamingVisibility;
-							UE_LOG(LogMovieScene, Log, TEXT("[UMovieSceneDataLayerSystem] Data layer with name '%s' is causing a visibility streaming flush (%s)"),
+							UE_LOGF(LogMovieScene, Log, "[UMovieSceneDataLayerSystem] Data layer with name '%ls' is causing a visibility streaming flush (%ls)",
 								*DataLayer->GetDataLayerShortName(),
 								*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)DesiredStateValue).ToString());
 							
@@ -505,7 +505,7 @@ void UMovieSceneDataLayerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		UDataLayerEditorSubsystem* DataLayerEditorSubsystem = UDataLayerEditorSubsystem::Get();
 		if (!DataLayerEditorSubsystem)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("Unable to retrieve data layer editor subsystem - data layer tracks will not function correctly"));
+			UE_LOGF(LogMovieScene, Warning, "Unable to retrieve data layer editor subsystem - data layer tracks will not function correctly");
 		}
 		else
 		{
@@ -520,7 +520,7 @@ void UMovieSceneDataLayerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		UWorldPartitionSubsystem* WorldPartitionSubsystem = World->GetSubsystem<UWorldPartitionSubsystem>();
 		if (!WorldPartitionSubsystem)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("Unable to retrieve world partition subsystem - data layer tracks will not function correctly"));
+			UE_LOGF(LogMovieScene, Warning, "Unable to retrieve world partition subsystem - data layer tracks will not function correctly");
 		}
 		else
 		{
@@ -564,7 +564,7 @@ void UMovieSceneDataLayerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 						
 					}
 
-					UE_LOG(LogMovieScene, Warning, TEXT("[UMovieSceneDataLayerSystem] %s took %.4f seconds (%s)"), FlushTypeString, FPlatformTime::Seconds() - StartTime, *SequenceList);
+					UE_LOGF(LogMovieScene, Warning, "[UMovieSceneDataLayerSystem] %ls took %.4f seconds (%ls)", FlushTypeString, FPlatformTime::Seconds() - StartTime, *SequenceList);
 				}
 			});
 		}

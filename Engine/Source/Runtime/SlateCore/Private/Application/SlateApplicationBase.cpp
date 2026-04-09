@@ -225,7 +225,7 @@ void FSlateApplicationBase::InvalidateAllWidgets(bool bClearResourcesImmediately
 	if (DoesThreadOwnSlateRendering())
 	{
 		SCOPED_NAMED_EVENT(Slate_GlobalInvalidate, FColor::Red);
-		UE_LOG(LogSlate, Log, TEXT("InvalidateAllWidgets triggered.  All widgets were invalidated"));
+		UE_LOGF(LogSlate, Log, "InvalidateAllWidgets triggered.  All widgets were invalidated");
 		OnInvalidateAllWidgetsEvent.Broadcast(bClearResourcesImmediately);
 	}
 }

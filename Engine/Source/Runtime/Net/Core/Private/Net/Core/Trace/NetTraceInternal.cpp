@@ -477,7 +477,7 @@ void FNetTrace::EndBunch(FNetTraceCollector& DstCollector, UE::Net::FNetDebugNam
 	// Mark the last bunch event
 	DstCollector.LastBunchEventIndex = BunchEventIndex;
 
-	//UE_LOG(LogTemp, Display, TEXT("FNetTrace::EndBunch BunchBits: %u, EventCount: %u, BunchEventCount: %u"), BunchBits, DstCollector.EventCount, BunchEventCount);
+	//UE_LOGF(LogTemp, Display, "FNetTrace::EndBunch BunchBits: %u, EventCount: %u, BunchEventCount: %u", BunchBits, DstCollector.EventCount, BunchEventCount);
 
 	++DstCollector.EventCount;
 
@@ -540,7 +540,7 @@ void FNetTrace::PopSendBunch(FNetTraceCollector& Collector)
 	check(BunchHeaderEvent.EventType == (uint8)ENetTracePacketContentEventType::BunchHeaderEvent);
 #endif
 
-	//UE_LOG(LogTemp, Display, TEXT("FNetTrace::PopSendBunch EventCount: %u"),  Collector.EventCount);
+	//UE_LOGF(LogTemp, Display, "FNetTrace::PopSendBunch EventCount: %u",  Collector.EventCount);
 	BunchHeaderEvent.EndPos = 0U;
 }
 
@@ -646,7 +646,7 @@ void FNetTrace::TracePacket(uint32 GameInstanceId, uint32 ConnectionId, uint32 P
 		PacketInfo.PacketSequenceNumber = PacketSequenceNumber;
 		PacketInfo.PacketType = PacketType;
 
-		//UE_LOG(LogTemp, Display, TEXT("FNetTrace::TracePacket GameInstance: %u, ConnectionId: %u Seq: %u NumBits: %u IsSend: %u"),  GameInstanceId, ConnectionId, PacketSequenceNumber, PacketBits, PacketType == ENetTracePacketType::Outgoing ? 1U : 0U);
+		//UE_LOGF(LogTemp, Display, "FNetTrace::TracePacket GameInstance: %u, ConnectionId: %u Seq: %u NumBits: %u IsSend: %u",  GameInstanceId, ConnectionId, PacketSequenceNumber, PacketBits, PacketType == ENetTracePacketType::Outgoing ? 1U : 0U);
 
 		FNetTraceInternal::Reporter::ReportPacket(PacketInfo, PacketBits);
 	}

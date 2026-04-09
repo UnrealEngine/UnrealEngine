@@ -90,7 +90,7 @@ void FCacheDataService::LoadFromFile(const FString& InFilePath)
 		FArchive* File = IFileManager::Get().CreateFileReader(*InFilePath, EFileRead::FILEREAD_None);
 		if (File == nullptr)
 		{
-			UE_LOG(LogSubmitTool, Log, TEXT("Error opening cache data file %s"), *InFilePath);
+			UE_LOGF(LogSubmitTool, Log, "Error opening cache data file %ls", *InFilePath);
 			return;
 		}
 
@@ -104,16 +104,16 @@ void FCacheDataService::LoadFromFile(const FString& InFilePath)
 
 		if(!FJsonObjectConverter::JsonObjectStringToUStruct(InText, CacheData.Get(), 0, 0, false, &Errors))
 		{
-			UE_LOG(LogSubmitTool, Log, TEXT("Error loading cache data file %s"), *Errors.ToString());
+			UE_LOGF(LogSubmitTool, Log, "Error loading cache data file %ls", *Errors.ToString());
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Loaded Cache Data from %s:\n%s"), *InFilePath, *InText);
+			UE_LOGF(LogSubmitToolDebug, Verbose, "Loaded Cache Data from %ls:\n%ls", *InFilePath, *InText);
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("No cache data available %s."), *InFilePath);
+		UE_LOGF(LogSubmitToolDebug, Log, "No cache data available %ls.", *InFilePath);
 	}
 }
 
@@ -125,7 +125,7 @@ void FCacheDataService::SaveToFile(const FString& InFilePath) const
 	FArchive* File = IFileManager::Get().CreateFileWriter(*InFilePath, EFileWrite::FILEWRITE_EvenIfReadOnly);
 	if (File == nullptr)
 	{
-		UE_LOG(LogSubmitTool, Log, TEXT("Error opening cache data file for writing %s"), *InFilePath);
+		UE_LOGF(LogSubmitTool, Log, "Error opening cache data file for writing %ls", *InFilePath);
 		return;
 	}
 
@@ -133,7 +133,7 @@ void FCacheDataService::SaveToFile(const FString& InFilePath) const
 	File->Close();
 	delete File;
 	File = nullptr;
-	UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Saved Cache Data to %s:\n%s"), *InFilePath, *OutputText);
+	UE_LOGF(LogSubmitToolDebug, Verbose, "Saved Cache Data to %ls:\n%ls", *InFilePath, *OutputText);
 }
 
 void FCacheDataService::CleanOldData()

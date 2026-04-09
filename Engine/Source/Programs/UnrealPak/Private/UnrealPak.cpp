@@ -32,7 +32,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	FStudioTelemetry::Get().EndSession();
 
-	UE_LOG(LogPakFile, Display, TEXT("UnrealPak executed in %f seconds"), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogPakFile, Display, "UnrealPak executed in %f seconds", FPlatformTime::Seconds() - StartTime);
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("fastexit")))
 	{

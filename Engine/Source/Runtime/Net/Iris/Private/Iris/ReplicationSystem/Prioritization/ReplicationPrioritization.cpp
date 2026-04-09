@@ -457,7 +457,7 @@ bool FReplicationPrioritization::SetPrioritizer(FInternalNetRefIndex ObjectIndex
 		}
 
 		// If we fail setting the new prioritizer we default to use default static priority.
-		UE_LOG(LogIris, Verbose, TEXT("Prioritizer '%s' does not support prioritizing object %u"), ToCStr(PrioritizerInfo.Prioritizer->GetFName().GetPlainNameString()), ObjectIndex);
+		UE_LOGF(LogIris, Verbose, "Prioritizer '%ls' does not support prioritizing object %u", ToCStr(PrioritizerInfo.Prioritizer->GetFName().GetPlainNameString()), ObjectIndex);
 
 		// If we were previously using static priority we don't have to do anything, otherwise force set default priority.
 		if (!bWasUsingStaticPriority)
@@ -921,7 +921,7 @@ void FReplicationPrioritization::InitPrioritizers()
 	}
 
 #if UE_GAME || UE_SERVER
-	UE_CLOG(PrioritizerInfos.Num() == 0, LogIris, Warning, TEXT("%s"), TEXT("No prioritizers have been registered. This may result in a bad gameplay experience because nearby actors will not have higher priority than actors far away."));
+	UE_CLOGF(PrioritizerInfos.Num() == 0, LogIris, Warning, "%ls", TEXT("No prioritizers have been registered. This may result in a bad gameplay experience because nearby actors will not have higher priority than actors far away."));
 #endif
 }
 

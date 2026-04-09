@@ -31,7 +31,7 @@ namespace Audio
 	{	
 		if (InSample > Threshold || InSample < -Threshold)
 		{
-			UE_LOG(LogSignalProcessing, Log, TEXT("SampleValue Was %.2f"), InSample);
+			UE_LOGF(LogSignalProcessing, Log, "SampleValue Was %.2f", InSample);
 		}
 	}
 

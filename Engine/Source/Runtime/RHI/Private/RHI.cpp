@@ -76,7 +76,7 @@ static FAutoConsoleCommandWithWorldAndArgs CVarRHISetGPUCaptureOptions(
 		}
 		else
 		{
-			UE_LOG(LogRHI, Display, TEXT("Usage: r.RHISetGPUCaptureOptions 0 or r.RHISetGPUCaptureOptions 1"));
+			UE_LOGF(LogRHI, Display, "Usage: r.RHISetGPUCaptureOptions 0 or r.RHISetGPUCaptureOptions 1");
 		}
 	})
 );

@@ -51,7 +51,7 @@ PGO_LINK_DISABLE_WARNINGS
 			if (!IsError())
 			{
 				SetOverflowed(LengthBits);
-				//UE_LOG( LogNetSerialization, Error, TEXT( "FBitReader::SerializeBits: Pos + LengthBits > Num" ) );
+				//UE_LOGF( LogNetSerialization, Error, "FBitReader::SerializeBits: Pos + LengthBits > Num" );
 			}
 			FMemory::Memzero( Dest, (LengthBits+7)>>3 );
 			return;
@@ -129,7 +129,7 @@ PGO_LINK_ENABLE_WARNINGS
 			if (LocalPos >= LocalNum)
 			{
 				SetOverflowed(1);
-				//UE_LOG( LogNetSerialization, Error, TEXT( "FBitReader::SerializeInt: LocalPos >= LocalNum" ) );
+				//UE_LOGF( LogNetSerialization, Error, "FBitReader::SerializeInt: LocalPos >= LocalNum" );
 			}
 			else
 			{
@@ -199,7 +199,7 @@ PGO_LINK_ENABLE_WARNINGS
 
 		if ( Pos > Num )
 		{
-			//UE_LOG( LogNetSerialization, Error, TEXT( "FBitReader::EatByteAlign: Pos > Num" ) );
+			//UE_LOGF( LogNetSerialization, Error, "FBitReader::EatByteAlign: Pos > Num" );
 			SetOverflowed(Pos - PrePos);
 		}
 	}

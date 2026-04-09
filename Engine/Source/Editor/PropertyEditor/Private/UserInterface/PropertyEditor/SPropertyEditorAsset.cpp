@@ -1496,7 +1496,7 @@ FPropertyAccess::Result SPropertyEditorAsset::GetValue( FObjectOrAssetData& OutV
 		if (Object && !Object->IsValidLowLevel())
 		{
 			const FProperty* Property = PropertyEditor->GetProperty();
-			UE_LOG(LogPropertyNode, Fatal, TEXT("Property \"%s\" (%s) contains invalid data."), *Property->GetName(), *Property->GetCPPType());
+			UE_LOGF(LogPropertyNode, Fatal, "Property \"%ls\" (%ls) contains invalid data.", *Property->GetName(), *Property->GetCPPType());
 		}
 #endif
 
@@ -1527,7 +1527,7 @@ FPropertyAccess::Result SPropertyEditorAsset::GetValue( FObjectOrAssetData& OutV
 			if (!Object->IsValidLowLevel())
 			{
 				const FProperty* Property = PropertyEditor->GetProperty();
-				UE_LOG(LogPropertyNode, Fatal, TEXT("Property \"%s\" (%s) contains invalid data."), *Property->GetName(), *Property->GetCPPType());
+				UE_LOGF(LogPropertyNode, Fatal, "Property \"%ls\" (%ls) contains invalid data.", *Property->GetName(), *Property->GetCPPType());
 			}
 #endif
 			UObject* const InEditorPathOwner = nullptr;
@@ -2067,7 +2067,7 @@ UClass* SPropertyEditorAsset::GetObjectPropertyClass(const FProperty* Property)
 		Class = CastField<const FObjectPropertyBase>(Property)->PropertyClass;
 		if (Class == nullptr)
 		{
-			UE_LOG(LogPropertyNode, Warning, TEXT("Object Property (%s) has a null class, falling back to UObject"), *Property->GetFullName());
+			UE_LOGF(LogPropertyNode, Warning, "Object Property (%ls) has a null class, falling back to UObject", *Property->GetFullName());
 			Class = UObject::StaticClass();
 		}
 	}
@@ -2076,7 +2076,7 @@ UClass* SPropertyEditorAsset::GetObjectPropertyClass(const FProperty* Property)
 		Class = CastField<const FInterfaceProperty>(Property)->InterfaceClass;
 		if (Class == nullptr)
 		{
-			UE_LOG(LogPropertyNode, Warning, TEXT("Interface Property (%s) has a null class, falling back to UObject"), *Property->GetFullName());
+			UE_LOGF(LogPropertyNode, Warning, "Interface Property (%ls) has a null class, falling back to UObject", *Property->GetFullName());
 			Class = UObject::StaticClass();
 		}
 	}

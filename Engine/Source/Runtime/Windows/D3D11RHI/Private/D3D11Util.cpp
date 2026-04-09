@@ -173,11 +173,11 @@ static void TerminateOnDeviceRemoved(HRESULT D3DResult, ID3D11Device* Direct3DDe
 
 			// We currently don't support removed devices because FTexture2DResource can't recreate its RHI resources from scratch.
 			// We would also need to recreate the viewport swap chains from scratch.			
-			UE_LOG(LogD3D11RHI, Fatal, TEXT("Unreal Engine is exiting due to D3D device being lost. (Error: 0x%X - '%s')"), hRes, Reason);
+			UE_LOGF(LogD3D11RHI, Fatal, "Unreal Engine is exiting due to D3D device being lost. (Error: 0x%X - '%ls')", hRes, Reason);
 		}
 		else
 		{
-			UE_LOG(LogD3D11RHI, Fatal, TEXT("Unreal Engine is exiting due to D3D device being lost. D3D device was not available to determine DXGI cause."));
+			UE_LOGF(LogD3D11RHI, Fatal, "Unreal Engine is exiting due to D3D device being lost. D3D device was not available to determine DXGI cause.");
 		}
 
 		// Workaround for the fact that in non-monolithic builds the exe gets into a weird state and exception handling fails. 
@@ -193,10 +193,10 @@ void GetAndLogMemoryStats(const FD3D11Adapter& InAdapter, uint64& OutVRAMBudgetB
 	FRHIMemoryStats MemoryStats;
 	if (SUCCEEDED(UE::DXGIUtilities::GetD3DMemoryStats(InAdapter.DXGIAdapter, MemoryStats)))
 	{
-		UE_LOG(LogD3D11RHI, Error, TEXT("\tLocal Budget:\t%7.2f MB"), MemoryStats.BudgetLocal / (1024.0f * 1024));
-		UE_LOG(LogD3D11RHI, Error, TEXT("\tLocal Used:\t%7.2f MB"), MemoryStats.UsedLocal / (1024.0f * 1024));
-		UE_LOG(LogD3D11RHI, Error, TEXT("\tSystem Budget:\t%7.2f MB"), MemoryStats.BudgetSystem / (1024.0f * 1024));
-		UE_LOG(LogD3D11RHI, Error, TEXT("\tSystem Used:\t%7.2f MB"), MemoryStats.UsedSystem / (1024.0f * 1024));
+		UE_LOGF(LogD3D11RHI, Error, "\tLocal Budget:\t%7.2f MB", MemoryStats.BudgetLocal / (1024.0f * 1024));
+		UE_LOGF(LogD3D11RHI, Error, "\tLocal Used:\t%7.2f MB", MemoryStats.UsedLocal / (1024.0f * 1024));
+		UE_LOGF(LogD3D11RHI, Error, "\tSystem Budget:\t%7.2f MB", MemoryStats.BudgetSystem / (1024.0f * 1024));
+		UE_LOGF(LogD3D11RHI, Error, "\tSystem Used:\t%7.2f MB", MemoryStats.UsedSystem / (1024.0f * 1024));
 		OutVRAMBudgetBytes = MemoryStats.BudgetLocal;
 		OutVRAMUsageBytes = MemoryStats.UsedLocal;
 	}
@@ -227,7 +227,7 @@ static void TerminateOnOutOfMemory(HRESULT D3DResult, bool bCreatingTextures)
 		static IConsoleVariable* GPUCrashOOM = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GPUCrashOnOutOfMemory"));
 		if (GPUCrashOOM && GPUCrashOOM->GetInt())
 		{
-			UE_LOG(LogD3D11RHI, Fatal, TEXT("Out of video memory trying to allocate a rendering resource"));
+			UE_LOGF(LogD3D11RHI, Fatal, "Out of video memory trying to allocate a rendering resource");
 		}
 		else
 		{
@@ -242,7 +242,7 @@ void VerifyD3D11ResultNoExit(HRESULT D3DResult, const ANSICHAR* Code, const ANSI
 
 	const FString& ErrorString = GetD3D11ErrorString(D3DResult, Device);
 
-	UE_LOG(LogD3D11RHI, Error, TEXT("%s failed with error %s\n at %s:%u\n Error Code List: https://docs.microsoft.com/en-us/windows/desktop/direct3ddxgi/dxgi-error"), ANSI_TO_TCHAR(Code), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
+	UE_LOGF(LogD3D11RHI, Error, "%ls failed with error %ls\n at %ls:%u\n Error Code List: https://docs.microsoft.com/en-us/windows/desktop/direct3ddxgi/dxgi-error", ANSI_TO_TCHAR(Code), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
 }
 
 void VerifyD3D11Result(HRESULT D3DResult,const ANSICHAR* Code,const ANSICHAR* Filename,uint32 Line, ID3D11Device* Device)
@@ -251,12 +251,12 @@ void VerifyD3D11Result(HRESULT D3DResult,const ANSICHAR* Code,const ANSICHAR* Fi
 
 	const FString& ErrorString = GetD3D11ErrorString(D3DResult, Device);
 
-	UE_LOG(LogD3D11RHI, Error, TEXT("%s failed with error %s\n at %s:%u"), ANSI_TO_TCHAR(Code), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
+	UE_LOGF(LogD3D11RHI, Error, "%ls failed with error %ls\n at %ls:%u", ANSI_TO_TCHAR(Code), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
 
 	TerminateOnDeviceRemoved(D3DResult, Device);
 	TerminateOnOutOfMemory(D3DResult, false);
 
-	UE_LOG(LogD3D11RHI, Fatal,TEXT("%s failed with error %s\n at %s:%u"),ANSI_TO_TCHAR(Code), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
+	UE_LOGF(LogD3D11RHI, Fatal,"%ls failed with error %ls\n at %ls:%u",ANSI_TO_TCHAR(Code), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
 }
 
 void VerifyD3D11ShaderResult(FRHIShader* Shader, HRESULT D3DResult, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line, ID3D11Device* Device)
@@ -265,11 +265,11 @@ void VerifyD3D11ShaderResult(FRHIShader* Shader, HRESULT D3DResult, const ANSICH
 
 	const FString& ErrorString = GetD3D11ErrorString(D3DResult, Device);
 
-	UE_LOG(LogD3D11RHI, Error, TEXT("%s failed trying to create shader '%s' with error %s\n at %s:%u"), ANSI_TO_TCHAR(Code), Shader->GetShaderName(), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
+	UE_LOGF(LogD3D11RHI, Error, "%ls failed trying to create shader '%ls' with error %ls\n at %ls:%u", ANSI_TO_TCHAR(Code), Shader->GetShaderName(), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
 	TerminateOnDeviceRemoved(D3DResult, Device);
 	TerminateOnOutOfMemory(D3DResult, false);
 
-	UE_LOG(LogD3D11RHI, Fatal, TEXT("%s failed trying to create shader '%s' with error %s\n at %s:%u"), ANSI_TO_TCHAR(Code), Shader->GetShaderName(), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
+	UE_LOGF(LogD3D11RHI, Fatal, "%ls failed trying to create shader '%ls' with error %ls\n at %ls:%u", ANSI_TO_TCHAR(Code), Shader->GetShaderName(), *ErrorString, ANSI_TO_TCHAR(Filename), Line);
 }
 
 void VerifyD3D11CreateTextureResult(HRESULT D3DResult, int32 UEFormat,const ANSICHAR* Code,const ANSICHAR* Filename,uint32 Line,uint32 SizeX,uint32 SizeY,uint32 SizeZ,uint8 D3DFormat,uint32 NumMips,uint32 Flags,
@@ -288,8 +288,8 @@ void VerifyD3D11CreateTextureResult(HRESULT D3DResult, int32 UEFormat,const ANSI
 		DebugInfoString = DebugInfo->GetFunctionName();
 	}
 
-	UE_LOG(LogD3D11RHI, Error,
-		TEXT("%s failed with error %s\n at %s:%u\n Size=%ix%ix%i PF=%d D3DFormat=%s(0x%08X), NumMips=%i, Flags=%s, Usage:0x%x, CPUFlags:0x%x, MiscFlags:0x%x, SampleCount:0x%x, SampleQuality:0x%x, SubresPtr:0x%p, SubresPitch:%i, SubresSlicePitch:%i, Name:'%s', DebugInfo: %s"),
+	UE_LOGF(LogD3D11RHI, Error,
+		"%ls failed with error %ls\n at %ls:%u\n Size=%ix%ix%i PF=%d D3DFormat=%ls(0x%08X), NumMips=%i, Flags=%ls, Usage:0x%x, CPUFlags:0x%x, MiscFlags:0x%x, SampleCount:0x%x, SampleQuality:0x%x, SubresPtr:0x%p, SubresPitch:%i, SubresSlicePitch:%i, Name:'%ls', DebugInfo: %ls",
 		ANSI_TO_TCHAR(Code),
 		*ErrorString,
 		ANSI_TO_TCHAR(Filename),
@@ -316,8 +316,8 @@ void VerifyD3D11CreateTextureResult(HRESULT D3DResult, int32 UEFormat,const ANSI
 	TerminateOnDeviceRemoved(D3DResult, Device);
 	TerminateOnOutOfMemory(D3DResult, true);
 
-	UE_LOG(LogD3D11RHI, Fatal,
-		TEXT("%s failed with error %s\n at %s:%u\n Size=%ix%ix%i PF=%d Format=%s(0x%08X), NumMips=%i, Flags=%s, Usage:0x%x, CPUFlags:0x%x, MiscFlags:0x%x, SampleCount:0x%x, SampleQuality:0x%x, SubresPtr:0x%p, SubresPitch:%i, SubresSlicePitch:%i"),
+	UE_LOGF(LogD3D11RHI, Fatal,
+		"%ls failed with error %ls\n at %ls:%u\n Size=%ix%ix%i PF=%d Format=%ls(0x%08X), NumMips=%i, Flags=%ls, Usage:0x%x, CPUFlags:0x%x, MiscFlags:0x%x, SampleCount:0x%x, SampleQuality:0x%x, SubresPtr:0x%p, SubresPitch:%i, SubresSlicePitch:%i",
 		ANSI_TO_TCHAR(Code),
 		*ErrorString,
 		ANSI_TO_TCHAR(Filename),
@@ -355,8 +355,8 @@ void VerifyD3D11ResizeViewportResult(
 	const TCHAR* OldStateFormat = UE::DXGIUtilities::GetFormatString(OldState.Format);
 	const TCHAR* NewStateFormat = UE::DXGIUtilities::GetFormatString(NewState.Format);
 
-	UE_LOG(LogD3D11RHI, Error,
-		TEXT("%s failed with error %s\n at %s:%u\n (Size=%ix%i Fullscreen=%d Format=%s(0x%08X)) -> (Size=%ix%i Fullscreen=%d Format=%s(0x%08X))"),
+	UE_LOGF(LogD3D11RHI, Error,
+		"%ls failed with error %ls\n at %ls:%u\n (Size=%ix%i Fullscreen=%d Format=%ls(0x%08X)) -> (Size=%ix%i Fullscreen=%d Format=%ls(0x%08X))",
 		ANSI_TO_TCHAR(Code),
 		*ErrorString,
 		ANSI_TO_TCHAR(Filename),
@@ -375,8 +375,8 @@ void VerifyD3D11ResizeViewportResult(
 	TerminateOnDeviceRemoved(D3DResult, Device);
 	TerminateOnOutOfMemory(D3DResult, true);
 
-	UE_LOG(LogD3D11RHI, Fatal,
-		TEXT("%s failed with error %s\n at %s:%u\n (Size=%ix%i Fullscreen=%d Format=%s(0x%08X)) -> (Size=%ix%i Fullscreen=%d Format=%s(0x%08X))"),
+	UE_LOGF(LogD3D11RHI, Fatal,
+		"%ls failed with error %ls\n at %ls:%u\n (Size=%ix%i Fullscreen=%d Format=%ls(0x%08X)) -> (Size=%ix%i Fullscreen=%d Format=%ls(0x%08X))",
 		ANSI_TO_TCHAR(Code),
 		*ErrorString,
 		ANSI_TO_TCHAR(Filename),
@@ -409,7 +409,7 @@ void VerifyD3D11CreateViewResult(HRESULT D3DResult, const ANSICHAR* Code, const 
 
 	const FString& ErrorString = GetD3D11ErrorString(D3DResult, Device);
 
-	UE_LOG(LogD3D11RHI, Error, TEXT("%s failed with error %s (Name='%s', Format='%s' (0x%08X), FormatSupport=0x%08X, FormatSupport2=0x%08X)\n at %s:%u"),
+	UE_LOGF(LogD3D11RHI, Error, "%ls failed with error %ls (Name='%ls', Format='%ls' (0x%08X), FormatSupport=0x%08X, FormatSupport2=0x%08X)\n at %ls:%u",
 		ANSI_TO_TCHAR(Code), *ErrorString,
 		*ResourceName, ViewFormat, Desc.Format, FormatSupport.OutFormatSupport, FormatSupport2.OutFormatSupport2,
 		ANSI_TO_TCHAR(Filename), Line);
@@ -417,7 +417,7 @@ void VerifyD3D11CreateViewResult(HRESULT D3DResult, const ANSICHAR* Code, const 
 	TerminateOnDeviceRemoved(D3DResult, Device);
 	TerminateOnOutOfMemory(D3DResult, false);
 
-	UE_LOG(LogD3D11RHI, Fatal, TEXT("%s failed with error %s (Name='%s', Format='%s' (0x%08X), FormatSupport=0x%08X, FormatSupport2=0x%08X)\n at %s:%u"),
+	UE_LOGF(LogD3D11RHI, Fatal, "%ls failed with error %ls (Name='%ls', Format='%ls' (0x%08X), FormatSupport=0x%08X, FormatSupport2=0x%08X)\n at %ls:%u",
 		ANSI_TO_TCHAR(Code), *ErrorString,
 		*ResourceName, ViewFormat, Desc.Format, FormatSupport.OutFormatSupport, FormatSupport2.OutFormatSupport2,
 		ANSI_TO_TCHAR(Filename), Line);
@@ -455,10 +455,10 @@ void VerifyComRefCount(IUnknown* Object,int32 ExpectedRefs,const TCHAR* Code,con
 
 		if (NumRefs != ExpectedRefs)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogD3D11RHI,
 				Error,
-				TEXT("%s:(%d): %s has %d refs, expected %d"),
+				"%ls:(%d): %ls has %d refs, expected %d",
 				Filename,
 				Line,
 				Code,

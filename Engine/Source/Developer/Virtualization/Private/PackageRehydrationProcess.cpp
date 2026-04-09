@@ -62,7 +62,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogSerialization, Error, TEXT("Attempting to write %lld bytes to a FFixedBufferWriterArchive with only %lld bytes of space remaining"), Num, GetRemainingSpace());
+			UE_LOGF(LogSerialization, Error, "Attempting to write %lld bytes to a FFixedBufferWriterArchive with only %lld bytes of space remaining", Num, GetRemainingSpace());
 			SetError();
 		}
 	}
@@ -196,8 +196,8 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 	ON_SCOPE_EXIT
 	{
 		OutResult.TimeTaken = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogVirtualization, Display, TEXT("Rehydration process complete"));
-		UE_LOG(LogVirtualization, Verbose, TEXT("Rehydration process took %.3f(s)"), OutResult.TimeTaken);
+		UE_LOGF(LogVirtualization, Display, "Rehydration process complete");
+		UE_LOGF(LogVirtualization, Verbose, "Rehydration process took %.3f(s)", OutResult.TimeTaken);
 	};
 
 	FScopedSlowTask Progress(1.0f, LOCTEXT("VAHydration_TaskOnDisk", "Re-hydrating Assets On Disk..."));
@@ -223,7 +223,7 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 		ConsideredPackages.Add(FilePath, &bIsDuplicate);
 		if (bIsDuplicate)
 		{
-			UE_LOG(LogVirtualization, Verbose, TEXT("Skipping duplicate package entry '%s'"), *FilePath);
+			UE_LOGF(LogVirtualization, Verbose, "Skipping duplicate package entry '%ls'", *FilePath);
 			continue; // Skip duplicate packages
 		}
 
@@ -248,7 +248,7 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 		if (FPlatformTime::Seconds() - Time > 10.0)
 		{
 			const float ProgressPercent = ((float)Index / (float)PackagePaths.Num()) * 100.0f;
-			UE_LOG(LogVirtualization, Display, TEXT("%d/%d - %.1f%%"), Index, PackagePaths.Num(), ProgressPercent);
+			UE_LOGF(LogVirtualization, Display, "%d/%d - %.1f%%", Index, PackagePaths.Num(), ProgressPercent);
 
 			Time = FPlatformTime::Seconds();
 		}
@@ -257,7 +257,7 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 	const int32 NumSkippedPackages = PackagePaths.Num() - ConsideredPackages.Num();
 	ConsideredPackages.Empty();
 
-	UE_CLOG(NumSkippedPackages > 0, LogVirtualization, Warning, TEXT("Discarded %d duplicate package paths"), NumSkippedPackages);
+	UE_CLOGF(NumSkippedPackages > 0, LogVirtualization, Warning, "Discarded %d duplicate package paths", NumSkippedPackages);
 
 	// We need to reset the loader of any loaded package that should have its package file replaced
 	for (const TPair<FString, FString>& Pair : PackagesToReplace)
@@ -270,7 +270,7 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 			UPackage* Package = FindObjectFast<UPackage>(nullptr, *PackageName);
 			if (Package != nullptr)
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("Detaching '%s' from disk so that it can be rehydrated"), *OriginalFilePath);
+				UE_LOGF(LogVirtualization, Verbose, "Detaching '%ls' from disk so that it can be rehydrated", *OriginalFilePath);
 				ResetLoadersForSave(Package, *OriginalFilePath);
 			}
 		}
@@ -311,7 +311,7 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 				OutResult.PostOperationSize += HydratedSize;
 
 				// Could consider path name here to match the virtualization process.
-				UE_LOG(LogVirtualization, Verbose, TEXT("Hydrating %s: %s -> %s"),
+				UE_LOGF(LogVirtualization, Verbose, "Hydrating %ls: %ls -> %ls",
 					*OriginalFilePath,
 					*FText::AsMemory(OriginalSize).ToString(),
 					*FText::AsMemory(HydratedSize).ToString());
@@ -338,13 +338,13 @@ void RehydratePackages(TConstArrayView<FString> PackagePaths, ERehydrationOption
 
 	if (OutResult.PreOperationSize != OutResult.PostOperationSize)
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("Total hydration increase %s (%s -> %s)"),
+		UE_LOGF(LogVirtualization, Display, "Total hydration increase %ls (%ls -> %ls)",
 			*FText::AsMemory(OutResult.PostOperationSize - OutResult.PreOperationSize).ToString(),
 			*FText::AsMemory(OutResult.PreOperationSize).ToString(),
 			*FText::AsMemory(OutResult.PostOperationSize).ToString());
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Hydrated %d package(s)"), OutResult.RehydratedPackages.Num());
+	UE_LOGF(LogVirtualization, Display, "Hydrated %d package(s)", OutResult.RehydratedPackages.Num());
 }
 
 void RehydratePackages(TConstArrayView<FString> PackagePaths, uint64 PaddingAlignment, TArray<FText>& OutErrors, TArray<FSharedBuffer>& OutPackages, TArray<FRehydrationInfo>* OutInfo)

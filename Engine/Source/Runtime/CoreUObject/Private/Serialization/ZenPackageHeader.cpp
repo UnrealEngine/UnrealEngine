@@ -10,7 +10,7 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory)
 	FZenPackageHeader Result = MakeView(Memory, Error);
 	if (!Error.IsEmpty())
 	{
-		UE_LOG(LogStreaming, Fatal, TEXT("%s"), *Error);
+		UE_LOGF(LogStreaming, Fatal, "%ls", *Error);
 	}
 	return Result;
 }

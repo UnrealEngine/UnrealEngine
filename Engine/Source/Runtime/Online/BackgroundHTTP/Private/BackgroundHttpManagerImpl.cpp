@@ -82,7 +82,7 @@ void FBackgroundHttpManagerImpl::DeleteStaleTempFiles()
 		
 		GConfig->GetBool(TEXT("BackgroundHttp"), TEXT("RemoveURLMappingEntriesWithoutPhysicalTempFiles"), bRemoveURLMappingEntriesWithoutPhysicalTempFiles, GEngineIni);
 		
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("Stale Settings -- TempFileTimeOutSeconds:%f DeleteTempFilesWithoutURLMappingEntries:%d RemoveURLMappingEntriesWithoutPhysicalTempFiles:%d"), static_cast<float>(FileAgeTimeOutSettings),static_cast<int>(bDeleteTempFilesWithoutURLMappings),static_cast<int>(bRemoveURLMappingEntriesWithoutPhysicalTempFiles));
+		UE_LOGF(LogBackgroundHttpManager, Log, "Stale Settings -- TempFileTimeOutSeconds:%f DeleteTempFilesWithoutURLMappingEntries:%d RemoveURLMappingEntriesWithoutPhysicalTempFiles:%d", static_cast<float>(FileAgeTimeOutSettings),static_cast<int>(bDeleteTempFilesWithoutURLMappings),static_cast<int>(bRemoveURLMappingEntriesWithoutPhysicalTempFiles));
 	}
 	const bool bWillDoAnyWork = bDeleteTimedOutFiles || bDeleteTempFilesWithoutURLMappings || bRemoveURLMappingEntriesWithoutPhysicalTempFiles;
 	
@@ -91,7 +91,7 @@ void FBackgroundHttpManagerImpl::DeleteStaleTempFiles()
 	if (bWillDoAnyWork)
 	{
 		GatherAllTempFilenames(AllTempFilesToCheck);
-		UE_LOG(LogBackgroundHttpManager, Display, TEXT("Found %d temp download files."), AllTempFilesToCheck.Num());
+		UE_LOGF(LogBackgroundHttpManager, Display, "Found %d temp download files.", AllTempFilesToCheck.Num());
 	}
 	
 	//Handle all timed out files based on the .ini time out settings
@@ -108,11 +108,11 @@ void FBackgroundHttpManagerImpl::DeleteStaleTempFiles()
 		{
 			if (IFileManager::Get().Delete(*FullFilePath))
 			{
-				UE_LOG(LogBackgroundHttpManager, Log, TEXT("Successfully deleted %s due to time out settings"), *FullFilePath);
+				UE_LOGF(LogBackgroundHttpManager, Log, "Successfully deleted %ls due to time out settings", *FullFilePath);
 			}
 			else
 			{
-				UE_LOG(LogBackgroundHttpManager, Error, TEXT("Failed to delete timed out file %s"), *FullFilePath);
+				UE_LOGF(LogBackgroundHttpManager, Error, "Failed to delete timed out file %ls", *FullFilePath);
 			}
 		}
 		
@@ -136,11 +136,11 @@ void FBackgroundHttpManagerImpl::DeleteStaleTempFiles()
 		{
 			if (IFileManager::Get().Delete(*FullFilePath))
 			{
-				UE_LOG(LogBackgroundHttpManager, Log, TEXT("Successfully deleted %s due to missing a URL mapping for this temp data"), *FullFilePath);
+				UE_LOGF(LogBackgroundHttpManager, Log, "Successfully deleted %ls due to missing a URL mapping for this temp data", *FullFilePath);
 			}
 			else
 			{
-				UE_LOG(LogBackgroundHttpManager, Error, TEXT("Failed to delete file %s that was being deleted due to a missing URL mapping"), *FullFilePath);
+				UE_LOGF(LogBackgroundHttpManager, Error, "Failed to delete file %ls that was being deleted due to a missing URL mapping", *FullFilePath);
 			}
 		}
 		
@@ -157,10 +157,10 @@ void FBackgroundHttpManagerImpl::DeleteStaleTempFiles()
 		GetFileHashHelper()->DeleteURLMappingsWithoutTempFiles();
 	}
 	
-	UE_LOG(LogBackgroundHttpManager, Log, TEXT("Kept %d temp download files:"), AllTempFilesToCheck.Num());
+	UE_LOGF(LogBackgroundHttpManager, Log, "Kept %d temp download files:", AllTempFilesToCheck.Num());
 	for (const FString& ValidFile : AllTempFilesToCheck)
 	{
-		UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("Kept: %s"), *ValidFile);
+		UE_LOGF(LogBackgroundHttpManager, Verbose, "Kept: %ls", *ValidFile);
 	}
 }
 
@@ -183,7 +183,7 @@ void FBackgroundHttpManagerImpl::GatherTempFilesOlderThen(TArray<FString>& OutTi
 
 	if (SecondsToConsiderOld >= 0)
 	{
-		UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("Checking for BackgroundHTTP temp files that are older then: %lf"), SecondsToConsiderOld);
+		UE_LOGF(LogBackgroundHttpManager, Verbose, "Checking for BackgroundHTTP temp files that are older then: %lf", SecondsToConsiderOld);
 		
 		for (const FString& FullFilePath : GatheredFullFilePathFiles)
 		{
@@ -194,7 +194,7 @@ void FBackgroundHttpManagerImpl::GatherTempFilesOlderThen(TArray<FString>& OutTi
 			const bool bShouldReturn = (FileAge > SecondsToConsiderOld);
 			if (bShouldReturn)
 			{
-				UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("FoundTempFile: %s with age %lf"), *FullFilePath, FileAge);
+				UE_LOGF(LogBackgroundHttpManager, Verbose, "FoundTempFile: %ls with age %lf", *FullFilePath, FileAge);
 				
 				//Need to save output as just filename to be consistent with other functions
 				OutTimedOutTempFilenames.Add(FPaths::GetCleanFilename(FullFilePath));
@@ -240,12 +240,12 @@ int FBackgroundHttpManagerImpl::DeleteAllTemporaryFiles(bool Recursively, const 
 
 	for (const FString& File : FilesToDelete)
 	{
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("Deleting File:%s"), *File);
+		UE_LOGF(LogBackgroundHttpManager, Log, "Deleting File:%ls", *File);
 		const bool bDidDelete = PlatformFile.DeleteFile(*File);
 
 		if (!bDidDelete)
 		{
-			UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Failure to Delete Temp File:%s"), *File);
+			UE_LOGF(LogBackgroundHttpManager, Warning, "Failure to Delete Temp File:%ls", *File);
 		}
 	}
 	return FilesToDelete.Num();
@@ -289,7 +289,7 @@ void FBackgroundHttpManagerImpl::ConvertAllTempFilenamesToFullPaths(TArray<FStri
 
 void FBackgroundHttpManagerImpl::DeleteAllTemporaryFiles()
 {
-	UE_LOG(LogBackgroundHttpManager, Log, TEXT("Cleaning Up Temporary Files"));
+	UE_LOGF(LogBackgroundHttpManager, Log, "Cleaning Up Temporary Files");
 
 	//Default implementation is to just delete everything in the Root Folder non-recursively.
 	DeleteAllTemporaryFiles(false, *FBackgroundHttpFileHashHelper::GetTempFileExtension());
@@ -307,7 +307,7 @@ void FBackgroundHttpManagerImpl::SetMaxActiveDownloads(int InMaxActiveDownloads)
 
 void FBackgroundHttpManagerImpl::AddRequest(const FBackgroundHttpRequestPtr Request)
 {
-	UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("AddRequest Called - RequestID:%s"), *Request->GetRequestID());
+	UE_LOGF(LogBackgroundHttpManager, VeryVerbose, "AddRequest Called - RequestID:%ls", *Request->GetRequestID());
 
 	//If we don't associate with any existing requests, go into our pending list. These will be moved into the ActiveRequest list during our Tick
 	if (!AssociateWithAnyExistingRequest(Request))
@@ -315,7 +315,7 @@ void FBackgroundHttpManagerImpl::AddRequest(const FBackgroundHttpRequestPtr Requ
 		FRWScopeLock ScopeLock(PendingRequestLock, SLT_Write);
 		PendingStartRequests.Add(Request);
 
-		UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("Adding BackgroundHttpRequest to PendingStartRequests - RequestID:%s"), *Request->GetRequestID());
+		UE_LOGF(LogBackgroundHttpManager, Verbose, "Adding BackgroundHttpRequest to PendingStartRequests - RequestID:%ls", *Request->GetRequestID());
 	}
 }
 
@@ -342,7 +342,7 @@ void FBackgroundHttpManagerImpl::RemoveRequest(const FBackgroundHttpRequestPtr R
 		NumRequestsRemoved = PendingStartRequests.Remove(Request);
 	}
 	
-	UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("FGenericPlatformBackgroundHttpManager::RemoveRequest Called - RequestID:%s | NumRequestsActuallyRemoved:%d | NumCurrentlyActiveRequests:%d"), *Request->GetRequestID(), NumRequestsRemoved, NumCurrentlyActiveRequests);
+	UE_LOGF(LogBackgroundHttpManager, Verbose, "FGenericPlatformBackgroundHttpManager::RemoveRequest Called - RequestID:%ls | NumRequestsActuallyRemoved:%d | NumCurrentlyActiveRequests:%d", *Request->GetRequestID(), NumRequestsRemoved, NumCurrentlyActiveRequests);
 }
 
 void FBackgroundHttpManagerImpl::CleanUpDataAfterCompletingRequest(const FBackgroundHttpRequestPtr Request)
@@ -378,7 +378,7 @@ bool FBackgroundHttpManagerImpl::AssociateWithAnyExistingRequest(const FBackgrou
 		if (ensureAlwaysMsgf(NewResponseWithExistingFile.IsValid(), TEXT("Failure to create FBackgroundHttpResponsePtr in FPlatformBackgroundHttp::ConstructBackgroundResponse! Can not associate new download with found finished download!")))
 		{
 			bDidAssociateWithExistingRequest = true;
-			UE_LOG(LogBackgroundHttpManager, Display, TEXT("Found existing background task to associate with! RequestID:%s | ExistingFileSize:%lld | ExistingFilePath:%s"), *Request->GetRequestID(), ExistingFileSize, *ExistingFilePath);
+			UE_LOGF(LogBackgroundHttpManager, Display, "Found existing background task to associate with! RequestID:%ls | ExistingFileSize:%lld | ExistingFilePath:%ls", *Request->GetRequestID(), ExistingFileSize, *ExistingFilePath);
 
 			//First send progress update for the file size so anything monitoring this download knows we are about to update this progress
 			Request->OnProgressUpdated().ExecuteIfBound(Request, ExistingFileSize, ExistingFileSize);
@@ -457,7 +457,7 @@ void FBackgroundHttpManagerImpl::ActivatePendingRequests()
 		{
 			if (PendingStartRequests.Num() > 0)
 			{
-				UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("Populating Requests to Start from PendingStartRequests - MaxActiveDownloads:%d | NumCurrentlyActiveRequests:%d | NumPendingStartRequests:%d"), MaxActiveDownloads.Load(), NumCurrentlyActiveRequests, PendingStartRequests.Num());
+				UE_LOGF(LogBackgroundHttpManager, Verbose, "Populating Requests to Start from PendingStartRequests - MaxActiveDownloads:%d | NumCurrentlyActiveRequests:%d | NumPendingStartRequests:%d", MaxActiveDownloads.Load(), NumCurrentlyActiveRequests, PendingStartRequests.Num());
 
 				HighestPriorityRequestToStart = PendingStartRequests[0];
 				HighestRequestPriority = HighestPriorityRequestToStart.IsValid() ? HighestPriorityRequestToStart->GetRequestPriority() : EBackgroundHTTPPriority::Num;
@@ -483,7 +483,7 @@ void FBackgroundHttpManagerImpl::ActivatePendingRequests()
 
 	if (HighestPriorityRequestToStart.IsValid())
 	{
-		UE_LOG(LogBackgroundHttpManager, Display, TEXT("Activating Request: %s Priority:%s"), *HighestPriorityRequestToStart->GetRequestID(), LexToString(HighestRequestPriority));
+		UE_LOGF(LogBackgroundHttpManager, Display, "Activating Request: %ls Priority:%ls", *HighestPriorityRequestToStart->GetRequestID(), LexToString(HighestRequestPriority));
 
 		//Actually move request to Active list now
 		FRWScopeLock ActiveScopeLock(ActiveRequestLock, SLT_Write);

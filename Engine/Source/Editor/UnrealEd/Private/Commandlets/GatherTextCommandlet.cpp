@@ -69,7 +69,7 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	UCommandlet::ParseCommandLine(*Params, Tokens, Switches, ParamVals);
 	if (Switches.Contains(TEXT("help")) || Switches.Contains(TEXT("Help")))
 	{
-		UE_LOG(LogGatherTextCommandlet, Display, TEXT("%s"), *UsageText);
+		UE_LOGF(LogGatherTextCommandlet, Display, "%ls", *UsageText);
 		return 0;
 	}
 
@@ -131,21 +131,21 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	}
 
 	bLegacyScheduler = GatherTextCommandlet::bForceLegacyScheduler || Switches.Contains(TEXT("LegacyScheduler"));
-	UE_LOG(LogGatherTextCommandlet, Display, TEXT("LegacyScheduler: %s"), bLegacyScheduler ? TEXT("Yes") : TEXT("No"));
+	UE_LOGF(LogGatherTextCommandlet, Display, "LegacyScheduler: %ls", bLegacyScheduler ? TEXT("Yes") : TEXT("No"));
 
 	bRunningInPreview = Switches.Contains(UGatherTextCommandletBase::PreviewSwitch);
 	if (bRunningInPreview)
 	{
-		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Running commandlet in preview mode. Some child commandlets and steps will be skipped."));
+		UE_LOGF(LogGatherTextCommandlet, Display, "Running commandlet in preview mode. Some child commandlets and steps will be skipped.");
 		// -GatherType is only valid in preview mode right now 
 		if (const FString* GatherTypeParamPtr = ParamVals.Find(UGatherTextCommandletBase::GatherTypeParam))
 		{
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Running commandlet with gather type %s. Only %s files will be gathered."), **GatherTypeParamPtr, **GatherTypeParamPtr);
+			UE_LOGF(LogGatherTextCommandlet, Display, "Running commandlet with gather type %ls. Only %ls files will be gathered.", **GatherTypeParamPtr, **GatherTypeParamPtr);
 		}
 		else
 		{
 			// if the -GatherType param is not specified, we default to gathering both source, asset and metadata
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("-GatherType param not specified. Commandlet will gather source, assset and metadata."));
+			UE_LOGF(LogGatherTextCommandlet, Display, "-GatherType param not specified. Commandlet will gather source, assset and metadata.");
 		}
 	}
 
@@ -229,7 +229,7 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		FText SCCErrorStr;
 		if (CommandletSourceControlInfo->CheckinFiles(GetChangelistDescription(GatherTextConfigPaths), SCCErrorStr))
 		{
-			UE_LOG(LogGatherTextCommandlet, Log, TEXT("Submitted Localization files."));
+			UE_LOGF(LogGatherTextCommandlet, Log, "Submitted Localization files.");
 		}
 		else
 		{
@@ -247,10 +247,10 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 			return -1;
 		}
 	}
-	UE_LOG(LogGatherTextCommandlet, Display, TEXT("Completed all steps in %.2f seconds"), FPlatformTime::Seconds() - AllCommandletExecutionStartTime);
+	UE_LOGF(LogGatherTextCommandlet, Display, "Completed all steps in %.2f seconds", FPlatformTime::Seconds() - AllCommandletExecutionStartTime);
 
 	// Note: Other things use the below log as a tracker for GatherText completing successfully - DO NOT remove or edit this line without also updating those places
-	UE_LOG(LogGatherTextCommandlet, Display, TEXT("GatherText completed with exit code 0"));
+	UE_LOGF(LogGatherTextCommandlet, Display, "GatherText completed with exit code 0");
 	return 0;
 }
 
@@ -296,7 +296,7 @@ bool UGatherTextCommandlet::ScheduleGatherConfigs(const TArray<FString>& GatherT
 		if (FGatherTextCommandletPhase& Phase = GatherTextPhases[PhaseIndex];
 			Phase.ParallelTasks.Num() == 1)
 		{
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Phase '%s' has a single parallel task. Adding it to the end of its sequential tasks."), LexToString((EGatherTextCommandletPhase)PhaseIndex));
+			UE_LOGF(LogGatherTextCommandlet, Display, "Phase '%ls' has a single parallel task. Adding it to the end of its sequential tasks.", LexToString((EGatherTextCommandletPhase)PhaseIndex));
 			Phase.SequentialTasks.Add(MoveTemp(Phase.ParallelTasks[0]));
 			Phase.ParallelTasks.Reset();
 		}
@@ -333,7 +333,7 @@ bool UGatherTextCommandlet::ScheduleGatherConfigs(const TArray<FString>& GatherT
 			};
 
 		const FGatherTextCommandletPhase& Phase = GatherTextPhases[PhaseIndex];
-		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Phase '%s':\n\t%d sequential task(s): %s\n\t%d parallel tasks(s): %s"),
+		UE_LOGF(LogGatherTextCommandlet, Display, "Phase '%ls':\n\t%d sequential task(s): %ls\n\t%d parallel tasks(s): %ls",
 			LexToString((EGatherTextCommandletPhase)PhaseIndex),
 			Phase.SequentialTasks.Num(), *BuildTaskStatsReport(Phase.SequentialTasks),
 			Phase.ParallelTasks.Num(), *BuildTaskStatsReport(Phase.ParallelTasks)
@@ -345,7 +345,7 @@ bool UGatherTextCommandlet::ScheduleGatherConfigs(const TArray<FString>& GatherT
 
 bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfigPath, const TSharedPtr<FLocalizationSCC>& CommandletSourceControlInfo, const TArray<FString>& Tokens, const TArray<FString>& Switches, const TMap<FString, FString>& ParamVals)
 {
-	UE_LOG(LogGatherTextCommandlet, Display, TEXT("Scheduling GatherText tasks for '%s'"), *GatherTextConfigPath);
+	UE_LOGF(LogGatherTextCommandlet, Display, "Scheduling GatherText tasks for '%ls'", *GatherTextConfigPath);
 
 	// Read in the platform split mode to use
 	ELocTextPlatformSplitMode PlatformSplitMode = ELocTextPlatformSplitMode::None;
@@ -448,7 +448,7 @@ bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfig
 		// If we are running in preview mode, then most commandlets should be skipped as ShouldRunInPreview() defaults to false in the base class.
 		if (bRunningInPreview && !Commandlet->ShouldRunInPreview(Switches, ParamVals))
 		{
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Should not run %s: %s in preview. Skipping."), *StepName, *CommandletClassName);
+			UE_LOGF(LogGatherTextCommandlet, Display, "Should not run %ls: %ls in preview. Skipping.", *StepName, *CommandletClassName);
 			continue;
 		}
 
@@ -551,7 +551,7 @@ bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizati
 			const double CommandletExecutionStartTime = FPlatformTime::Seconds();
 
 			const FString CommandletClassName = Task.Commandlet->GetClass()->GetName();
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Executing %s (params: %s)"), *CommandletClassName, *Task.CommandletParams);
+			UE_LOGF(LogGatherTextCommandlet, Display, "Executing %ls (params: %ls)", *CommandletClassName, *Task.CommandletParams);
 
 			if (Task.Commandlet->Main(Task.CommandletParams) != 0)
 			{
@@ -563,12 +563,12 @@ bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizati
 				return false;
 			}
 
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Executing %s took %.2f seconds (params: %s)"), *CommandletClassName, FPlatformTime::Seconds() - CommandletExecutionStartTime, *Task.CommandletParams);
+			UE_LOGF(LogGatherTextCommandlet, Display, "Executing %ls took %.2f seconds (params: %ls)", *CommandletClassName, FPlatformTime::Seconds() - CommandletExecutionStartTime, *Task.CommandletParams);
 			return true;
 		};
 
 	const bool bCanRunParallelTasks = GatherTextCommandlet::bAllowParallelTasks && (!EmbeddedContext || EmbeddedContext->IsThreadSafe());
-	UE_LOG(LogGatherTextCommandlet, Display, TEXT("CanRunParallelTasks: %s"), bCanRunParallelTasks ? TEXT("Yes") : TEXT("No"));
+	UE_LOGF(LogGatherTextCommandlet, Display, "CanRunParallelTasks: %ls", bCanRunParallelTasks ? TEXT("Yes") : TEXT("No"));
 
 	for (int32 PhaseIndex = (int32)EGatherTextCommandletPhase::FirstPhase; PhaseIndex < (int32)EGatherTextCommandletPhase::NumPhases; ++PhaseIndex)
 	{
@@ -589,18 +589,18 @@ bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizati
 		}
 
 		const double PhaseExecutionStartTime = FPlatformTime::Seconds();
-		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Running phase '%s' (%d sequential tasks and %d parallel tasks)."), LexToString((EGatherTextCommandletPhase)PhaseIndex), Phase.SequentialTasks.Num(), Phase.ParallelTasks.Num());
+		UE_LOGF(LogGatherTextCommandlet, Display, "Running phase '%ls' (%d sequential tasks and %d parallel tasks).", LexToString((EGatherTextCommandletPhase)PhaseIndex), Phase.SequentialTasks.Num(), Phase.ParallelTasks.Num());
 
 		// Run sequential tasks
 		if (Phase.SequentialTasks.Num() > 0)
 		{
 			const double SequentialTasksExecutionStartTime = FPlatformTime::Seconds();
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Running %d sequentials task(s) in phase '%s'..."), Phase.SequentialTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex));
+			UE_LOGF(LogGatherTextCommandlet, Display, "Running %d sequentials task(s) in phase '%ls'...", Phase.SequentialTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex));
 
 			int32 TaskProgress = 0;
 			for (const FGatherTextCommandletTask& Task : Phase.SequentialTasks)
 			{
-				UE_LOG(LogGatherTextCommandlet, Display, TEXT("Starting sequential task %d of %d in phase '%s'..."), ++TaskProgress, Phase.SequentialTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex));
+				UE_LOGF(LogGatherTextCommandlet, Display, "Starting sequential task %d of %d in phase '%ls'...", ++TaskProgress, Phase.SequentialTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex));
 
 				if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
 				{
@@ -621,7 +621,7 @@ bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizati
 				}
 			}
 
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("%d sequentials task(s) in phase '%s' took %.2f seconds."), Phase.SequentialTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - SequentialTasksExecutionStartTime);
+			UE_LOGF(LogGatherTextCommandlet, Display, "%d sequentials task(s) in phase '%ls' took %.2f seconds.", Phase.SequentialTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - SequentialTasksExecutionStartTime);
 		}
 			
 		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
@@ -636,7 +636,7 @@ bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizati
 		if (Phase.ParallelTasks.Num() > 0)
 		{
 			const double ParallelTasksExecutionStartTime = FPlatformTime::Seconds();
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("Starting %d parallel task(s) in phase '%s'..."), Phase.ParallelTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex));
+			UE_LOGF(LogGatherTextCommandlet, Display, "Starting %d parallel task(s) in phase '%ls'...", Phase.ParallelTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex));
 
 			if (CommandletSourceControlInfo)
 			{
@@ -676,7 +676,7 @@ bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizati
 				return false;
 			}
 
-			UE_LOG(LogGatherTextCommandlet, Display, TEXT("%d parallel task(s) in phase '%s' took %.2f seconds."), Phase.ParallelTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - ParallelTasksExecutionStartTime);
+			UE_LOGF(LogGatherTextCommandlet, Display, "%d parallel task(s) in phase '%ls' took %.2f seconds.", Phase.ParallelTasks.Num(), LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - ParallelTasksExecutionStartTime);
 		}
 
 		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
@@ -687,7 +687,7 @@ bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizati
 			return false;
 		}
 
-		UE_LOG(LogGatherTextCommandlet, Display, TEXT("Phase '%s' took %.2f seconds (%d sequential tasks and %d parallel tasks)."), LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - PhaseExecutionStartTime, Phase.SequentialTasks.Num(), Phase.ParallelTasks.Num());
+		UE_LOGF(LogGatherTextCommandlet, Display, "Phase '%ls' took %.2f seconds (%d sequential tasks and %d parallel tasks).", LexToString((EGatherTextCommandletPhase)PhaseIndex), FPlatformTime::Seconds() - PhaseExecutionStartTime, Phase.SequentialTasks.Num(), Phase.ParallelTasks.Num());
 
 		if ((EGatherTextCommandletPhase)PhaseIndex == EGatherTextCommandletPhase::PostUpdateManifests)
 		{

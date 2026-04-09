@@ -115,7 +115,7 @@ void FRadAudioInfo::SeekToFrame(uint32 InSeekTimeFrames)
 
 	if (OffsetToBlockS > TNumericLimits<int32>::Max())
 	{
-		UE_LOG(LogRadAudioDecoder, Error, TEXT("Seek block destination passed frame count caps but offset exceeds int32 limits (got: %zu"), OffsetToBlockS);
+		UE_LOGF(LogRadAudioDecoder, Error, "Seek block destination passed frame count caps but offset exceeds int32 limits (got: %zu", OffsetToBlockS);
 		return;
 	}
 	int32 OffsetToBlock = (int32)OffsetToBlockS;
@@ -178,7 +178,7 @@ void FRadAudioInfo::SeekToFrame(uint32 InSeekTimeFrames)
 
 		if (bFoundBlock == false)
 		{
-			UE_LOG(LogRadAudioDecoder, Error, TEXT("Unable to find seek chunk for offset %u: ChunkCount: %d Total Chunk Size: %llu"), OffsetToBlock, TotalStreamingChunks, TotalChunkSizesExamined);
+			UE_LOGF(LogRadAudioDecoder, Error, "Unable to find seek chunk for offset %u: ChunkCount: %d Total Chunk Size: %llu", OffsetToBlock, TotalStreamingChunks, TotalChunkSizesExamined);
 		}
 	}
 }
@@ -251,10 +251,10 @@ bool FRadAudioInfo::CreateDecoder()
 	uint32 DecoderMemoryNeeded = 0;
 	if (RadAGetMemoryNeededToOpen(SrcBufferData, SrcBufferDataSize, &DecoderMemoryNeeded) != 0)
 	{
-		UE_LOG(LogRadAudioDecoder, Error, TEXT("Invalid/insufficient data in FRadAudioInfo::CreateDecoder - bad buffer passed / bad cook? Size = %d"), SrcBufferDataSize);
+		UE_LOGF(LogRadAudioDecoder, Error, "Invalid/insufficient data in FRadAudioInfo::CreateDecoder - bad buffer passed / bad cook? Size = %d", SrcBufferDataSize);
 		if (SrcBufferDataSize > 8)
 		{
-			UE_LOG(LogRadAudioDecoder, Error, TEXT("First 8 bytes: 0x%llx"), *(uint64*)SrcBufferData);
+			UE_LOGF(LogRadAudioDecoder, Error, "First 8 bytes: 0x%llx", *(uint64*)SrcBufferData);
 		}
 		return false; // we should have valid and sufficient data at this point.
 	}
@@ -272,7 +272,7 @@ bool FRadAudioInfo::CreateDecoder()
 
 	if (RadAOpenDecoder(SrcBufferData, SrcBufferDataSize, Container, DecoderMemoryNeeded) == 0)
 	{
-		UE_LOG(LogRadAudioDecoder, Error, TEXT("Failed to open decoder, likely corrupted data."));
+		UE_LOGF(LogRadAudioDecoder, Error, "Failed to open decoder, likely corrupted data.");
 		RawMemory.Empty();
 		return false;
 	}
@@ -356,10 +356,10 @@ FDecodeResult FRadAudioInfo::Decode(const uint8* CompressedData, const int32 Com
 		if (BlockResult != RadAExamineBlockResult::Valid)
 		{
 			// The splitting system should ensure that we only ever get complete blocks - so this is bizarre.
-			UE_LOG(LogRadAudioDecoder, Warning, TEXT("Invalid block in FRadAudioInfo::Decode: Result = %d, RemnSize = %d"), BlockResult, RemnCompressedDataSize);
+			UE_LOGF(LogRadAudioDecoder, Warning, "Invalid block in FRadAudioInfo::Decode: Result = %d, RemnSize = %d", BlockResult, RemnCompressedDataSize);
 			if (RemnCompressedDataSize >= 8)
 			{
-				UE_LOG(LogRadAudioDecoder, Warning, TEXT("First 8 bytes of buffer: 0x%02x 0x%02x 0x%02x 0x%02x:0x%02x 0x%02x 0x%02x 0x%02x"), 
+				UE_LOGF(LogRadAudioDecoder, Warning, "First 8 bytes of buffer: 0x%02x 0x%02x 0x%02x 0x%02x:0x%02x 0x%02x 0x%02x 0x%02x", 
 					CompressedData[0], CompressedData[1], CompressedData[2], CompressedData[3], CompressedData[4], CompressedData[5], CompressedData[6], CompressedData[7]);
 			}
 			break;
@@ -377,7 +377,7 @@ FDecodeResult FRadAudioInfo::Decode(const uint8* CompressedData, const int32 Com
 		int16 DecodeResult = RadADecodeBlock(Decoder->Container(), CompressedData, RemnCompressedDataSize, DeinterleavedDecodeBuffer.GetData(), RadADecodeBlock_MaxOutputFrames, &CompressedDataConsumed);
 		if (DecodeResult == RadADecodeBlock_Error)
 		{
-			UE_LOG(LogRadAudioDecoder, Error, TEXT("Failed to decode block that passed validation checks, corrupted buffer?"));
+			UE_LOGF(LogRadAudioDecoder, Error, "Failed to decode block that passed validation checks, corrupted buffer?");
 			bErrorStateLatch = true;
 			return FDecodeResult();
 		}

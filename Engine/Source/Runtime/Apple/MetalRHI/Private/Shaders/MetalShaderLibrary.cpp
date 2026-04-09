@@ -169,7 +169,7 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 			NS::Error* Error;
 			if (LazyLibrary->Data->MappedRegion.IsValid())
 			{
-				UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *LazyLibrary->MetalLibraryFilePath, LazyLibrary->Data->MappedCacheFile->GetFileSize());
+				UE_LOGF(LogMetal, Display, "mmapping %ls, %d bytes", *LazyLibrary->MetalLibraryFilePath, LazyLibrary->Data->MappedCacheFile->GetFileSize());
 				FMetalShaderLibrary::FShaderLibDataOwner* MyData = LazyLibrary->Data.Release();
 				dispatch_data_t data = dispatch_data_create(MyData->MappedRegion->GetMappedPtr(), MyData->MappedRegion->GetMappedSize(), nil, ^ {
 					ReleaseLibraryMemory(MyData);
@@ -182,7 +182,7 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 				TArray<uint8>& FileData = LazyLibrary->Data->Mem;
 				if (FFileHelper::LoadFileToArray(FileData, *LazyLibrary->MetalLibraryFilePath))
 				{
-					UE_LOG(LogMetal, Display, TEXT("emulating mmapping %s, %d bytes!"), *LazyLibrary->MetalLibraryFilePath, FileData.Num());
+					UE_LOGF(LogMetal, Display, "emulating mmapping %ls, %d bytes!", *LazyLibrary->MetalLibraryFilePath, FileData.Num());
 					FMetalShaderLibrary::FShaderLibDataOwner* MyData = LazyLibrary->Data.Release();
 					dispatch_data_t data = dispatch_data_create(FileData.GetData(), FileData.Num(), nil, ^ {
 						ReleaseLibraryMemory(MyData);
@@ -194,8 +194,8 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 			
 			if (LazyLibrary->Library.get() == nullptr)
 			{
-				UE_LOG(LogMetal, Error, TEXT("Metal library creationg error: %s"), *NSStringToFString(Error->description()));
-				UE_LOG(LogMetal, Fatal, TEXT("Failed to create library: %s"), *LazyLibrary->MetalLibraryFilePath);
+				UE_LOGF(LogMetal, Error, "Metal library creationg error: %ls", *NSStringToFString(Error->description()));
+				UE_LOGF(LogMetal, Fatal, "Failed to create library: %ls", *LazyLibrary->MetalLibraryFilePath);
 			}
 		}
 	}

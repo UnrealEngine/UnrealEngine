@@ -283,7 +283,7 @@ public:
 		Archive << Version;
 		if (Version != CacheFileVersion)
 		{
-			UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: incorrect Cache file version (%d, expected %d)"), Version, CacheFileVersion);
+			UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: incorrect Cache file version (%d, expected %d)", Version, CacheFileVersion);
 			return false;
 		}
 
@@ -291,7 +291,7 @@ public:
 		Archive << PrecacheHashVersion;
 		if(PrecacheHashVersion != FVulkanDynamicRHI::GetPrecachePSOHashVersion())
 		{
-			UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: mismatched hash version (%d, expected %d)"), PrecacheHashVersion, FVulkanDynamicRHI::GetPrecachePSOHashVersion());
+			UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: mismatched hash version (%d, expected %d)", PrecacheHashVersion, FVulkanDynamicRHI::GetPrecachePSOHashVersion());
 			return false;
 		}
 
@@ -301,7 +301,7 @@ public:
 		Archive << LastValidOffset;
 		if (LastValidOffset == 0 || ParamHash != GetCacheBuildingParamHash())
 		{
-			UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: Cache file params have changed (%d, %x=%x)"), LastValidOffset, ParamHash, GetCacheBuildingParamHash());
+			UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: Cache file params have changed (%d, %x=%x)", LastValidOffset, ParamHash, GetCacheBuildingParamHash());
 			return false;
 		}
 
@@ -340,12 +340,12 @@ public:
 
 			if (ArchiveReader.IsValid())
 			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: loading %s"), *FullCachePath);
+				UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: loading %ls", *FullCachePath);
 				bReadSuccess = ReadAllCacheChunks(ArchiveReader, MoveTemp(OnFoundCacheChunk));
 			}
 			else
 			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: Cache file could not open %s for reading"), *FullCachePath);
+				UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: Cache file could not open %ls for reading", *FullCachePath);
 			}
 		}
 		else
@@ -398,9 +398,9 @@ public:
 		const FString& FullCachePath = GetFullCachePath();
 		uint32 WriteFlags = EFileWrite::FILEWRITE_AllowRead  | (bAppend ? EFileWrite::FILEWRITE_Append : 0);
 		PSOFileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FullCachePath, WriteFlags ));
-		UE_CLOG(PSOFileWriter, LogRHI, Log, TEXT("Opened binary cache for write (%s)"), *FullCachePath);
-		UE_CLOG(PSOFileWriter == nullptr, LogRHI, Warning, TEXT("Failed to open Vulkan binary cache output file. (%s)"), *FullCachePath);
-		UE_CLOG(PSOFileWriter && (PSOFileWriter->IsError() || PSOFileWriter->IsCriticalError()), LogRHI, Error, TEXT("Vulkan binary cache output archive error (%s, %d,%d)"), *FullCachePath, PSOFileWriter->IsError(), PSOFileWriter->IsCriticalError());
+		UE_CLOGF(PSOFileWriter, LogRHI, Log, "Opened binary cache for write (%ls)", *FullCachePath);
+		UE_CLOGF(PSOFileWriter == nullptr, LogRHI, Warning, "Failed to open Vulkan binary cache output file. (%ls)", *FullCachePath);
+		UE_CLOGF(PSOFileWriter && (PSOFileWriter->IsError() || PSOFileWriter->IsCriticalError()), LogRHI, Error, "Vulkan binary cache output archive error (%ls, %d,%d)", *FullCachePath, PSOFileWriter->IsError(), PSOFileWriter->IsCriticalError());
 
 		return PSOFileWriter != nullptr;
 	}
@@ -583,7 +583,7 @@ public:
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_CREATE_Chunk_Flush);
 #if LOGCACHEINFO
-					UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: create pso - Chunk Capacity reached %s, Finalizing as No pending jobs remain.."), *BinaryCacheFileInfo.Filename);
+					UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: create pso - Chunk Capacity reached %ls, Finalizing as No pending jobs remain..", *BinaryCacheFileInfo.Filename);
 #endif
 					SavePSOCacheInternal();
 				}
@@ -609,7 +609,7 @@ public:
 			{
 				// become closed..
 #if LOGCACHEINFO
-				UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: Chunk Capacity reached , cachestate %d, CacheSize %d, TotalNumPSOs %d, TotalNumUniquePSOs %d, PendingAddToCompiles %d, %s, pending finalize.."), CacheState, CacheSize, TotalNumPSOs.Load(EMemoryOrder::Relaxed), TotalNumUniquePSOs.Load(EMemoryOrder::Relaxed), PendingAddToCompiles.load(), *BinaryCacheFileInfo.Filename);
+				UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: Chunk Capacity reached , cachestate %d, CacheSize %d, TotalNumPSOs %d, TotalNumUniquePSOs %d, PendingAddToCompiles %d, %ls, pending finalize..", CacheState, CacheSize, TotalNumPSOs.Load(EMemoryOrder::Relaxed), TotalNumUniquePSOs.Load(EMemoryOrder::Relaxed), PendingAddToCompiles.load(), *BinaryCacheFileInfo.Filename);
 #endif
 				CacheState = ECacheState::Closing;
 			}
@@ -620,7 +620,7 @@ public:
 	{
 		FRWScopeLock PipelineLock(PipelineCacheObjLock, SLT_ReadOnly);
 		FRWScopeLock Lock(CacheStateLock, SLT_ReadOnly); // take the cache readlock, 
-		UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: %s Cache name %s num PSOs %d (%d unique), cache size %d, last used %llu, resident %d, state %d"), *LogInfo, *BinaryCacheFileInfo.Filename, TotalNumPSOs.Load(EMemoryOrder::Relaxed), TotalNumUniquePSOs.Load(EMemoryOrder::Relaxed), CacheSize, LastUsedFrame.load(), CacheState != ECacheState::FinalizedEvicted, (int)CacheState);
+		UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: %ls Cache name %ls num PSOs %d (%d unique), cache size %d, last used %llu, resident %d, state %d", *LogInfo, *BinaryCacheFileInfo.Filename, TotalNumPSOs.Load(EMemoryOrder::Relaxed), TotalNumUniquePSOs.Load(EMemoryOrder::Relaxed), CacheSize, LastUsedFrame.load(), CacheState != ECacheState::FinalizedEvicted, (int)CacheState);
 	}
 
 	bool CanBeEvicted() const
@@ -657,7 +657,7 @@ public:
 		FRWScopeLock Lock(CacheStateLock, SLT_Write);
 		check(CacheState == ECacheState::Finalized);
 #if LOGCACHEINFO
-		UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: Evicting cache %s, %d bytes"), *GetCombinedFilePath(), CacheSize);
+		UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: Evicting cache %ls, %d bytes", *GetCombinedFilePath(), CacheSize);
 #endif
 		// remove vulkan object from mem
 		VulkanRHI::vkDestroyPipelineCache(UE::Vulkan::GetVulkanDeviceHandle(), PipelineCacheObj, VULKAN_CPU_ALLOCATOR);
@@ -966,12 +966,12 @@ public:
 			bool bLogMe = CachedChunkCount != PrecachePSOToCacheChunkMap.Num();
 			if (bLogMe)
 			{
-				UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: Total precache PSOs stored %d, Num Chunks %d"), PrecachePSOToCacheChunkMap.Num(), CacheChunksMap.Num());
+				UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: Total precache PSOs stored %d, Num Chunks %d", PrecachePSOToCacheChunkMap.Num(), CacheChunksMap.Num());
 				for (auto& ChunkPair : CacheChunksMap)
 				{
 					ChunkPair.Value.Get()->LogStats(FString::Printf(TEXT("Chunk id %d"), ChunkPair.Key));
 				}
-				UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: PSOs created from cache %d "), FoundPSOs.load());
+				UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: PSOs created from cache %d ", FoundPSOs.load());
 
 				CachedChunkCount = PrecachePSOToCacheChunkMap.Num();
 			}
@@ -1018,8 +1018,8 @@ private:
 				{
 					bSuccess = PlatformFile.DeleteFile(*FullPath);
 				}
-				UE_LOG(LogRHI, Verbose, TEXT("FVulkanChunkedPipelineCacheManagerImpl: Deleting %s %s"), bIsDir ? TEXT("dir") : TEXT("file"), *FullPath);
-				UE_CLOG(!bSuccess, LogRHI, Warning, TEXT("FVulkanChunkedPipelineCacheManagerImpl: Failed to delete %s"), *FullPath);
+				UE_LOGF(LogRHI, Verbose, "FVulkanChunkedPipelineCacheManagerImpl: Deleting %ls %ls", bIsDir ? TEXT("dir") : TEXT("file"), *FullPath);
+				UE_CLOGF(!bSuccess, LogRHI, Warning, "FVulkanChunkedPipelineCacheManagerImpl: Failed to delete %ls", *FullPath);
 			}
 		}
 
@@ -1031,7 +1031,7 @@ private:
 			if (!FoundFile.Equals(FVulkanCombinedChunkCacheFile::Get().GetFilename()))
 			{
 				FString FullPath = FPaths::Combine(CombinedCacheSubDir, FoundFile);
-				UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: deleting unexpected Cache %s."), *FullPath);
+				UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: deleting unexpected Cache %ls.", *FullPath);
 				PlatformFile.DeleteFile(*FullPath);
 			}
 		}
@@ -1063,7 +1063,7 @@ private:
 		bool bSuccess = FVulkanCombinedChunkCacheFile::Get().LoadAllCacheChunks(MoveTemp(OnFoundCacheChunk));
 		if (!bSuccess)
 		{
-			UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: failed to open chunked PSO cache file, PSO caching is disabled."));
+			UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: failed to open chunked PSO cache file, PSO caching is disabled.");
 			UE::Vulkan::GUseChunkedPSOCache = 0;
 		}
 		return bSuccess;
@@ -1128,7 +1128,7 @@ private:
 				else
 				{
 #if LOGCACHEINFO
-					UE_LOG(LogVulkanRHI, Log, TEXT("FVulkanChunkedPipelineCacheManager: redundant PSO .."));
+					UE_LOGF(LogVulkanRHI, Log, "FVulkanChunkedPipelineCacheManager: redundant PSO ..");
 #endif
 					FindResult = FVulkanPipelineCacheChunk::EPSOCacheFindResult::MatchedExisting;
 				}

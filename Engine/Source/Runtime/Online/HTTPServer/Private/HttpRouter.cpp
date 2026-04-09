@@ -22,7 +22,7 @@ bool FHttpRouter::Query(const TSharedPtr<FHttpServerRequest>& Request, const FHt
 	{
 		if (!RequestHandlerPtr->IsBound())
 		{
-			UE_LOG(LogHttpRouter, Verbose, TEXT("Skipping an unbound FHttpRequestHandler."));
+			UE_LOGF(LogHttpRouter, Verbose, "Skipping an unbound FHttpRequestHandler.");
 			continue;
 		}
 

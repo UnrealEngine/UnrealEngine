@@ -65,7 +65,7 @@ static void* GetDllHandleImpl(NSString* DylibPath, NSString* ExecutableFolder)
 	
 	if (!Handle && FParse::Param(FCommandLine::Get(), TEXT("dllerrors")))
 	{
-		UE_LOG(LogMac, Warning, TEXT("dlopen failed: %s"), ANSI_TO_TCHAR(dlerror()));
+		UE_LOGF(LogMac, Warning, "dlopen failed: %ls", ANSI_TO_TCHAR(dlerror()));
 	}
 		
 	return Handle;
@@ -159,7 +159,7 @@ void FMacPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FStri
 {
 	SCOPED_AUTORELEASE_POOL;
 
-	UE_LOG(LogMac, Log,  TEXT("LaunchURL %s %s"), URL, Parms?Parms:TEXT("") );
+	UE_LOGF(LogMac, Log,  "LaunchURL %ls %ls", URL, Parms?Parms:TEXT("") );
 
 	if (FCoreDelegates::ShouldLaunchUrl.IsBound() && !FCoreDelegates::ShouldLaunchUrl.Execute(URL))
 	{
@@ -285,7 +285,7 @@ bool FMacPlatformProcess::ExecProcess( const TCHAR* URL, const TCHAR* Params, in
 		{
 			*OutStdOut = "";
 		}
-		UE_LOG(LogHAL, Warning, TEXT("Failed to launch Tool. (%s)"), *ExecutableFileName);
+		UE_LOGF(LogHAL, Warning, "Failed to launch Tool. (%ls)", *ExecutableFileName);
 	}
 	FPlatformProcess::ClosePipe(PipeStdOutRead, PipeStdOutWrite);
 	FPlatformProcess::ClosePipe(PipeStdErrRead, PipeStdErrWrite);
@@ -360,7 +360,7 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 	Commandline += TEXT(" ");
 	Commandline += Parms;
 
-	UE_LOG(LogHAL, Verbose, TEXT("FMacPlatformProcess::CreateProc: '%s'"), *Commandline);
+	UE_LOGF(LogHAL, Verbose, "FMacPlatformProcess::CreateProc: '%ls'", *Commandline);
 
 	TArray<FString> ArgvArray;
 	int Argc = Commandline.ParseIntoArray(ArgvArray, TEXT(" "), true);
@@ -391,7 +391,7 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 	{
 		if (Argc > PlatformProcessLimits::MaxArgvParameters)
 		{
-			UE_LOG(LogHAL, Warning, TEXT("FMacPlatformProcess::CreateProc: too many (%d) commandline arguments passed, will only pass %d"),
+			UE_LOGF(LogHAL, Warning, "FMacPlatformProcess::CreateProc: too many (%d) commandline arguments passed, will only pass %d",
 				Argc, PlatformProcessLimits::MaxArgvParameters);
 			Argc = PlatformProcessLimits::MaxArgvParameters;
 		}
@@ -452,7 +452,7 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 	{
 		if (Argc > PlatformProcessLimits::MaxArgvParameters)
 		{
-			UE_LOG(LogHAL, Warning, TEXT("FMacPlatformProcess::CreateProc: too many (%d) commandline arguments passed, will only pass %d"),
+			UE_LOGF(LogHAL, Warning, "FMacPlatformProcess::CreateProc: too many (%d) commandline arguments passed, will only pass %d",
 				Argc, PlatformProcessLimits::MaxArgvParameters);
 			Argc = PlatformProcessLimits::MaxArgvParameters;
 		}
@@ -591,7 +591,7 @@ FProcHandle FMacPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCHA
 
 	if (PosixSpawnErrNo != 0)
 	{
-		UE_LOG(LogHAL, Warning, TEXT("FMacPlatformProcess::CreateProc: posix_spawn(\"%s\") failed (%d, %s)"), *ProcessPath, PosixSpawnErrNo, UTF8_TO_TCHAR(strerror(PosixSpawnErrNo)));
+		UE_LOGF(LogHAL, Warning, "FMacPlatformProcess::CreateProc: posix_spawn(\"%ls\") failed (%d, %ls)", *ProcessPath, PosixSpawnErrNo, UTF8_TO_TCHAR(strerror(PosixSpawnErrNo)));
 		return FProcHandle();
 	}
 
@@ -790,7 +790,7 @@ bool FProcState::IsRunning()
 					if (errno != EINTR)
 					{
 						int ErrNo = errno;
-						UE_LOG(LogHAL, Fatal, TEXT("FMacPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %s)"),
+						UE_LOGF(LogHAL, Fatal, "FMacPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %ls)",
 							static_cast< int32 >(GetProcessId()), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 						break;	// exit the loop if for some reason Fatal log (above) returns
 					}
@@ -808,7 +808,7 @@ bool FProcState::IsRunning()
 		// which is a dubious, but valid behavior. We don't want to keep zombie around though.
 		if (!bIsRunning)
 		{
-			UE_LOG(LogHAL, Verbose, TEXT("Child %d is no longer running (zombie), Wait()ing immediately."), GetProcessId() );
+			UE_LOGF(LogHAL, Verbose, "Child %d is no longer running (zombie), Wait()ing immediately.", GetProcessId() );
 			Wait();
 		}
 	}
@@ -851,7 +851,7 @@ void FProcState::Wait()
 			if (errno != EINTR)
 			{
 				int ErrNo = errno;
-				UE_LOG(LogHAL, Fatal, TEXT("FMacPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %s)"),
+				UE_LOGF(LogHAL, Fatal, "FMacPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %ls)",
 					static_cast< int32 >(GetProcessId()), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 				break;	// exit the loop if for some reason Fatal log (above) returns
 			}
@@ -864,7 +864,7 @@ void FProcState::Wait()
 			ReturnCode = (SignalInfo.si_code == CLD_EXITED) ? SignalInfo.si_status : -1;
 			bHasBeenWaitedFor = true;
 			bIsRunning = false;	// set in advance
-			UE_LOG(LogHAL, Verbose, TEXT("Child %d's return code is %d."), GetProcessId(), ReturnCode);
+			UE_LOGF(LogHAL, Verbose, "Child %d's return code is %d.", GetProcessId(), ReturnCode);
 			break;
 		}
 	}
@@ -1267,7 +1267,7 @@ bool FMacPlatformProcess::LaunchFileInDefaultExternalApplication( const TCHAR* F
 {
 	SCOPED_AUTORELEASE_POOL;
 	// First attempt to open the file in its default application
-	UE_LOG(LogMac, Log,  TEXT("LaunchFileInExternalEditor %s %s"), FileName, Parms ? Parms : TEXT("") );
+	UE_LOGF(LogMac, Log,  "LaunchFileInExternalEditor %ls %ls", FileName, Parms ? Parms : TEXT("") );
 	CFStringRef CFFileName = FPlatformString::TCHARToCFString( FileName );
 	NSString* FileToOpen = ( NSString* )CFFileName;
 	if( [[FileToOpen lastPathComponent] isEqualToString: @"project.pbxproj"] || [[FileToOpen lastPathComponent] isEqualToString: @"contents.xcworkspacedata"] )

@@ -235,7 +235,7 @@ bool UWorldPartitionLevelStreamingDynamic::RequestLevel(UWorld* InPersistentWorl
 	// Can not load new level now either, we're still processing visibility for this one
 	if (LoadedLevel && (InPersistentWorld->IsLevelMakingVisible(LoadedLevel) || InPersistentWorld->IsLevelMakingInvisible(LoadedLevel)))
 	{
-		UE_LOG(LogLevelStreaming, Verbose, TEXT("Delaying load of new level %s, because still processing visibility request."), *WorldAssetPackageName);
+		UE_LOGF(LogLevelStreaming, Verbose, "Delaying load of new level %ls, because still processing visibility request.", *WorldAssetPackageName);
 		return false;
 	}
 
@@ -264,7 +264,7 @@ bool UWorldPartitionLevelStreamingDynamic::RequestLevel(UWorld* InPersistentWorl
 	{
 		// We're trying to reload a level that has very recently been marked for garbage collection, it might not have been cleaned up yet
 		// So continue attempting to reload the package if possible
-		UE_LOG(LogLevelStreaming, Verbose, TEXT("RequestLevel: Runtime level is marked as garbage %s"), *WorldAssetPackageFName.ToString());
+		UE_LOGF(LogLevelStreaming, Verbose, "RequestLevel: Runtime level is marked as garbage %ls", *WorldAssetPackageFName.ToString());
 		return false;
 	}
 
@@ -329,7 +329,7 @@ bool UWorldPartitionLevelStreamingDynamic::RequestLevel(UWorld* InPersistentWorl
 				{
 					if (IsAsyncLoading())
 					{
-						UE_LOG(LogStreaming, Display, TEXT("UWorldPartitionLevelStreamingDynamic::RequestLevel(%s) is flushing async loading"), *WorldAssetPackageName);
+						UE_LOGF(LogStreaming, Display, "UWorldPartitionLevelStreamingDynamic::RequestLevel(%ls) is flushing async loading", *WorldAssetPackageName);
 					}
 
 					// Finish all async loading
@@ -470,7 +470,7 @@ bool UWorldPartitionLevelStreamingDynamic::IssueLoadRequests()
 		bLoadSucceeded = bSucceeded;
 		if (!bSucceeded)
 		{
-			UE_LOG(LogLevelStreaming, Warning, TEXT("UWorldPartitionLevelStreamingDynamic::IssueLoadRequests failed %s"), *GetWorldAssetPackageName());
+			UE_LOGF(LogLevelStreaming, Warning, "UWorldPartitionLevelStreamingDynamic::IssueLoadRequests failed %ls", *GetWorldAssetPackageName());
 		}
 
 		FinalizeRuntimeLevel();
@@ -632,7 +632,7 @@ TOptional<FFolder::FRootObject> UWorldPartitionLevelStreamingDynamic::GetFolderR
  */
 void UWorldPartitionLevelStreamingDynamic::Load()
 {
-	UE_LOG(LogLevelStreaming, Verbose, TEXT("UWorldPartitionLevelStreamingDynamic::Loading %s"), *GetWorldAssetPackageName());
+	UE_LOGF(LogLevelStreaming, Verbose, "UWorldPartitionLevelStreamingDynamic::Loading %ls", *GetWorldAssetPackageName());
 
 	check(!ShouldBeLoaded());
 	
@@ -650,7 +650,7 @@ void UWorldPartitionLevelStreamingDynamic::Load()
  */
 void UWorldPartitionLevelStreamingDynamic::Unload()
 {
-	UE_LOG(LogLevelStreaming, Verbose, TEXT("UWorldPartitionLevelStreamingDynamic::Unloading %s"), *GetWorldAssetPackageName());
+	UE_LOGF(LogLevelStreaming, Verbose, "UWorldPartitionLevelStreamingDynamic::Unloading %ls", *GetWorldAssetPackageName());
 
 	check(ShouldBeLoaded() || (GetLevelStreamingState() == ELevelStreamingState::FailedToLoad));
 
@@ -664,7 +664,7 @@ void UWorldPartitionLevelStreamingDynamic::Unload()
   */
 void UWorldPartitionLevelStreamingDynamic::Activate()
 {
-	UE_LOG(LogLevelStreaming, Verbose, TEXT("UWorldPartitionLevelStreamingDynamic::Activating %s"), *GetWorldAssetPackageName());
+	UE_LOGF(LogLevelStreaming, Verbose, "UWorldPartitionLevelStreamingDynamic::Activating %ls", *GetWorldAssetPackageName());
 
 	check(!ShouldBeVisible());
 
@@ -684,7 +684,7 @@ void UWorldPartitionLevelStreamingDynamic::Activate()
  */
 void UWorldPartitionLevelStreamingDynamic::Deactivate()
 {
-	UE_LOG(LogLevelStreaming, Verbose, TEXT("UWorldPartitionLevelStreamingDynamic::Deactivating %s"), *GetWorldAssetPackageName());
+	UE_LOGF(LogLevelStreaming, Verbose, "UWorldPartitionLevelStreamingDynamic::Deactivating %ls", *GetWorldAssetPackageName());
 
 	check(ShouldBeLoaded() || (GetLevelStreamingState() == ELevelStreamingState::FailedToLoad));
 	check(ShouldBeVisible() || (GetLevelStreamingState() == ELevelStreamingState::FailedToLoad));

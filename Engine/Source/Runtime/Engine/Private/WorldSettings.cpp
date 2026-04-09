@@ -1146,13 +1146,13 @@ void AWorldSettings::AdjustNumberOfBookmarks()
 {
 	if (MaxNumberOfBookmarks < 0)
 	{
-		UE_LOG(LogWorldSettings, Warning, TEXT("%s: MaxNumberOfBookmarks cannot be below 0 (Value=%d). Defaulting to 10"), *GetPathNameSafe(this), MaxNumberOfBookmarks);
+		UE_LOGF(LogWorldSettings, Warning, "%ls: MaxNumberOfBookmarks cannot be below 0 (Value=%d). Defaulting to 10", *GetPathNameSafe(this), MaxNumberOfBookmarks);
 		MaxNumberOfBookmarks = NumMappedBookmarks;
 	}
 
 	if (MaxNumberOfBookmarks < BookmarkArray.Num())
 	{
-		UE_LOG(LogWorldSettings, Warning, TEXT("%s: MaxNumberOfBookmarks set below current number of bookmarks. Clearing %d bookmarks."), *GetPathNameSafe(this), BookmarkArray.Num() - MaxNumberOfBookmarks);
+		UE_LOGF(LogWorldSettings, Warning, "%ls: MaxNumberOfBookmarks set below current number of bookmarks. Clearing %d bookmarks.", *GetPathNameSafe(this), BookmarkArray.Num() - MaxNumberOfBookmarks);
 	}
 
 	if (MaxNumberOfBookmarks != BookmarkArray.Num())
@@ -1198,12 +1198,12 @@ void AWorldSettings::SanitizeBookmarkClasses()
 
 		if (bFoundInvalidBookmarks)
 		{
-			UE_LOG(LogWorldSettings, Warning, TEXT("%s: Bookmarks found with invalid classes"), *GetPathNameSafe(this));
+			UE_LOGF(LogWorldSettings, Warning, "%ls: Bookmarks found with invalid classes", *GetPathNameSafe(this));
 		}
 	}
 	else
 	{
-		UE_LOG(LogWorldSettings, Warning, TEXT("%s: Invalid bookmark class, clearing existing bookmarks."), *GetPathNameSafe(this));
+		UE_LOGF(LogWorldSettings, Warning, "%ls: Invalid bookmark class, clearing existing bookmarks.", *GetPathNameSafe(this));
 		DefaultBookmarkClass = UBookMark::StaticClass();
 		SanitizeBookmarkClasses();
 	}

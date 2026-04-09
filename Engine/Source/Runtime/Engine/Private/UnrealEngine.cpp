@@ -1319,10 +1319,10 @@ namespace
 
 		if (VirtualMemoryLimitInKB > 0)
 		{
-			UE_LOG(LogInit, Display, TEXT("Limiting process virtual memory size to %d KB"), VirtualMemoryLimitInKB);
+			UE_LOGF(LogInit, Display, "Limiting process virtual memory size to %d KB", VirtualMemoryLimitInKB);
 			if (!FPlatformProcess::SetProcessLimits(EProcessResource::VirtualMemory, static_cast< uint64 >(VirtualMemoryLimitInKB) * 1024))
 			{
-				UE_LOG(LogInit, Fatal, TEXT("Could not limit process virtual memory usage to %d KB"), VirtualMemoryLimitInKB);
+				UE_LOGF(LogInit, Fatal, "Could not limit process virtual memory usage to %d KB", VirtualMemoryLimitInKB);
 			}
 		}
 	}
@@ -1909,11 +1909,11 @@ public:
 			return false;
 		}
 		// If a trim was requested then do it now
-		UE_LOG(LogGarbage, Log, TEXT("Garbage collection resumed"));
+		UE_LOGF(LogGarbage, Log, "Garbage collection resumed");
 		ResumeInternal();
 		if (GPauseGCDeferredMapLoadTrim && bTrimRequested && GEngine)
 		{
-			UE_LOG(LogGarbage, Log, TEXT("TrimMemory after GC resumed"));
+			UE_LOGF(LogGarbage, Log, "TrimMemory after GC resumed");
 			GEngine->TrimMemory();
 		}
 		return true;
@@ -1928,12 +1928,12 @@ public:
 	{
 		if (GPauseGCTimeLimitSeconds > 0.0 && FPlatformTime::Seconds() - StartTime > GPauseGCTimeLimitSeconds)
 		{
-			UE_LOG(LogGarbage, Log, TEXT("Resuming GC due to time limit: %.2fs"), GPauseGCTimeLimitSeconds);
+			UE_LOGF(LogGarbage, Log, "Resuming GC due to time limit: %.2fs", GPauseGCTimeLimitSeconds);
 			return true;
 		}
 		if (GPauseGCFreeMemThresholdMB > 0 && PlatformMemoryHelpers::GetFrameMemoryStats().AvailablePhysical < ((uint64)GPauseGCFreeMemThresholdMB << 20ull))
 		{
-			UE_LOG(LogGarbage, Log, TEXT("Resuming GC due to mem threshold: %dMB"), GPauseGCFreeMemThresholdMB);
+			UE_LOGF(LogGarbage, Log, "Resuming GC due to mem threshold: %dMB", GPauseGCFreeMemThresholdMB);
 			return true;
 		}
 		return false;
@@ -1951,14 +1951,14 @@ public:
 		bTrimRequested = false;
 		StartTime = FPlatformTime::Seconds();
 
-		UE_LOG(LogGarbage, Log, TEXT("Garbage collection paused"));
+		UE_LOGF(LogGarbage, Log, "Garbage collection paused");
 		if (GPauseGCFreeMemThresholdMB > 0)
 		{
-			UE_LOG(LogGarbage, Log, TEXT("  Free mem threshold: %dMB"), GPauseGCFreeMemThresholdMB);
+			UE_LOGF(LogGarbage, Log, "  Free mem threshold: %dMB", GPauseGCFreeMemThresholdMB);
 		}
 		if (GPauseGCTimeLimitSeconds > 0.0)
 		{
-			UE_LOG(LogGarbage, Log, TEXT("  Time limit: %.2fs"), GPauseGCTimeLimitSeconds);
+			UE_LOGF(LogGarbage, Log, "  Time limit: %.2fs", GPauseGCTimeLimitSeconds);
 		}
 	}
 
@@ -1975,12 +1975,12 @@ public:
 		if ( ShouldResume() )
 		{
 			ResumeInternal();
-			UE_LOG(LogGarbage, Log, TEXT("Garbage collection resumed (automatic)"));
+			UE_LOGF(LogGarbage, Log, "Garbage collection resumed (automatic)");
 
 			// If a trim was requested and we're not about to trim then do one one now (this prevents an in-flight FullPurge request)
 			if (GPauseGCDeferredMapLoadTrim && bTrimRequested && GcType != EGcRequestType::LoadMapTrim && GEngine)
 			{
-				UE_LOG(LogGarbage, Log, TEXT("TrimMemory after GC resumed"));
+				UE_LOGF(LogGarbage, Log, "TrimMemory after GC resumed");
 				GEngine->TrimMemory();
 				return false;
 			}
@@ -2140,7 +2140,7 @@ void UEngine::ForceGarbageCollection(bool bForcePurge/*=false*/)
 #if UE_ENABLE_LOG_STACK_ON_FORCE_GC
 	if (GLogStackOnForceGC)
 	{
-		UE_LOG(LogOutputDevice, Log, TEXT("ForceGarbageCollection called, logging stack"));
+		UE_LOGF(LogOutputDevice, Log, "ForceGarbageCollection called, logging stack");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Log);
 	}
 #endif
@@ -2353,7 +2353,7 @@ void UEngine::PerformGarbageCollectionAndCleanupActors()
 void UEngine::Init(IEngineLoop* InEngineLoop)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UEngine::Init);
-	UE_LOG(LogEngine, Log, TEXT("Initializing Engine..."));
+	UE_LOGF(LogEngine, Log, "Initializing Engine...");
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("Engine Initialized"), STAT_EngineStartup, STATGROUP_LoadTime);
 
 	// Start capturing errors and warnings
@@ -2406,7 +2406,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	TCHAR MapName[512];
 	if ( FParse::Value(FCommandLine::Get(), TEXT("DEFAULTMAP="), MapName, UE_ARRAY_COUNT(MapName)) )
 	{
-		UE_LOG(LogEngine, Log, TEXT("Overriding default map to %s"), MapName);
+		UE_LOGF(LogEngine, Log, "Overriding default map to %ls", MapName);
 
 		FString MapString = FString(MapName);
 		UGameMapsSettings::SetGameDefaultMap(MapString);
@@ -2572,7 +2572,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	OnNetworkFailure().AddUObject(this, &UEngine::HandleNetworkFailure);
 	OnNetworkLagStateChanged().AddUObject(this, &UEngine::HandleNetworkLagStateChanged);
 
-	UE_LOG(LogInit, Log, TEXT("Texture streaming: %s"), IStreamingManager::Get().IsTextureStreamingEnabled() ? TEXT("Enabled") : TEXT("Disabled") );
+	UE_LOGF(LogInit, Log, "Texture streaming: %ls", IStreamingManager::Get().IsTextureStreamingEnabled() ? TEXT("Enabled") : TEXT("Disabled") );
 
 	// Initialize the online subsystem as early as possible
 	FOnlineExternalUIChanged OnExternalUIChangeDelegate;
@@ -2672,7 +2672,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	RecordHMDAnalytics();
 
 #if !UE_BUILD_SHIPPING
-	UE_CLOG(FPlatformMemory::IsExtraDevelopmentMemoryAvailable(), LogInit, Warning, TEXT("Running with %dMB of extra development memory!"),FPlatformMemory::GetExtraDevelopmentMemorySize()/1024ull/1024ull);
+	UE_CLOGF(FPlatformMemory::IsExtraDevelopmentMemoryAvailable(), LogInit, Warning, "Running with %dMB of extra development memory!",FPlatformMemory::GetExtraDevelopmentMemorySize()/1024ull/1024ull);
 #endif
 
 	InitThreadConfig();
@@ -2803,11 +2803,11 @@ void UEngine::TickDeferredCommands()
 	// If we're not in the editor, and commands took more than our target frame time to execute, print them out so there's a paper trail
 	if (GIsEditor == false && ElapsedTimeMS >= FEnginePerformanceTargets::GetTargetFrameTimeThresholdMS())
 	{
-		UE_LOG(LogEngine, Warning, TEXT("UEngine::TickDeferredCommands took %.02fms to execute %d commands!"), ElapsedTimeMS, DeferredCommandsCount);
+		UE_LOGF(LogEngine, Warning, "UEngine::TickDeferredCommands took %.02fms to execute %d commands!", ElapsedTimeMS, DeferredCommandsCount);
 
 		for (int32 i = 0; i < DeferredCommandsCount; i++)
 		{
-			UE_LOG(LogEngine, Warning, TEXT("\t%s"), *DeferredCommands[i]);
+			UE_LOGF(LogEngine, Warning, "\t%ls", *DeferredCommands[i]);
 		}	
 	}
 
@@ -2886,7 +2886,7 @@ static FAutoConsoleCommand SetTimedMemReport(TEXT("TimedMemReport.Delay"), TEXT(
 
 double UEngine::CorrectNegativeTimeDelta(double DeltaRealTime)
 {
-	UE_LOG(LogEngine, Warning, TEXT("Detected negative delta time - ignoring"));
+	UE_LOGF(LogEngine, Warning, "Detected negative delta time - ignoring");
 	return 0.01;
 }
 
@@ -3163,7 +3163,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 																		 // Negative delta time means something is wrong with the system. Error out so user can address issue.
 		if( FApp::GetDeltaTime() < 0 )
 		{
-			UE_LOG(LogEngine, Warning, TEXT("Detected negative delta time - ignoring"));
+			UE_LOGF(LogEngine, Warning, "Detected negative delta time - ignoring");
 			FApp::SetDeltaTime(0.01);
 		}
 
@@ -3347,9 +3347,9 @@ void LoadSpecialMaterial(const FString& MaterialName, const FString& MaterialNam
 		if (!Material)
 		{
 #if !WITH_EDITORONLY_DATA
-			UE_LOG(LogEngine, Log, TEXT("ERROR: Failed to load special material '%s' from path '%s'. This will probably have bad consequences (depending on its use)."), *MaterialName, *MaterialNamePath);
+			UE_LOGF(LogEngine, Log, "ERROR: Failed to load special material '%ls' from path '%ls'. This will probably have bad consequences (depending on its use).", *MaterialName, *MaterialNamePath);
 #else
-			UE_LOG(LogEngine, Fatal, TEXT("Failed to load special material '%s' from path '%s'."), *MaterialName, *MaterialNamePath);
+			UE_LOGF(LogEngine, Fatal, "Failed to load special material '%ls' from path '%ls'.", *MaterialName, *MaterialNamePath);
 #endif
 		}
 		// if the material wasn't marked as being a special engine material, then not all of the shaders 
@@ -3359,7 +3359,7 @@ void LoadSpecialMaterial(const FString& MaterialName, const FString& MaterialNam
 		{
 #if !WITH_EDITOR
 			// consoles must have the flag set properly in the editor
-			UE_LOG(LogEngine, Fatal,TEXT("The special material (%s) was not marked with bUsedAsSpecialEngineMaterial. Make sure this flag is set in the editor, save the package, and compile shaders for this platform"), *MaterialNamePath);
+			UE_LOGF(LogEngine, Fatal,"The special material (%ls) was not marked with bUsedAsSpecialEngineMaterial. Make sure this flag is set in the editor, save the package, and compile shaders for this platform", *MaterialNamePath);
 #else
 			Material->bUsedAsSpecialEngineMaterial = true;
 			Material->MarkPackageDirty();
@@ -3390,9 +3390,9 @@ UMaterialInterface* LoadSpecialMaterialInterface(const FString& MaterialName, co
 	if (!Material)
 	{
 #if !WITH_EDITORONLY_DATA
-		UE_LOG(LogEngine, Log, TEXT("ERROR: Failed to load special material '%s' from path '%s'. This will probably have bad consequences (depending on its use)."), *MaterialName, *MaterialNamePath);
+		UE_LOGF(LogEngine, Log, "ERROR: Failed to load special material '%ls' from path '%ls'. This will probably have bad consequences (depending on its use).", *MaterialName, *MaterialNamePath);
 #else
-		UE_LOG(LogEngine, Fatal, TEXT("Failed to load special material '%s' from path '%s'."), *MaterialName, *MaterialNamePath);
+		UE_LOGF(LogEngine, Fatal, "Failed to load special material '%ls' from path '%ls'.", *MaterialName, *MaterialNamePath);
 #endif
 	}
 
@@ -3416,7 +3416,7 @@ void LoadEngineClass(FSoftClassPath& ClassName, TSubclassOf<ClassType>& EngineCl
 		if (EngineClassRef == nullptr)
 		{
 			EngineClassRef = ClassType::StaticClass();
-			UE_LOG(LogEngine, Error, TEXT("Failed to load '%s', falling back to '%s'"), *ClassName.ToString(), *EngineClassRef->GetName());
+			UE_LOGF(LogEngine, Error, "Failed to load '%ls', falling back to '%ls'", *ClassName.ToString(), *EngineClassRef->GetName());
 		}
 	}
 }
@@ -3461,13 +3461,13 @@ static void LoadCustomTimeStep(UEngine* Engine)
 			UEngineCustomTimeStep* NewCustomTimeStep = NewObject<UEngineCustomTimeStep>(Engine, CustomTimeStepClass);
 			if (!Engine->SetCustomTimeStep(NewCustomTimeStep))
 			{
-				UE_LOG(LogEngine, Warning, TEXT("InitializeCustomTimeStep - Failed to intialize CustomTimeStep '%s'."), *NewCustomTimeStep->GetPathName());
+				UE_LOGF(LogEngine, Warning, "InitializeCustomTimeStep - Failed to intialize CustomTimeStep '%ls'.", *NewCustomTimeStep->GetPathName());
 			}
 		}
 		else
 		{
 			Engine->SetCustomTimeStep(nullptr);
-			UE_LOG(LogEngine, Error, TEXT("Engine config value CustomTimeStepClassName '%s' is not a valid class name."), *Engine->CustomTimeStepClassName.ToString());
+			UE_LOGF(LogEngine, Error, "Engine config value CustomTimeStepClassName '%ls' is not a valid class name.", *Engine->CustomTimeStepClassName.ToString());
 		}
 	}
 	else
@@ -3496,13 +3496,13 @@ static void LoadTimecodeProvider(UEngine* Engine)
 			UTimecodeProvider* NewTimecodeProvider = NewObject<UTimecodeProvider>(Engine, TimecodeProviderClass);
 			if (!Engine->SetTimecodeProvider(NewTimecodeProvider))
 		{
-				UE_LOG(LogEngine, Warning, TEXT("InitializeTimecodeProvider - Failed to intialize TimecodeProvider '%s'."), *NewTimecodeProvider->GetPathName());
+				UE_LOGF(LogEngine, Warning, "InitializeTimecodeProvider - Failed to intialize TimecodeProvider '%ls'.", *NewTimecodeProvider->GetPathName());
 			}
 		}
 		else
 		{
 			Engine->SetTimecodeProvider(nullptr);
-			UE_LOG(LogEngine, Error, TEXT("Engine config value TimecodeProviderClassName '%s' is not a valid class name."), *Engine->TimecodeProviderClassName.ToString());
+			UE_LOGF(LogEngine, Error, "Engine config value TimecodeProviderClassName '%ls' is not a valid class name.", *Engine->TimecodeProviderClassName.ToString());
 		}
 	}
 	else if (Engine->bGenerateDefaultTimecode)
@@ -3638,7 +3638,7 @@ void UEngine::InitializeObjectReferences()
 		FString ValidPreviewShadowsIndicatorMaterialName = PreviewShadowsIndicatorMaterialName.ToString();
 		if (ValidPreviewShadowsIndicatorMaterialName.IsEmpty())
 		{
-			UE_LOG(LogEngine, Warning, TEXT("The default Preview Shadow Indicator material was not found. Using default Preview Shadow Indicator material instead. Please make sure to have the default Preview Shadow Indicator material set up correctly."));
+			UE_LOGF(LogEngine, Warning, "The default Preview Shadow Indicator material was not found. Using default Preview Shadow Indicator material instead. Please make sure to have the default Preview Shadow Indicator material set up correctly.");
 			ValidPreviewShadowsIndicatorMaterialName = TEXT("/Engine/EditorMaterials/PreviewShadowIndicatorMaterial.PreviewShadowIndicatorMaterial");
 		}
 		LoadSpecialMaterial(TEXT("PreviewShadowsIndicatorMaterialName"), ValidPreviewShadowsIndicatorMaterialName, PreviewShadowsIndicatorMaterial, false);
@@ -3681,7 +3681,7 @@ void UEngine::InitializeObjectReferences()
 		DefaultPhysMaterial = LoadObject<UPhysicalMaterial>(NULL, *DefaultPhysMaterialName.ToString(), NULL, LOAD_None, NULL);
 		if(!DefaultPhysMaterial)
 		{
-			UE_LOG(LogEngine, Error, TEXT("The default physical material (%s) was not found. Please make sure you have your default physical material set up correctly."), *DefaultPhysMaterialName.ToString());
+			UE_LOGF(LogEngine, Error, "The default physical material (%ls) was not found. Please make sure you have your default physical material set up correctly.", *DefaultPhysMaterialName.ToString());
 			DefaultPhysMaterial = NewObject<UPhysicalMaterial>();
 		}
 	}
@@ -3699,7 +3699,7 @@ void UEngine::InitializeObjectReferences()
 		DefaultDestructiblePhysMaterial = LoadObject<UPhysicalMaterial>(NULL, *ValidDefaultDestructiblePhysMaterialName, NULL, LOAD_None, NULL);
 		if (!DefaultDestructiblePhysMaterial)
 		{
-			UE_LOG(LogEngine, Error, TEXT("The default physical material for destruction (%s) was not found. Please make sure you have a default physical material fo destruction set up correctly."), *ValidDefaultDestructiblePhysMaterialName);
+			UE_LOGF(LogEngine, Error, "The default physical material for destruction (%ls) was not found. Please make sure you have a default physical material fo destruction set up correctly.", *ValidDefaultDestructiblePhysMaterialName);
 			DefaultDestructiblePhysMaterial = NewObject<UPhysicalMaterial>();
 		}
 	}
@@ -3814,7 +3814,7 @@ void UEngine::InitializeObjectReferences()
 		}
 		else
 		{
-			UE_LOG(LogEngine, Error, TEXT("Engine config value GameSingletonClassName '%s' is not a valid class name."), *GameSingletonClassName.ToString());
+			UE_LOGF(LogEngine, Error, "Engine config value GameSingletonClassName '%ls' is not a valid class name.", *GameSingletonClassName.ToString());
 		}
 	}
 
@@ -3827,7 +3827,7 @@ void UEngine::InitializeObjectReferences()
 		}
 		if (!SingletonClass)
 		{
-			UE_LOG(LogEngine, Fatal, TEXT("Engine config value AssetManagerClassName '%s' is not a valid class name."), *AssetManagerClassName.ToString());
+			UE_LOGF(LogEngine, Fatal, "Engine config value AssetManagerClassName '%ls' is not a valid class name.", *AssetManagerClassName.ToString());
 		}
 
 		AssetManager = NewObject<UAssetManager>(this, SingletonClass);
@@ -4683,7 +4683,7 @@ bool UEngine::InitializeHMDDevice()
 			// Else log an error if we got an explicit module name on the command line
 			else if (bUseExplicitHMDDevice)
 			{
-				UE_LOG(LogInit, Error, TEXT("Failed to find or initialize HMD module named '%s'. HMD mode will be disabled."), *ExplicitHMDName);
+				UE_LOGF(LogInit, Error, "Failed to find or initialize HMD module named '%ls'. HMD mode will be disabled.", *ExplicitHMDName);
 			}
 
 		}
@@ -4777,7 +4777,7 @@ bool UEngine::InitializeEyeTrackingDevice()
 				// log an error if we got an explicit module name on the command line
 				if (bUseExplicitETDevice)
 				{
-					UE_LOG(LogInit, Error, TEXT("Failed to find or initialize EyeTracker module named '%s'. Eye tracking will be disabled."), *ExplicitETName);
+					UE_LOGF(LogInit, Error, "Failed to find or initialize EyeTracker module named '%ls'. Eye tracking will be disabled.", *ExplicitETName);
 				}
 			}
 		}
@@ -5500,7 +5500,7 @@ static void BufferOverflowFunction(SIZE_T BufferSize, const ANSICHAR* Buffer)
 	{
 		LocalBuffer[i] = Buffer[i];
 	}
-	UE_LOG(LogEngine, Log, TEXT("BufferOverflowFunction BufferSize=%d LocalBuffer=%s"),(int32)BufferSize, ANSI_TO_TCHAR(LocalBuffer));
+	UE_LOGF(LogEngine, Log, "BufferOverflowFunction BufferSize=%d LocalBuffer=%ls",(int32)BufferSize, ANSI_TO_TCHAR(LocalBuffer));
 }
 
 #if UE_ALLOW_EXEC_COMMANDS
@@ -6125,7 +6125,7 @@ bool UEngine::HandleCeCommand( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice&
 
 	if (!ErrorMessage.IsEmpty())
 	{
-		UE_LOG( LogEngine, Error, TEXT( "%s" ), *ErrorMessage );
+		UE_LOGF( LogEngine, Error, "%ls", *ErrorMessage );
 	}
 
 	// the command was processed (resulted in executing the command or an error message) - no other spot handles "CE"
@@ -6208,29 +6208,8 @@ static void DumpHelp(UWorld* InWorld)
 {
 	FString FilePath = FPaths::ProjectSavedDir() + TEXT("ConsoleHelp.html");
 
-	UE_LOG(LogEngine, Display,
-		TEXT("Console Help:\n")
-		TEXT("=============\n")
-		TEXT("\n")
-		TEXT("A console variable is an engine wide key-value pair. The key is a string usually starting with the subsystem\n")
-		TEXT("prefix followed by '.' e.g. r.BloomQuality. Values can have different types such as float, int, or string.\n")
-		TEXT("\n")
-		TEXT("Console variables can be put into ini files (e.g. ConsoleVariables.ini or BaseEngine.ini) with this syntax:\n")
-		TEXT("<Console variable> = <value>\n")
-		TEXT("\n")
-		TEXT("A console command has no state associated with it and gets executed immediately.\n")
-		TEXT("\n")
-		TEXT("DumpCVars                   Lists all console variables\n")
-		TEXT("DumpCCmds                   Lists all registered console commands. Not all commands are registered.\n")
-		TEXT("DumpConsoleCommands         Lists all console commands, registered and unregistered\n")
-		TEXT("\n")
-		TEXT("<Console variable>          Get the console variable value and how it was last set\n")
-		TEXT("<Console variable> ?        Get the console variable help text\n")
-		TEXT("<Console variable> <value>  Set the console variable value\n")
-		TEXT("\n")
-		TEXT("<Console command> [params]  Execute the console command with optional parameters\n")
-		TEXT("\n")
-		TEXT("To browse console variables open this file: '%s'"), *FilePath);
+	UE_LOGF(LogEngine, Display,
+		"Console Help:\n" "=============\n" "\n" "A console variable is an engine wide key-value pair. The key is a string usually starting with the subsystem\n" "prefix followed by '.' e.g. r.BloomQuality. Values can have different types such as float, int, or string.\n" "\n" "Console variables can be put into ini files (e.g. ConsoleVariables.ini or BaseEngine.ini) with this syntax:\n" "<Console variable> = <value>\n" "\n" "A console command has no state associated with it and gets executed immediately.\n" "\n" "DumpCVars                   Lists all console variables\n" "DumpCCmds                   Lists all registered console commands. Not all commands are registered.\n" "DumpConsoleCommands         Lists all console commands, registered and unregistered\n" "\n" "<Console variable>          Get the console variable value and how it was last set\n" "<Console variable> ?        Get the console variable help text\n" "<Console variable> <value>  Set the console variable value\n" "\n" "<Console command> [params]  Execute the console command with optional parameters\n" "\n" "To browse console variables open this file: '%ls'", *FilePath);
 
 	const bool bSuccess = ConsoleCommandLibrary_DumpLibraryHTML(InWorld, *GEngine, FilePath);
 
@@ -6298,7 +6277,7 @@ bool UEngine::HandleDumpConsoleCommandsCommand( const TCHAR* Cmd, FOutputDevice&
 
 bool UEngine::HandleDumpAvailableResolutionsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	UE_LOG(LogEngine, Log, TEXT("DumpAvailableResolutions"));
+	UE_LOGF(LogEngine, Log, "DumpAvailableResolutions");
 
 	FScreenResolutionArray ResArray;
 	if (RHIGetAvailableResolutions(ResArray, false))
@@ -6306,13 +6285,13 @@ bool UEngine::HandleDumpAvailableResolutionsCommand( const TCHAR* Cmd, FOutputDe
 		for (int32 ModeIndex = 0; ModeIndex < ResArray.Num(); ModeIndex++)
 		{
 			FScreenResolutionRHI& ScreenRes = ResArray[ModeIndex];
-			UE_LOG(LogEngine, Log, TEXT("DefaultAdapter - %4d x %4d @ %d"), 
+			UE_LOGF(LogEngine, Log, "DefaultAdapter - %4d x %4d @ %d", 
 				ScreenRes.Width, ScreenRes.Height, ScreenRes.RefreshRate);
 		}
 	}
 	else
 	{
-		UE_LOG(LogEngine, Log, TEXT("Failed to get available resolutions!"));
+		UE_LOGF(LogEngine, Log, "Failed to get available resolutions!");
 	}
 	return true;
 }
@@ -6413,18 +6392,18 @@ bool UEngine::HandleCountDisabledParticleItemsCommand( const TCHAR* Cmd, FOutput
 		}
 	}
 
-	UE_LOG(LogEngine, Log, TEXT("%5d particle systems w/ %7d emitters (%5d disabled or %5.3f%% - %4d cookedout)"),
+	UE_LOGF(LogEngine, Log, "%5d particle systems w/ %7d emitters (%5d disabled or %5.3f%% - %4d cookedout)",
 		ParticleSystemCount, EmitterCount, DisabledEmitterCount, (float)DisabledEmitterCount / (float)EmitterCount, CookedOutEmitterCount);
-	UE_LOG(LogEngine, Log, TEXT("\t%8d lodlevels (%5d disabled or %5.3f%%)"),
+	UE_LOGF(LogEngine, Log, "\t%8d lodlevels (%5d disabled or %5.3f%%)",
 		LODLevelCount, DisabledLODLevelCount, (float)DisabledLODLevelCount / (float)LODLevelCount);
-	UE_LOG(LogEngine, Log, TEXT("\t\t%10d modules (%5d disabled or %5.3f%%)"),
+	UE_LOGF(LogEngine, Log, "\t\t%10d modules (%5d disabled or %5.3f%%)",
 		ModuleCount, DisabledModuleCount, (float)DisabledModuleCount / (float)ModuleCount);
 	for (TMap<FString,int32>::TIterator It(ModuleMap); It; ++It)
 	{
 		FString ModuleName = It.Key();
 		int32 ModuleCounter = It.Value();
 
-		UE_LOG(LogEngine, Log, TEXT("\t\t\t%4d....%s"), ModuleCounter, *ModuleName);
+		UE_LOGF(LogEngine, Log, "\t\t\t%4d....%ls", ModuleCounter, *ModuleName);
 	}
 
 	return true;
@@ -6698,7 +6677,7 @@ bool UEngine::HandleDumpLevelScriptActorsCommand( UWorld* InWorld, const TCHAR* 
 			AActor* LSActor = CurrentLevel->GetLevelScriptActor();
 			if( LSActor )
 			{
-				UE_LOG(LogEngine, Log, TEXT("--- %s (%s) ---"), *LSActor->GetName(), *LSActor->GetOutermost()->GetName())
+				UE_LOGF(LogEngine, Log, "--- %ls (%ls) ---", *LSActor->GetName(), *LSActor->GetOutermost()->GetName())
 					for( TFieldIterator<FProperty> PropertyIt(LSActor->GetClass(), EFieldIteratorFlags::ExcludeSuper); PropertyIt; ++PropertyIt )
 					{
 						FObjectPropertyBase* MyProperty = CastField<FObjectPropertyBase>(*PropertyIt);
@@ -6710,7 +6689,7 @@ bool UEngine::HandleDumpLevelScriptActorsCommand( UWorld* InWorld, const TCHAR* 
 							if( PointedObject != NULL )
 							{
 								UObject* PointedOutermost = PointedObject->GetOutermost();
-								UE_LOG(LogEngine, Log, TEXT("%s: %s (%s)"), *MyProperty->GetName(), *PointedObject->GetName(), *PointedOutermost->GetName());
+								UE_LOGF(LogEngine, Log, "%ls: %ls (%ls)", *MyProperty->GetName(), *PointedObject->GetName(), *PointedOutermost->GetName());
 							}
 
 						}
@@ -7832,7 +7811,7 @@ bool UEngine::HandleRemoteTextureStatsCommand( const TCHAR* Cmd, FOutputDevice& 
 	// Gather stats.
 	double LastTime = FApp::GetLastTime();
 
-	UE_LOG(LogEngine, Log,  TEXT("Remote AssetsStats request received.") );
+	UE_LOGF(LogEngine, Log,  "Remote AssetsStats request received." );
 
 	TMap<UTexture2D*,int32> TextureToUsageMap;
 
@@ -8025,7 +8004,7 @@ bool UEngine::HandleListParticleSystemsCommand( const TCHAR* Cmd, FOutputDevice&
 													InstCount = Inst->ActiveParticles;
 												}
 
-												UE_LOG(LogEngine, Warning, TEXT("---> PSys w/ mesh emitters: %2d %4d %s %s "), EmitterIdx, InstCount, 
+												UE_LOGF(LogEngine, Warning, "---> PSys w/ mesh emitters: %2d %4d %ls %ls ", EmitterIdx, InstCount, 
 													PSC->SceneProxy ? TEXT("Y") : TEXT("N"),
 													*(Tree->GetPathName()));
 											}
@@ -8199,7 +8178,7 @@ bool UEngine::HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& A
 	}
 	const FString SectionToRead = FString::Format(TEXT("MemReport{0}Commands"), { InTypeName });
 
-	UE_LOG(LogEngine, Log, TEXT("MemReportDeferred: Executing \"%s\" profile."), *InTypeName);
+	UE_LOGF(LogEngine, Log, "MemReportDeferred: Executing \"%ls\" profile.", *InTypeName);
 
 	// Turn off as it makes diffing hard
 	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
@@ -8226,7 +8205,7 @@ bool UEngine::HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& A
 		FileArWrapper.Emplace(FileAr.Get());
 		ReportAr = FileArWrapper.GetPtrOrNull();
 
-		UE_LOG(LogEngine, Log, TEXT("MemReportDeferred: saving to %s"), *FilenameFull);
+		UE_LOGF(LogEngine, Log, "MemReportDeferred: saving to %ls", *FilenameFull);
 	}
 
 
@@ -8274,7 +8253,7 @@ bool UEngine::HandleMemReportDeferredCommand( const TCHAR* Cmd, FOutputDevice& A
 				}
 
 				Exec(InWorld, *Command, CommandFileAr);
-				UE_LOG(LogEngine, Log, TEXT("MemReportDeferred: Written \"%s\" output to \"%s\""), *Command, *ValidFilePath);
+				UE_LOGF(LogEngine, Log, "MemReportDeferred: Written \"%ls\" output to \"%ls\"", *Command, *ValidFilePath);
 			}
 		}
 	}
@@ -8905,7 +8884,7 @@ bool UEngine::HandleMergeMeshCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorl
 		{
 			// handle errors
 			// ...
-			UE_LOG( LogEngine, Log, TEXT( "DoMerge Error: Merge Mesh Test Failed" ) );
+			UE_LOGF( LogEngine, Log, "DoMerge Error: Merge Mesh Test Failed" );
 			return true;
 		}
 
@@ -8943,15 +8922,15 @@ bool UEngine::HandleContentComparisonCommand( const TCHAR* Cmd, FOutputDevice& A
 			else
 			{
 				BaseClassesToIgnore.Add(Token);
-				UE_LOG(LogEngine, Log, TEXT("Added ignored base class: %s"), *Token);
+				UE_LOGF(LogEngine, Log, "Added ignored base class: %ls", *Token);
 			}
 		}
 
-		UE_LOG(LogEngine, Log, TEXT("Calling CompareClasses w/ Depth of %d on %s"), Depth, *BaseClassName);
-		UE_LOG(LogEngine, Log, TEXT("Ignoring base classes:"));
+		UE_LOGF(LogEngine, Log, "Calling CompareClasses w/ Depth of %d on %ls", Depth, *BaseClassName);
+		UE_LOGF(LogEngine, Log, "Ignoring base classes:");
 		for (int32 DumpIdx = 0; DumpIdx < BaseClassesToIgnore.Num(); DumpIdx++)
 		{
-			UE_LOG(LogEngine, Log, TEXT("\t%s"), *(BaseClassesToIgnore[DumpIdx]));
+			UE_LOGF(LogEngine, Log, "\t%ls", *(BaseClassesToIgnore[DumpIdx]));
 		}
 		FContentComparisonHelper ContentComparisonHelper;
 		ContentComparisonHelper.CompareClasses(BaseClassName, BaseClassesToIgnore, Depth);
@@ -9306,7 +9285,7 @@ struct FHierarchy
 				NumExtra++;
 			}
 			FString Line = FString::Printf(TEXT("%s        %5d %s (%d)"), *Size(Extra.Inc), Extra.IncCount, TEXT("More"), NumExtra);
-			UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * (Indent + 1)), *Line);
+			UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * (Indent + 1)), *Line);
 		}
 	}
 	bool Log(UObject* This, UClass* ClassToCheck, bool bCountItems, int Indent = 0, bool bAllowCull = true)
@@ -9320,21 +9299,21 @@ struct FHierarchy
 		if (Node.IsLeaf())
 		{
 			Line = FString::Printf(TEXT("%s        %5d %s"), *Size(Node.Inc), Node.IncCount, Node.This ? *Node.This->GetFullName() : TEXT("Root"));
-			UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * Indent), *Line);
+			UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * Indent), *Line);
 		}
 		else
 		{
 			Line = FString::Printf(TEXT("%s %sx %5d %s"), *Size(Node.Inc), *Size(Node.Exc), Node.IncCount, Node.This ? *Node.This->GetFullName() : TEXT("Root"));
-			UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * Indent), *Line);
+			UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * Indent), *Line);
 			if (bCountItems && Node.Children.Num())
 			{
-				UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * (Indent + 1)), TEXT("Child Classes"));
+				UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * (Indent + 1)), TEXT("Child Classes"));
 			}
 			LogSet(Node.Children, ClassToCheck, bCountItems, Indent + 2);
 
 			if (bCountItems && Node.Items.Num())
 			{
-				UE_LOG(LogEngine, Log, TEXT("%s%s") , FCString::Spc(2 * (Indent + 1)), TEXT("Instances"));
+				UE_LOGF(LogEngine, Log, "%ls%ls" , FCString::Spc(2 * (Indent + 1)), TEXT("Instances"));
 			}
 			LogSet(Node.Items, ClassToCheck, bCountItems, Indent);
 		}
@@ -9597,19 +9576,19 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			Flat.AddFlat(*It);
 		}
 
-		UE_LOG(LogEngine, Log, TEXT("********************************************** By Outer Hierarchy") );
+		UE_LOGF(LogEngine, Log, "********************************************** By Outer Hierarchy" );
 		Outers.Compute(NULL, Objects, false);
 		Outers.Log( ClassToCheck, UObject::StaticClass(), false );
 
 
-		UE_LOG(LogEngine, Log, TEXT("********************************************** By Class Hierarchy") );
+		UE_LOGF(LogEngine, Log, "********************************************** By Class Hierarchy" );
 		Classes.Compute(NULL, Objects, true);
 		Classes.Log( ClassToCheck, UObject::StaticClass(), true );
 
-		UE_LOG(LogEngine, Log, TEXT("********************************************** Flat") );
+		UE_LOGF(LogEngine, Log, "********************************************** Flat" );
 		Flat.Compute(NULL, Objects, false);
 		Flat.Log( NULL, ClassToCheck, false );
-		UE_LOG(LogEngine, Log, TEXT("**********************************************") );
+		UE_LOGF(LogEngine, Log, "**********************************************" );
 
 		return true;
 	}
@@ -10583,11 +10562,11 @@ bool UEngine::HandleHeapCheckCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 bool UEngine::HandleToggleOnscreenDebugMessageDisplayCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GEngine->bEnableOnScreenDebugMessagesDisplay = !GEngine->bEnableOnScreenDebugMessagesDisplay;
-	UE_LOG(LogEngine, Log, TEXT("OnScreenDebug Message Display is now %s"), 
+	UE_LOGF(LogEngine, Log, "OnScreenDebug Message Display is now %ls", 
 		GEngine->bEnableOnScreenDebugMessagesDisplay ? TEXT("ENABLED") : TEXT("DISABLED"));
 	if ((GEngine->bEnableOnScreenDebugMessagesDisplay == true) && (GEngine->bEnableOnScreenDebugMessages == false))
 	{
-		UE_LOG(LogEngine, Log, TEXT("OnScreenDebug Message system is DISABLED!"));
+		UE_LOGF(LogEngine, Log, "OnScreenDebug Message system is DISABLED!");
 	}
 	return true;
 }
@@ -10595,7 +10574,7 @@ bool UEngine::HandleToggleOnscreenDebugMessageDisplayCommand( const TCHAR* Cmd, 
 bool UEngine::HandleToggleOnscreenDebugMessageSystemCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GEngine->bEnableOnScreenDebugMessages = !GEngine->bEnableOnScreenDebugMessages;
-	UE_LOG(LogEngine, Log, TEXT("OnScreenDebug Message System is now %s"), 
+	UE_LOGF(LogEngine, Log, "OnScreenDebug Message System is now %ls", 
 		GEngine->bEnableOnScreenDebugMessages ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
@@ -10603,7 +10582,7 @@ bool UEngine::HandleToggleOnscreenDebugMessageSystemCommand( const TCHAR* Cmd, F
 bool UEngine::HandleDisableAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GAreScreenMessagesEnabled = false;
-	UE_LOG(LogEngine, Log, TEXT("Onscreen warnings/messages are now DISABLED"));
+	UE_LOGF(LogEngine, Log, "Onscreen warnings/messages are now DISABLED");
 	return true;
 }
 
@@ -10611,7 +10590,7 @@ bool UEngine::HandleDisableAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDe
 bool UEngine::HandleEnableAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GAreScreenMessagesEnabled = true;
-	UE_LOG(LogEngine, Log, TEXT("Onscreen warnings/messages are now ENABLED"));
+	UE_LOGF(LogEngine, Log, "Onscreen warnings/messages are now ENABLED");
 	return true;
 }
 
@@ -10619,7 +10598,7 @@ bool UEngine::HandleEnableAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDev
 bool UEngine::HandleToggleAllScreenMessagesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	GAreScreenMessagesEnabled = !GAreScreenMessagesEnabled;
-	UE_LOG(LogEngine, Log, TEXT("Onscreen warnings/messages are now %s"),
+	UE_LOGF(LogEngine, Log, "Onscreen warnings/messages are now %ls",
 		GAreScreenMessagesEnabled ? TEXT("ENABLED") : TEXT("DISABLED"));
 	return true;
 }
@@ -11003,7 +10982,7 @@ FORCENOINLINE void StackOverflowFunction(int32* DummyArg)
 	FMemory::Memset(StackArray, 0, sizeof(StackArray));
 	if (StackArray[0] == 0)
 	{
-		UE_LOG(LogEngine, VeryVerbose, TEXT("StackOverflowFunction(%d)"), DummyArg ? DummyArg[0] : 0);
+		UE_LOGF(LogEngine, VeryVerbose, "StackOverflowFunction(%d)", DummyArg ? DummyArg[0] : 0);
 		StackOverflowFunction(StackArray);
 	}
 }
@@ -11019,7 +10998,7 @@ FORCENOINLINE void StackOverflowFunction(int32* DummyArg)
 // address more to more appropriate values.
 FORCENOINLINE static void DebugDummyWorkAfterFailure()
 {
-	UE_LOG(LogEngine, Log, TEXT("A dummy log message"));
+	UE_LOGF(LogEngine, Log, "A dummy log message");
 }
 
 #if !UE_BUILD_SHIPPING
@@ -11225,17 +11204,17 @@ bool PerformBlockingError(const TCHAR* Cmd, FOutputDevice& Ar)
 {
 	if (FParse::Command(&Cmd, TEXT("TERMINATE")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-		UE_LOG(LogEngine, Warning, TEXT("%s"), TEXT("Terminating from the gamethread at your request"));
+		UE_LOGF(LogEngine, Warning, "%ls", TEXT("Terminating from the gamethread at your request"));
 		std::terminate();
 		return true;
 	}
 	else if (FParse::Command(&Cmd, TEXT("ABORT")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-		UE_LOG(LogEngine, Warning, TEXT("%s"), TEXT("Aborting from the gamethread at your request"));
+		UE_LOGF(LogEngine, Warning, "%ls", TEXT("Aborting from the gamethread at your request"));
 		std::abort();
 		return true;
 	}
@@ -11272,9 +11251,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Crash(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-				UE_LOG(LogEngine, Fatal, TEXT("Crashing the renderthread at your request"));
+				UE_LOGF(LogEngine, Fatal, "Crashing the renderthread at your request");
 				DebugDummyWorkAfterFailure();
 			}
 		};
@@ -11288,7 +11267,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Check(FRHICommandList&)
 			{				
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				check(!"Crashing the renderthread via check(0) at your request");
 				DebugDummyWorkAfterFailure();
@@ -11303,7 +11282,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void GPF(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				UE_FORCE_CRASH();
 			}
@@ -11322,9 +11301,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 
 				CmdList.EnqueueLambda([](FRHICommandListBase& ExecutingCmdList)
 				{
-					UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+					UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 					FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-					UE_LOG(LogEngine, Fatal, TEXT("Crashing the RHI thread at your request."));
+					UE_LOGF(LogEngine, Fatal, "Crashing the RHI thread at your request.");
 				});
 			}
 		};
@@ -11337,7 +11316,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Fatal(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				LowLevelFatalError(TEXT("FError::LowLevelFatal test"));
 				DebugDummyWorkAfterFailure();
@@ -11352,10 +11331,10 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Ensure(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 			if (!ensure(0))
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Ensure condition failed (this is the expected behavior)."));
+				UE_LOGF(LogEngine, Warning, "Ensure condition failed (this is the expected behavior).");
 			}
 				DebugDummyWorkAfterFailure();
 			}
@@ -11369,9 +11348,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Crash(ENamedThreads::Type, const  FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-				UE_LOG(LogEngine, Fatal, TEXT("Crashing the worker thread at your request"));
+				UE_LOGF(LogEngine, Fatal, "Crashing the worker thread at your request");
 				DebugDummyWorkAfterFailure();
 			}
 		};
@@ -11395,7 +11374,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Check(ENamedThreads::Type, const FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				check(!"Crashing a worker thread via check(0) at your request");
 				DebugDummyWorkAfterFailure();
@@ -11421,7 +11400,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void GPF(ENamedThreads::Type, const FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				UE_FORCE_CRASH();
 			}
@@ -11459,7 +11438,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				}
 		};
 
-		UE_LOG(LogEngine, Warning, TEXT("Queuing several multi-thread checks."));
+		UE_LOGF(LogEngine, Warning, "Queuing several multi-thread checks.");
 		for (int32 Index = 0; Index < 16; ++Index)
 		{
 			Async(EAsyncExecution::ThreadPool, &FThreaded::Checks);
@@ -11488,9 +11467,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				{
 					if (FPlatformTime::Seconds() >= CrashTime)
 					{
-						UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+						UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 						FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-						UE_LOG(LogEngine, Fatal, TEXT("Crashing the worker thread at your request"));
+						UE_LOGF(LogEngine, Fatal, "Crashing the worker thread at your request");
 						break;
 					}
 					else
@@ -11502,7 +11481,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 			}
 		};
 
-		UE_LOG(LogEngine, Warning, TEXT("Queuing two tasks to crash."));
+		UE_LOGF(LogEngine, Warning, "Queuing two tasks to crash.");
 		GThreadPool->AddQueuedWork(new FThreadPoolCrash(0.100));
 		GThreadPool->AddQueuedWork(new FThreadPoolCrash(0.110));
 
@@ -11529,7 +11508,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				{
 					if (FPlatformTime::Seconds() >= CrashTime)
 					{
-						UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+						UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 						FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 						UE_FORCE_CRASH();
 						break;
@@ -11543,7 +11522,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 			}
 		};
 
-		UE_LOG(LogEngine, Warning, TEXT("Queuing two tasks to crash."));
+		UE_LOGF(LogEngine, Warning, "Queuing two tasks to crash.");
 		GThreadPool->AddQueuedWork(new FThreadPoolCrash(0.100));
 		GThreadPool->AddQueuedWork(new FThreadPoolCrash(0.110));
 
@@ -11555,7 +11534,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Ensure(ENamedThreads::Type, const FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				ensure(0);
 				DebugDummyWorkAfterFailure();
 			}
@@ -11579,7 +11558,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void Fatal(ENamedThreads::Type, const FGraphEventRef&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				LowLevelFatalError(TEXT("FError::LowLevelFatal test"));
 				DebugDummyWorkAfterFailure();
@@ -11600,9 +11579,9 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("CRASH")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-		UE_LOG(LogEngine, Fatal, TEXT("%s"), TEXT("Crashing the gamethread at your request"));
+		UE_LOGF(LogEngine, Fatal, "%ls", TEXT("Crashing the gamethread at your request"));
 		return true;
 	}
 	else if (FParse::Command(&Cmd, TEXT("GPUCRASH")))
@@ -11611,10 +11590,10 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			static void GpuCrash(FRHICommandList&)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+				UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 				FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 				GIsGPUCrashed = true;
-				UE_LOG(LogEngine, Fatal, TEXT("Simulating a GPU crash at your request"));
+				UE_LOGF(LogEngine, Fatal, "Simulating a GPU crash at your request");
 				DebugDummyWorkAfterFailure();
 			}
 		};
@@ -11623,14 +11602,14 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("CHECK")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 		check(!"Crashing the game thread via check(0) at your request");
 		return true;
 	}
 	else if (FParse::Command(&Cmd, TEXT("GPF")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		Ar.Log(TEXT("Crashing with voluntary GPF"));
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 		UE_FORCE_CRASH();
@@ -11638,7 +11617,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("ENSURE")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		if (!ensure(0))
 		{
 			return true;
@@ -11646,7 +11625,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("ENSUREALWAYS")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		if (!ensureAlways(0))
 		{
 			return true;
@@ -11654,7 +11633,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("FATAL")))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Printed warning to log."));
+		UE_LOGF(LogEngine, Warning, "Printed warning to log.");
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
 		LowLevelFatalError(TEXT("FError::LowLevelFatal test"));
 		return true;
@@ -11744,7 +11723,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 	}
 	else if (FParse::Command(&Cmd, TEXT("LONGLOG")))
 	{
-		UE_LOG(LogEngine, Log, TEXT("This is going to be a really long log message to test the code to resize the buffer used to log with. %2048s"), TEXT("HAHA, this isn't really a long string, but it sure has a lot of spaces!"));
+		UE_LOGF(LogEngine, Log, "This is going to be a really long log message to test the code to resize the buffer used to log with. %2048ls", TEXT("HAHA, this isn't really a long string, but it sure has a lot of spaces!"));
 	}
 	else if (FParse::Command(&Cmd, TEXT("RECURSE")))
 	{
@@ -12007,7 +11986,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 				
 		});
 		FGenericCrashContext::SetCrashTrigger(ECrashTrigger::Debug);
-		UE_LOG(LogEngine, Fatal, TEXT("Crashing the worker thread at your request"));
+		UE_LOGF(LogEngine, Fatal, "Crashing the worker thread at your request");
 	}
 	else if (PerformBlockingError(Cmd, Ar))
 	{
@@ -12180,15 +12159,15 @@ void UEngine::UpdateRunningAverageDeltaTime(float DeltaTime, bool bAllowFrameRat
 		if( DeltaTime < 0.0f )
 		{
 #if PLATFORM_ANDROID
-			UE_LOG(LogEngine, Warning, TEXT("Detected negative delta time - ignoring"));
+			UE_LOGF(LogEngine, Warning, "Detected negative delta time - ignoring");
 			DeltaTime = 0.01;
 #elif (UE_BUILD_SHIPPING && WITH_EDITOR)
 			// End users don't have access to the secure parts of UDN. The localized string points to the release notes,
 			// which should include a link to the AMD CPU drivers download site.
-			UE_LOG(LogEngine, Fatal, TEXT("%s"), TEXT("CPU time drift detected! Please consult release notes on how to address this."));
+			UE_LOGF(LogEngine, Fatal, "%ls", TEXT("CPU time drift detected! Please consult release notes on how to address this."));
 #else
 			// Send developers to the support list thread.
-			UE_LOG(LogEngine, Fatal, TEXT("Negative delta time! Please see https://udn.epicgames.com/lists/showpost.php?list=ue3bugs&id=4364"));
+			UE_LOGF(LogEngine, Fatal, "Negative delta time! Please see https://udn.epicgames.com/lists/showpost.php?list=ue3bugs&id=4364");
 #endif
 		}
 
@@ -12227,7 +12206,7 @@ float UEngine::GetMaxTickRate(float DeltaTime, bool bAllowFrameRateSmoothing) co
 		if (RunningHitchTimer > 1.f + SleepTime)
 		{
 			// hitch!
-			UE_LOG(LogEngine, Display, TEXT("Hitching by request!"));
+			UE_LOGF(LogEngine, Display, "Hitching by request!");
 			FPlatformProcess::Sleep(SleepTime);
 			RunningHitchTimer = 0.f;
 		}
@@ -14279,7 +14258,7 @@ void UEngine::EmitDynamicResolutionEvent(EDynamicResolutionStateEvent Event)
 			}
 
 			// Log dynamic resolution state change for support if something is going wrong with the heuristic.
-			UE_LOG(LogEngine, Log, TEXT("Changing dynamic resolution state."));
+			UE_LOGF(LogEngine, Log, "Changing dynamic resolution state.");
 
 			DynamicResolutionState = NextDynamicResolutionState;
 		}
@@ -14344,7 +14323,7 @@ void UEngine::WorldDestroyed( UWorld* InWorld )
 
 void UEngine::BroadcastNetworkFailure(UWorld * World, UNetDriver *NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString /* = TEXT("") */)
 {
-	UE_LOG(LogNet, Error, TEXT("UEngine::BroadcastNetworkFailure: FailureType = %s, ErrorString = %s, Driver = %s"),
+	UE_LOGF(LogNet, Error, "UEngine::BroadcastNetworkFailure: FailureType = %ls, ErrorString = %ls, Driver = %ls",
 		ENetworkFailure::ToString(FailureType), *ErrorString, (NetDriver ? *NetDriver->GetDescription() : TEXT("NONE")));
 
 	NetworkFailureEvent.Broadcast(World, NetDriver, FailureType, ErrorString);
@@ -14361,7 +14340,7 @@ UWorld* UEngine::GetWorldFromContextObject(const UObject* Object, EGetWorldError
 			break;
 		case EGetWorldErrorMode::LogAndReturnNull:
 			FFrame::KismetExecutionMessage(TEXT("A null object was passed as a world context object to UEngine::GetWorldFromContextObject()."), ELogVerbosity::Warning);
-			//UE_LOG(LogEngine, Warning, TEXT("UEngine::GetWorldFromContextObject() passed a nullptr"));
+			//UE_LOGF(LogEngine, Warning, "UEngine::GetWorldFromContextObject() passed a nullptr");
 			break;
 		case EGetWorldErrorMode::ReturnNull:
 			break;
@@ -14395,7 +14374,7 @@ const TArray<class ULocalPlayer*>& HandleFakeLocalPlayersList()
 #if 0
 	if (!IsRunningCommandlet())
 	{
-		UE_LOG(LogLoad, Error, TEXT("WorldContext requested with NULL game instance object.") );
+		UE_LOGF(LogLoad, Error, "WorldContext requested with NULL game instance object." );
 		check(false);
 	}
 #endif
@@ -14617,7 +14596,7 @@ void UEngine::ShutdownWorldNetDriver( UWorld * World )
 		UNetDriver* NetDriver = World->GetNetDriver();
 		if (NetDriver)
 		{
-			UE_LOG(LogNet, Log, TEXT("World NetDriver shutdown %s [%s]"), *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
+			UE_LOGF(LogNet, Log, "World NetDriver shutdown %ls [%ls]", *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
 			World->SetNetDriver(NULL);
 			DestroyNamedNetDriver(World, NetDriver->NetDriverName);
 		}
@@ -14633,7 +14612,7 @@ void UEngine::ShutdownWorldNetDriver( UWorld * World )
 			NetDriver = Context.ActiveNetDrivers[Index].NetDriver;
 			if (NetDriver && NetDriver->GetWorld() == World && !NetDriver->GetPendingDestruction())
 			{
-				UE_LOG(LogNet, Log, TEXT("World NetDriver shutdown %s [%s]"), *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
+				UE_LOGF(LogNet, Log, "World NetDriver shutdown %ls [%ls]", *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
 				DestroyNamedNetDriver(World, NetDriver->NetDriverName);
 				Index--;
 			}
@@ -14653,7 +14632,7 @@ void UEngine::ShutdownAllNetDrivers()
 			UNetDriver* NetDriver = NamedNetDriver.NetDriver;
 			if (NetDriver)
 			{
-				UE_LOG(LogNet, Log, TEXT("World NetDriver shutdown %s [%s]"), *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
+				UE_LOGF(LogNet, Log, "World NetDriver shutdown %ls [%ls]", *NetDriver->GetName(), *NetDriver->NetDriverName.ToString());
 				UWorld * World = NetDriver->GetWorld();
 				if (World)
 				{
@@ -14763,7 +14742,7 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 		if (IrisConfig->PreferredReplicationSystem == EReplicationSystem::Iris)
 		{
 			// If Iris is preferred and can be used, use it (unless overridden below)
-			UE_CLOG(!bConfigCanUseIris, LogNet, Log, TEXT("NetDriver %s (NetDefinition %s) is configured to prefer the Iris replication system, but bCanUseIris is false."), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+			UE_CLOGF(!bConfigCanUseIris, LogNet, Log, "NetDriver %ls (NetDefinition %ls) is configured to prefer the Iris replication system, but bCanUseIris is false.", *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
 			bUseIrisRepSystem = bConfigCanUseIris;
 		}
 		else if (IrisConfig->PreferredReplicationSystem == EReplicationSystem::Generic)
@@ -14780,13 +14759,13 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 		// If the game instance requested to use the generic repsystem
 		if (GameInstanceDesiredRepSystem == EReplicationSystem::Generic)
 		{
-			UE_CLOG(bUseIrisRepSystem, LogNet, Log, TEXT("GameInstance %s is forcing NetDriver %s (NetDefinition %s) to use the Generic replication system."), *GetNameSafe(ContextGameInstance), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+			UE_CLOGF(bUseIrisRepSystem, LogNet, Log, "GameInstance %ls is forcing NetDriver %ls (NetDefinition %ls) to use the Generic replication system.", *GetNameSafe(ContextGameInstance), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
 			bUseIrisRepSystem = false;
 		}
 		// If the game instance requested to use the Iris repsystem
 		else if (GameInstanceDesiredRepSystem == EReplicationSystem::Iris)
 		{
-			UE_CLOG(!bUseIrisRepSystem && bConfigCanUseIris, LogNet, Log, TEXT("GameInstance %s is forcing NetDriver %s (NetDefinition %s) to use the Iris replication system."), *GetNameSafe(ContextGameInstance), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+			UE_CLOGF(!bUseIrisRepSystem && bConfigCanUseIris, LogNet, Log, "GameInstance %ls is forcing NetDriver %ls (NetDefinition %ls) to use the Iris replication system.", *GetNameSafe(ContextGameInstance), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
 				
 			// Enable Iris ONLY if the config supports it.
 			bUseIrisRepSystem = bConfigCanUseIris;
@@ -14818,12 +14797,12 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 	const EReplicationSystem CmdlineRequest = UE::Net::GetUseIrisReplicationCmdlineValue();
 	if (CmdlineRequest == EReplicationSystem::Iris)
 	{
-		UE_CLOG(!bUseIrisRepSystem && bConfigCanUseIris, LogNet, Log, TEXT("Cmdline -UseIrisReplication=1 is forcing NetDriver %s (NetDefinition %s) to use the Iris replication system."), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+		UE_CLOGF(!bUseIrisRepSystem && bConfigCanUseIris, LogNet, Log, "Cmdline -UseIrisReplication=1 is forcing NetDriver %ls (NetDefinition %ls) to use the Iris replication system.", *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
 		bUseIrisRepSystem = bConfigCanUseIris;
 	}
 	else if (CmdlineRequest == EReplicationSystem::Generic)
 	{
-		UE_CLOG(bUseIrisRepSystem, LogNet, Log, TEXT("Cmdline -UseIrisReplication=0 is forcing NetDriver %s (NetDefinition %s) to use the Generic replication system."), *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
+		UE_CLOGF(bUseIrisRepSystem, LogNet, Log, "Cmdline -UseIrisReplication=0 is forcing NetDriver %ls (NetDefinition %ls) to use the Generic replication system.", *InNetDriverName.ToString(), *InNetDriverDefinition.ToString());
 		bUseIrisRepSystem = false;
 	}
 
@@ -14892,7 +14871,7 @@ namespace UE::Private
 			TArray<FString> OverrideEntries;
 			OverrideCmdLine.ParseIntoArray(OverrideEntries, TEXT(";"), false);
 
-			UE_LOG(LogNet, Log, TEXT("NetDriverOverrides:"));
+			UE_LOGF(LogNet, Log, "NetDriverOverrides:");
 
 			for (FString& CurOverrideEntry : OverrideEntries)
 			{
@@ -14943,7 +14922,7 @@ namespace UE::Private
 
 					NetDriverOverrides.Add(NewDef);
 
-					UE_LOG(LogNet, Log, TEXT("- DefName: %s, DriverClassName: %s, DriverClassNameFallback: %s"), *TargetDefName,
+					UE_LOGF(LogNet, Log, "- DefName: %ls, DriverClassName: %ls, DriverClassNameFallback: %ls", *TargetDefName,
 						*OverrideClass, *OverrideFallback);
 				}
 			}
@@ -14954,7 +14933,7 @@ namespace UE::Private
 
 		if (Definition != nullptr)
 		{
-			UE_LOG(LogNet, Log, TEXT("Overriding NetDriver '%s' with class: %s"), *NetDriverDefinition.ToString(),
+			UE_LOGF(LogNet, Log, "Overriding NetDriver '%ls' with class: %ls", *NetDriverDefinition.ToString(),
 				*Definition->DriverClassName.ToString());
 		}
 		else
@@ -15004,7 +14983,7 @@ namespace UE::Private
 
 		if (ReturnVal == nullptr)
 		{
-			UE_LOG(LogNet, Log, TEXT("CreateNamedNetDriver failed to create driver from definition %s"), *NetDriverDefinition.ToString());
+			UE_LOGF(LogNet, Log, "CreateNamedNetDriver failed to create driver from definition %ls", *NetDriverDefinition.ToString());
 		}
 
 		return ReturnVal;
@@ -15024,11 +15003,11 @@ namespace UE::Private
 
 		if (NetDriver)
 		{
-			UE_LOG(LogNet, Log, TEXT("CreateNamedNetDriver %s already exists as %s"), *NetDriverName.ToString(), *NetDriver->GetName());
+			UE_LOGF(LogNet, Log, "CreateNamedNetDriver %ls already exists as %ls", *NetDriverName.ToString(), *NetDriver->GetName());
 		}
 		else
 		{
-			UE_LOG(LogNet, Log, TEXT("CreateNamedNetDriver failed to create driver %s from definition %s"), *NetDriverName.ToString(), *NetDriverDefinition.ToString());
+			UE_LOGF(LogNet, Log, "CreateNamedNetDriver failed to create driver %ls from definition %ls", *NetDriverName.ToString(), *NetDriverDefinition.ToString());
 		}
 
 		return false;
@@ -15050,7 +15029,7 @@ namespace UE::Private
 					continue;
 				}
 
-				UE_LOG(LogNet, Log, TEXT("DestroyNamedNetDriver: %s "), *NetDriver->GetDescription());
+				UE_LOGF(LogNet, Log, "DestroyNamedNetDriver: %ls ", *NetDriver->GetDescription());
 				
 				Context.ActiveNetDrivers.RemoveAtSwap(Index);
 				Context.GarbageObjectsToVerify.Add(NetDriver);
@@ -15155,7 +15134,7 @@ static inline void CallHandleDisconnectForFailure(UWorld* InWorld, UNetDriver* N
 	else
 	{
 		// Handle disconnect should always have a valid world or net driver to give the call context
-		UE_LOG(LogNet, Error, TEXT("CallHandleDisconnectForFailure called without valid world or netdriver. (NetDriver: %s"), NetDriver ? *NetDriver->GetName() : TEXT("NULL") );
+		UE_LOGF(LogNet, Error, "CallHandleDisconnectForFailure called without valid world or netdriver. (NetDriver: %ls", NetDriver ? *NetDriver->GetName() : TEXT("NULL") );
 	}
 }
 
@@ -15163,11 +15142,11 @@ void UEngine::HandleTravelFailure(UWorld* InWorld, ETravelFailure::Type FailureT
 {
 	if (InWorld == NULL)
 	{
-		UE_LOG(LogNet, Error, TEXT("TravelFailure: %s, Reason for Failure: '%s' with a NULL UWorld"), ETravelFailure::ToString(FailureType), *ErrorString);
+		UE_LOGF(LogNet, Error, "TravelFailure: %ls, Reason for Failure: '%ls' with a NULL UWorld", ETravelFailure::ToString(FailureType), *ErrorString);
 	}
 	else
 	{
-		UE_LOG(LogNet, Log, TEXT("TravelFailure: %s, Reason for Failure: '%s'"), ETravelFailure::ToString(FailureType), *ErrorString);
+		UE_LOGF(LogNet, Log, "TravelFailure: %ls, Reason for Failure: '%ls'", ETravelFailure::ToString(FailureType), *ErrorString);
 
 		// Give the GameInstance a chance to handle the failure.
 		HandleTravelFailure_NotifyGameInstance(InWorld, FailureType);
@@ -15185,7 +15164,7 @@ void UEngine::HandleNetworkFailure(UWorld *World, UNetDriver *NetDriver, ENetwor
 	static double LastTimePrinted = 0.0f;
 	if (FPlatformTime::Seconds() - LastTimePrinted > NetErrorLogInterval)
 	{
-		UE_LOG(LogNet, Log, TEXT("NetworkFailure: %s, Error: '%s'"), ENetworkFailure::ToString(FailureType), *ErrorString);
+		UE_LOGF(LogNet, Log, "NetworkFailure: %ls, Error: '%ls'", ENetworkFailure::ToString(FailureType), *ErrorString);
 		LastTimePrinted = FPlatformTime::Seconds();
 	}
 
@@ -15305,7 +15284,7 @@ void UEngine::SpawnServerActors(UWorld *World)
 		const TCHAR* Ptr = * FullServerActors[i];
 		if( FParse::Token( Ptr, Str, UE_ARRAY_COUNT(Str), 1 ) )
 		{
-			UE_LOG(LogNet, Log, TEXT("Spawning: %s"), Str );
+			UE_LOGF(LogNet, Log, "Spawning: %ls", Str );
 			UClass* HelperClass = StaticLoadClass( AActor::StaticClass(), NULL, Str, NULL, LOAD_None, NULL );
 			AActor* Actor = World->SpawnActor( HelperClass );
 			while( Actor && FParse::Token(Ptr,Str,UE_ARRAY_COUNT(Str),1) )
@@ -15353,7 +15332,7 @@ bool UEngine::HandleOpenCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld *In
 
 			if (bMultiProcess && bClientMode)
 			{
-				UE_LOG(LogNet, Log, TEXT("%s"), TEXT("Opening a map is not allowed in this play mode (client mode + multiprocess)!"));
+				UE_LOGF(LogNet, Log, "%ls", TEXT("Opening a map is not allowed in this play mode (client mode + multiprocess)!"));
 				return true;
 			}
 		}
@@ -15625,7 +15604,7 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 	const TCHAR* LinkStr = TEXT(".unreal");//!!
 	if( FCString::Strstr(*URL.Map,LinkStr)-*URL.Map==FCString::Strlen(*URL.Map)-FCString::Strlen(LinkStr) )
 	{
-		UE_LOG(LogNet, Log,  TEXT("Link: %s"), *URL.Map );
+		UE_LOGF(LogNet, Log,  "Link: %ls", *URL.Map );
 		FString NewUrlString;
 		if( GConfig->GetString( TEXT("Link")/*!!*/, TEXT("Server"), NewUrlString, *URL.Map ) )
 		{
@@ -15641,7 +15620,7 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 	}
 
 	// Crack the URL.
-	UE_LOG(LogNet, Log, TEXT("Browse: %s"), *URL.ToString() );
+	UE_LOGF(LogNet, Log, "Browse: %ls", *URL.ToString() );
 
 	// Handle it.
 	if( !URL.Valid )
@@ -15664,7 +15643,7 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 
 		if (WorldContext.WorldType == EWorldType::GameRPC)
 		{
-			UE_LOG(LogNet, Log, TEXT("RPC connection failed; retrying..."));
+			UE_LOGF(LogNet, Log, "RPC connection failed; retrying...");
 
 			// Clean up all current net-drivers before we create a new one
 			// Need to copy the array as DestroyNamedNetDriver_Local mutates it
@@ -15702,7 +15681,7 @@ EBrowseReturnVal::Type UEngine::Browse( FWorldContext& WorldContext, FURL URL, F
 		}
 
 		// Browsing after a failure, load default map
-		UE_LOG(LogNet, Log, TEXT("Connection failed; returning to Entry"));
+		UE_LOGF(LogNet, Log, "Connection failed; returning to Entry");
 		
 		const UGameMapsSettings* GameMapsSettings = GetDefault<UGameMapsSettings>();
 		const FURL DefaultURL = FURL(&URL, *(GameMapsSettings->GetGameDefaultMap() + GameMapsSettings->LocalMapOptions), TRAVEL_Partial);
@@ -15864,7 +15843,7 @@ void UEngine::BrowseToDefaultMap( FWorldContext& Context )
 
 void UEngine::HandleBrowseToDefaultMapFailure(FWorldContext& Context, const FString& TextURL, const FString& Error)
 {
-	UE_LOG(LogNet, Error, TEXT("Failed to load default map (%s). Error: (%s)"), *TextURL, *Error);
+	UE_LOGF(LogNet, Error, "Failed to load default map (%ls). Error: (%ls)", *TextURL, *Error);
 	const FText Message = FText::Format(NSLOCTEXT("Engine", "FailedToLoadDefaultMap", "Error '{0}'. Exiting."), FText::FromString(Error));
 	FMessageDialog::Open(EAppMsgType::Ok, Message);
 
@@ -15887,7 +15866,7 @@ void UEngine::TickWorldTravel(FWorldContext& Context, float DeltaSeconds)
 	// Handle server traveling.
 	if (Context.World() == nullptr)
 	{
-		UE_LOG(LogLoad, Error, TEXT("UEngine::TickWorldTravel has no world after ticking seamless travel handler."));
+		UE_LOGF(LogLoad, Error, "UEngine::TickWorldTravel has no world after ticking seamless travel handler.");
 		BrowseToDefaultMap(Context);
 		BroadcastTravelFailure(Context.World(), ETravelFailure::ServerTravelFailure, TEXT("UEngine::TickWorldTravel has no world after ticking seamless travel handler."));
 		return;
@@ -15898,7 +15877,7 @@ void UEngine::TickWorldTravel(FWorldContext& Context, float DeltaSeconds)
 		Context.World()->NextSwitchCountdown -= DeltaSeconds; //-V595
 		if( Context.World()->NextSwitchCountdown <= 0.f )
 		{
-			UE_LOG(LogEngine, Log,  TEXT("Server switch level: %s"), *Context.World()->NextURL );
+			UE_LOGF(LogEngine, Log,  "Server switch level: %ls", *Context.World()->NextURL );
 			if (Context.World()->GetAuthGameMode() != NULL)
 			{
 				Context.World()->GetAuthGameMode()->StartToLeaveMap();
@@ -15908,7 +15887,7 @@ void UEngine::TickWorldTravel(FWorldContext& Context, float DeltaSeconds)
 			EBrowseReturnVal::Type Ret = Browse( Context, FURL(&Context.LastURL,*NextURL,(ETravelType)Context.World()->NextTravelType), Error ); //-V595
 			if (Ret != EBrowseReturnVal::Success )
 			{
-				UE_LOG(LogLoad, Warning, TEXT("UEngine::TickWorldTravel failed to Handle server travel to URL: %s. Error: %s"), *NextURL, *Error);
+				UE_LOGF(LogLoad, Warning, "UEngine::TickWorldTravel failed to Handle server travel to URL: %ls. Error: %ls", *NextURL, *Error);
 				ensureMsgf(Ret != EBrowseReturnVal::Pending, TEXT("Server travel should never create a pending net game"));
 
 				// Failed to load a new map
@@ -16121,7 +16100,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 
 	double	StartTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogLoad, Log,  TEXT("LoadMap: %s"), *URL.ToString() );
+	UE_LOGF(LogLoad, Log,  "LoadMap: %ls", *URL.ToString() );
 	GInitRunaway();
 
 #if !UE_BUILD_SHIPPING
@@ -16509,7 +16488,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 		}
 		else
 		{
-			UE_LOG(LogInit, Warning, TEXT("Unable to get world settings. Can't initialize default base soundmix."));
+			UE_LOGF(LogInit, Warning, "Unable to get world settings. Can't initialize default base soundmix.");
 		}
 	}
 
@@ -16518,7 +16497,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 	{
 		if (!WorldContext.World()->Listen(URL))
 		{
-			UE_LOG(LogNet, Error, TEXT("LoadMap: failed to Listen(%s)"), *URL.ToString());
+			UE_LOGF(LogNet, Error, "LoadMap: failed to Listen(%ls)", *URL.ToString());
 		}
 	}
 
@@ -16599,7 +16578,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 			FString Error2;
 			if(!(*It)->SpawnPlayActor(URL.ToString(1),Error2,WorldContext.World()))
 			{
-				UE_LOG(LogEngine, Fatal, TEXT("Couldn't spawn player: %s"), *Error2);
+				UE_LOGF(LogEngine, Fatal, "Couldn't spawn player: %ls", *Error2);
 			}
 		}
 	}
@@ -16645,7 +16624,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 
 	double StopTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogLoad, Log, TEXT("Took %f seconds to LoadMap(%s)"), StopTime - StartTime, *URL.Map);
+	UE_LOGF(LogLoad, Log, "Took %f seconds to LoadMap(%ls)", StopTime - StartTime, *URL.Map);
 	FLoadTimeTracker::Get().DumpRawLoadTimes();
 	WorldContext.OwningGameInstance->LoadComplete(StopTime - StartTime, *URL.Map);
 
@@ -16716,7 +16695,7 @@ void UEngine::BlockTillLevelStreamingCompleted(UWorld* InWorld)
 
 void UEngine::CleanupPackagesToFullyLoad(FWorldContext &Context, EFullyLoadPackageType FullyLoadType, const FString& Tag)
 {
-	//UE_LOG(LogEngine, Log, TEXT("------------------ CleanupPackagesToFullyLoad: %i, %s"),(int32)FullyLoadType, *Tag);
+	//UE_LOGF(LogEngine, Log, "------------------ CleanupPackagesToFullyLoad: %i, %ls",(int32)FullyLoadType, *Tag);
 	for (int32 MapIndex = 0; MapIndex < Context.PackagesToFullyLoad.Num(); MapIndex++)
 	{
 		FFullyLoadedPackagesInfo& PackagesInfo = Context.PackagesToFullyLoad[MapIndex];
@@ -16726,7 +16705,7 @@ void UEngine::CleanupPackagesToFullyLoad(FWorldContext &Context, EFullyLoadPacka
 			// mark all objects from this map as unneeded
 			for (int32 ObjectIndex = 0; ObjectIndex < PackagesInfo.LoadedObjects.Num(); ObjectIndex++)
 			{
-				//				UE_LOG(LogEngine, Log, TEXT("Removing %s from root"), *PackagesInfo.LoadedObjects(ObjectIndex)->GetFullName());
+				//				UE_LOGF(LogEngine, Log, "Removing %ls from root", *PackagesInfo.LoadedObjects(ObjectIndex)->GetFullName());
 				PackagesInfo.LoadedObjects[ObjectIndex]->RemoveFromRoot();	
 			}
 			// empty the array of pointers to the objects
@@ -16817,7 +16796,7 @@ void UEngine::MovePendingLevel(FWorldContext &Context)
 void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoadType, const FString& Tag)
 {
 	FWorldContext &Context = GetWorldContextFromWorldChecked(InWorld);
-	//UE_LOG(LogEngine, Log, TEXT("------------------ LoadPackagesFully: %i, %s"),(int32)FullyLoadType, *Tag);
+	//UE_LOGF(LogEngine, Log, "------------------ LoadPackagesFully: %i, %ls",(int32)FullyLoadType, *Tag);
 
 	// look for all entries for the given map
 	for (int32 MapIndex = ((Tag == TEXT("___TAILONLY___")) ? Context.PackagesToFullyLoad.Num() - 1 : 0); MapIndex < Context.PackagesToFullyLoad.Num(); MapIndex++)
@@ -16826,7 +16805,7 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 		/*
 		for (int32 PackageIndex = 0; PackageIndex < PackagesInfo.PackagesToLoad.Num(); PackageIndex++)
 		{
-		UE_LOG(LogEngine, Log, TEXT("--------------------- Considering: %i, %s, %s"),(int32)PackagesInfo.FullyLoadType, *PackagesInfo.Tag, *PackagesInfo.PackagesToLoad(PackageIndex).ToString());
+		UE_LOGF(LogEngine, Log, "--------------------- Considering: %i, %ls, %ls",(int32)PackagesInfo.FullyLoadType, *PackagesInfo.Tag, *PackagesInfo.PackagesToLoad(PackageIndex).ToString());
 		}
 		*/
 
@@ -16836,7 +16815,7 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 			// go over all packages that need loading
 			for (int32 PackageIndex = 0; PackageIndex < PackagesInfo.PackagesToLoad.Num(); PackageIndex++)
 			{
-				//UE_LOG(LogEngine, Log, TEXT("------------------------ looking for %s"),*PackagesInfo.PackagesToLoad(PackageIndex).ToString());
+				//UE_LOGF(LogEngine, Log, "------------------------ looking for %ls",*PackagesInfo.PackagesToLoad(PackageIndex).ToString());
 
 				// look for the package in the package cache
 				FString SFPackageName = PackagesInfo.PackagesToLoad[PackageIndex].ToString() + STANDALONE_SEEKFREE_SUFFIX;
@@ -16854,7 +16833,7 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 				{
 					// load the package
 					// @todo: This would be nice to be async probably, but how would we add it to the root? (LOAD_AddPackageToRoot?)
-					//UE_LOG(LogEngine, Log, TEXT("------------------ Fully loading %s"), *PackagePath);
+					//UE_LOGF(LogEngine, Log, "------------------ Fully loading %ls", *PackagePath);
 					UPackage* Package = LoadPackage(NULL, *PackagePath, 0);
 
 					// add package to root so we can find it
@@ -16868,7 +16847,7 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 					{
 						if (It->IsIn(Package))
 						{
-							//							UE_LOG(LogEngine, Log, TEXT("Adding %s to root"), *It->GetFullName());
+							//							UE_LOGF(LogEngine, Log, "Adding %ls to root", *It->GetFullName());
 							It->AddToRoot();
 
 							// remember the object for unloading later
@@ -16878,17 +16857,17 @@ void UEngine::LoadPackagesFully(UWorld * InWorld, EFullyLoadPackageType FullyLoa
 				}
 				else
 				{
-					UE_LOG(LogEngine, Log, TEXT("Failed to find Package %s to FullyLoad [FullyLoadType = %d, Tag = %s]"), *PackagesInfo.PackagesToLoad[PackageIndex].ToString(), (int32)FullyLoadType, *Tag);
+					UE_LOGF(LogEngine, Log, "Failed to find Package %ls to FullyLoad [FullyLoadType = %d, Tag = %ls]", *PackagesInfo.PackagesToLoad[PackageIndex].ToString(), (int32)FullyLoadType, *Tag);
 				}
 			}
 		}
 		/*
 		else
 		{
-		UE_LOG(LogEngine, Log, TEXT("DIDN't MATCH!!!"));
+		UE_LOGF(LogEngine, Log, "DIDN't MATCH!!!");
 		for (int32 PackageIndex = 0; PackageIndex < PackagesInfo.PackagesToLoad.Num(); PackageIndex++)
 		{
-		UE_LOG(LogEngine, Log, TEXT("DIDN't MATCH!!! %i, \"%s\"(\"%s\"), %s"),(int32)PackagesInfo.FullyLoadType, *PackagesInfo.Tag, *Tag, *PackagesInfo.PackagesToLoad(PackageIndex).ToString());
+		UE_LOGF(LogEngine, Log, "DIDN't MATCH!!! %i, \"%ls\"(\"%ls\"), %ls",(int32)PackagesInfo.FullyLoadType, *PackagesInfo.Tag, *Tag, *PackagesInfo.PackagesToLoad(PackageIndex).ToString());
 		}
 		}
 		*/
@@ -16939,7 +16918,7 @@ FWorldContext& HandleInvalidWorldContext()
 {
 	if (!IsRunningCommandlet())
 	{
-		UE_LOG(LogLoad, Error, TEXT("WorldContext requested with invalid context object.") );
+		UE_LOGF(LogLoad, Error, "WorldContext requested with invalid context object." );
 		check(false);
 	}
 
@@ -16977,7 +16956,7 @@ FWorldContext& UEngine::GetWorldContextFromHandleChecked(const FName WorldContex
 		return *WorldContext;
 	}
 
-	UE_LOG(LogLoad, Warning, TEXT("WorldContext requested with invalid context handle %s"), *WorldContextHandle.ToString());
+	UE_LOGF(LogLoad, Warning, "WorldContext requested with invalid context handle %ls", *WorldContextHandle.ToString());
 	return HandleInvalidWorldContext();
 }
 
@@ -16988,7 +16967,7 @@ const FWorldContext& UEngine::GetWorldContextFromHandleChecked(const FName World
 		return *WorldContext;
 	}
 
-	UE_LOG(LogLoad, Warning, TEXT("WorldContext requested with invalid context handle %s"), *WorldContextHandle.ToString());
+	UE_LOGF(LogLoad, Warning, "WorldContext requested with invalid context handle %ls", *WorldContextHandle.ToString());
 	return HandleInvalidWorldContext();
 }
 
@@ -17244,7 +17223,7 @@ UWorld* UEngine::GetCurrentPlayWorld(UWorld* PossiblePlayWorld) const
 				else
 				{
 					// If you see this warning, game code is traversing PIE world boundaries in an unsafe way. That should be fixed or GPlayInEditorID needs to be set properly
-					UE_LOG(LogEngine, Warning, TEXT("GetCurrentPlayWorld failed with ambiguous PIE world! GPlayInEditorID %d does not match %s"), UE::GetPlayInEditorID(), *PossiblePlayWorld->GetPathName());
+					UE_LOGF(LogEngine, Warning, "GetCurrentPlayWorld failed with ambiguous PIE world! GPlayInEditorID %d does not match %ls", UE::GetPlayInEditorID(), *PossiblePlayWorld->GetPathName());
 				}
 			}
 #endif
@@ -17361,8 +17340,8 @@ void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldConte
 
 	if (LeakedObjects.Num())
 	{
-		UE_LOG(LogLoad, Error, TEXT("Some previously active worlds or related objects were not cleaned up by garbage collection!"));
-		UE_LOG(LogLoad, Error, TEXT("Once a world has become active, it cannot be reused and must be destroyed and reloaded."));
+		UE_LOGF(LogLoad, Error, "Some previously active worlds or related objects were not cleaned up by garbage collection!");
+		UE_LOGF(LogLoad, Error, "Once a world has become active, it cannot be reused and must be destroyed and reloaded.");
 
 		if (GVerifyLoadMapWorldCleanup_Severity != 0)
 		{
@@ -17413,13 +17392,13 @@ void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldConte
 				}
 			}
 
-			UE_LOG(LogLoad, Error, TEXT("Dumping reference chains:"));
+			UE_LOGF(LogLoad, Error, "Dumping reference chains:");
 			FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(LeakedObjects, Options);
 		}
 
 		if (!UObjectBaseUtility::IsGarbageEliminationEnabled())
 		{
-			UE_LOG(LogLoad, Warning, TEXT("Renaming leaked objects in case they need to be reloaded."));
+			UE_LOGF(LogLoad, Warning, "Renaming leaked objects in case they need to be reloaded.");
 			for (UPackage* Pkg : LeakedPackages)
 			{
 				FCoreUObjectInternalDelegates::GetOnLeakedPackageRenameDelegate().Broadcast(Pkg);
@@ -17470,9 +17449,9 @@ static void AsyncMapChangeLevelLoadCompletionCallback(const FName& PackageName, 
 		{
 			// NULL levels can happen if existing package but not level is specified as a level name.
 			Context.PendingMapChangeFailureDescription = FString::Printf(TEXT("Couldn't find level in package %s"), *LevelPackage->GetName());
-			UE_LOG(LogEngine, Error, TEXT( "ERROR ERROR %s was not found in the PackageCache It must exist or the Level Loading Action will FAIL!!!! " ), *LevelPackage->GetName() );
-			UE_LOG(LogEngine, Warning, TEXT("%s"), *Context.PendingMapChangeFailureDescription );
-			UE_LOG(LogEngine, Error, TEXT( "ERROR ERROR %s was not found in the PackageCache It must exist or the Level Loading Action will FAIL!!!! " ), *LevelPackage->GetName() );
+			UE_LOGF(LogEngine, Error, "ERROR ERROR %ls was not found in the PackageCache It must exist or the Level Loading Action will FAIL!!!! ", *LevelPackage->GetName() );
+			UE_LOGF(LogEngine, Warning, "%ls", *Context.PendingMapChangeFailureDescription );
+			UE_LOGF(LogEngine, Error, "ERROR ERROR %ls was not found in the PackageCache It must exist or the Level Loading Action will FAIL!!!! ", *LevelPackage->GetName() );
 		}
 
 		// Add loaded level to array to prevent it from being garbage collected.
@@ -17482,7 +17461,7 @@ static void AsyncMapChangeLevelLoadCompletionCallback(const FName& PackageName, 
 	{
 		// Add NULL entry so we don't end up waiting forever on a level that is never going to be loaded.
 		Context.LoadedLevelsForPendingMapChange.Add( nullptr );
-		UE_LOG(LogEngine, Warning, TEXT("NULL LevelPackage as argument to AsyncMapChangeLevelCompletionCallback") );
+		UE_LOGF(LogEngine, Warning, "NULL LevelPackage as argument to AsyncMapChangeLevelCompletionCallback" );
 	}
 
 	STAT_ADD_CUSTOMMESSAGE_NAME( STAT_NamedMarker, *(FString( TEXT( "PrepareMapChangeComplete - " ) + PackageName.ToString() )) );
@@ -17510,7 +17489,7 @@ bool UEngine::PrepareMapChange(FWorldContext &Context, const TArray<FName>& Leve
 				Context.LevelsToLoadForPendingMapChange.Empty();
 				Context.PendingMapChangeFailureDescription = FString::Printf(TEXT("Couldn't find package for level '%s'"), *LevelName.ToString());
 				// write it out immediately so make sure it's in the log even without a CommitMapChange happening
-				UE_LOG(LogEngine, Warning, TEXT("PREPAREMAPCHANGE: %s"), *Context.PendingMapChangeFailureDescription);
+				UE_LOGF(LogEngine, Warning, "PREPAREMAPCHANGE: %ls", *Context.PendingMapChangeFailureDescription);
 
 				// tell user on screen!
 				extern bool GIsPrepareMapChangeBroken;
@@ -17581,12 +17560,12 @@ void UEngine::ConditionalCommitMapChange(FWorldContext &Context)
 		// Perform map change.
 		if (!CommitMapChange(Context.World()))
 		{
-			UE_LOG(LogEngine, Warning, TEXT("Committing map change via %s was not successful: %s"), *GetFullName(), *GetMapChangeFailureDescription(Context));
+			UE_LOGF(LogEngine, Warning, "Committing map change via %ls was not successful: %ls", *GetFullName(), *GetMapChangeFailureDescription(Context));
 		}
 		// No pending map change - called commit without prepare.
 		else
 		{
-			UE_LOG(LogEngine, Log, TEXT("Committed map change via %s"), *GetFullName());
+			UE_LOGF(LogEngine, Log, "Committed map change via %ls", *GetFullName());
 		}
 
 		// We just commited, so reset the flag.
@@ -17827,7 +17806,7 @@ bool UEngine::CommitMapChange( FWorldContext &Context )
 				}
 				else
 				{
-					UE_LOG(LogStreaming, Log, TEXT("Unable to find streaming object %s"), *PendingUpdate.PackageName.ToString());
+					UE_LOGF(LogStreaming, Log, "Unable to find streaming object %ls", *PendingUpdate.PackageName.ToString());
 				}
 			}
 
@@ -18791,7 +18770,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 				if (!bContainedInsideNewInstance)
 				{
 					// A bad thing has happened and cannot be reasonably fixed at this point
-					UE_LOG(LogEngine, Log, TEXT("Warning: The CDO '%s' references a component that does not have the CDO in its outer chain!"), *NewObject->GetFullName());
+					UE_LOGF(LogEngine, Log, "Warning: The CDO '%ls' references a component that does not have the CDO in its outer chain!", *NewObject->GetFullName());
 				}
 			}
 		}
@@ -19958,7 +19937,7 @@ static void TickAssetLoadTest(bool bInfinite = false)
 			{
 				check(IsInGameThread());
 				check(Result == EAsyncLoadingResult::Succeeded);
-				UE_LOG(LogStreaming, Log, TEXT("UAssetLoadTest[%9d] - %s %s"), CapturedNumProcessed, bFirstTime ? TEXT("Loaded") : TEXT("Reloaded"), *PackageName.ToString());
+				UE_LOGF(LogStreaming, Log, "UAssetLoadTest[%9d] - %ls %ls", CapturedNumProcessed, bFirstTime ? TEXT("Loaded") : TEXT("Reloaded"), *PackageName.ToString());
 				RequestsOutstanding--;
 			}
 			));
@@ -19974,13 +19953,13 @@ static void TickAssetLoadTest(bool bInfinite = false)
 
 		if (LocalFrameCounter % (30 * 13) == 0)
 		{
-			UE_LOG(LogStreaming, Log, TEXT("Flushing Async Loading Test***************************************************"));
+			UE_LOGF(LogStreaming, Log, "Flushing Async Loading Test***************************************************");
 			FlushAsyncLoading();
 			check(RequestsOutstanding == 0);
 		}
 		if (bInfinite && LocalFrameCounter % (30 * 10) == 0)
 		{
-			UE_LOG(LogStreaming, Log, TEXT("GC****************************************************************************"));
+			UE_LOGF(LogStreaming, Log, "GC****************************************************************************");
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 			check(RequestsOutstanding == 0);
 		}
@@ -19992,7 +19971,7 @@ static void DoUAssetLoadTest(const TArray<FString>& Args)
 	check(IsInGameThread());
 	if (AssetLoadTest_Filenames.Num())
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Already running"));
+		UE_LOGF(LogConsoleResponse, Display, "Already running");
 		return;
 	}
 	FString MountPoint = FPaths::ProjectContentDir();
@@ -20002,12 +19981,12 @@ static void DoUAssetLoadTest(const TArray<FString>& Args)
 	}
 	bool bInfinite = (Args.Num() > 0 && Args[0].StartsWith(TEXT("-infiniteloop"))) || (Args.Num() > 1 && Args[1].StartsWith(TEXT("-infiniteloop")));
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Scanning disk, this might take 30s or more with a big game."));
+	UE_LOGF(LogConsoleResponse, Display, "Scanning disk, this might take 30s or more with a big game.");
 
 	IFileManager::Get().FindFilesRecursive(AssetLoadTest_Filenames, *MountPoint, TEXT("*.uasset"), true, false);
 	if (!AssetLoadTest_Filenames.Num())
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Try again, no uasset files in %s"), *MountPoint);
+		UE_LOGF(LogConsoleResponse, Display, "Try again, no uasset files in %ls", *MountPoint);
 		return;
 	}
 
@@ -20015,7 +19994,7 @@ static void DoUAssetLoadTest(const TArray<FString>& Args)
 	{
 		static FRandomStream RNG(FPlatformTime::Cycles());
 		GEngine->Exec(nullptr, TEXT("log logstreaming log"));
-		UE_LOG(LogConsoleResponse, Display, TEXT("Not all aspects of the game are running in an infinite loop like this. Things like stats may not get flushed because the frame never ends. This might appear to be leaking memory."));
+		UE_LOGF(LogConsoleResponse, Display, "Not all aspects of the game are running in an infinite loop like this. Things like stats may not get flushed because the frame never ends. This might appear to be leaking memory.");
 		while (true)
 		{
 			TickAssetLoadTest(true);
@@ -20030,9 +20009,9 @@ static void DoUAssetLoadTest(const TArray<FString>& Args)
 	else
 	{
 		GEngine->Exec(nullptr, TEXT("gc.TimeBetweenPurgingPendingKillObjects 10"));
-		UE_LOG(LogConsoleResponse, Display, TEXT("gc.TimeBetweenPurgingPendingKillObjects set to 10, you might want to adjust that or do gc.CollectGarbageEveryFrame 1"));
+		UE_LOGF(LogConsoleResponse, Display, "gc.TimeBetweenPurgingPendingKillObjects set to 10, you might want to adjust that or do gc.CollectGarbageEveryFrame 1");
 
-		UE_LOG(LogConsoleResponse, Display, TEXT("Testing %d uasset files in %s"), AssetLoadTest_Filenames.Num(), *MountPoint);
+		UE_LOGF(LogConsoleResponse, Display, "Testing %d uasset files in %ls", AssetLoadTest_Filenames.Num(), *MountPoint);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float Delta) -> bool { TickAssetLoadTest(); return true; }));
 	}
 
@@ -20139,10 +20118,10 @@ void SetPriorityAndAffinityOnGameThread()
 	if (GameThreadConfig.Priority != EThreadPriority::TPri_Num)
 	{
 		FPlatformProcess::SetThreadPriority(GameThreadConfig.Priority);
-		UE_LOG(LogConsoleResponse, Display, TEXT("GT Priority %s"), *ThreadPriorityToString(GameThreadConfig.Priority));
+		UE_LOGF(LogConsoleResponse, Display, "GT Priority %ls", *ThreadPriorityToString(GameThreadConfig.Priority));
 	}
 	FPlatformProcess::SetThreadAffinityMask(GameThreadConfig.Affinity);
-	UE_LOG(LogConsoleResponse, Display, TEXT("GT Affinity %016llX"), GameThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "GT Affinity %016llX", GameThreadConfig.Affinity);
 }
 
 void SetPriorityAndAffinityOnRenderThread()
@@ -20150,10 +20129,10 @@ void SetPriorityAndAffinityOnRenderThread()
 	if (RenderThreadConfig.Priority != EThreadPriority::TPri_Num)
 	{
 		FPlatformProcess::SetThreadPriority(RenderThreadConfig.Priority);
-		UE_LOG(LogConsoleResponse, Display, TEXT("RT Priority %s"), *ThreadPriorityToString(RenderThreadConfig.Priority));
+		UE_LOGF(LogConsoleResponse, Display, "RT Priority %ls", *ThreadPriorityToString(RenderThreadConfig.Priority));
 	}
 	FPlatformProcess::SetThreadAffinityMask(RenderThreadConfig.Affinity);
-	UE_LOG(LogConsoleResponse, Display, TEXT("RT Affinity %016llX"), RenderThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "RT Affinity %016llX", RenderThreadConfig.Affinity);
 }
 
 void SetPriorityAndAffinityOnRHIThread()
@@ -20161,17 +20140,17 @@ void SetPriorityAndAffinityOnRHIThread()
 	if (RHIThreadConfig.Priority != EThreadPriority::TPri_Num)
 	{
 		FPlatformProcess::SetThreadPriority(RHIThreadConfig.Priority);
-		UE_LOG(LogConsoleResponse, Display, TEXT("RHI Priority %s"), *ThreadPriorityToString(RHIThreadConfig.Priority));
+		UE_LOGF(LogConsoleResponse, Display, "RHI Priority %ls", *ThreadPriorityToString(RHIThreadConfig.Priority));
 	}
 	FPlatformProcess::SetThreadAffinityMask(RHIThreadConfig.Affinity);
-	UE_LOG(LogConsoleResponse, Display, TEXT("RHI Affinity %016llX"), RHIThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "RHI Affinity %016llX", RHIThreadConfig.Affinity);
 }
 
 
 
 static void SetupThreadConfig(const TArray<FString>& Args)
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("Setting thread configurations"));
+	UE_LOGF(LogConsoleResponse, Display, "Setting thread configurations");
 
 	// Lazily load the default thread configs
 	static bool bLoadedDefaults = false;
@@ -20214,7 +20193,7 @@ static void SetupThreadConfig(const TArray<FString>& Args)
 				}
 				if (ThreadConfigToSet == nullptr)
 				{
-					UE_LOG(LogConsoleResponse, Warning, TEXT("Thread name not found: %s"), *ThreadName);
+					UE_LOGF(LogConsoleResponse, Warning, "Thread name not found: %ls", *ThreadName);
 					continue;
 				}
 				// Read the rest of the thread config args
@@ -20287,11 +20266,11 @@ static void SetupThreadConfig(const TArray<FString>& Args)
 	WaitEvent.Notify();
 	ExitEvent.Wait();
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Task Priority %s"), *ThreadPriorityToString(TaskThreadConfig.Priority));
-	UE_LOG(LogConsoleResponse, Display, TEXT("Task Affinity %016llX"), TaskThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "Task Priority %ls", *ThreadPriorityToString(TaskThreadConfig.Priority));
+	UE_LOGF(LogConsoleResponse, Display, "Task Affinity %016llX", TaskThreadConfig.Affinity);
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("TaskBP Priority %s"), *ThreadPriorityToString(TaskBPThreadConfig.Priority));
-	UE_LOG(LogConsoleResponse, Display, TEXT("TaskBP Affinity %016llX"), TaskBPThreadConfig.Affinity);
+	UE_LOGF(LogConsoleResponse, Display, "TaskBP Priority %ls", *ThreadPriorityToString(TaskBPThreadConfig.Priority));
+	UE_LOGF(LogConsoleResponse, Display, "TaskBP Affinity %016llX", TaskBPThreadConfig.Affinity);
 
 	GLog->FlushThreadedLogs();
 }
@@ -20360,7 +20339,7 @@ static void PakFileTest(const TArray<FString>& Args)
 	FString PakFilename = "D:\\work\\Dev-Core\\Samples\\Games\\ShooterGame\\Saved\\StagedBuilds\\Windows\\ShooterGame\\Content\\Paks\\test.pak";
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogConsoleResponse, Error, TEXT("Usage: PakFileTest path-to-pak-file"));
+		UE_LOGF(LogConsoleResponse, Error, "Usage: PakFileTest path-to-pak-file");
 	}
 	else
 	{
@@ -20397,7 +20376,7 @@ static void PakFileTest(const TArray<FString>& Args)
 				int32 NumProc = Processed.Increment();
 				if (NumProc % 1000 == 1 || NumProc == 11 || NumProc == 101 || NumProc == 501)
 				{
-					UE_LOG(LogTemp, Display, TEXT("Processed %d files (Thread  %x)"), NumProc - 1, FPlatformTLS::GetCurrentThreadId());
+					UE_LOGF(LogTemp, Display, "Processed %d files (Thread  %x)", NumProc - 1, FPlatformTLS::GetCurrentThreadId());
 				}
 
 				bool bMyReload = false;
@@ -20431,7 +20410,7 @@ static void PakFileTest(const TArray<FString>& Args)
 				if (!SizeReq->PollCompletion()) // this should already be done with pak files
 				{
 					//check(0);
-					UE_LOG(LogTemp, Display, TEXT("Had to wait for size!!! =  %s"), *TestFile);
+					UE_LOGF(LogTemp, Display, "Had to wait for size!!! =  %ls", *TestFile);
 					SizeReq->WaitCompletion();
 				}
 				if (bMyReload)
@@ -20586,12 +20565,12 @@ static void PakFileTest(const TArray<FString>& Args)
 				{
 					if (bMyReload)
 					{
-						//UE_LOG(LogTemp, Display, TEXT("Reload pass CRC = %x    %s"), NewCRC, *TestFile);
+						//UE_LOGF(LogTemp, Display, "Reload pass CRC = %x    %ls", NewCRC, *TestFile);
 						check(NewCRC == TestCRC);
 					}
 					else
 					{
-						//UE_LOG(LogTemp, Display, TEXT("CRC = %x    %s"), NewCRC, *TestFile);
+						//UE_LOGF(LogTemp, Display, "CRC = %x    %ls", NewCRC, *TestFile);
 					}
 					if (RNG.GetFraction() > .75f)
 					{

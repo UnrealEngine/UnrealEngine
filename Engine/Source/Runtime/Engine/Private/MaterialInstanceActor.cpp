@@ -70,7 +70,7 @@ void AMaterialInstanceActor::PostLoad()
 	GetListOfStaticActors(StaticActors, TargetActors);
 	if (StaticActors.Len() > 0)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Static actors may not be referenced by a material instance actor:%s"), *StaticActors);
+		UE_LOGF(LogTemp, Log, "Static actors may not be referenced by a material instance actor:%ls", *StaticActors);
 	}
 }
 
@@ -85,7 +85,7 @@ void AMaterialInstanceActor::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	if (StaticActors.Len() > 0)
 	{
 		const FText WarningMsg = FText::Format( NSLOCTEXT("Engine", "MaterialInstanceActor_NonStaticActorRef", "Static actors may not be referenced by a material instance actor:{0}"), FText::FromString( StaticActors ) );
-		UE_LOG(LogTemp, Log, TEXT("%s"), *WarningMsg.ToString());
+		UE_LOGF(LogTemp, Log, "%ls", *WarningMsg.ToString());
 		FMessageDialog::Open( EAppMsgType::Ok, WarningMsg);
 	}
 }

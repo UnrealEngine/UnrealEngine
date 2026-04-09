@@ -211,7 +211,7 @@ bool FStudioTelemetry::StartSession()
 
 		OnStartSession.Broadcast();
 
-		UE_LOG(LogStudioTelemetry, Log, TEXT("Started StudioTelemetry Session"));
+		UE_LOGF(LogStudioTelemetry, Log, "Started StudioTelemetry Session");
 
 		return true;
 	}
@@ -248,7 +248,7 @@ void FStudioTelemetry::EndSession()
 			AnalyticsProvider.Reset();
 		}
 
-		UE_LOG(LogStudioTelemetry, Log, TEXT("Ended StudioTelemetry Session"));
+		UE_LOGF(LogStudioTelemetry, Log, "Ended StudioTelemetry Session");
 	}
 }
 

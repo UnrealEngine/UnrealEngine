@@ -61,7 +61,7 @@ void FWinHttpWebSocket::Connect()
 		State == EWebSocketConnectionState::Connected)
 	{
 		// Already connecting/connected
-		UE_LOG(LogWebSockets, Verbose, TEXT("WinHttp WebSocket[%p]: Attempted to connect while in the %s state."), this, LexToString(State));
+		UE_LOGF(LogWebSockets, Verbose, "WinHttp WebSocket[%p]: Attempted to connect while in the %ls state.", this, LexToString(State));
 		return;
 	}
 
@@ -75,20 +75,20 @@ void FWinHttpWebSocket::Connect()
 		UE::Core::FURLRequestFilter DomainFilter(TEXT("Online.HttpManager"), GEngineIni);
 		if (!DomainFilter.IsRequestAllowed(Url))
 		{
-			UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: %s is not in the allowed list, refusing to connect."), this, *Url);
+			UE_LOGF(LogWebSockets, Warning, "WinHttp WebSocket[%p]: %ls is not in the allowed list, refusing to connect.", this, *Url);
 			HandleCloseComplete(EWebSocketConnectionState::FailedToConnect, UE_WEBSOCKET_CLOSE_APP_FAILURE, FString("Invalid Domain"));
 			return;
 		}
 	}
 	else
 	{
-		UE_LOG(LogWebSockets, Log, TEXT("WinHttp WebSocket[%p]: Domain allowed list has been disabled by config."), this);
+		UE_LOGF(LogWebSockets, Log, "WinHttp WebSocket[%p]: Domain allowed list has been disabled by config.", this);
 	}
 
 	FWinHttpHttpManager* Manager = FWinHttpHttpManager::GetManager();
 	if (!Manager)
 	{
-		UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: WinHttp Manager shutdown"), this);
+		UE_LOGF(LogWebSockets, Warning, "WinHttp WebSocket[%p]: WinHttp Manager shutdown", this);
 
 		HandleCloseComplete(EWebSocketConnectionState::FailedToConnect, UE_WEBSOCKET_CLOSE_APP_FAILURE, FString("WinHttp Manager shutdown"));
 		return;
@@ -108,7 +108,7 @@ void FWinHttpWebSocket::Close(const int32 Code, const FString& Reason)
 		case EWebSocketConnectionState::Closed:
 		{
 			// Not connected, ignore close request
-			UE_LOG(LogWebSockets, Verbose, TEXT("WinHttp WebSocket[%p]: Close socket while in %s state, ignoring"), this, LexToString(State));
+			UE_LOGF(LogWebSockets, Verbose, "WinHttp WebSocket[%p]: Close socket while in %ls state, ignoring", this, LexToString(State));
 			return;
 		}
 		case EWebSocketConnectionState::Connecting:
@@ -117,7 +117,7 @@ void FWinHttpWebSocket::Close(const int32 Code, const FString& Reason)
 			if (bCloseRequested)
 			{
 				// Already closing
-				UE_LOG(LogWebSockets, Verbose, TEXT("WinHttp WebSocket[%p]: Call to close while another close was in progress."), this);
+				UE_LOGF(LogWebSockets, Verbose, "WinHttp WebSocket[%p]: Call to close while another close was in progress.", this);
 				return;
 			}
 
@@ -155,7 +155,7 @@ void FWinHttpWebSocket::Send(const FString& Data)
 {
 	if (!IsConnected())
 	{
-		UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: Failed to send message, we are not connected"), this);
+		UE_LOGF(LogWebSockets, Warning, "WinHttp WebSocket[%p]: Failed to send message, we are not connected", this);
 		return;
 	}
 
@@ -175,7 +175,7 @@ void FWinHttpWebSocket::Send(const void* Data, SIZE_T Size, bool bIsBinary)
 {
 	if (!IsConnected())
 	{
-		UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: Failed to send message, we are not connected"), this);
+		UE_LOGF(LogWebSockets, Warning, "WinHttp WebSocket[%p]: Failed to send message, we are not connected", this);
 		return;
 	}
 
@@ -187,7 +187,7 @@ void FWinHttpWebSocket::Send(const void* Data, SIZE_T Size, bool bIsBinary)
 
 void FWinHttpWebSocket::SetTextMessageMemoryLimit(uint64 TextMessageMemoryLimit)
 {
-	UE_LOG(LogWebSockets, Verbose, TEXT("SetTextMessageMemoryLimit not implemented for WinHttpWebSocket."));
+	UE_LOGF(LogWebSockets, Verbose, "SetTextMessageMemoryLimit not implemented for WinHttpWebSocket.");
 }
 
 FWinHttpWebSocket::FWebSocketConnectedEvent& FWinHttpWebSocket::OnConnected()
@@ -235,7 +235,7 @@ void FWinHttpWebSocket::HandleSessionCreated(FWinHttpSession* SessionPtr)
 	{
 		bCloseRequested = false;
 
-		UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: connection closed before it could start."), this);
+		UE_LOGF(LogWebSockets, Warning, "WinHttp WebSocket[%p]: connection closed before it could start.", this);
 
 		FString Reason;
 		if (QueuedCloseReason.IsSet())
@@ -253,7 +253,7 @@ void FWinHttpWebSocket::HandleSessionCreated(FWinHttpSession* SessionPtr)
 	if (!SessionPtr)
 	{
 		// Could not create session
-		UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: Unable to create WinHttp Session, failing request"), this);
+		UE_LOGF(LogWebSockets, Warning, "WinHttp WebSocket[%p]: Unable to create WinHttp Session, failing request", this);
 		HandleCloseComplete(EWebSocketConnectionState::FailedToConnect, UE_WEBSOCKET_CLOSE_APP_FAILURE, FString("Unable to create WinHttp Session"));
 		return;
 	}
@@ -262,7 +262,7 @@ void FWinHttpWebSocket::HandleSessionCreated(FWinHttpSession* SessionPtr)
 	TSharedPtr<FWinHttpConnectionWebSocket, ESPMode::ThreadSafe> LocalWebsocket = FWinHttpConnectionWebSocket::CreateWebSocketConnection(*SessionPtr, Url, Protocols, UpgradeHeaders);
 	if (!LocalWebsocket.IsValid())
 	{
-		UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: Failed to create connection"), this);
+		UE_LOGF(LogWebSockets, Warning, "WinHttp WebSocket[%p]: Failed to create connection", this);
 		HandleCloseComplete(EWebSocketConnectionState::FailedToConnect, UE_WEBSOCKET_CLOSE_APP_FAILURE, FString("Failed to create connection"));
 		return;
 	}
@@ -276,7 +276,7 @@ void FWinHttpWebSocket::HandleSessionCreated(FWinHttpSession* SessionPtr)
 	// Start request!
 	if (!LocalWebsocket->StartRequest())
 	{
-		UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: Unable to start Connection"), this);
+		UE_LOGF(LogWebSockets, Warning, "WinHttp WebSocket[%p]: Unable to start Connection", this);
 		HandleCloseComplete(EWebSocketConnectionState::FailedToConnect, UE_WEBSOCKET_CLOSE_APP_FAILURE, FString("Failed to create connection"));
 		return;
 	}
@@ -295,7 +295,7 @@ void FWinHttpWebSocket::HandleCloseComplete(const EWebSocketConnectionState NewS
 	// If we have an async request (session creation) already pending for this WebSocket, wait until that finishes instead of closing now
 	if (bSessionCreationInProgress)
 	{
-		UE_LOG(LogWebSockets, Warning, TEXT("WinHttp WebSocket[%p]: connection closed before while session creation in progress. Code=[%u] Reason=[%s]"), this, Code, *Reason);
+		UE_LOGF(LogWebSockets, Warning, "WinHttp WebSocket[%p]: connection closed before while session creation in progress. Code=[%u] Reason=[%ls]", this, Code, *Reason);
 		return;
 	}
 
@@ -329,12 +329,12 @@ void FWinHttpWebSocket::HandleCloseComplete(const EWebSocketConnectionState NewS
 		case EWebSocketConnectionState::Closed:
 		{
 			// We didn't actually have an active connection, so no need to do anything
-			UE_LOG(LogWebSockets, Verbose, TEXT("WinHttp WebSocket[%p]: Connection close occurred while in %s state, ignoring. Code=[%u] Reason=[%s]"), this, LexToString(PreviousState), Code, *Reason);
+			UE_LOGF(LogWebSockets, Verbose, "WinHttp WebSocket[%p]: Connection close occurred while in %ls state, ignoring. Code=[%u] Reason=[%ls]", this, LexToString(PreviousState), Code, *Reason);
 			return;
 		}
 		case EWebSocketConnectionState::Connecting:
 		{
-			UE_LOG(LogWebSockets, Log, TEXT("WinHttp WebSocket[%p]: Connection error occurred while connecting. Code=[%u] Reason=[%s]"), this, Code, *Reason);
+			UE_LOGF(LogWebSockets, Log, "WinHttp WebSocket[%p]: Connection error occurred while connecting. Code=[%u] Reason=[%ls]", this, Code, *Reason);
 
 			TSharedRef<FWinHttpWebSocket> KeepAlive = AsShared();
 			OnConnectionError().Broadcast(Reason);
@@ -342,7 +342,7 @@ void FWinHttpWebSocket::HandleCloseComplete(const EWebSocketConnectionState NewS
 		}
 		case EWebSocketConnectionState::Connected:
 		{
-			UE_LOG(LogWebSockets, Log, TEXT("WinHttp WebSocket[%p]: Connection closed. Code=[%u] Reason=[%s]"), this, Code, *Reason);
+			UE_LOGF(LogWebSockets, Log, "WinHttp WebSocket[%p]: Connection closed. Code=[%u] Reason=[%ls]", this, Code, *Reason);
 
 			TSharedRef<FWinHttpWebSocket> KeepAlive = AsShared();
 			OnClosed().Broadcast(Code, Reason, NewState == EWebSocketConnectionState::Closed);
@@ -392,7 +392,7 @@ void FWinHttpWebSocket::HandleWebSocketMessage(EWebSocketMessageType MessageType
 
 void FWinHttpWebSocket::HandleWebSocketClosed(uint16 Code, const FString& Reason, bool bGracefulDisconnect)
 {
-	UE_LOG(LogWebSockets, Verbose, TEXT("WinHttp WebSocket[%p]: Received connection close event. Code=[%u] Reason=[%s] bWasGraceful=[%d]"), this, Code, *Reason, bGracefulDisconnect);
+	UE_LOGF(LogWebSockets, Verbose, "WinHttp WebSocket[%p]: Received connection close event. Code=[%u] Reason=[%ls] bWasGraceful=[%d]", this, Code, *Reason, bGracefulDisconnect);
 
 	EWebSocketConnectionState NewState;
 	if (State == EWebSocketConnectionState::Connecting)

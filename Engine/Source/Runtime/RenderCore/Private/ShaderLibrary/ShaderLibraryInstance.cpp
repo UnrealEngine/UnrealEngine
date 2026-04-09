@@ -106,7 +106,7 @@ FShaderLibraryInstance::~FShaderLibraryInstance()
 				// Try to find new shader library instance to take ownership
 				if (!FShaderCodeLibraryInternal::MoveShaderMapResourceOwnership(Resource))
 				{
-					UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to move shadermap resource '%s' (ShaderMapIndex=%d, Owner='%s') to a new library instance, but its resource is still referenced (Refcount=%d)."),
+					UE_LOGF(LogShaderLibrary, Warning, "Failed to move shadermap resource '%ls' (ShaderMapIndex=%d, Owner='%ls') to a new library instance, but its resource is still referenced (Refcount=%d).",
 						*LexToString(Resource->GetShaderMapHash()), Resource->ShaderMapIndex, *Resource->GetOwnerName().ToString(), NumRefs);
 
 					// If no new shader library was found, something is still holding on to this resource which it shouldn't.

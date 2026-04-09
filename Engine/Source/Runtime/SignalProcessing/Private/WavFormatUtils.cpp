@@ -457,7 +457,7 @@ namespace WavFormatUtils
 			{
 				const FString MissingList = FString::JoinBy(Missing, TEXT(", "), [](const FName i) { return i.ToString(); } );
 				const FString ContainsList = FString::JoinBy(InChannelIds, TEXT(", "), [](const FName i) { return i.ToString(); } );
-				UE_LOG(LogSignalProcessing, Warning, TEXT("Legacy Channel Order for [%d] channels requires [%s] but got [%s], Wave=%s"), 
+				UE_LOGF(LogSignalProcessing, Warning, "Legacy Channel Order for [%d] channels requires [%ls] but got [%ls], Wave=%ls", 
 					InChannelIds.Num(), *MissingList, *ContainsList, *WaveName );
 			}
 		
@@ -561,7 +561,7 @@ namespace WavFormatUtils
 				}
 			}
 			const FString MissingSpeakersMsg = FString::JoinBy(MissingSpeakers, TEXT(","), [](const int32 i) -> FString { return LexToStringWavChannelMask(i); }); 
-			UE_LOG(LogSignalProcessing, Warning, TEXT("Failed to map all speakers: RemainingMask=0x%x, SpeakerIDs=%s"), Mask, *MissingSpeakersMsg);
+			UE_LOGF(LogSignalProcessing, Warning, "Failed to map all speakers: RemainingMask=0x%x, SpeakerIDs=%ls", Mask, *MissingSpeakersMsg);
 		}
 
 		return Speakers;
@@ -582,7 +582,7 @@ namespace WavFormatUtils
 			}
 			else
 			{
-				UE_LOG(LogSignalProcessing, Warning, TEXT("Failed to map speaker: %s"), LexToString(i));	
+				UE_LOGF(LogSignalProcessing, Warning, "Failed to map speaker: %ls", LexToString(i));	
 			}
 		}
 		return Mask;

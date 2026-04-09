@@ -68,14 +68,14 @@ void FStreamSender::HandleHaveListMessage(const FDirectLinkMsg_HaveListMessage& 
 {
 	if (Message.Kind == FDirectLinkMsg_HaveListMessage::EKind::AckDeltaMessage)
 	{
-		UE_LOG(LogDirectLinkNet, Verbose, TEXT("Receiver ack message %d"), Message.MessageCode);
+		UE_LOGF(LogDirectLinkNet, Verbose, "Receiver ack message %d", Message.MessageCode);
 		CurrentCommunicationStatus.TaskCompleted = FMath::Max(CurrentCommunicationStatus.TaskCompleted, Message.MessageCode + 1); // max, because ack messages are unordered
 		return;
 	}
 
 	if (!HaveListReceiver)
 	{
-		UE_LOG(LogDirectLinkNet, Warning, TEXT("dropped unexpected HaveList message."));
+		UE_LOGF(LogDirectLinkNet, Warning, "dropped unexpected HaveList message.");
 		return;
 	}
 
@@ -156,7 +156,7 @@ void FStreamSender::Tick(double Now_s)
 				double ElapsedSinceHaveListRequest_s = FPlatformTime::Seconds() - LastHaveListMessage_s;
 				if (ElapsedSinceHaveListRequest_s > 0.1)
 				{
-					UE_LOG(LogDirectLinkNet, Warning, TEXT("connectivity issue: Have List not received. Retry"))
+					UE_LOGF(LogDirectLinkNet, Warning, "connectivity issue: Have List not received. Retry")
 					NextStep = EStep::SetupScene;
 					return;
 				}
@@ -196,7 +196,7 @@ void FStreamSender::Tick(double Now_s)
 					FElementHash& HaveHash = RemoteScene->GetHashRef(NodeId);
 					if (HaveHash == NodeHash)
 					{
-						UE_LOG(LogDirectLinkNet, Verbose, TEXT("diff: Skipped %d, have hash match"), NodeId);
+						UE_LOGF(LogDirectLinkNet, Verbose, "diff: Skipped %d, have hash match", NodeId);
 						continue;
 					}
 					HaveHash = NodeHash;
@@ -237,7 +237,7 @@ void FStreamSender::Tick(double Now_s)
 			}
 			else
 			{
-				UE_LOG(LogDirectLinkNet, Verbose, TEXT("diff: waiting for receiver ack (%d/%d)")
+				UE_LOGF(LogDirectLinkNet, Verbose, "diff: waiting for receiver ack (%d/%d)"
 					, CurrentCommunicationStatus.TaskCompleted
 					, CurrentCommunicationStatus.TaskTotal
 				);
@@ -247,7 +247,7 @@ void FStreamSender::Tick(double Now_s)
 
 		case EStep::Synced:
 		{
-			UE_LOG(LogDirectLinkNet, Verbose, TEXT("diff: sync complete! (cycle %d)"), SyncCycle);
+			UE_LOGF(LogDirectLinkNet, Verbose, "diff: sync complete! (cycle %d)", SyncCycle);
 
 			CurrentCommunicationStatus.bIsSending = false;
 			CurrentCommunicationStatus.bIsReceiving = false;
@@ -266,13 +266,13 @@ void FHaveListReceiver::HandleMessage(const FDirectLinkMsg_HaveListMessage& Mess
 {
 	if (Message.SyncCycle != SyncCycle)
 	{
-		UE_LOG(LogDirectLinkNet, Warning, TEXT("Dropped FHaveListReceiver message, expected syncCycle:%d, Received SyncCycle:%d"),
+		UE_LOGF(LogDirectLinkNet, Warning, "Dropped FHaveListReceiver message, expected syncCycle:%d, Received SyncCycle:%d",
 			SyncCycle, Message.SyncCycle);
 		return;
 	}
 	if (bClosed)
 	{
-		UE_LOG(LogDirectLinkNet, Warning, TEXT("Dropped FHaveListReceiver message, closed FHaveListReceiver struct"));
+		UE_LOGF(LogDirectLinkNet, Warning, "Dropped FHaveListReceiver message, closed FHaveListReceiver struct");
 		return;
 	}
 

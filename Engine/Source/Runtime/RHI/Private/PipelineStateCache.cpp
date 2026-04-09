@@ -314,10 +314,10 @@ static inline uint64 CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType P
 		if (PSOType == FPSOPrecacheRequestID::EType::Graphics)
 		{
 #if WITH_RHI_BREADCRUMBS
-			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime graphics PSO creation hitch (%.2f msec) for Resource %s in Pass %s (precache status: %s) - Breadcrumbs: %s"), 
+			UE_LOGF(LogPSOHitching, Verbose, "Runtime graphics PSO creation hitch (%.2f msec) for Resource %ls in Pass %ls (precache status: %ls) - Breadcrumbs: %ls", 
 				   PSOCreationTimeMs, *PSOCompilationDebugData.ResourceName, PSOCompilationDebugData.PassName ? PSOCompilationDebugData.PassName : TEXT("Unknown"), LexToString(PSOPrecacheResult), PSOCompilationDebugData.BreadcrumbNode ? *PSOCompilationDebugData.BreadcrumbNode->GetFullPath() : TEXT("Unknown"));
 #else
-			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime graphics PSO creation hitch (%.2f msec) for Resource %s in Pass %s (precache status: %s)"), 
+			UE_LOGF(LogPSOHitching, Verbose, "Runtime graphics PSO creation hitch (%.2f msec) for Resource %ls in Pass %ls (precache status: %ls)", 
 				   PSOCreationTimeMs, *PSOCompilationDebugData.ResourceName, PSOCompilationDebugData.PassName ? PSOCompilationDebugData.PassName : TEXT("Unknown"), LexToString(PSOPrecacheResult));
 #endif // WITH_RHI_BREADCRUMBS
 			INC_DWORD_STAT(STAT_RuntimeGraphicsPSOHitchCount);
@@ -328,10 +328,10 @@ static inline uint64 CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType P
 		else if (PSOType == FPSOPrecacheRequestID::EType::Compute)
 		{
 #if WITH_RHI_BREADCRUMBS
-			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime compute PSO creation hitch (%.2f msec) for Resource %s in Pass %s (precache status: %s) - Breadcrumbs: %s"), 
+			UE_LOGF(LogPSOHitching, Verbose, "Runtime compute PSO creation hitch (%.2f msec) for Resource %ls in Pass %ls (precache status: %ls) - Breadcrumbs: %ls", 
 				   PSOCreationTimeMs, *PSOCompilationDebugData.ResourceName, PSOCompilationDebugData.PassName ? PSOCompilationDebugData.PassName : TEXT("Unknown"), LexToString(PSOPrecacheResult), PSOCompilationDebugData.BreadcrumbNode ? *PSOCompilationDebugData.BreadcrumbNode->GetFullPath() : TEXT("Unknown"));
 #else
-			UE_LOG(LogPSOHitching, Verbose, TEXT("Runtime compute PSO creation hitch (%.2f msec) for Resource %s in Pass %s (precache status: %s)"), 
+			UE_LOGF(LogPSOHitching, Verbose, "Runtime compute PSO creation hitch (%.2f msec) for Resource %ls in Pass %ls (precache status: %ls)", 
 				   PSOCreationTimeMs, *PSOCompilationDebugData.ResourceName, PSOCompilationDebugData.PassName ? PSOCompilationDebugData.PassName : TEXT("Unknown"), LexToString(PSOPrecacheResult));
 #endif // WITH_RHI_BREADCRUMBS
 			INC_DWORD_STAT(STAT_RuntimeComputePSOHitchCount);
@@ -352,7 +352,7 @@ static inline uint64 CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType P
 
 				if (CurrentDriverCacheHitchCount == GPSOPrecacheUnhealthyCacheMaxHitches)
 				{
-					UE_LOG(LogPSOHitching, Warning, TEXT("Encountered %d PSO creation hitches (threshold: %dms) from PSOs that were precached. This could be an indication of an unhealthy driver cache."), CurrentDriverCacheHitchCount, GPSOPrecacheUnhealthyCacheHitchThresholdMs);
+					UE_LOGF(LogPSOHitching, Warning, "Encountered %d PSO creation hitches (threshold: %dms) from PSOs that were precached. This could be an indication of an unhealthy driver cache.", CurrentDriverCacheHitchCount, GPSOPrecacheUnhealthyCacheHitchThresholdMs);
 					bDriverCacheSuspectedUnhealthy.store(true, std::memory_order_relaxed);
 				}
 			}
@@ -362,7 +362,7 @@ static inline uint64 CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType P
 		if (TotalHitches > 0 && TotalHitches % 50 == 0)
 		{
 			// The numbers logged here might be slightly out-of-sync but it's good enough for a general picture.
-			UE_LOG(LogPSOHitching, Log, TEXT("Encountered %d PSO creation hitches so far (%d graphics, %d compute). %d of them were precached."), TotalHitches, 
+			UE_LOGF(LogPSOHitching, Log, "Encountered %d PSO creation hitches so far (%d graphics, %d compute). %d of them were precached.", TotalHitches, 
 				GraphicsPSOCreationHitchCount.load(std::memory_order_relaxed), ComputePSOCreationHitchCount.load(std::memory_order_relaxed), PrecachedPSOCreationHitchCount.load(std::memory_order_relaxed));
 		}
 	}
@@ -661,39 +661,39 @@ static void HandlePipelineCreationFailure(const FGraphicsPipelineStateInitialize
 	FShaderHash PipelineHash;
 	PipelineHash.Hash = CombinedHash;
 
-	UE_LOG(LogRHI, Error, TEXT("Failed to create graphics pipeline, hashes: %sPipeline: %s."), *ShaderHashList, *PipelineHash.ToString());
+	UE_LOGF(LogRHI, Error, "Failed to create graphics pipeline, hashes: %lsPipeline: %ls.", *ShaderHashList, *PipelineHash.ToString());
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if(Init.BoundShaderState.VertexShaderRHI)
 	{
-		UE_LOG(LogRHI, Error, TEXT("Vertex: %s"), Init.BoundShaderState.VertexShaderRHI->GetShaderName());
+		UE_LOGF(LogRHI, Error, "Vertex: %ls", Init.BoundShaderState.VertexShaderRHI->GetShaderName());
 	}
 	if (Init.BoundShaderState.GetMeshShader())
 	{
-		UE_LOG(LogRHI, Error, TEXT("Mesh: %s"), Init.BoundShaderState.GetMeshShader()->GetShaderName());
+		UE_LOGF(LogRHI, Error, "Mesh: %ls", Init.BoundShaderState.GetMeshShader()->GetShaderName());
 	}
 	if (Init.BoundShaderState.GetAmplificationShader())
 	{
-		UE_LOG(LogRHI, Error, TEXT("Amplification: %s"), Init.BoundShaderState.GetAmplificationShader()->GetShaderName());
+		UE_LOGF(LogRHI, Error, "Amplification: %ls", Init.BoundShaderState.GetAmplificationShader()->GetShaderName());
 	}
 	if(Init.BoundShaderState.GetGeometryShader())
 	{
-		UE_LOG(LogRHI, Error, TEXT("Geometry: %s"), Init.BoundShaderState.GetGeometryShader()->GetShaderName());
+		UE_LOGF(LogRHI, Error, "Geometry: %ls", Init.BoundShaderState.GetGeometryShader()->GetShaderName());
 	}
 	if(Init.BoundShaderState.PixelShaderRHI)
 	{
-		UE_LOG(LogRHI, Error, TEXT("Pixel: %s"), Init.BoundShaderState.PixelShaderRHI->GetShaderName());
+		UE_LOGF(LogRHI, Error, "Pixel: %ls", Init.BoundShaderState.PixelShaderRHI->GetShaderName());
 	}
 
-	UE_LOG(LogRHI, Error, TEXT("Render Targets: (%u)"), Init.RenderTargetFormats.Num());
+	UE_LOGF(LogRHI, Error, "Render Targets: (%u)", Init.RenderTargetFormats.Num());
 	for(int32 i = 0; i < Init.RenderTargetFormats.Num(); ++i)
 	{
 		//#todo-mattc GetPixelFormatString is not available in scw. Need to move it so we can print more info here.
-		UE_LOG(LogRHI, Error, TEXT("0x%x"), (uint32)Init.RenderTargetFormats[i]);
+		UE_LOGF(LogRHI, Error, "0x%x", (uint32)Init.RenderTargetFormats[i]);
 	}
 
-	UE_LOG(LogRHI, Error, TEXT("Depth Stencil Format:"));
-	UE_LOG(LogRHI, Error, TEXT("0x%x"), Init.DepthStencilTargetFormat);
+	UE_LOGF(LogRHI, Error, "Depth Stencil Format:");
+	UE_LOGF(LogRHI, Error, "0x%x", Init.DepthStencilTargetFormat);
 #endif
 
 	if(Init.bFromPSOFileCache)
@@ -704,7 +704,7 @@ static void HandlePipelineCreationFailure(const FGraphicsPipelineStateInitialize
 	else if(!Init.bPSOPrecache)
 	{
 		// Precache requests are allowed to fail, but if the PSO is needed by a draw/dispatch command, we cannot continue.
-		UE_LOG(LogRHI, Fatal, TEXT("Shader compilation failures are Fatal."));
+		UE_LOGF(LogRHI, Fatal, "Shader compilation failures are Fatal.");
 	}
 }
 
@@ -713,16 +713,16 @@ static void HandlePipelineCreationFailure(const FGraphicsPipelineStateInitialize
 static void HandlePipelineCreationFailure(const FComputePipelineStateInitializer& Init)
 {
 	// Dump the shader hash so it can be looked up in the SHK data. See the previous function for details.
-	UE_LOG(LogRHI, Error, TEXT("Failed to create compute pipeline with hash %s."), *Init.ComputeShader->GetHash().ToString());
+	UE_LOGF(LogRHI, Error, "Failed to create compute pipeline with hash %ls.", *Init.ComputeShader->GetHash().ToString());
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogRHI, Error, TEXT("Shader: %s"), Init.ComputeShader->GetShaderName());
+	UE_LOGF(LogRHI, Error, "Shader: %ls", Init.ComputeShader->GetShaderName());
 #endif
 
 	if (!Init.bPSOPrecache && !Init.bFromPSOFileCache)
 	{
 		// Precache requests are allowed to fail, but if the PSO is needed by a draw/dispatch command, we cannot continue.
-		UE_LOG(LogRHI, Fatal, TEXT("Shader compilation failures are Fatal."));
+		UE_LOGF(LogRHI, Fatal, "Shader compilation failures are Fatal.");
 	}
 }
 
@@ -1201,7 +1201,7 @@ public:
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_FPipelineState_WaitCompletion);
 #if PSO_TRACK_CACHE_STATS
-			UE_LOG(LogRHI, Log, TEXT("FTaskGraphInterface Waiting on FPipelineState completionEvent"));
+			UE_LOGF(LogRHI, Log, "FTaskGraphInterface Waiting on FPipelineState completionEvent");
 #endif
 			bNeedsToWait = true;
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes(CompletionEvent);
@@ -1252,7 +1252,7 @@ public:
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_FPipelineState_WaitCompletion);
 #if PSO_TRACK_CACHE_STATS
-			UE_LOG(LogRHI, Log, TEXT("FTaskGraphInterface Waiting on FPipelineState completionEvent"));
+			UE_LOGF(LogRHI, Log, "FTaskGraphInterface Waiting on FPipelineState completionEvent");
 #endif
 			bNeedsToWait = true;
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes( CompletionEvent );
@@ -1758,7 +1758,7 @@ private:
 			int32 Result = FPlatformAtomics::InterlockedIncrement(&VerifyMutex);
 			if (Result <= 0)
 			{
-				UE_LOG(LogRHI, Fatal, TEXT("Find was hit while Consolidate was running"));
+				UE_LOGF(LogRHI, Fatal, "Find was hit while Consolidate was running");
 			}
 		}
 
@@ -1767,7 +1767,7 @@ private:
 			int32 Result = FPlatformAtomics::InterlockedDecrement(&VerifyMutex);
 			if (Result < 0)
 			{
-				UE_LOG(LogRHI, Fatal, TEXT("Find was hit while Consolidate was running"));
+				UE_LOGF(LogRHI, Fatal, "Find was hit while Consolidate was running");
 			}
 		}
 	};
@@ -1780,7 +1780,7 @@ private:
 			int32 Result = FPlatformAtomics::InterlockedDecrement(&VerifyMutex);
 			if (Result >= 0)
 			{
-				UE_LOG(LogRHI, Fatal, TEXT("Consolidate was hit while Get/SetPSO was running"));
+				UE_LOGF(LogRHI, Fatal, "Consolidate was hit while Get/SetPSO was running");
 			}
 		}
 
@@ -1789,7 +1789,7 @@ private:
 			int32 Result = FPlatformAtomics::InterlockedIncrement(&VerifyMutex);
 			if (Result != 0)
 			{
-				UE_LOG(LogRHI, Fatal, TEXT("Consolidate was hit while Get/SetPSO was running"));
+				UE_LOGF(LogRHI, Fatal, "Consolidate was hit while Get/SetPSO was running");
 			}
 		}
 	};
@@ -2371,7 +2371,7 @@ private:
 				// Duplicate entries must wait for in progress compiles to complete.
 				// inprogress tasks could also remain in this container and deferred for the next tick.
 				bool bWaited = OldPipelineState->WaitCompletion();
-				UE_CLOG(bWaited, LogRHI, Log, TEXT("Waited on a pipeline compile task while discarding duplicate."));
+				UE_CLOGF(bWaited, LogRHI, Log, "Waited on a pipeline compile task while discarding duplicate.");
 				delete OldPipelineState;
 			}
 		});
@@ -2396,7 +2396,7 @@ private:
 
 					// Incomplete tasks should be put back to the current map. There should be no incomplete tasks encountered here.
 					bool bWaited = DiscardIterator.Value->WaitCompletion();
-					UE_CLOG(bWaited, LogRHI, Error, TEXT("Waited on a pipeline compile task while discarding retired PSOs."));
+					UE_CLOGF(bWaited, LogRHI, Error, "Waited on a pipeline compile task while discarding retired PSOs.");
 					delete DiscardIterator.Value;
 				}
 			});
@@ -2535,7 +2535,7 @@ protected:
 		check((int32)NewPriority > (int32)PrevPriority);
 
 		bool bCompleted = EnumHasAnyFlags(CurrentState, EPSOPrecacheStateMask::Failed | EPSOPrecacheStateMask::Cached);
-		UE_CLOG(bCompleted, LogRHI, Error, TEXT("pso request has completed? prev %x, new %x"), (uint32)PrevPriority, (uint32)NewPriority);
+		UE_CLOGF(bCompleted, LogRHI, Error, "pso request has completed? prev %x, new %x", (uint32)PrevPriority, (uint32)NewPriority);
 
 		if (FPSOPrecacheThreadPool::UsePool())
 		{
@@ -3878,7 +3878,7 @@ public:
 		{
 			if (!Initializer.BoundShaderState.VertexShaderRHI && !Initializer.BoundShaderState.GetMeshShader())
 			{
-				UE_LOG(LogRHI, Error, TEXT("Tried to create a Gfx Pipeline State without Vertex or Mesh Shader"));
+				UE_LOGF(LogRHI, Error, "Tried to create a Gfx Pipeline State without Vertex or Mesh Shader");
 				bSkipCreation = true;
 			}
 		}
@@ -3886,13 +3886,13 @@ public:
 		{
 			if (Initializer.BoundShaderState.GetMeshShader())
 			{
-				UE_LOG(LogRHI, Error, TEXT("Tried to create a Gfx Pipeline State with Mesh Shader on hardware without mesh shader support."));
+				UE_LOGF(LogRHI, Error, "Tried to create a Gfx Pipeline State with Mesh Shader on hardware without mesh shader support.");
 				bSkipCreation = true;
 			}
 
 			if (!Initializer.BoundShaderState.VertexShaderRHI)
 			{
-				UE_LOG(LogRHI, Error, TEXT("Tried to create a Gfx Pipeline State without Vertex Shader"));
+				UE_LOGF(LogRHI, Error, "Tried to create a Gfx Pipeline State without Vertex Shader");
 				bSkipCreation = true;
 			}
 		}
@@ -3900,7 +3900,7 @@ public:
 		const bool bAbortPSOCompileDueToShutdown = IsEngineExitRequested() && Initializer.bPSOPrecache;
 		if (bAbortPSOCompileDueToShutdown)
 		{
-			UE_LOG(LogRHI, Verbose, TEXT("Skipping a precache compile due to engine shutdown."));
+			UE_LOGF(LogRHI, Verbose, "Skipping a precache compile due to engine shutdown.");
 			bSkipCreation = true;
 		}
 
@@ -4128,7 +4128,7 @@ void PipelineStateCache::FlushResources()
 
 	if (ReleasedComputeEntries > 0 || ReleasedGraphicsEntries > 0 || ReleasedWorkGraphEntries > 0)
 	{
-		UE_LOG(LogRHI, Log, TEXT("Cleared state cache in %.02f ms. %d ComputeEntries, %d GraphicsEntries, %d WorkGraphEntries")
+		UE_LOGF(LogRHI, Log, "Cleared state cache in %.02f ms. %d ComputeEntries, %d GraphicsEntries, %d WorkGraphEntries"
 			, (FPlatformTime::Seconds() - CurrentTime) / 1000
 			, ReleasedComputeEntries, ReleasedGraphicsEntries, ReleasedWorkGraphEntries);
 	}
@@ -4849,7 +4849,7 @@ FGraphicsPipelineState* PipelineStateCache::GetAndOrCreateGraphicsPipelineState(
 				// Reissue this task so that it jumps the precompile queue.
 				OutCachedState->GetPrecompileTask()->Reschedule(&GPSOPrecacheThreadPool.Get(), EQueuedWorkPriority::Highest);
 #if PSO_TRACK_CACHE_STATS
-		UE_LOG(LogRHI, Log, TEXT("An incomplete precompile task was required for rendering!"));
+		UE_LOGF(LogRHI, Log, "An incomplete precompile task was required for rendering!");
 #endif
 			}
 			RHICmdList.AddDispatchPrerequisite(OutCachedState->GetCompletionEvent());
@@ -5142,7 +5142,7 @@ void PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority PSOPrecacheP
 void PipelineStateCache::PrecachePSOsBoostToHighestPriority(bool bForceHighest)
 {
 	bForceHighest = bForceHighest && GPSOPrecachePermitPriorityEscalation;
-	UE_CLOG(GForceHighToHighestPri != bForceHighest, LogRHI, Log, TEXT("PipelineStateCache: PSO precaching %s highest priority boost"), bForceHighest ? TEXT("enabling") : TEXT("disabling"));
+	UE_CLOGF(GForceHighToHighestPri != bForceHighest, LogRHI, Log, "PipelineStateCache: PSO precaching %ls highest priority boost", bForceHighest ? TEXT("enabling") : TEXT("disabling"));
 	GForceHighToHighestPri = bForceHighest;
 #if PSO_TRACK_CACHE_STATS
 	DumpPipelineCacheStats();
@@ -5247,31 +5247,31 @@ void DumpPipelineCacheStats()
 		}
 	}
 
-	UE_LOG(LogRHI, Log, TEXT("Have %d GraphicsPipeline entries"), NumCachedItems);
+	UE_LOGF(LogRHI, Log, "Have %d GraphicsPipeline entries", NumCachedItems);
 	for (int i = 0; i < (int)EPSOPrecachePriority::Num; i++)
 	{
 		if(TotalPrecompileCompleteTime[i].load() > 0)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Threadpool precompile: pri %d: %d GraphicsPipeline in flight, %d Jobs started, %d completed"), i, GPipelinePrecompileTasksInFlight.load(), TotalNumPrecompileJobs[i].load(), TotalNumPrecompileJobsCompleted[i].load());
-			UE_LOG(LogRHI, Log, TEXT("Threadpool precompile: pri %d: %f s avg precompile time"), i, FPlatformTime::GetSecondsPerCycle64() * (TotalPrecompileCompleteTime[i].load() / FMath::Max((int64_t)1, TotalNumPrecompileJobsCompleted[i].load())));
-			UE_LOG(LogRHI, Log, TEXT("Threadpool precompile: pri %d: %f s max precompile time"), i, FPlatformTime::GetSecondsPerCycle64() * (MaxPrecompileJobTime[i].load()));
+			UE_LOGF(LogRHI, Log, "Threadpool precompile: pri %d: %d GraphicsPipeline in flight, %d Jobs started, %d completed", i, GPipelinePrecompileTasksInFlight.load(), TotalNumPrecompileJobs[i].load(), TotalNumPrecompileJobsCompleted[i].load());
+			UE_LOGF(LogRHI, Log, "Threadpool precompile: pri %d: %f s avg precompile time", i, FPlatformTime::GetSecondsPerCycle64() * (TotalPrecompileCompleteTime[i].load() / FMath::Max((int64_t)1, TotalNumPrecompileJobsCompleted[i].load())));
+			UE_LOGF(LogRHI, Log, "Threadpool precompile: pri %d: %f s max precompile time", i, FPlatformTime::GetSecondsPerCycle64() * (MaxPrecompileJobTime[i].load()));
 
-			UE_LOG(LogRHI, Log, TEXT("Threadpool precompile: pri %d: %f s avg precompile compile time"), i, FPlatformTime::GetSecondsPerCycle64() * (TotalPrecompileCompileTime[i].load() / FMath::Max((int64_t)1, TotalNumPrecompileJobsCompleted[i].load())));
-			UE_LOG(LogRHI, Log, TEXT("Threadpool precompile: pri %d: %f s max precompile compile time"), i, FPlatformTime::GetSecondsPerCycle64() * (MaxPrecompileTimeToCompile[i].load()));
+			UE_LOGF(LogRHI, Log, "Threadpool precompile: pri %d: %f s avg precompile compile time", i, FPlatformTime::GetSecondsPerCycle64() * (TotalPrecompileCompileTime[i].load() / FMath::Max((int64_t)1, TotalNumPrecompileJobsCompleted[i].load())));
+			UE_LOGF(LogRHI, Log, "Threadpool precompile: pri %d: %f s max precompile compile time", i, FPlatformTime::GetSecondsPerCycle64() * (MaxPrecompileTimeToCompile[i].load()));
 
-			UE_LOG(LogRHI, Log, TEXT("Threadpool precompile: pri %d: %f s avg precompile latency time"), i, FPlatformTime::GetSecondsPerCycle64() * (TotalPrecompileTimeToBegin[i].load() / FMath::Max((int64_t)1, TotalNumPrecompileJobsCompleted[i].load())));
-			UE_LOG(LogRHI, Log, TEXT("Threadpool precompile: pri %d: %f s max precompile latency time"), i, FPlatformTime::GetSecondsPerCycle64() * (MaxPrecompileTimeToBegin[i].load()));
+			UE_LOGF(LogRHI, Log, "Threadpool precompile: pri %d: %f s avg precompile latency time", i, FPlatformTime::GetSecondsPerCycle64() * (TotalPrecompileTimeToBegin[i].load() / FMath::Max((int64_t)1, TotalNumPrecompileJobsCompleted[i].load())));
+			UE_LOGF(LogRHI, Log, "Threadpool precompile: pri %d: %f s max precompile latency time", i, FPlatformTime::GetSecondsPerCycle64() * (MaxPrecompileTimeToBegin[i].load()));
 		}
 	}
 
-	UE_LOG(LogRHI, Log, TEXT("Secs Used: Min=%.02f, Max=%.02f, Avg=%.02f. %d used in last 30 secs"), MinTime, MaxTime, TotalTime / NumCachedItems, NumUsedLastMin);
-	UE_LOG(LogRHI, Log, TEXT("Frames Used: Min=%d, Max=%d, Avg=%d"), MinFrames, MaxFrames, TotalFrames / NumCachedItems);
-	UE_LOG(LogRHI, Log, TEXT("Hits: Avg=%d, Items with hits across frames=%d, Avg Hits across Frames=%d"), NumHits / NumCachedItems, NumItemsMultipleFrameHits, NumHitsAcrossFrames / NumCachedItems);
+	UE_LOGF(LogRHI, Log, "Secs Used: Min=%.02f, Max=%.02f, Avg=%.02f. %d used in last 30 secs", MinTime, MaxTime, TotalTime / NumCachedItems, NumUsedLastMin);
+	UE_LOGF(LogRHI, Log, "Frames Used: Min=%d, Max=%d, Avg=%d", MinFrames, MaxFrames, TotalFrames / NumCachedItems);
+	UE_LOGF(LogRHI, Log, "Hits: Avg=%d, Items with hits across frames=%d, Avg Hits across Frames=%d", NumHits / NumCachedItems, NumItemsMultipleFrameHits, NumHitsAcrossFrames / NumCachedItems);
 
 	size_t TrackingMem = sizeof(FGraphicsPipelineStateInitializer) * GGraphicsPipelineCache.CurrentMap->Num();
-	UE_LOG(LogRHI, Log, TEXT("Tracking Mem: %d kb"), TrackingMem / 1024);
+	UE_LOGF(LogRHI, Log, "Tracking Mem: %d kb", TrackingMem / 1024);
 #else
-	UE_LOG(LogRHI, Error, TEXT("DEfine PSO_TRACK_CACHE_STATS for state and stats!"));
+	UE_LOGF(LogRHI, Error, "DEfine PSO_TRACK_CACHE_STATS for state and stats!");
 #endif // PSO_VALIDATE_CACHE
 }
 

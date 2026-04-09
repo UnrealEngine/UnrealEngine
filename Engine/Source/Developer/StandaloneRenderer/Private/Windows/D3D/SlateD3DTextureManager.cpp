@@ -254,17 +254,17 @@ bool FSlateD3DTextureManager::LoadTexture( const FSlateBrush& InBrush, uint32& O
 			}
 			else
 			{
-				UE_LOG(LogSlateD3D, Warning, TEXT("Invalid texture format %d for Slate resource only RGBA and RGB pngs are supported: %s"), int(ImageFormat), *InBrush.GetResourceName().ToString() );
+				UE_LOGF(LogSlateD3D, Warning, "Invalid texture format %d for Slate resource only RGBA and RGB pngs are supported: %ls", int(ImageFormat), *InBrush.GetResourceName().ToString() );
 			}
 		}
 		else
 		{
-			UE_LOG(LogSlateD3D, Warning, TEXT("Only pngs are supported in Slate. [%s] '%s'"), *InBrush.GetResourceName().ToString(), *ResourcePath);
+			UE_LOGF(LogSlateD3D, Warning, "Only pngs are supported in Slate. [%ls] '%ls'", *InBrush.GetResourceName().ToString(), *ResourcePath);
 		}
 	}
 	else
 	{
-		UE_CLOG(!IsRunningCommandlet(), LogSlateD3D, Warning, TEXT("Could not load file for Slate resource: [%s] '%s'"), *InBrush.GetResourceName().ToString(), *ResourcePath);
+		UE_CLOGF(!IsRunningCommandlet(), LogSlateD3D, Warning, "Could not load file for Slate resource: [%ls] '%ls'", *InBrush.GetResourceName().ToString(), *ResourcePath);
 	}
 
 	return bSucceeded;

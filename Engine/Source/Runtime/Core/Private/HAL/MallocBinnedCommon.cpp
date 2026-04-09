@@ -632,7 +632,7 @@ void FMallocBinnedCommonBase::GetAllocatorStatsInternal(FGenericMemoryStats& Out
 
 void FMallocBinnedCommonBase::UnrecognizedPointerFatalError(void* Ptr)
 {
-	UE_LOG(LogMemory, Fatal, TEXT("FMallocBinnedCommon attempted to GetAllocationSizeExternal on an unrecognized pointer %p"), Ptr);
+	UE_LOGF(LogMemory, Fatal, "FMallocBinnedCommon attempted to GetAllocationSizeExternal on an unrecognized pointer %p", Ptr);
 	FPlatformProcess::SleepInfinite(); // Unreachable
 }
 
@@ -676,7 +676,7 @@ void FMallocBinnedCommonBase::LogLargeAllocation(SIZE_T Size) const
 	// Skip first n entries as they are inside the allocator.
 	uint64* CallStack = &FullCallStack[CallStackEntriesToSkipCount];
 
-	UE_LOG(LogMemory, Log, TEXT("Allocating %d MB - 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx"),
+	UE_LOGF(LogMemory, Log, "Allocating %d MB - 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx 0x%08llx",
 		   AllocationSizeInMB,
 		   CallStack[0],
 		   CallStack[1],
@@ -805,7 +805,7 @@ void FBinCallStackTracker::ForceCrash()
 		StackAllocationCallStacksFrame[Index] = AllocationCallStacksFrame[CallStackIndex];
 	}
 
-	UE_LOG(LogMemory, Fatal, TEXT("OOM Force crash requested by MallocBinned Light Weight CallStack tracker, Frame %d"), CallStackFrame.load(std::memory_order_relaxed));
+	UE_LOGF(LogMemory, Fatal, "OOM Force crash requested by MallocBinned Light Weight CallStack tracker, Frame %d", CallStackFrame.load(std::memory_order_relaxed));
 }
 // Enable back optimization
 UE_ENABLE_OPTIMIZATION_SHIP

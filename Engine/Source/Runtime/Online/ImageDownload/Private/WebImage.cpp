@@ -107,7 +107,7 @@ bool FWebImage::ProcessHttpResponse(const FString& RequestUrl, FHttpResponsePtr 
 	// check for successful response
 	if (!HttpResponse.IsValid())
 	{
-		UE_LOG(LogImageDownload, Error, TEXT("Image Download: Connection Failed. url=%s"), *RequestUrl);
+		UE_LOGF(LogImageDownload, Error, "Image Download: Connection Failed. url=%ls", *RequestUrl);
 		return false;
 	}
 
@@ -122,7 +122,7 @@ bool FWebImage::ProcessHttpResponse(const FString& RequestUrl, FHttpResponsePtr 
 			// Not modified means that the image is identical to the placeholder image.
 			return true;
 		}
-		UE_LOG(LogImageDownload, Error, TEXT("Image Download: HTTP response %d. url=%s"), StatusCode, *RequestUrl);
+		UE_LOGF(LogImageDownload, Error, "Image Download: HTTP response %d. url=%ls", StatusCode, *RequestUrl);
 		return false;
 	}
 
@@ -135,7 +135,7 @@ bool FWebImage::ProcessHttpResponse(const FString& RequestUrl, FHttpResponsePtr 
 	if (!ImageWrapperModule.DecompressImage(Content.GetData(), Content.Num(), DownloadedImage))
 	{
 		FString ContentType = HttpResponse->GetContentType();
-		UE_LOG(LogImageDownload, Error, TEXT("Image Download: Could not recognize file type of image downloaded from url %s, server-reported content type: %s"), *RequestUrl, *ContentType);
+		UE_LOGF(LogImageDownload, Error, "Image Download: Could not recognize file type of image downloaded from url %ls, server-reported content type: %ls", *RequestUrl, *ContentType);
 		return false;
 	}
 

@@ -298,7 +298,7 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 			// Existing entry was ours so use it
 			if (FoundMapping->URL.Equals(URL, ESearchCase::IgnoreCase))
 			{
-				UE_LOG(LogBackgroundHttpFileHash, VeryVerbose, TEXT("Found valid existing URL Temp File Mapping for %s and %s at %s"), *URL, *RequestID, *Hash);
+				UE_LOGF(LogBackgroundHttpFileHash, VeryVerbose, "Found valid existing URL Temp File Mapping for %ls and %ls at %ls", *URL, *RequestID, *Hash);
 				
 				HashToReturn = Hash;
 				break;
@@ -306,13 +306,13 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 			// The existing entry was not ours, we have a collision and need to move on
 			else
 			{
-				UE_LOG(LogBackgroundHttpFileHash, Log, TEXT("Collision for URL Mapping for %s and %s with %s with hash %s"), *URL, *RequestID, *(FoundMapping->URL), *Hash);
+				UE_LOGF(LogBackgroundHttpFileHash, Log, "Collision for URL Mapping for %ls and %ls with %ls with hash %ls", *URL, *RequestID, *(FoundMapping->URL), *Hash);
 			}
 		}
 		// Data not in our mapping, so its definitely safe to use for this URL
 		else
 		{
-			UE_LOG(LogBackgroundHttpFileHash, Verbose, TEXT("Found valid unused URL Temp File Mapping for %s and %s at %s"), *URL, *RequestID, *Hash);
+			UE_LOGF(LogBackgroundHttpFileHash, Verbose, "Found valid unused URL Temp File Mapping for %ls and %ls at %ls", *URL, *RequestID, *Hash);
 			HashToReturn = Hash;
 
 			// No need to keep searching as we found a valid result
@@ -326,7 +326,7 @@ FString FBackgroundHttpFileHashHelper::FindValidFilenameHashForURLNoLock(const F
 	if (HashToReturn.IsEmpty())
 	{
 		const FString TempFilename = FPaths::MakeValidFileName(URL + RequestID);
-		UE_LOG(LogBackgroundHttpFileHash, Error, TEXT("Unable to find valid temp filename after max collisions for %s and %s! Falling back to using sanitized URL %s. This shouldn't ever be required!"), *URL, *RequestID, *TempFilename);
+		UE_LOGF(LogBackgroundHttpFileHash, Error, "Unable to find valid temp filename after max collisions for %ls and %ls! Falling back to using sanitized URL %ls. This shouldn't ever be required!", *URL, *RequestID, *TempFilename);
 		
 		HashToReturn = TempFilename;
 	}

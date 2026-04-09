@@ -348,7 +348,7 @@ void FSlateFontInfoStructCustomization::OnFontChanged(const FAssetData& InAssetD
 		FontObjectProperty->GetOuterObjects(PropertyOuterObjects);
 		for(const UObject* OuterObject : PropertyOuterObjects)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("FSlateFontInfo property '%s' on object '%s' was set to use a null UFont. Slate will be forced to use the fallback font path which may be slower."), *PropertyPath, *OuterObject->GetPathName());
+			UE_LOGF(LogSlate, Warning, "FSlateFontInfo property '%ls' on object '%ls' was set to use a null UFont. Slate will be forced to use the fallback font path which may be slower.", *PropertyPath, *OuterObject->GetPathName());
 		}
 	}
 }

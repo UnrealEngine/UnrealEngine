@@ -2101,7 +2101,7 @@ struct FLoadObjectsFromAssetRegistryHelper
 
 		const double FinishTime = FPlatformTime::Seconds();
 
-		UE_LOG(LogBlueprint, Log, TEXT("Loading all assets of type: %s took %.2f seconds"), *TObjectType::StaticClass()->GetName(), static_cast<float>(FinishTime - CompileStartTime));
+		UE_LOGF(LogBlueprint, Log, "Loading all assets of type: %ls took %.2f seconds", *TObjectType::StaticClass()->GetName(), static_cast<float>(FinishTime - CompileStartTime));
 	}
 };
 
@@ -2299,14 +2299,14 @@ void FBlueprintEditor::LoadLibrariesFromAssetRegistry()
 			if (ExpensiveObjects.Num() > 0)
 			{
 				const double TotalSeconds = FPlatformTime::Seconds() - StartTimeAll;
-				UE_LOG(LogBlueprintEditor, Log, TEXT("Perf: %.1f total seconds to load all %d blueprint libraries in project. Avoid references to content in blueprint libraries to shorten this time."), TotalSeconds, NumLibariesLoaded);
+				UE_LOGF(LogBlueprintEditor, Log, "Perf: %.1f total seconds to load all %d blueprint libraries in project. Avoid references to content in blueprint libraries to shorten this time.", TotalSeconds, NumLibariesLoaded);
 
 				// Log the most expensive objects to load
 				Algo::Sort(ExpensiveObjects, [](FExpensiveObjectRecord& A, FExpensiveObjectRecord& B) { return A.Seconds > B.Seconds; });
 				for (int32 i=0; i < ExpensiveObjects.Num() && i < MaxExpensiveObjectsToList; ++i)
 				{
 					FExpensiveObjectRecord& ExpensiveObjectRecord = ExpensiveObjects[i];
-					UE_LOG(LogBlueprintEditor, Log, TEXT("Perf: %.1f seconds loading: %s"), ExpensiveObjectRecord.Seconds, *ExpensiveObjectRecord.Path.ToString());
+					UE_LOGF(LogBlueprintEditor, Log, "Perf: %.1f seconds loading: %ls", ExpensiveObjectRecord.Seconds, *ExpensiveObjectRecord.Path.ToString());
 				}
 			}
 		}
@@ -3533,7 +3533,7 @@ void FBlueprintEditor::OnGenerateSearchIndexForDebugging()
 			DumpFile->Close();
 			delete DumpFile;
 
-			UE_LOG(LogFindInBlueprint, Log, TEXT("Wrote search index to %s"), *FullPath);
+			UE_LOGF(LogFindInBlueprint, Log, "Wrote search index to %ls", *FullPath);
 		}
 	}
 }
@@ -3559,7 +3559,7 @@ void FBlueprintEditor::OnDumpCachedIndexDataForBlueprint()
 			DumpFile->Close();
 			delete DumpFile;
 
-			UE_LOG(LogFindInBlueprint, Log, TEXT("Wrote cached index data to %s"), *FullPath);
+			UE_LOGF(LogFindInBlueprint, Log, "Wrote cached index data to %ls", *FullPath);
 		}
 	}
 }
@@ -3650,7 +3650,7 @@ void FBlueprintEditor::ReparentBlueprint_NewParentChosen(UClass* ChosenClass)
 			TGuardValue<bool> GuardValue(bIsReparentingBlueprint, true);
 
 			const FScopedTransaction Transaction( LOCTEXT("ReparentBlueprint", "Reparent Blueprint") );
-			UE_LOG(LogBlueprint, Warning, TEXT("Reparenting blueprint %s from %s to %s..."), *BlueprintObj->GetFullName(), BlueprintObj->ParentClass ? *BlueprintObj->ParentClass->GetName() : TEXT("[None]"), *ChosenClass->GetName());
+			UE_LOGF(LogBlueprint, Warning, "Reparenting blueprint %ls from %ls to %ls...", *BlueprintObj->GetFullName(), BlueprintObj->ParentClass ? *BlueprintObj->ParentClass->GetName() : TEXT("[None]"), *ChosenClass->GetName());
 			
 			BlueprintObj->Modify();
 			if(USimpleConstructionScript* SCS = BlueprintObj->SimpleConstructionScript)
@@ -4670,7 +4670,7 @@ void FBlueprintEditor::JumpToHyperlink(const UObject* ObjectReference, bool bReq
 	}
 	else
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("Unknown type of hyperlinked object (%s), cannot focus it"), *GetNameSafe(ObjectReference));
+		UE_LOGF(LogBlueprint, Warning, "Unknown type of hyperlinked object (%ls), cannot focus it", *GetNameSafe(ObjectReference));
 	}
 
 	//@TODO: Hacky way to ensure a message is seen when hitting an exception and doing intraframe debugging
@@ -7643,14 +7643,14 @@ private:
 				{
 					if (!K2Schema->MovePinLinks(*OldPin, *NewPin).CanSafeConnect())
 					{
-						UE_LOG(LogBlueprint, Error, TEXT("FUpdatePastedNodes: Cannot connect pin '%s' node '%s'"),
+						UE_LOGF(LogBlueprint, Error, "FUpdatePastedNodes: Cannot connect pin '%ls' node '%ls'",
 							*OldPin->PinName.ToString(), *OldNode->GetName());
 						bResult = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Error, TEXT("FUpdatePastedNodes: Cannot find pin '%s'"), *OldPin->PinName.ToString());
+					UE_LOGF(LogBlueprint, Error, "FUpdatePastedNodes: Cannot find pin '%ls'", *OldPin->PinName.ToString());
 					bResult = false;
 				}
 			}
@@ -7716,7 +7716,7 @@ private:
 			UEdGraphPin* SelfPin = NewCall->FindPinChecked(UEdGraphSchema_K2::PN_Self);
 			if (!K2Schema->TryCreateConnection(SelfPin, NewTarget->GetValuePin()))
 			{
-				UE_LOG(LogBlueprint, Error, TEXT("FUpdatePastedNodes: Cannot connect new self."));
+				UE_LOGF(LogBlueprint, Error, "FUpdatePastedNodes: Cannot connect new self.");
 				bResult = false;
 			}
 		}
@@ -10535,7 +10535,7 @@ AActor* FBlueprintEditor::GetPreviewActor() const
 		// Thus, we test manually for the state of the PreviewScene, to not return an invalid actor.
 		if (AActor* Actor = PreviewActorPtr.Get())
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Expected preview actor '%s' to be garbage collected, but it was not:"), *Actor->GetName());
+			UE_LOGF(LogBlueprint, Warning, "Expected preview actor '%ls' to be garbage collected, but it was not:", *Actor->GetName());
 			GEngine->Exec(Actor->GetWorld(), *FString::Printf(TEXT("obj refs name=\"%s\""), *Actor->GetPathName()));
 		}
 		PreviewActorPtr.Reset();

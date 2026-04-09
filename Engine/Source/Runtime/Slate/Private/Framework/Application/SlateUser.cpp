@@ -146,7 +146,7 @@ FSlateUser::FSlateUser(int32 InUserIndex, TSharedPtr<ICursor> InCursor)
 	, Cursor(InCursor)
 {
 	PlatformUser = FPlatformMisc::GetPlatformUserForUserIndex(InUserIndex);
-	UE_LOG(LogSlate, Log, TEXT("New Slate User Created. Platform User Id %d, User Index %d, Is Virtual User: %d"), PlatformUser.GetInternalId(), UserIndex, IsVirtualUser());
+	UE_LOGF(LogSlate, Log, "New Slate User Created. Platform User Id %d, User Index %d, Is Virtual User: %d", PlatformUser.GetInternalId(), UserIndex, IsVirtualUser());
 
 	PointerPositionsByIndex.Add(FSlateApplication::CursorPointerIndex, FVector2f::ZeroVector);
 	PreviousPointerPositionsByIndex.Add(FSlateApplication::CursorPointerIndex, FVector2f::ZeroVector);
@@ -159,7 +159,7 @@ FSlateUser::FSlateUser(FPlatformUserId InPlatformUser, TSharedPtr<ICursor> InCur
 	// TODO: Remove this part, its backwards compatible for now
 	UserIndex = InPlatformUser.GetInternalId();
 	
-	UE_LOG(LogSlate, Log, TEXT("New Slate User Created.  Platform User Id %d,  Old User Index: %d  , Is Virtual User: %d"), PlatformUser.GetInternalId(), UserIndex, IsVirtualUser());
+	UE_LOGF(LogSlate, Log, "New Slate User Created.  Platform User Id %d,  Old User Index: %d  , Is Virtual User: %d", PlatformUser.GetInternalId(), UserIndex, IsVirtualUser());
 	
 	PointerPositionsByIndex.Add(FSlateApplication::CursorPointerIndex, FVector2f::ZeroVector);
 	PreviousPointerPositionsByIndex.Add(FSlateApplication::CursorPointerIndex, FVector2f::ZeroVector);
@@ -171,7 +171,7 @@ FSlateUser::~FSlateUser()
 	ClearForceFieldDebug();
 #endif
 
-	UE_LOG(LogSlate, Log, TEXT("Slate User Destroyed.  User Index %d, Is Virtual User: %d"), UserIndex, IsVirtualUser());
+	UE_LOGF(LogSlate, Log, "Slate User Destroyed.  User Index %d, Is Virtual User: %d", UserIndex, IsVirtualUser());
 }
 
 TSharedPtr<SWidget> FSlateUser::GetFocusedWidget() const
@@ -438,7 +438,7 @@ void FSlateUser::SetPointerPosition(uint32 PointerIndex, int32 PosX, int32 PosY)
 {
 	if (Cursor && PointerIndex == FSlateApplication::CursorPointerIndex)
 	{
-		UE_LOG(LogSlate, Verbose, TEXT("SlateUser [%d] moving cursor @ (%d, %d)"), UserIndex, PosX, PosY );
+		UE_LOGF(LogSlate, Verbose, "SlateUser [%d] moving cursor @ (%d, %d)", UserIndex, PosX, PosY );
 
 		Cursor->SetPosition(PosX, PosY);
 	}
@@ -1092,7 +1092,7 @@ void FSlateUser::HandlePaint(const FPaintArgs& InArgs, const FGeometry& InAllott
 
 void FSlateUser::NotifyTouchStarted(const FPointerEvent& TouchEvent)
 {
-	UE_CLOG(PointerPositionsByIndex.Contains(TouchEvent.GetPointerIndex()), LogSlate, Error, TEXT("SlateUser [%d] notified of a touch starting for pointer [%d] without finding out it ever ended."), TouchEvent.GetUserIndex(), TouchEvent.GetPointerIndex());
+	UE_CLOGF(PointerPositionsByIndex.Contains(TouchEvent.GetPointerIndex()), LogSlate, Error, "SlateUser [%d] notified of a touch starting for pointer [%d] without finding out it ever ended.", TouchEvent.GetUserIndex(), TouchEvent.GetPointerIndex());
 	
 	GestureDetector.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
 	PointerPositionsByIndex.FindOrAdd(TouchEvent.GetPointerIndex()) = TouchEvent.GetScreenSpacePosition();

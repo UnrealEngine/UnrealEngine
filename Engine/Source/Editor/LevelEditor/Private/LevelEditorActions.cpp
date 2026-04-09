@@ -372,7 +372,7 @@ void FLevelEditorActionCallbacks::NewLevel(bool& bOutLevelCreated)
 
 		if (!TemplateFound)
 		{
-			UE_LOG( LevelEditorActions, Warning, TEXT("Couldn't find template map package %s"), *TemplateMapPackageName);
+			UE_LOGF( LevelEditorActions, Warning, "Couldn't find template map package %ls", *TemplateMapPackageName);
 			GEditor->CreateNewMapForEditing();
 		}
 	}
@@ -719,12 +719,12 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FStrin
 						}
 						else
 						{
-							UE_LOG(LevelEditorActions, Warning, TEXT("JsonFile %s did not match any MatchProfile"), *JsonFile);
+							UE_LOGF(LevelEditorActions, Warning, "JsonFile %ls did not match any MatchProfile", *JsonFile);
 						}
 					}
 					else
 					{
-						UE_LOG(LevelEditorActions, Warning, TEXT("JsonFile %s did not return a valid Preview Platform"), *JsonFile);
+						UE_LOGF(LevelEditorActions, Warning, "JsonFile %ls did not return a valid Preview Platform", *JsonFile);
 					}
 				}
 				else
@@ -1178,7 +1178,7 @@ void FLevelEditorActionCallbacks::BuildHLODs_SelectedActors_Execute()
 	}
 	else
 	{
-		UE_LOG(LevelEditorActions, Warning, TEXT("Build HLODs - No actors selected"));
+		UE_LOGF(LevelEditorActions, Warning, "Build HLODs - No actors selected");
 	}
 }
 
@@ -2698,7 +2698,7 @@ bool FLevelEditorActionCallbacks::SaveAnimationFromSkeletalMeshComponent(AActor 
 							}
 							else
 							{
-								UE_LOG(LevelEditorActions, Warning, TEXT("Matching component could not be found %s(%s)"), *GetNameSafe(Comp), *GetNameSafe(EditorActor));
+								UE_LOGF(LevelEditorActions, Warning, "Matching component could not be found %ls(%ls)", *GetNameSafe(Comp), *GetNameSafe(EditorActor));
 							}
 						}
 					}

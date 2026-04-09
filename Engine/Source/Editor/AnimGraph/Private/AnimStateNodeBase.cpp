@@ -169,7 +169,7 @@ void UAnimStateNodeBase::PostLoad()
 
 		if(BrokenPinCount > 0)
 		{
-			UE_LOG(LogAnimation, Log, TEXT("Fixed %d non-transactional pins in %s"), BrokenPinCount, *GetName());
+			UE_LOGF(LogAnimation, Log, "Fixed %d non-transactional pins in %ls", BrokenPinCount, *GetName());
 		}
 	}
 }

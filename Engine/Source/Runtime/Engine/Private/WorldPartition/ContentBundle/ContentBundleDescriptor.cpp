@@ -25,7 +25,7 @@ bool UContentBundleDescriptor::IsValid() const
 
 FString UContentBundleDescriptor::GetContentBundleCompactString(const FGuid& InContentBundleID)
 {
-	UE_CLOG(!InContentBundleID.IsValid(), LogContentBundle, Log, TEXT("Called UContentBundleDescriptor::GetContentBundleCompactString with an invalid Content Bundle guid."))
+	UE_CLOGF(!InContentBundleID.IsValid(), LogContentBundle, Log, "Called UContentBundleDescriptor::GetContentBundleCompactString with an invalid Content Bundle guid.")
 	return FString::Printf(TEXT("%X"), GetTypeHash(InContentBundleID));
 }
 

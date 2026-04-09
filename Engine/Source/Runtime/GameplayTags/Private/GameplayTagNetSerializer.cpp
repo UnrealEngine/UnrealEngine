@@ -171,7 +171,7 @@ void FGameplayTagNetSerializer::Quantize(FNetSerializationContext& Context, cons
 		}
 		else
 		{
-			UE_LOG(LogGameplayTags, Error, TEXT("FGameplayTagNetSerializer::Quantize Could not find required FGameplayTagTokenStore"));
+			UE_LOGF(LogGameplayTags, Error, "FGameplayTagNetSerializer::Quantize Could not find required FGameplayTagTokenStore");
 			ensure(false);
 		}
 	}
@@ -204,7 +204,7 @@ void FGameplayTagNetSerializer::Dequantize(FNetSerializationContext& Context, co
 		}
 		else
 		{
-			UE_LOG(LogGameplayTags, Error, TEXT("FGameplayTagNetSerializer::Dequantize Could not find required FGameplayTagTokenStore"));
+			UE_LOGF(LogGameplayTags, Error, "FGameplayTagNetSerializer::Dequantize Could not find required FGameplayTagTokenStore");
 			ensure(false);
 
 			// Invalid Tag

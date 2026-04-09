@@ -154,7 +154,7 @@ void FUObjectClusterContainer::DissolveCluster(FUObjectCluster& Cluster)
 	{
 #if UE_GCCLUSTER_VERBOSE_LOGGING
 		UObject* ClusterRootObject = static_cast<UObject*>(RootObjectItem->Object);
-		UE_LOG(LogObj, Log, TEXT("Dissolving cluster (%d) %s"), RootObjectItem->GetClusterIndex(), *ClusterRootObject->GetFullName());
+		UE_LOGF(LogObj, Log, "Dissolving cluster (%d) %ls", RootObjectItem->GetClusterIndex(), *ClusterRootObject->GetFullName());
 #endif // UE_GCCLUSTER_VERBOSE_LOGGING
 
 		const int32 OldClusterIndex = RootObjectItem->GetClusterIndex();
@@ -188,7 +188,7 @@ void FUObjectClusterContainer::DissolveClusterAndMarkObjectsAsUnreachable(FUObje
 
 #if UE_GCCLUSTER_VERBOSE_LOGGING
 	UObject* ClusterRootObject = static_cast<UObject*>(RootObjectItem->Object);
-	UE_LOG(LogObj, Log, TEXT("Dissolving cluster (%d) %s"), OldClusterIndex, *ClusterRootObject->GetFullName());
+	UE_LOGF(LogObj, Log, "Dissolving cluster (%d) %ls", OldClusterIndex, *ClusterRootObject->GetFullName());
 #endif
 
 	for (int32 ClusterObjectIndex : Cluster.Objects)
@@ -268,7 +268,7 @@ static void ParseObjectNameArrayForClusters(TArray<int32>& OutIndexArray, const 
 		}
 		else
 		{
-			UE_CLOG(bWarn, LogObj, Warning, TEXT("ParseObjectNameArrayForClusters can't find object \"%s\""), *ObjectName);
+			UE_CLOGF(bWarn, LogObj, Warning, "ParseObjectNameArrayForClusters can't find object \"%ls\"", *ObjectName);
 		}
 	}
 }
@@ -314,7 +314,7 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 #else
 	FString ExtraDetail;
 #endif
-	UE_LOG(LogObj, Display, TEXT("%s (Index: %d), Size: %d, ReferencedClusters: %d, MutableObjects: %d%s, ReferencedByClusters: %d"),
+	UE_LOGF(LogObj, Display, "%ls (Index: %d), Size: %d, ReferencedClusters: %d, MutableObjects: %d%ls, ReferencedByClusters: %d",
 		*RootObject->GetFullName(), Cluster.RootIndex, Cluster.Objects.Num(), Cluster.ReferencedClusters.Num(), Cluster.MutableObjects.Num(), *ExtraDetail, Cluster.ReferencedByClusters.Num());
 	if (bHierarchy)
 	{
@@ -325,14 +325,14 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 			{
 				FUObjectItem* ObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ObjectIndex);
 				UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
-				UE_LOG(LogObj, Display, TEXT("    [%.4d]: %s (Index: %d)"), Index++, *Object->GetFullName(), ObjectIndex);
+				UE_LOGF(LogObj, Display, "    [%.4d]: %ls (Index: %d)", Index++, *Object->GetFullName(), ObjectIndex);
 			}
 			else
 			{
-				UE_LOG(LogObj, Display, TEXT("    [%.4d]: %d"), Index++, ObjectIndex);
+				UE_LOGF(LogObj, Display, "    [%.4d]: %d", Index++, ObjectIndex);
 			}
 		}
-		UE_LOG(LogObj, Display, TEXT("  Referenced clusters: %d"), Cluster.ReferencedClusters.Num());
+		UE_LOGF(LogObj, Display, "  Referenced clusters: %d", Cluster.ReferencedClusters.Num());
 		for (int32 ClusterRootIndex : Cluster.ReferencedClusters)
 		{
 			if (ClusterRootIndex >= 0)
@@ -341,19 +341,19 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 				{
 					FUObjectItem* ClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(ClusterRootIndex);
 					UObject* ClusterRootObject = static_cast<UObject*>(ClusterRootItem->GetObject());
-					UE_LOG(LogObj, Display, TEXT("    -> %s (Index: %d)"), *ClusterRootObject->GetFullName(), ClusterRootIndex);
+					UE_LOGF(LogObj, Display, "    -> %ls (Index: %d)", *ClusterRootObject->GetFullName(), ClusterRootIndex);
 				}
 				else
 				{
-					UE_LOG(LogObj, Display, TEXT("    -> %d"), ClusterRootIndex);
+					UE_LOGF(LogObj, Display, "    -> %d", ClusterRootIndex);
 				}
 			}
 			else
 			{
-				UE_LOG(LogObj, Display, TEXT("    -> nullptr"));
+				UE_LOGF(LogObj, Display, "    -> nullptr");
 			}
 		}
-		UE_LOG(LogObj, Display, TEXT("  External (mutable) objects: %d"), Cluster.MutableObjects.Num());
+		UE_LOGF(LogObj, Display, "  External (mutable) objects: %d", Cluster.MutableObjects.Num());
 		for (int32 ObjectIndex : Cluster.MutableObjects)
 		{
 			if (ObjectIndex >= 0)
@@ -362,23 +362,23 @@ void DumpClusterToLog(const FUObjectCluster& Cluster, bool bHierarchy, bool bInd
 				{
 					FUObjectItem* ObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(ObjectIndex);
 					UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
-					UE_LOG(LogObj, Display, TEXT("    => %s (Index: %d)"), *Object->GetFullName(), ObjectIndex);
+					UE_LOGF(LogObj, Display, "    => %ls (Index: %d)", *Object->GetFullName(), ObjectIndex);
 				}
 				else
 				{
-					UE_LOG(LogObj, Display, TEXT("    => %d"), ObjectIndex);
+					UE_LOGF(LogObj, Display, "    => %d", ObjectIndex);
 				}
 			}
 			else
 			{
-				UE_LOG(LogObj, Display, TEXT("    => nullptr"));
+				UE_LOGF(LogObj, Display, "    => nullptr");
 			}
 		}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		UE_LOG(LogObj, Display, TEXT("  External (mutable) cells: %d"), Cluster.MutableCells.Num());
+		UE_LOGF(LogObj, Display, "  External (mutable) cells: %d", Cluster.MutableCells.Num());
 		for (Verse::VCell* Cell : Cluster.MutableCells)
 		{
-			UE_LOG(LogObj, Display, TEXT("    => %p"), Cell);
+			UE_LOGF(LogObj, Display, "    => %p", Cell);
 		}
 #endif
 	}
@@ -473,20 +473,20 @@ void ListClusters(const TArray<FString>& Args)
 			NumberOfClustersPrinted++;
 		}
 	}
-	UE_LOG(LogObj, Display, TEXT("Displayed %d clusters"), NumberOfClustersPrinted);
-	UE_LOG(LogObj, Display, TEXT("Total number of clusters: %d"), AllClusters.Num());
-	UE_LOG(LogObj, Display, TEXT("Maximum cluster size: %d"), MaxClusterSize);
-	UE_LOG(LogObj, Display, TEXT("Average cluster size: %d"), AllClusters.Num() ? (TotalClusterObjects / AllClusters.Num()) : 0);
-	UE_LOG(LogObj, Display, TEXT("Number of objects in GC clusters: %d"), TotalClusterObjects);
-	UE_LOG(LogObj, Display, TEXT("Max number of gc objects: %d"), GUObjectArray.GetObjectArrayNumPermanent());
-	UE_LOG(LogObj, Display, TEXT("Maximum number of custer-to-cluster references: %d"), MaxInterClusterReferences);
-	UE_LOG(LogObj, Display, TEXT("Average number of custer-to-cluster references: %d"), AllClusters.Num() ? (TotalInterClusterReferences / AllClusters.Num()) : 0);
+	UE_LOGF(LogObj, Display, "Displayed %d clusters", NumberOfClustersPrinted);
+	UE_LOGF(LogObj, Display, "Total number of clusters: %d", AllClusters.Num());
+	UE_LOGF(LogObj, Display, "Maximum cluster size: %d", MaxClusterSize);
+	UE_LOGF(LogObj, Display, "Average cluster size: %d", AllClusters.Num() ? (TotalClusterObjects / AllClusters.Num()) : 0);
+	UE_LOGF(LogObj, Display, "Number of objects in GC clusters: %d", TotalClusterObjects);
+	UE_LOGF(LogObj, Display, "Max number of gc objects: %d", GUObjectArray.GetObjectArrayNumPermanent());
+	UE_LOGF(LogObj, Display, "Maximum number of custer-to-cluster references: %d", MaxInterClusterReferences);
+	UE_LOGF(LogObj, Display, "Average number of custer-to-cluster references: %d", AllClusters.Num() ? (TotalInterClusterReferences / AllClusters.Num()) : 0);
 }
 
 void FindStaleClusters(const TArray<FString>& Args)
 {
 	// This is seriously slow.
-	UE_LOG(LogObj, Display, TEXT("Searching for stale clusters. This may take a while...")); 
+	UE_LOGF(LogObj, Display, "Searching for stale clusters. This may take a while..."); 
 	int32 NumStaleClusters = 0;
 	int32 TotalNumClusters = 0;
 	for (FRawObjectIterator It(true); It; ++It)
@@ -502,12 +502,12 @@ void FindStaleClusters(const TArray<FString>& Args)
 			if (SearchRefs.GetReferenceChains().Num() == 0)
 			{
 				NumStaleClusters++;
-				UE_LOG(LogObj, Display, TEXT("Cluster %s has no external references:"), *ClusterRootObject->GetFullName());
+				UE_LOGF(LogObj, Display, "Cluster %ls has no external references:", *ClusterRootObject->GetFullName());
 				SearchRefs.PrintResults();
 			}
 		}
 	}
-	UE_LOG(LogObj, Display, TEXT("Found %d clusters, including %d stale."), TotalNumClusters, NumStaleClusters);
+	UE_LOGF(LogObj, Display, "Found %d clusters, including %d stale.", TotalNumClusters, NumStaleClusters);
 }
 
 
@@ -515,7 +515,7 @@ void DumpRefsToCluster(FUObjectCluster* Cluster)
 {
 	FUObjectItem* RootItem = GUObjectArray.IndexToObject(Cluster->RootIndex);
 
-	UE_LOG(LogObj, Display, TEXT("Dumping references to objects in cluster %s"), *static_cast<UObject*>(RootItem->GetObject())->GetFullName());
+	UE_LOGF(LogObj, Display, "Dumping references to objects in cluster %ls", *static_cast<UObject*>(RootItem->GetObject())->GetFullName());
 
 	bool bIsReferenced = false;
 	for (int32 ObjectIndex : Cluster->Objects)
@@ -530,14 +530,14 @@ void DumpRefsToCluster(FUObjectCluster* Cluster)
 	}
 	if (!bIsReferenced)
 	{
-		UE_LOG(LogObj, Display, TEXT("Cluster %s is not currently referenced by anything."), *static_cast<UObject*>(RootItem->GetObject())->GetFullName());
+		UE_LOGF(LogObj, Display, "Cluster %ls is not currently referenced by anything.", *static_cast<UObject*>(RootItem->GetObject())->GetFullName());
 	}
 }
 
 void DumpRefsToCluster(const TArray<FString>& Args)
 {
 	// This is seriously slow.
-	UE_LOG(LogObj, Display, TEXT("Searching for references to clusteres. This may take a while..."));
+	UE_LOGF(LogObj, Display, "Searching for references to clusteres. This may take a while...");
 
 	TArray<int32> RootObjects;
 	for (const FString& Arg : Args)
@@ -707,7 +707,7 @@ public:
 		}
 
 		// If we haven't finished loading, we can't be sure we know all the references so the object will be added as mutable reference
-		UE_CLOG(Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad), LogObj, Log, TEXT("%s hasn't been loaded (%s) but is being added to cluster %s"),
+		UE_CLOGF(Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad), LogObj, Log, "%ls hasn't been loaded (%ls) but is being added to cluster %ls",
 			*Object->GetFullName(),
 			*LoadFlagsToString(Object),
 			*GetClusterRoot()->GetFullName());
@@ -820,7 +820,7 @@ static void SuggestClusters(const TArray<FString>& Args)
 
 				if (Cluster.Objects.Num() >= GUObjectClusters.GetMinClusterSize())
 				{
-					UE_LOG(LogObj, Display, TEXT("Potential cluster root %s with no cluster, %d internal objects, %d cluster refs, %d object refs."), 
+					UE_LOGF(LogObj, Display, "Potential cluster root %ls with no cluster, %d internal objects, %d cluster refs, %d object refs.", 
 						*Obj->GetPathName(),
 						Cluster.Objects.Num(),
 						Cluster.ReferencedClusters.Num(),
@@ -846,7 +846,7 @@ static void SuggestClusters(const TArray<FString>& Args)
 	{
 		UClass* Class = Pair.Key;
 		FStats Stats = Pair.Value;
-		UE_LOG(LogObj, Display, TEXT("Suggested cluster class: %s - %d assets - %d objects - %d cluster refs - %d object refs"), 
+		UE_LOGF(LogObj, Display, "Suggested cluster class: %ls - %d assets - %d objects - %d cluster refs - %d object refs", 
 			*Class->GetPathName(), Stats.NumAssets, Stats.NumObjects, Stats.NumClusterRefs, Stats.NumObjectRefs);
 	}
 }
@@ -891,7 +891,7 @@ void UObjectBaseUtility::AddToCluster(UObjectBaseUtility* ClusterRootOrObjectFro
 			CollectReferences(Processor, ArrayStruct);
 
 #if UE_GCCLUSTER_VERBOSE_LOGGING
-			UE_LOG(LogObj, Log, TEXT("Added %s to cluster %s:"), *ThisObject->GetFullName(), *ClusterRootObject->GetFullName());
+			UE_LOGF(LogObj, Log, "Added %ls to cluster %ls:", *ThisObject->GetFullName(), *ClusterRootObject->GetFullName());
 			DumpClusterToLog(*Cluster, true, false);
 #endif
 		}
@@ -968,7 +968,7 @@ void UObjectBaseUtility::CreateCluster()
 #else
 		FString ExtraDetail;
 #endif
-		UE_LOG(LogObj, Log, TEXT("Created cluster (%d) with %d objects, %d referenced clusters%s and %d mutable objects."),
+		UE_LOGF(LogObj, Log, "Created cluster (%d) with %d objects, %d referenced clusters%ls and %d mutable objects.",
 			ClusterIndex, Cluster.Objects.Num(), Cluster.ReferencedClusters.Num(), *ExtraDetail, Cluster.MutableObjects.Num());
 
 		DumpClusterToLog(Cluster, true, false);
@@ -982,7 +982,7 @@ void UObjectBaseUtility::CreateCluster()
 #else
 		FString ExtraDetail;
 #endif
-		UE_LOG(LogObj, Log, TEXT("Not creating cluster (%d) with %d objects, %d referenced clusters%s and %d mutable objects."),
+		UE_LOGF(LogObj, Log, "Not creating cluster (%d) with %d objects, %d referenced clusters%ls and %d mutable objects.",
 			ClusterIndex, Cluster.Objects.Num(), Cluster.ReferencedClusters.Num(), *ExtraDetail, Cluster.MutableObjects.Num());
 
 		DumpClusterToLog(Cluster, true, false);

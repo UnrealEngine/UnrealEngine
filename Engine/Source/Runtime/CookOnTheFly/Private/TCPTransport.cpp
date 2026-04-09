@@ -54,7 +54,7 @@ bool FTCPTransport::Initialize(const TCHAR* InHostIp)
 			// on failure, shut it all down
 			SSS->DestroySocket(FileSocket);
 			FileSocket = NULL;
-			UE_LOG(LogCookOnTheFly, Error, TEXT("Failed to connect to COTF server at %s."), *Addr->ToString(true));
+			UE_LOGF(LogCookOnTheFly, Error, "Failed to connect to COTF server at %ls.", *Addr->ToString(true));
 		}
 		HostName = Addr->ToString(false);
 	}

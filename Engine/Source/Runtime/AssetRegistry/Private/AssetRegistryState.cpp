@@ -105,8 +105,8 @@ void FAssetRegistryState::Reset()
 	// March 2021: Temporarily remove this ensure to allow passing builds  while we find and fix the cause
 	// TODO: Restore the ensure
 	// ensure(NumAssets == 0);
-	UE_CLOG(NumAssets != 0, LogAssetRegistry, Display,
-		TEXT("AssetRegistryState::Reset: NumAssets does not match the number of CachedAssets entries. Leaking some allocations."));
+	UE_CLOGF(NumAssets != 0, LogAssetRegistry, Display,
+		"AssetRegistryState::Reset: NumAssets does not match the number of CachedAssets entries. Leaking some allocations.");
 
 	if (PreallocatedDependsNodeDataBuffers.Num())
 	{
@@ -1112,7 +1112,7 @@ void FAssetRegistryState::Prune(const FAssetRegistryPruneOptions& PruneOptions)
 				const FPrimaryAssetId PrimaryAssetId = Id.GetPrimaryAssetId();
 				if (!PrimaryAssetId.IsValid())
 				{
-					UE_LOG(LogAssetRegistry, Warning, TEXT("FAssetRegistryState::Prune: Unknown type of DependsNode: %s"), *Id.ToString());
+					UE_LOGF(LogAssetRegistry, Warning, "FAssetRegistryState::Prune: Unknown type of DependsNode: %ls", *Id.ToString());
 					bKeepDependsNode = false;
 				}
 				else
@@ -2183,8 +2183,8 @@ FName FAssetRegistryState::GetFirstPackageByName(FStringView PackageName) const
 	if (LongPackageNames.Num() > 1)
 	{
 		LongPackageNames.Sort(FNameLexicalLess());
-		UE_LOG(LogAssetRegistry, Warning,
-			TEXT("GetFirstPackageByName('%.*s') is returning '%s', but it also found '%s'%s."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"GetFirstPackageByName('%.*ls') is returning '%ls', but it also found '%ls'%ls.",
 			PackageName.Len(), PackageName.GetData(), *LongPackageNames[0].ToString(), *LongPackageNames[1].ToString(),
 			(LongPackageNames.Num() > 2 ? *FString::Printf(TEXT(" and %d others"), LongPackageNames.Num() - 2) : TEXT("")));
 	}
@@ -3103,7 +3103,7 @@ SIZE_T FAssetRegistryState::GetAllocatedSize(bool bLogDetailed) const
 
 	if (bLogDetailed)
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("AssetData Count: %d"), CachedAssets.Num());
+		UE_LOGF(LogAssetRegistry, Log, "AssetData Count: %d", CachedAssets.Num());
 		UE_LOG(LogAssetRegistry, Log, TEXT("AssetData Static Size: %" SIZE_T_FMT "k"), AssetDataSize / 1024);
 		UE_LOG(LogAssetRegistry, Log, TEXT("Loose Tags: %" SIZE_T_FMT "k"), TagMemoryUsage.GetLooseSize() / 1024);
 		TagMemoryUsage.ReportFixedStoreBreakdown();
@@ -3127,7 +3127,7 @@ SIZE_T FAssetRegistryState::GetAllocatedSize(bool bLogDetailed) const
 
 	if (bLogDetailed)
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("Dependency Node Count: %d"), CachedDependsNodes.Num());
+		UE_LOGF(LogAssetRegistry, Log, "Dependency Node Count: %d", CachedDependsNodes.Num());
 		UE_LOG(LogAssetRegistry, Log, TEXT("Dependency Node Static Size: %" SIZE_T_FMT "k"), DependNodesSize / 1024);
 		UE_LOG(LogAssetRegistry, Log, TEXT("Dependency Arrays Size: %" SIZE_T_FMT "k"), DependenciesSize / 1024);
 	}
@@ -3143,7 +3143,7 @@ SIZE_T FAssetRegistryState::GetAllocatedSize(bool bLogDetailed) const
 
 	if (bLogDetailed)
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("PackageData Count: %d"), CachedPackageData.Num());
+		UE_LOGF(LogAssetRegistry, Log, "PackageData Count: %d", CachedPackageData.Num());
 		UE_LOG(LogAssetRegistry, Log, TEXT("PackageData Static Size: %" SIZE_T_FMT "k"), PackageDataSize / 1024);
 		UE_LOG(LogAssetRegistry, Log, TEXT("Total State Size: %" SIZE_T_FMT "k"), TotalBytes / 1024);
 	}
@@ -3256,8 +3256,8 @@ void FAssetRegistryState::SetAssetDatas(TConstArrayView<FAssetData*> AssetDatas,
 {
 	using namespace UE::AssetRegistry::Private;
 
-	UE_CLOG(NumAssets != 0, LogAssetRegistry, Fatal,
-		TEXT("Can only load into empty asset registry states. Load into temporary and append using InitializeFromExisting() instead."));
+	UE_CLOGF(NumAssets != 0, LogAssetRegistry, Fatal,
+		"Can only load into empty asset registry states. Load into temporary and append using InitializeFromExisting() instead.");
 
 	for (FAssetData* AssetData : AssetDatas)
 	{
@@ -3432,8 +3432,7 @@ void FAssetRegistryState::AddAssetData(FAssetData* AssetData)
 #endif
 	if (bAlreadyInSet)
 	{
-		UE_LOG(LogAssetRegistry, Error, TEXT("AddAssetData called with ObjectPath %s which already exists. ")
-			TEXT("This will overwrite and leak the existing AssetData."), *FCachedAssetKey(*AssetData).ToString());
+		UE_LOGF(LogAssetRegistry, Error, "AddAssetData called with ObjectPath %ls which already exists. " "This will overwrite and leak the existing AssetData.", *FCachedAssetKey(*AssetData).ToString());
 	}
 	else
 	{
@@ -3477,8 +3476,8 @@ void FAssetRegistryState::AddTagsToAssetData(const FSoftObjectPath& InObjectPath
 	if (Id == AssetDataPtrIndexInvalid)
 #endif
 	{
-		UE_LOG(LogAssetRegistry, Warning,
-			TEXT("AddTagsToAssetData called with asset data that doesn't exist! Tags not added. ObjectPath: %s"),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"AddTagsToAssetData called with asset data that doesn't exist! Tags not added. ObjectPath: %ls",
 			*InObjectPath.ToString());
 		return;
 	}
@@ -3663,8 +3662,8 @@ void FAssetRegistryState::UpdateAssetData(FAssetData* AssetData, FAssetData&& Ne
 		check(NumRemoved <= 1);
 		if (NumRemoved == 0)
 		{
-			UE_LOG(LogAssetRegistry, Error,
-				TEXT("UpdateAssetData called on AssetData %s that is not present in the AssetRegistry."),
+			UE_LOGF(LogAssetRegistry, Error,
+				"UpdateAssetData called on AssetData %ls that is not present in the AssetRegistry.",
 				*AssetData->GetObjectPathString());
 		}
 		NumAssets -= NumRemoved;
@@ -3776,9 +3775,8 @@ void FAssetRegistryState::UpdateAssetData(FAssetData* AssetData, FAssetData&& Ne
 #endif
 		if (bExisting)
 		{
-			UE_LOG(LogAssetRegistry, Error,
-				TEXT("UpdateAssetData called with a change in ObjectPath from Old=\"%s\" to New=\"%s\", ")
-				TEXT("but the new ObjectPath is already present with another AssetData. This will overwrite and leak the existing AssetData."),
+			UE_LOGF(LogAssetRegistry, Error,
+				"UpdateAssetData called with a change in ObjectPath from Old=\"%ls\" to New=\"%ls\", " "but the new ObjectPath is already present with another AssetData. This will overwrite and leak the existing AssetData.",
 				*OldKey.ToString(), *NewKey.ToString());
 }
 		else
@@ -3849,8 +3847,8 @@ void FAssetRegistryState::RemoveAssetDatasImpl(TArrayView<FAssetData*> AssetData
 
 	for (TBitArray<>::FConstIterator It(bOutRemovedAssetDatas); It; ++It)
 	{
-		UE_CLOG(!It.GetValue(), LogAssetRegistry, Error,
-			TEXT("RemoveAssetData called on AssetData %s that is not present in the AssetRegistry."),
+		UE_CLOGF(!It.GetValue(), LogAssetRegistry, Error,
+			"RemoveAssetData called on AssetData %ls that is not present in the AssetRegistry.",
 			*FCachedAssetKey(*AssetDatas[It.GetIndex()]).ToString());
 	}
 }

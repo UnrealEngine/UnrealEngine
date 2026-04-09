@@ -158,7 +158,7 @@ MTL::CounterSampleBuffer* FMetalCounterSampler::SwapOrAllocateBuffer(uint32_t Sa
 			static bool bLoggedWarning = false;
 			if (!bLoggedWarning)
 			{
-				UE_LOG(LogMetal, Warning, TEXT("We have run out of Metal counter samplers which will negatively affect the GPU stats, you can try disabling Blit counter samplers with rhi.Metal.SampleBlitEncoderTimings=0"));
+				UE_LOGF(LogMetal, Warning, "We have run out of Metal counter samplers which will negatively affect the GPU stats, you can try disabling Blit counter samplers with rhi.Metal.SampleBlitEncoderTimings=0");
 				bLoggedWarning = true;
 			}
 		}

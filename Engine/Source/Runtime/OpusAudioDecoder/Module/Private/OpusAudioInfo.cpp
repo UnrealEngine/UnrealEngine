@@ -312,14 +312,14 @@ FDecodeResult FOpusAudioInfo::Decode(const uint8* CompressedData, const int32 Co
 				}
 				else
 				{
-					UE_LOG(LogOpusAudioDecoder, Error, TEXT("opus_multistream_decode() returned %d while decoding into temporary buffer"), NumDecodedFrames);
+					UE_LOGF(LogOpusAudioDecoder, Error, "opus_multistream_decode() returned %d while decoding into temporary buffer", NumDecodedFrames);
 					return FDecodeResult();
 				}
 			}
 			else
 			{
 				// A decode error of sorts.
-				UE_LOG(LogOpusAudioDecoder, Error, TEXT("opus_multistream_decode() returned %d"), NumDecodedFrames);
+				UE_LOGF(LogOpusAudioDecoder, Error, "opus_multistream_decode() returned %d", NumDecodedFrames);
 				return FDecodeResult();
 			}
 		}

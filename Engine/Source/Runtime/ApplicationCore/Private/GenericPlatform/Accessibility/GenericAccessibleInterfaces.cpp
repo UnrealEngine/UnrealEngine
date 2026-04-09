@@ -35,13 +35,13 @@ void FGenericAccessibleMessageHandler::SetActive(bool bActive)
 
 		if (bIsActive)
 		{
-			UE_LOG(LogAccessibility, Verbose, TEXT("Enabling Accessibility"));
+			UE_LOGF(LogAccessibility, Verbose, "Enabling Accessibility");
 			OnActivate();
 		}
 		else
 		{
 			OnDeactivate();
-			UE_LOG(LogAccessibility, Verbose, TEXT("Accessibility Disabled"));
+			UE_LOGF(LogAccessibility, Verbose, "Accessibility Disabled");
 		}
 	}
 }
@@ -55,7 +55,7 @@ bool FGenericAccessibleUserRegistry::RegisterUser(const TSharedRef<FGenericAcces
 		User->OnRegistered();
 		return true;
 	}
-	UE_LOG(LogAccessibility, Verbose, TEXT("Registering accessible user %d failed. Another accessible user with accessible index %d already registered."), UserIndex, UserIndex);
+	UE_LOGF(LogAccessibility, Verbose, "Registering accessible user %d failed. Another accessible user with accessible index %d already registered.", UserIndex, UserIndex);
 	return false;
 }
 
@@ -68,7 +68,7 @@ bool FGenericAccessibleUserRegistry::UnregisterUser(const FAccessibleUserIndex U
 		UsersMap.Remove(UserIndex);
 		return true;
 	}
-	UE_LOG(LogAccessibility, Verbose, TEXT("Failed to unregister accessible user with accessible index %d. No accessible user with accessible index %d currently registered."), UserIndex, UserIndex);
+	UE_LOGF(LogAccessibility, Verbose, "Failed to unregister accessible user with accessible index %d. No accessible user with accessible index %d currently registered.", UserIndex, UserIndex);
 	return false;
 }
 

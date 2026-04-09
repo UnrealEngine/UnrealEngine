@@ -161,11 +161,11 @@ void UAnimGraphNode_SkeletalControlBase::ConvertToComponentSpaceTransform(const 
 	default:
 		if (SkelComp->GetSkeletalMeshAsset())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("ConvertToComponentSpaceTransform: Unknown BoneSpace %d  for Mesh: %s"), (uint8)Space, *SkelComp->GetSkeletalMeshAsset()->GetFName().ToString());
+			UE_LOGF(LogAnimation, Warning, "ConvertToComponentSpaceTransform: Unknown BoneSpace %d  for Mesh: %ls", (uint8)Space, *SkelComp->GetSkeletalMeshAsset()->GetFName().ToString());
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("ConvertToComponentSpaceTransform: Unknown BoneSpace %d  for Skeleton: %s"), (uint8)Space, *Skeleton->GetFName().ToString());
+			UE_LOGF(LogAnimation, Warning, "ConvertToComponentSpaceTransform: Unknown BoneSpace %d  for Skeleton: %ls", (uint8)Space, *Skeleton->GetFName().ToString());
 		}
 		break;
 	}

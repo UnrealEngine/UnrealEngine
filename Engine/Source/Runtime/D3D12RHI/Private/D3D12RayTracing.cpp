@@ -693,7 +693,7 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 	{
 		// Failed state objects are not fatal if it's coming from partial/non-required RTPSO 
 		// Will be fatal when it's actually needed for rendering
-		UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to create raytracing RTPSO - add '-d3ddebug' to the command line to get more info on RTPSO compilation errors from the debug device"));
+		UE_LOGF(LogD3D12RHI, Warning, "Failed to create raytracing RTPSO - add '-d3ddebug' to the command line to get more info on RTPSO compilation errors from the debug device");
 
 		// Catch GPU crashes explicitly.
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG)
@@ -997,7 +997,7 @@ public:
 			check(StateObject);
 			if (StateObject == nullptr)
 			{
-				UE_LOG(LogD3D12RHI, Fatal, TEXT("Trying to add a raytracing state collection which failed to compile to a RTPSO collection."));
+				UE_LOGF(LogD3D12RHI, Fatal, "Trying to add a raytracing state collection which failed to compile to a RTPSO collection.");
 			}
 
 			D3D12_EXISTING_COLLECTION_DESC Result = {};
@@ -1169,7 +1169,7 @@ public:
 			}
 			else if (bRequired)
 			{
-				UE_LOG(LogD3D12RHI, Fatal, TEXT("Failed to create a required RTPSO pipeline state collection"));
+				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO pipeline state collection");
 			}
 			
 			CompileTimeCycles += FPlatformTime::Cycles64();
@@ -1179,7 +1179,7 @@ public:
 			if (Entry.CompileTimeMS >= 1000.0f)
 			{
 				// Log compilations of individual shaders that took more than 1 second
-				UE_LOG(LogD3D12RHI, Log, TEXT("Compiled %s for RTPSO in %.2f ms."), OriginalEntryPoints[0], Entry.CompileTimeMS);
+				UE_LOGF(LogD3D12RHI, Log, "Compiled %ls for RTPSO in %.2f ms.", OriginalEntryPoints[0], Entry.CompileTimeMS);
 			}
 		}
 
@@ -1301,7 +1301,7 @@ public:
 			// RTPSO collection and wasn't fatal during precaching, but did fill the cache)
 			if (bRequired && FindResult->StateObject == nullptr)
 			{
-				UE_LOG(LogD3D12RHI, Fatal, TEXT("Failed to create a required RTPSO collection"));
+				UE_LOGF(LogD3D12RHI, Fatal, "Failed to create a required RTPSO collection");
 			}
 		}
 
@@ -2889,7 +2889,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 		uint32 TotalResourceCount = Shader->ResourceCounts.NumCBs + Shader->ResourceCounts.NumSRVs + Shader->ResourceCounts.NumUAVs + Shader->ResourceCounts.NumSamplers;
 		if (TotalResourceCount != 0 && Shader->ShaderBindingLayoutHash != ShaderBindingLayoutHash)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Raytracing shader with with entry point %s, name %s and ShaderBindingLayout hash %u doesn't match the RTPSO ShaderBindingLayout hash %u."),
+			UE_LOGF(LogD3D12RHI, Warning, "Raytracing shader with with entry point %ls, name %ls and ShaderBindingLayout hash %u doesn't match the RTPSO ShaderBindingLayout hash %u.",
 			       *Shader->EntryPoint, Shader->GetShaderName(), Shader->ShaderBindingLayoutHash, ShaderBindingLayoutHash);
 			ensure(false);
 		}
@@ -3097,7 +3097,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 		if (StateObject == nullptr)
 		{
-			UE_LOG(LogD3D12RHI, Fatal, TEXT("Failed to a create raytracing pipeline state"));
+			UE_LOGF(LogD3D12RHI, Fatal, "Failed to a create raytracing pipeline state");
 		}
 	}
 
@@ -3199,8 +3199,8 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 		const double CompileTimeMS = 1000.0 * FPlatformTime::ToSeconds64(CompileTime);
 		const double LinkTimeMS = 1000.0 * FPlatformTime::ToSeconds64(LinkTime);
 		const uint32 NumUniqueShaders = UniqueShaderCollections.Num();
-		UE_LOG(LogD3D12RHI, Log,
-			TEXT("Creating RTPSO with %d shaders (%d cached, %d new) took %.2f ms. Compile time %.2f ms, link time %.2f ms."),
+		UE_LOGF(LogD3D12RHI, Log,
+			"Creating RTPSO with %d shaders (%d cached, %d new) took %.2f ms. Compile time %.2f ms, link time %.2f ms.",
 			PipelineShaderHashes.Num(), NumCacheHits, NumUniqueShaders - NumCacheHits, (float)TotalCreationTimeMS, (float)CompileTimeMS, (float)LinkTimeMS);
 	}
 
@@ -6330,7 +6330,7 @@ void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
 		{
 			if (Binding.BindingType != ERayTracingLocalShaderBindingType::Clear)
 			{
-				//UE_LOG(LogD3D12RHI, Log, TEXT("Set hit record data for RecordIndex %d on SBT %#016llx with mode: %d"), Binding.RecordIndex, ShaderTableForDevice, Binding.BindingType);
+				//UE_LOGF(LogD3D12RHI, Log, "Set hit record data for RecordIndex %d on SBT %#016llx with mode: %d", Binding.RecordIndex, ShaderTableForDevice, Binding.BindingType);
 								
 				const FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(Binding.Geometry);
 				SetRayTracingHitGroup(Device,
@@ -6347,7 +6347,7 @@ void FD3D12CommandContext::RHISetBindingsOnShaderBindingTable(
 			}
 			else
 			{
-				//UE_LOG(LogD3D12RHI, Log, TEXT("Clear hit record data for RecordIndex %d on SBT %#016llx"), Binding.RecordIndex, ShaderTableForDevice);
+				//UE_LOGF(LogD3D12RHI, Log, "Clear hit record data for RecordIndex %d on SBT %#016llx", Binding.RecordIndex, ShaderTableForDevice);
 
 				ShaderTableForDevice->ClearHitRecordData(Context.WorkerIndex, Binding.RecordIndex);
 			}

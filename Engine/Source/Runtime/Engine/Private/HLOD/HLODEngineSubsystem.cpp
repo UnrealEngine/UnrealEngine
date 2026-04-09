@@ -151,17 +151,17 @@ bool UHLODEngineSubsystem::CleanupHLOD(ALODActor* InLODActor)
 
 	if (InLODActor->GetLevel()->GetWorldSettings()->IsPartitionedWorld())
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Deleting legacy LODActor %s found in World Partition map. Resave %s to silence warning."), *InLODActor->GetName(), *InLODActor->GetOutermost()->GetPathName());
+		UE_LOGF(LogEngine, Warning, "Deleting legacy LODActor %ls found in World Partition map. Resave %ls to silence warning.", *InLODActor->GetName(), *InLODActor->GetOutermost()->GetPathName());
 		bShouldDestroyActor = true;
 	}
 	if (InLODActor->GetLevel()->GetWorldSettings()->GetHierarchicalLODSetup().Num() == 0)
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Deleting LODActor %s found in map with no HLOD setup or disabled HLOD system. Resave %s to silence warning."), *InLODActor->GetName(), *InLODActor->GetOutermost()->GetPathName());
+		UE_LOGF(LogEngine, Warning, "Deleting LODActor %ls found in map with no HLOD setup or disabled HLOD system. Resave %ls to silence warning.", *InLODActor->GetName(), *InLODActor->GetOutermost()->GetPathName());
 		bShouldDestroyActor = true;
 	}
 	else if (!InLODActor->GetProxy() || InLODActor->GetProxy()->GetMap() != TSoftObjectPtr<UWorld>(InLODActor->GetLevel()->GetTypedOuter<UWorld>()))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Deleting LODActor %s with invalid HLODProxy. Resave %s to silence warning."), *InLODActor->GetName(), *InLODActor->GetOutermost()->GetPathName());
+		UE_LOGF(LogEngine, Warning, "Deleting LODActor %ls with invalid HLODProxy. Resave %ls to silence warning.", *InLODActor->GetName(), *InLODActor->GetOutermost()->GetPathName());
 		bShouldDestroyActor = true;
 	}
 	else if (GetDefault<UHierarchicalLODSettings>()->bSaveLODActorsToHLODPackages)

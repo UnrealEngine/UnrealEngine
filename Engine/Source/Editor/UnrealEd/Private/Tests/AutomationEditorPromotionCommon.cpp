@@ -164,7 +164,7 @@ void FEditorPromotionTestUtilities::SendCommandToCurrentEditor(const FInputChord
 	TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
 	if (ParentWindow.IsValid() == false)
 	{
-		UE_LOG(LogEditorPromotionTests, Error, TEXT("Failed to find main editor window to send commands to."));
+		UE_LOGF(LogEditorPromotionTests, Error, "Failed to find main editor window to send commands to.");
 		return;
 	}
 
@@ -183,7 +183,7 @@ void FEditorPromotionTestUtilities::SendCommandToCurrentEditor(const FInputChord
 	}
 	else
 	{
-		//UE_LOG(LogParticleEditorPromotionTests, Error, TEXT("Could not find widget %s to send UI command"), *WidgetTypeToFocus.ToString());
+		//UE_LOGF(LogParticleEditorPromotionTests, Error, "Could not find widget %ls to send UI command", *WidgetTypeToFocus.ToString());
 	}
 }
 
@@ -274,7 +274,7 @@ void FEditorPromotionTestUtilities::TakeScreenshot(const FString& ScreenshotName
 		TSharedPtr<SWindow>	ParentWindow = MainFrame.GetParentWindow();
 		if (ParentWindow.IsValid() == false)
 		{
-			UE_LOG(LogEditorPromotionTests, Error, TEXT("ERROR: Could not find the main editor window."));
+			UE_LOGF(LogEditorPromotionTests, Error, "ERROR: Could not find the main editor window.");
 			return;
 		}
 
@@ -315,7 +315,7 @@ void FEditorPromotionTestUtilities::TakeScreenshot(const FString& ScreenshotName
 	}
 	else
 	{
-		UE_LOG(LogEditorPromotionTests, Error, TEXT("Failed to find editor window for screenshot (%s)"), *ScreenshotName);
+		UE_LOGF(LogEditorPromotionTests, Error, "Failed to find editor window for screenshot (%ls)", *ScreenshotName);
 	}
 }
 

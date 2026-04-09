@@ -51,21 +51,21 @@ bool FSkinWeightsUtilities::ImportAlternateSkinWeight(USkeletalMesh* SkeletalMes
 
 	if (!LODInfo)
 	{
-		UE_LOG(LogSkinWeightsUtilities, Error, TEXT("Cannot import Skin Weight Profile. No valid LOD info."));
+		UE_LOGF(LogSkinWeightsUtilities, Error, "Cannot import Skin Weight Profile. No valid LOD info.");
 		return false;
 	}
 
 	if (LODInfo->bHasBeenSimplified && LODInfo->ReductionSettings.BaseLOD != TargetLODIndex)
 	{
 		//We cannot import alternate skin weights profile for a generated LOD
-		UE_LOG(LogSkinWeightsUtilities, Error, TEXT("Cannot import Skin Weight Profile for a generated LOD. Skin weight profile are transfert from the source LOD during the simplification process."));
+		UE_LOGF(LogSkinWeightsUtilities, Error, "Cannot import Skin Weight Profile for a generated LOD. Skin weight profile are transfert from the source LOD during the simplification process.");
 		return false;
 	}
 
 	FString AbsoluteFilePath = UAssetImportData::ResolveImportFilename(Path, SkeletalMesh->GetOutermost());
 	if (!FPaths::FileExists(AbsoluteFilePath))
 	{
-		UE_LOG(LogSkinWeightsUtilities, Error, TEXT("Path containing Skin Weight Profile data does not exist (%s)."), *Path);
+		UE_LOGF(LogSkinWeightsUtilities, Error, "Path containing Skin Weight Profile data does not exist (%ls).", *Path);
 		return false;
 	}
 
@@ -267,7 +267,7 @@ bool FSkinWeightsUtilities::ImportAlternateSkinWeight(USkeletalMesh* SkeletalMes
 	USkeletalMesh* TmpSkeletalMesh = Cast<USkeletalMesh>(ImportedObject);
 	if (TmpSkeletalMesh == nullptr || TmpSkeletalMesh->GetSkeleton() == nullptr)
 	{
-		UE_LOG(LogSkinWeightsUtilities, Error, TEXT("Failed to import Skin Weight Profile from provided file (%s)."), *Path);
+		UE_LOGF(LogSkinWeightsUtilities, Error, "Failed to import Skin Weight Profile from provided file (%ls).", *Path);
 		DeletePathAssets();
 		return false;
 	}

@@ -917,7 +917,7 @@ bool FMetalRHICommandContext::PrepareToDraw(uint32 PrimitiveType)
 						if (BufferLayoutStride > 0 && MetalSize < BufferLayoutStride)
 						{
 							FString Report = FString::Printf(TEXT("Vertex Layout Mismatch: Index: %d, Len: %lld, Decl. Stride: %d"), Attribute->bufferIndex(), MetalSize, BufferLayoutStride);
-							UE_LOG(LogMetal, Warning, TEXT("%s"), *Report);
+							UE_LOGF(LogMetal, Warning, "%ls", *Report);
 						}
 					}
 				}
@@ -1198,7 +1198,7 @@ void FMetalRHICommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI
 				if(ClampedNumInstances < NumInstances)
 				{
 					// Setting NumInstances to ClampedNumInstances would fix any visual rendering bugs resulting from this bad call but these draw calls are wrong - don't hide the issue
-					UE_LOG(LogMetal, Error, TEXT("Metal DrawIndexedPrimitive requested to draw %d Instances but vertex stream only has %d instance data available. ShaderName: %s, Deficient Attribute Index: %u"), NumInstances, ClampedNumInstances,
+					UE_LOGF(LogMetal, Error, "Metal DrawIndexedPrimitive requested to draw %d Instances but vertex stream only has %d instance data available. ShaderName: %ls, Deficient Attribute Index: %u", NumInstances, ClampedNumInstances,
 						   PipelineState->PixelShader->GetShaderName(), VertexElem.AttributeIndex);
 				}
 			}

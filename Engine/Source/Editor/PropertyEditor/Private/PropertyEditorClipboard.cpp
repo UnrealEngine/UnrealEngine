@@ -106,7 +106,7 @@ static bool EncodeClipboardCopy(const TMap<FName, FString>& InTaggedClipboard)
 	}
 	
 	// Encoding failed - silently fail and do regular copy
-	UE_LOG(LogPropertyNode, Warning, TEXT("Failed to encode tagged clipboard as json."))
+	UE_LOGF(LogPropertyNode, Warning, "Failed to encode tagged clipboard as json.")
 
 	// Only if default exists (it always should, caller!)
 	if (const FString* DefaultClipboardStr = InTaggedClipboard.Find(NAME_None))

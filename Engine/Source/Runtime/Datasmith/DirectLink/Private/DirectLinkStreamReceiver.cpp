@@ -33,7 +33,7 @@ public:
 		// ignore duplicated requests
 		if (SyncCycle == SetupSceneArg.SyncCycle)
 		{
-			UE_LOG(LogDirectLinkNet, VeryVerbose, TEXT("ignored duplicated FDeltaReceiver::SetupScene %d"), SyncCycle);
+			UE_LOGF(LogDirectLinkNet, VeryVerbose, "ignored duplicated FDeltaReceiver::SetupScene %d", SyncCycle);
 			return;
 		}
 

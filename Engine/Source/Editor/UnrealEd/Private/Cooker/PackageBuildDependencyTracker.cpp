@@ -59,18 +59,18 @@ void FPackageBuildDependencyTracker::DumpStats() const
 			++ReferenceCount;
 		}
 	}
-	UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("Package Accesses (%u referencing packages with a total of %u unique accesses)"), ReferencingPackageCount, ReferenceCount);
+	UE_LOGF(LogPackageBuildDependencyTracker, Display, "Package Accesses (%u referencing packages with a total of %u unique accesses)", ReferencingPackageCount, ReferenceCount);
 
 	constexpr bool bDetailedDump = false;
 	if (bDetailedDump)
 	{
-		UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("========================================================================="));
+		UE_LOGF(LogPackageBuildDependencyTracker, Display, "=========================================================================");
 		for (const TPair<FName, TMap<FBuildDependencyAccessData, FResultProjectionList>>& PackageAccessRecord : Records)
 		{
-			UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("%s:"), *PackageAccessRecord.Key.ToString());
+			UE_LOGF(LogPackageBuildDependencyTracker, Display, "%ls:", *PackageAccessRecord.Key.ToString());
 			for (const TPair<FBuildDependencyAccessData, FResultProjectionList>& AccessedData : PackageAccessRecord.Value)
 			{
-				UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("    %s"), *AccessedData.Key.ReferencedPackage.ToString());
+				UE_LOGF(LogPackageBuildDependencyTracker, Display, "    %ls", *AccessedData.Key.ReferencedPackage.ToString());
 			}
 		}
 	}
@@ -171,7 +171,7 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 
 		if (AccumulatedScopeData->OpName == PackageAccessTrackingOps::NAME_NoAccessExpected)
 		{
-			UE_LOG(LogPackageBuildDependencyTracker, Warning, TEXT("Object %s is referencing object %s inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference."),
+			UE_LOGF(LogPackageBuildDependencyTracker, Warning, "Object %ls is referencing object %ls inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference.",
 				*Referencer.ToString(), *Referenced.ToString());
 		}
 

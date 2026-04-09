@@ -197,8 +197,8 @@ protected:
 	{
 		Debug_TestDestroyTag();
 		Debug_DestroyedTag = 0xA3;
-		UE_CLOG(Debug_bIsIteratingChildren, LogSlate, Fatal,
-			TEXT("Destroying widget while iterating children! Owner: %s [%s]"),
+		UE_CLOGF(Debug_bIsIteratingChildren, LogSlate, Fatal,
+			"Destroying widget while iterating children! Owner: %ls [%ls]",
 			*FReflectionMetaData::GetWidgetDebugInfo(Owner),
 			*Name.ToString());
 	}
@@ -206,7 +206,7 @@ protected:
 	void Debug_TestDestroyTag() const
 	{
 		/** There is no guarantee that it will work. The memory could have been reused and the new data can luckily matches what we are looking for. */
-		UE_CLOG(Debug_DestroyedTag != 0xDC, LogSlate, Fatal, TEXT("The FChildren is destroyed. You probably have 1 widget owned by 2 different FChildren."));
+		UE_CLOGF(Debug_DestroyedTag != 0xDC, LogSlate, Fatal, "The FChildren is destroyed. You probably have 1 widget owned by 2 different FChildren.");
 	}
 
 #else

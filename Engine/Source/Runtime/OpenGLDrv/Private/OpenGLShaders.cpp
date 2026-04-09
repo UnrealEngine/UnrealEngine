@@ -219,14 +219,14 @@ public:
 			if (!ProgramTimes.StartTime)
 			{
 				TotalMisses++;
-				UE_CLOG(bLogOnFirstUse, LogRHI, Log, TEXT("BinaryCacheUsage: Program %s was not in the binary cache when first used."), *ProgramKey.ToString());
+				UE_CLOGF(bLogOnFirstUse, LogRHI, Log, "BinaryCacheUsage: Program %ls was not in the binary cache when first used.", *ProgramKey.ToString());
 			}
 			else if (!ProgramTimes.CompileTime)
 			{
 				TotalEarlyUses++;
 				double TimeToUse = CurrentTime - ProgramTimes.StartTime;
 				CombinedEarlyTimeToUse += TimeToUse;
-				UE_CLOG(bLogOnFirstUse, LogRHI, Log, TEXT("BinaryCacheUsage: Program %s was used too early, binary compile was not ready when first used. Span between compile and use: %f"), *ProgramKey.ToString(), (float)TimeToUse);
+				UE_CLOGF(bLogOnFirstUse, LogRHI, Log, "BinaryCacheUsage: Program %ls was used too early, binary compile was not ready when first used. Span between compile and use: %f", *ProgramKey.ToString(), (float)TimeToUse);
 			}
 		}
 	}
@@ -254,7 +254,7 @@ public:
 		const uint32 CompiledBinaries = KeyToTimes.Num() - (TotalEarlyUses + TotalMisses + PreloadedBinaries);
 		const float AvgCompileTime = CompiledBinaries ? (float)(CombinedCompileTime / (double)(CompiledBinaries)) : 0.0f;
 
-		UE_CLOG(bLogMe, LogRHI, Log, TEXT("BinaryCacheUsage: %d programs seen, %d preloaded, %d used in time, %d used before compile finished (avg early miss time span %f), %d programs used were not in the cache. %f avg compile time"),
+		UE_CLOGF(bLogMe, LogRHI, Log, "BinaryCacheUsage: %d programs seen, %d preloaded, %d used in time, %d used before compile finished (avg early miss time span %f), %d programs used were not in the cache. %f avg compile time",
 			KeyToTimes.Num(),
 			PreloadedBinaries,
 			TotalHits,
@@ -405,7 +405,7 @@ static bool VerifyLinkedProgram(GLuint Program)
 				CompileLog = (ANSICHAR *)FMemory::Malloc(LogLength);
 				glGetProgramInfoLog(Program, LogLength, NULL, CompileLog);
 			}
-			UE_LOG(LogRHI, Error, TEXT("Failed to link program. Current total programs: %d program binary bytes, last gl error 0x%X, drvalloc %d\n  log:\n%s"),
+			UE_LOGF(LogRHI, Error, "Failed to link program. Current total programs: %d program binary bytes, last gl error 0x%X, drvalloc %d\n  log:\n%ls",
 				GNumPrograms,
 				LastGLError,
 				GCurrentDriverProgramBinaryAllocation,
@@ -418,7 +418,7 @@ static bool VerifyLinkedProgram(GLuint Program)
 		}
 		else
 		{
-			UE_LOG(LogRHI, Error, TEXT("Failed to link program. Current total programs:%d"), GNumPrograms);
+			UE_LOGF(LogRHI, Error, "Failed to link program. Current total programs:%d", GNumPrograms);
 		}
 		// if we're required to ignore link failure then we return true here.
 		return CVarIgnoreLinkFailure.GetValueOnAnyThread() == 1;
@@ -509,7 +509,7 @@ public:
 		StatTotalStoredSize += GlslCode.Num();
 		StatTotalUncompressedSize += UncompressedSize == -1 ? GlslCode.Num() : UncompressedSize;
 
- 		//UE_LOG(LogRHI, Warning, TEXT("Shader sizes: %d %d"), StatTotalStoredSize.Load(EMemoryOrder::Relaxed), StatTotalUncompressedSize.Load(EMemoryOrder::Relaxed));
+ 		//UE_LOGF(LogRHI, Warning, "Shader sizes: %d %d", StatTotalStoredSize.Load(EMemoryOrder::Relaxed), StatTotalUncompressedSize.Load(EMemoryOrder::Relaxed));
 	}
 
 private:
@@ -711,10 +711,10 @@ static bool VerifyShaderCompilation(GLuint Resource, const ANSICHAR* GlslCodeStr
 
 				if (GlslCodeString)
 				{
-					UE_LOG(LogRHI,Error,TEXT("Shader:\n%s"), ANSI_TO_TCHAR(GlslCodeString));
+					UE_LOGF(LogRHI,Error,"Shader:\n%ls", ANSI_TO_TCHAR(GlslCodeString));
 				}
 
-				UE_LOG(LogRHI,Error,TEXT("Failed to compile shader. Compile log:\n%s"), ANSI_TO_TCHAR(CompileLog));
+				UE_LOGF(LogRHI,Error,"Failed to compile shader. Compile log:\n%ls", ANSI_TO_TCHAR(CompileLog));
 				if (LogLength > 1)
 				{
 					FMemory::Free(CompileLog);
@@ -1001,8 +1001,8 @@ FOpenGLShader::FOpenGLShader(TArrayView<const uint8> Code, GLenum TypeEnum, FSha
 		|| (TypeEnum == GL_COMPUTE_SHADER  && Header.FrequencyMarker != 0x4353)
 		)
 	{
-		UE_LOG(LogRHI, Fatal,
-			TEXT("Corrupt shader bytecode. GlslMarker=0x%08x FrequencyMarker=0x%04x"),
+		UE_LOGF(LogRHI, Fatal,
+			"Corrupt shader bytecode. GlslMarker=0x%08x FrequencyMarker=0x%04x",
 			Header.GlslMarker,
 			Header.FrequencyMarker
 		);
@@ -1056,7 +1056,7 @@ FOpenGLShader::FOpenGLShader(TArrayView<const uint8> Code, GLenum TypeEnum, FSha
 				|| FMemory::Memcmp(FoundShaderCode.GetData(), GlslCodeFinal.GetData(), FoundShaderCode.Num())
 				)
 			{
-				UE_LOG(LogRHI, Fatal, TEXT("SHADER CRC CLASH!"));
+				UE_LOGF(LogRHI, Fatal, "SHADER CRC CLASH!");
 			}
 		}
 #endif
@@ -1429,7 +1429,7 @@ namespace UE
         
 	        // BinaryFormat is stored at the start of ProgramBinary array
 	        FOpenGL::ProgramBinary(GLProgramName, ((GLenum*)ProgramBinaryPtr)[0], ProgramBinaryPtr + sizeof(GLenum), BinarySize - sizeof(GLenum));
-	        //	UE_LOG(LogRHI, Warning, TEXT("LRU: CreateFromBinary %d, binary format: %x, BinSize: %d"), GLProgramName, ((GLenum*)ProgramBinaryPtr)[0], BinarySize - sizeof(GLenum));
+	        //	UE_LOGF(LogRHI, Warning, "LRU: CreateFromBinary %d, binary format: %x, BinSize: %d", GLProgramName, ((GLenum*)ProgramBinaryPtr)[0], BinarySize - sizeof(GLenum));
         
 	        ProgramOUT = GLProgramName;
 	        return VerifyLinkedProgram(GLProgramName);
@@ -1548,18 +1548,18 @@ class FGLProgramCacheLRU
 			else
 			{
 				uint32 ProgramCRC = FCrc::MemCrc32(GetProgramBinaryView().GetData(), GetProgramBinaryView().Num());
-				UE_LOG(LogRHI, Log, TEXT("[%s, %d, %d, crc 0x%X]"), *ProgramKey.ToString(), LinkedProgram->Program, GetProgramBinaryView().Num(), ProgramCRC );
+				UE_LOGF(LogRHI, Log, "[%ls, %d, %d, crc 0x%X]", *ProgramKey.ToString(), LinkedProgram->Program, GetProgramBinaryView().Num(), ProgramCRC );
 				// dump first 32 bytes..
 				if (GetProgramBinaryView().Num() >= 32)
 				{
 					const uint32* MemPtr = (const uint32*)GetProgramBinaryView().GetData();
 					for (int32 Dump = 0; Dump < 8; Dump++)
 					{
-						UE_LOG(LogRHI, Log, TEXT("[%d :  0x%08X]"), Dump, *MemPtr++);
+						UE_LOGF(LogRHI, Log, "[%d :  0x%08X]", Dump, *MemPtr++);
 					}
 				}
 				RHIGetPanicDelegate().ExecuteIfBound(FName("FailedBinaryProgramCreate"));
-				UE_LOG(LogRHI, Fatal, TEXT("RestoreGLProgramFromBinary : Failed to restore GL program from binary data! [%s]"), *ProgramKey.ToString());
+				UE_LOGF(LogRHI, Fatal, "RestoreGLProgramFromBinary : Failed to restore GL program from binary data! [%ls]", *ProgramKey.ToString());
 			}
 		}
 
@@ -1599,7 +1599,7 @@ class FGLProgramCacheLRU
 			SCOPE_CYCLE_COUNTER(STAT_OpenGLShaderLRUMissTime);
 			INC_DWORD_STAT(STAT_OpenGLShaderLRUMissCount);
 
-			// UE_LOG(LogRHI, Warning, TEXT("LRU: found and recovered EVICTED program %s"), *ProgramKey.ToString());
+			// UE_LOGF(LogRHI, Warning, "LRU: found and recovered EVICTED program %ls", *ProgramKey.ToString());
 			FoundEvicted.RestoreGLProgramFromBinary(ProgramKey);
 			LinkedProgram = FoundEvicted.GetLinkedProgram();
 		}
@@ -1623,7 +1623,7 @@ class FGLProgramCacheLRU
 		LRUBinaryMemoryUse -= LinkedProgram->GetProgramBinarySize();
 
 		checkf(!EvictedPrograms.Contains(LinkedProgram->ProgramKey), TEXT("Program is already in the evicted program list: %s"), *LinkedProgram->ProgramKey.ToString());
-		//UE_LOG(LogRHI, Warning, TEXT("LRU: Evicting program %d"), LinkedProgram->Program);
+		//UE_LOGF(LogRHI, Warning, "LRU: Evicting program %d", LinkedProgram->Program);
 		FEvictedGLProgram& test = EvictedPrograms.Emplace(LinkedProgram->ProgramKey, LinkedProgram);
 		INC_DWORD_STAT(STAT_OpenGLShaderLRUEvictedProgramCount);
 	}
@@ -1687,7 +1687,7 @@ public:
 		checkf(!LRU.Contains(ProgramKey), TEXT("Program is already in the LRU program list: %s"), *ProgramKey.ToString());
 		checkf(!IsEvicted(ProgramKey), TEXT("Program is already in the evicted program list: %s"), *ProgramKey.ToString());
 
-		// UE_LOG(LogRHI, Warning, TEXT("LRU: adding program %s (%d)"), *ProgramKey.ToString(), LinkedProgram->Program);
+		// UE_LOGF(LogRHI, Warning, "LRU: adding program %ls (%d)", *ProgramKey.ToString(), LinkedProgram->Program);
 
 		while (IsLRUAtCapacity())
 		{
@@ -1708,7 +1708,7 @@ public:
 		// TODO: if we're replacing then check we dont replace a mmapped binary with a non-mmapped binary?
  		FEvictedGLProgram& test = EvictedPrograms.Emplace(ProgramKey, FEvictedGLProgram(ProgramKey, MoveTemp(ProgramBinaryData)));
 
-		// UE_LOG(LogRHI, Warning, TEXT("LRU: adding EVICTED program %s"), *ProgramKey.ToString());
+		// UE_LOGF(LogRHI, Warning, "LRU: adding EVICTED program %ls", *ProgramKey.ToString());
 
 		INC_DWORD_STAT(STAT_OpenGLShaderLRUEvictedProgramCount);
 	}
@@ -1720,7 +1720,7 @@ public:
 		if (Found)
 		{
 			check((*Found)->LRUInfo.LRUNode.IsValidId());
-			//UE_LOG(LogRHI, Warning, TEXT("LRU: ::Find program %d exists in LRU!"), (*Found)->Program);
+			//UE_LOGF(LogRHI, Warning, "LRU: ::Find program %d exists in LRU!", (*Found)->Program);
 			return *Found;
 		}
 
@@ -1792,11 +1792,11 @@ public:
 		{
 			if (CVarEnableLRU.GetValueOnAnyThread() && !FOpenGL::SupportsProgramBinary())
 			{
-				UE_LOG(LogRHI, Warning, TEXT("Requesting OpenGL program LRU cache, but program binary is not supported by driver. Falling back to non-lru cache."));
+				UE_LOGF(LogRHI, Warning, "Requesting OpenGL program LRU cache, but program binary is not supported by driver. Falling back to non-lru cache.");
 			}
 
 			UseLRUCacheStatus = CVarEnableLRU.GetValueOnAnyThread() == 1 && FOpenGLProgramBinaryCache::IsEnabled();
-			UE_LOG(LogRHI, Log, TEXT("OpenGL program LRU cache active = %d (%d, %d)"), UseLRUCacheStatus, CVarEnableLRU.GetValueOnAnyThread(), FOpenGLProgramBinaryCache::IsEnabled());
+			UE_LOGF(LogRHI, Log, "OpenGL program LRU cache active = %d (%d, %d)", UseLRUCacheStatus, CVarEnableLRU.GetValueOnAnyThread(), FOpenGLProgramBinaryCache::IsEnabled());
 		}
 		check(UseLRUCacheStatus != -1);
 		return UseLRUCacheStatus == 1;
@@ -2102,7 +2102,7 @@ FOpenGLLinkedProgram::FShaderStage::FShaderStage(FOpenGLLinkedProgramBase& Progr
 
 			if (SamplerIndex >= MaxTextureUnit[Stage])
 			{
-				UE_LOG(LogShaders, Error, TEXT("%s has a shader using too many textures (idx %d, max allowed %d) at stage %d"), *ProgramBase.ProgramKey.ToString(), SamplerIndex, MaxTextureUnit[Stage] - 1, Stage);
+				UE_LOGF(LogShaders, Error, "%ls has a shader using too many textures (idx %d, max allowed %d) at stage %d", *ProgramBase.ProgramKey.ToString(), SamplerIndex, MaxTextureUnit[Stage] - 1, Stage);
 				checkNoEntry();
 			}
 		}
@@ -2239,7 +2239,7 @@ static void VerifyUniformLayout(const TCHAR* UniformName, const UniformData& GLS
 		for (TLinkedList<FShaderParametersMetadata*>::TIterator StructIt(FShaderParametersMetadata::GetStructList()); StructIt; StructIt.Next())
 		{
 #if ENABLE_UNIFORM_BUFFER_LAYOUT_DUMP
-			UE_LOG(LogRHI, Log, TEXT("UniformBufferStruct %s %s %d"),
+			UE_LOGF(LogRHI, Log, "UniformBufferStruct %ls %ls %d",
 				StructIt->GetStructTypeName(),
 				StructIt->GetShaderVariableName(),
 				StructIt->GetSize()
@@ -2259,10 +2259,10 @@ static void VerifyUniformLayout(const TCHAR* UniformName, const UniformData& GLS
 					case UBMT_FLOAT32: BaseTypeName = TEXT("float"); break;
 					case UBMT_TEXTURE: BaseTypeName = TEXT("texture"); break;
 					case UBMT_SAMPLER: BaseTypeName = TEXT("sampler"); break;
-					default:           UE_LOG(LogShaders, Fatal,TEXT("Unrecognized uniform buffer struct member base type."));
+					default:           UE_LOGF(LogShaders, Fatal,"Unrecognized uniform buffer struct member base type.");
 				};
 #if ENABLE_UNIFORM_BUFFER_LAYOUT_DUMP
-				UE_LOG(LogRHI, Log, TEXT("  +%d %s%dx%d %s[%d]"),
+				UE_LOGF(LogRHI, Log, "  +%d %ls%dx%d %ls[%d]",
 					Member.GetOffset(),
 					*BaseTypeName,
 					Member.GetNumRows(),
@@ -2311,7 +2311,7 @@ static void VerifyUniformLayout(const TCHAR* UniformName, const UniformData& GLS
 	{
 		if(!FoundUniform || (*FoundUniform != GLSLUniform))
 		{
-			UE_LOG(LogRHI, Fatal, TEXT("uniform buffer member %s in the GLSL source doesn't match it's declaration in it's FShaderParametersMetadata"), *RequestedUniformName);
+			UE_LOGF(LogRHI, Fatal, "uniform buffer member %ls in the GLSL source doesn't match it's declaration in it's FShaderParametersMetadata", *RequestedUniformName);
 		}
 	}
 }
@@ -2322,7 +2322,7 @@ static void VerifyUniformBufferLayouts(GLuint Program)
 	glGetProgramiv(Program, GL_ACTIVE_UNIFORM_BLOCKS, &NumBlocks);
 
 #if ENABLE_UNIFORM_BUFFER_LAYOUT_DUMP
-	UE_LOG(LogRHI, Log, TEXT("program %d has %d uniform blocks"), Program, NumBlocks);
+	UE_LOGF(LogRHI, Log, "program %d has %d uniform blocks", Program, NumBlocks);
 #endif  // #if ENABLE_UNIFORM_BUFFER_LAYOUT_DUMP
 
 	for(GLint BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
@@ -2376,7 +2376,7 @@ static void VerifyUniformBufferLayouts(GLuint Program)
 			if(ReferencedByCS) {ReferencedBy += TEXT("C");}
 		}
 #if ENABLE_UNIFORM_BUFFER_LAYOUT_DUMP
-		UE_LOG(LogRHI, Log, TEXT("  [%d] uniform block (%s) = %s, %d active uniforms, %d bytes {"),
+		UE_LOGF(LogRHI, Log, "  [%d] uniform block (%ls) = %ls, %d active uniforms, %d bytes {",
 			BlockIndex,
 			*ReferencedBy,
 			ANSI_TO_TCHAR(Buffer),
@@ -2414,7 +2414,7 @@ static void VerifyUniformBufferLayouts(GLuint Program)
 				glGetActiveUniform(Program, UniformIndex , BufferSize, &Length, &Size, &Type, Buffer);
 
 #if ENABLE_UNIFORM_BUFFER_LAYOUT_DUMP
-				UE_LOG(LogRHI, Log, TEXT("    [%d] +%d %s %s %d elements %d array stride"),
+				UE_LOGF(LogRHI, Log, "    [%d] +%d %ls %ls %d elements %d array stride",
 					UniformIndex,
 					ActiveUniformOffsets[i],
 					GetGLUniformTypeString(ActiveUniformTypes[i]),
@@ -2491,19 +2491,19 @@ FOpenGLLinkedProgram::FOpenGLLinkedProgram(FOpenGLVertexShader* VertexShader, FO
 #if DEBUG_GL_SHADERS
 		//if (VertexShader)
 		{
-			UE_LOG(LogRHI, Error, TEXT("Vertex Shader:\n%s"), ANSI_TO_TCHAR(VertexShader->GlslCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Vertex Shader:\n%ls", ANSI_TO_TCHAR(VertexShader->GlslCode.GetData()));
 		}
 		//if (PixelShader)
 		{
-			UE_LOG(LogRHI, Error, TEXT("Pixel Shader:\n%s"), ANSI_TO_TCHAR(PixelShader->GlslCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Pixel Shader:\n%ls", ANSI_TO_TCHAR(PixelShader->GlslCode.GetData()));
 		}
 		if (GeometryShader)
 		{
-			UE_LOG(LogRHI, Error, TEXT("Geometry Shader:\n%s"), ANSI_TO_TCHAR(GeometryShader->GlslCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Geometry Shader:\n%ls", ANSI_TO_TCHAR(GeometryShader->GlslCode.GetData()));
 		}
 #endif //DEBUG_GL_SHADERS
 		RHIGetPanicDelegate().ExecuteIfBound(FName("FailedProgramLink"));
-		UE_LOG(LogRHI, Fatal, TEXT("Failed to link graphics program [%s]. Current total programs: %d"), *ProgramKey.ToString(), GNumPrograms);
+		UE_LOGF(LogRHI, Fatal, "Failed to link graphics program [%ls]. Current total programs: %d", *ProgramKey.ToString(), GNumPrograms);
 	}
 
 	SetNewProgramStats(Program);
@@ -2555,13 +2555,13 @@ FOpenGLLinkedProgram::FOpenGLLinkedProgram(FOpenGLComputeShader* ComputeShader)
 	if (!VerifyLinkedProgram(Program))
 	{
 #if DEBUG_GL_SHADERS
-		UE_LOG(LogRHI, Error, TEXT("Compute Shader:\n%s"), ANSI_TO_TCHAR(ComputeShader->GlslCode.GetData()));
+		UE_LOGF(LogRHI, Error, "Compute Shader:\n%ls", ANSI_TO_TCHAR(ComputeShader->GlslCode.GetData()));
 #endif //DEBUG_GL_SHADERS
 		checkf(false, TEXT("Compute shader failed to compile & link."));
 
 		FName LinkFailurePanic = FName("FailedComputeProgramLink");
 		RHIGetPanicDelegate().ExecuteIfBound(LinkFailurePanic);
-		UE_LOG(LogRHI, Fatal, TEXT("Failed to link compute program [%s]. Current total programs: %d"), *ProgramKey.ToString(), GNumPrograms);
+		UE_LOGF(LogRHI, Fatal, "Failed to link compute program [%ls]. Current total programs: %d", *ProgramKey.ToString(), GNumPrograms);
 	}
 
 	SetNewProgramStats(Program);
@@ -2722,15 +2722,15 @@ static FOpenGLProgramBinary ExternalProgramCompile(const FOpenGLProgramKey& Prog
 	}
 	else
 	{
-		UE_LOG(LogRHI, Error, TEXT("External compile of program %s failed: %s "), *ProgramKey.ToString(), *FailLog);
+		UE_LOGF(LogRHI, Error, "External compile of program %ls failed: %ls ", *ProgramKey.ToString(), *FailLog);
 #if DEBUG_GL_SHADERS
 		if (VSCode.Num())
 		{
-			UE_LOG(LogRHI, Error, TEXT("Vertex Shader:\n%s"), ANSI_TO_TCHAR(VSCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Vertex Shader:\n%ls", ANSI_TO_TCHAR(VSCode.GetData()));
 		}
 		if (PSCode.Num())
 		{
-			UE_LOG(LogRHI, Error, TEXT("Pixel Shader:\n%s"), ANSI_TO_TCHAR(PSCode.GetData()));
+			UE_LOGF(LogRHI, Error, "Pixel Shader:\n%ls", ANSI_TO_TCHAR(PSCode.GetData()));
 		}
 #endif //DEBUG_GL_SHADERS
 	}
@@ -2752,7 +2752,7 @@ void FOpenGLDynamicRHI::PrepareGFXBoundShaderState(const FGraphicsPipelineStateI
 		static bool bOneTime = true;
 		if(bOneTime && bIsPreCachePSO && FOpenGLProgramBinaryCache::IsEnabled())
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Ignoring precache PSO, external compiler not active."));
+			UE_LOGF(LogRHI, Warning, "Ignoring precache PSO, external compiler not active.");
 			bOneTime = false;
 		}
 		return;
@@ -2787,7 +2787,7 @@ void FOpenGLDynamicRHI::PrepareGFXBoundShaderState(const FGraphicsPipelineStateI
 			}
 			else
 			{
-				UE_LOG(LogRHI, Warning, TEXT("Program binary generation failed (%s), omitted from binary cache."), *ProgramKey.ToString());
+				UE_LOGF(LogRHI, Warning, "Program binary generation failed (%ls), omitted from binary cache.", *ProgramKey.ToString());
 			}
 		}
 		else
@@ -2795,7 +2795,7 @@ void FOpenGLDynamicRHI::PrepareGFXBoundShaderState(const FGraphicsPipelineStateI
 			// This PSO was not present when the binary cache was created.
 			// Do nothing and hitch when used for rendering.
 			// Mitigation could be to compile on the RHIT or append to the existing cache?
-			UE_LOG(LogRHI, Warning, TEXT("New PSO encountered during precompile %s"), *ProgramKey.ToString());
+			UE_LOGF(LogRHI, Warning, "New PSO encountered during precompile %ls", *ProgramKey.ToString());
 		}
 	}
 }
@@ -3346,7 +3346,7 @@ void FOpenGLShaderParameterCache::CommitPackedUniformBuffers(FOpenGLLinkedProgra
 
 			// Workaround for null UBs (FORT-323429), additional logging here is to give us a chance to investigate the higher level issue causing the null UB.
 #if !UE_BUILD_SHIPPING
-			UE_CLOG(UniformBuffer == nullptr && EmulatedUniformBufferSet.IsValidIndex(BufferIndex), LogRHI, Fatal, TEXT("CommitPackedUniformBuffers null UB stage %d, idx %d (%d), %s"), Stage, BufferIndex, EmulatedUniformBufferSet.Num(), *LinkedProgram->ProgramKey.ToString());
+			UE_CLOGF(UniformBuffer == nullptr && EmulatedUniformBufferSet.IsValidIndex(BufferIndex), LogRHI, Fatal, "CommitPackedUniformBuffers null UB stage %d, idx %d (%d), %ls", Stage, BufferIndex, EmulatedUniformBufferSet.Num(), *LinkedProgram->ProgramKey.ToString());
 #endif
 			if (UniformBuffer && EmulatedUniformBufferSet.IsValidIndex(BufferIndex) && EmulatedUniformBufferSet[BufferIndex] != UniformBuffer->UniqueID)
 			{
@@ -3455,9 +3455,9 @@ namespace UE
 					bool bSuccess = UE::OpenGL::CreateGLProgramFromBinary(GLProgramId, ProgramBinaryData->GetDataView());
 					if (!bSuccess)
 					{
-						UE_LOG(LogRHI, Log, TEXT("[%s, %d, %d]"), *ProgramKey.ToString(), GLProgramId, ProgramBinaryData->GetDataView().Num());
+						UE_LOGF(LogRHI, Log, "[%ls, %d, %d]", *ProgramKey.ToString(), GLProgramId, ProgramBinaryData->GetDataView().Num());
 						RHIGetPanicDelegate().ExecuteIfBound(FName("FailedBinaryProgramCreateLoadRequest"));
-						UE_LOG(LogRHI, Fatal, TEXT("CompleteLoadedGLProgramRequest_internal : Failed to create GL program from binary data! [%s]"), *ProgramKey.ToString());
+						UE_LOGF(LogRHI, Fatal, "CompleteLoadedGLProgramRequest_internal : Failed to create GL program from binary data! [%ls]", *ProgramKey.ToString());
 					}
 
 					FOpenGLLinkedProgram* NewLinkedProgram = new FOpenGLLinkedProgram(ProgramKey, GLProgramId);

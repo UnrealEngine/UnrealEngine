@@ -19,7 +19,7 @@ namespace UE
 			const float DeviceTemperature = FPlatformMisc::GetDeviceTemperature();
 			const EDeviceThermalState ThermalState = FPlatformMisc::GetDeviceThermalState();
 
-			//UE_LOG(LogStats, Warning, TEXT("TemperatureLevel(legacy)=%3.1f DeviceTemperature=%3.1f ThermalState=%i"), FPlatformMisc::GetDeviceTemperatureLevel(), DeviceTemperature, ThermalState);
+			//UE_LOGF(LogStats, Warning, "TemperatureLevel(legacy)=%3.1f DeviceTemperature=%3.1f ThermalState=%i", FPlatformMisc::GetDeviceTemperatureLevel(), DeviceTemperature, ThermalState);
 
 #if CSV_PROFILER
 			CSV_CUSTOM_STAT_DEFINED(DeviceTemperature, DeviceTemperature, ECsvCustomStatOp::Set);

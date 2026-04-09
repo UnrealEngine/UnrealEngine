@@ -70,7 +70,7 @@ void ANavigationDataChunkActor::AddNavigationDataChunkInEditor(const UNavigation
 			if (NavSys.GetWorld() == GetWorld())
 			{
 				Log(ANSI_TO_TCHAR(__FUNCTION__));
-				UE_LOG(LogNavigation, Verbose, TEXT("   pos: %s ext: %s"), *DataChunkActorBounds.GetCenter().ToCompactString(), *DataChunkActorBounds.GetExtent().ToCompactString());
+				UE_LOGF(LogNavigation, Verbose, "   pos: %ls ext: %ls", *DataChunkActorBounds.GetCenter().ToCompactString(), *DataChunkActorBounds.GetExtent().ToCompactString());
 				AddNavigationDataChunkToWorld();
 			}
 		}
@@ -137,7 +137,7 @@ void ANavigationDataChunkActor::RemoveNavigationDataChunkFromWorld()
 
 void ANavigationDataChunkActor::Log(const TCHAR* FunctionName) const
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("[%s] %s"), *GetName(), FunctionName);
+	UE_LOGF(LogNavigation, Verbose, "[%ls] %ls", *GetName(), FunctionName);
 }
 
 void ANavigationDataChunkActor::GetActorBounds(bool bOnlyCollidingComponents, FVector& OutOrigin, FVector& OutBoxExtent, bool bIncludeFromChildActors) const

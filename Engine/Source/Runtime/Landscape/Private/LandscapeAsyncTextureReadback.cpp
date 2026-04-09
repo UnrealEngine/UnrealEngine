@@ -153,7 +153,7 @@ void FLandscapeAsyncTextureReadback::CancelAndSelfDestruct()
 				// it was never started - there shouldn't be any async readback allocated if nothing has started
 				if (!ensure(!Readback->AsyncReadback.IsValid()))
 				{
-					UE_LOG(LogLandscape, Warning, TEXT("In FLandscapeAsyncTextureReadback::CancelAndSelfDestruct(), readback not started, but AsyncReadback structure is unexpectedly allocated (%d, %d, %d, %d, %p, %d, %d, %d).  Attempting to clean it up."),
+					UE_LOGF(LogLandscape, Warning, "In FLandscapeAsyncTextureReadback::CancelAndSelfDestruct(), readback not started, but AsyncReadback structure is unexpectedly allocated (%d, %d, %d, %d, %p, %d, %d, %d).  Attempting to clean it up.",
 						Readback->bStartedOnRenderThread.load(),
 						Readback->bFinishedOnRenderThread.load(),
 						Readback->PendingRenderThreadCommands.load(),

@@ -75,7 +75,7 @@ void UCookerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		else if (bCookBlueprintComponentTemplateData
 			&& PropertyChangedEvent.Property->GetFName() == NAME_BlueprintComponentDataCookingMethod)
 		{
-			UE_LOG(LogCookerSettings, Warning, TEXT("\'%s\' has been deprecated in favor of \'%s\', please remove \'%s\' from %s"),
+			UE_LOGF(LogCookerSettings, Warning, "\'%ls\' has been deprecated in favor of \'%ls\', please remove \'%ls\' from %ls",
 				*NAME_bCookBlueprintComponentTemplateData.ToString(),
 				*NAME_BlueprintComponentDataCookingMethod.ToString(),
 				*NAME_bCookBlueprintComponentTemplateData.ToString(),

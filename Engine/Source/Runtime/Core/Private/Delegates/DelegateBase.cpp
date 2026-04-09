@@ -68,7 +68,7 @@ static void RemoveDestroyedMulticastsFromLiveSet()
 		{
 			if (FName* FoundFunctionName = ModuleAndRegistrations.Value.Find(DelegateRegistrationToRemove))
 			{
-				UE_LOG(LogDelegates, Verbose, TEXT("unregistered from %s: %s"), *ModuleAndRegistrations.Key.ToString(), *FoundFunctionName->ToString());
+				UE_LOGF(LogDelegates, Verbose, "unregistered from %ls: %ls", *ModuleAndRegistrations.Key.ToString(), *FoundFunctionName->ToString());
 				ModuleAndRegistrations.Value.Remove(DelegateRegistrationToRemove);
 				break;
 			}
@@ -95,7 +95,7 @@ void FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<
 				for (const TPair<FDelegateHandle, FName>& DelegateRegistration : *Registrations)
 				{
 					const FString ReportedMessage = FString::Printf(TEXT("stale delegate in %s: %s"), *ModuleName.ToString(), *DelegateRegistration.Value.ToString());
-					UE_LOG(LogDelegates, Error, TEXT("%s"), *ReportedMessage);
+					UE_LOGF(LogDelegates, Error, "%ls", *ReportedMessage);
 					ensureAlwaysMsgf(false, TEXT("%s"), *ReportedMessage);
 				}
 			}
@@ -117,7 +117,7 @@ void FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<
 			TrackedDelegateInstances += ModuleAndRegistrations.Value.Num();
 		}
 
-		UE_LOG(LogDelegates, Verbose, TEXT("CheckForStaleDelegatesInModules: %d modules, %d tracked registrations, %dKB used for tracking"),
+		UE_LOGF(LogDelegates, Verbose, "CheckForStaleDelegatesInModules: %d modules, %d tracked registrations, %dKB used for tracking",
 			TrackerData.LiveRegistrationsPerModule.Num(), TrackedDelegateInstances, AllocatedSize / 1024);
 
 #endif // !UE_BUILD_SHIPPING

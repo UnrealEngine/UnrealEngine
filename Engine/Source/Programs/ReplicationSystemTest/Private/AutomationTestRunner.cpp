@@ -51,7 +51,7 @@ FAutomationTestRunner::RunTests(const TCHAR* TestFilter)
 	const double TestEndTime = FPlatformTime::Seconds();
 
 	const double TestTime = TestEndTime - TestStartTime;
-	UE_LOG(LogNetworkAutomationTest, Display, TEXT("Tests took %.3lf seconds to execute"), TestTime);
+	UE_LOGF(LogNetworkAutomationTest, Display, "Tests took %.3lf seconds to execute", TestTime);
 
 	FAutomationTestExecutionInfo ExecutionInfo;
 	TestFramework.StopTest(ExecutionInfo);

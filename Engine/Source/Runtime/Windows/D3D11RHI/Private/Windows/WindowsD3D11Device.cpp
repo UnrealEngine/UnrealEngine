@@ -113,13 +113,13 @@ static void FD3D11DumpLiveObjects()
 			HRESULT HR = DebugDevice->ReportLiveDeviceObjects(D3D11_RLDO_SUMMARY|D3D11_RLDO_DETAIL);
 			if (HR != S_OK)
 			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("ReportLiveDeviceObjects failed with 0x%x"), HR);
+				UE_LOGF(LogD3D11RHI, Warning, "ReportLiveDeviceObjects failed with 0x%x", HR);
 			}
 		}		
 	}
 	else
 	{
-		UE_LOG(LogD3D11RHI, Warning, TEXT("Must run with -d3ddebug to report live objects"));
+		UE_LOGF(LogD3D11RHI, Warning, "Must run with -d3ddebug to report live objects");
 	}
 }
 
@@ -176,13 +176,13 @@ static bool CheckD3D11StoredMessages()
 					case D3D11_MESSAGE_SEVERITY_CORRUPTION:
 					case D3D11_MESSAGE_SEVERITY_ERROR:
 						{
-							UE_LOG(LogD3D11RHI, Error, TEXT("[D3DDebug] %s"), ANSI_TO_TCHAR(d3dMessage->pDescription));
+							UE_LOGF(LogD3D11RHI, Error, "[D3DDebug] %ls", ANSI_TO_TCHAR(d3dMessage->pDescription));
 							bResult = true;
 							break;
 						}
 					case D3D11_MESSAGE_SEVERITY_WARNING:
 						{
-							UE_LOG(LogD3D11RHI, Warning, TEXT("[D3DDebug] %s"), ANSI_TO_TCHAR(d3dMessage->pDescription));
+							UE_LOGF(LogD3D11RHI, Warning, "[D3DDebug] %ls", ANSI_TO_TCHAR(d3dMessage->pDescription));
 							if (bBreakOnWarning)
 							{
 								bResult = true;
@@ -191,7 +191,7 @@ static bool CheckD3D11StoredMessages()
 						}
 					default:
 						{
-							UE_LOG(LogD3D11RHI, Log, TEXT("[D3DDebug] %s"), ANSI_TO_TCHAR(d3dMessage->pDescription));
+							UE_LOGF(LogD3D11RHI, Log, "[D3DDebug] %ls", ANSI_TO_TCHAR(d3dMessage->pDescription));
 						}
 					}
 				}
@@ -360,7 +360,7 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 			// Fatal error on 0x887A002D
 			if (DXGI_ERROR_SDK_COMPONENT_MISSING == Result)
 			{
-				UE_LOG(LogD3D11RHI, Fatal, TEXT("-d3ddebug was used but optional Graphics Tools were not found. Install them through the Manage Optional Features in windows. See: https://docs.microsoft.com/en-us/windows/uwp/gaming/use-the-directx-runtime-and-visual-studio-graphics-diagnostic-features"));
+				UE_LOGF(LogD3D11RHI, Fatal, "-d3ddebug was used but optional Graphics Tools were not found. Install them through the Manage Optional Features in windows. See: https://docs.microsoft.com/en-us/windows/uwp/gaming/use-the-directx-runtime-and-visual-studio-graphics-diagnostic-features");
 			}
 
 			return false;
@@ -478,10 +478,10 @@ bool FD3D11DynamicRHI::SetupDisplayHDRMetaData()
 				const bool bDisplaySupportsHDROutput = (OutputDesc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
 				if (bDisplaySupportsHDROutput)
 				{
-					UE_LOG(LogD3D11RHI, Log, TEXT("HDR output is supported on adapter %i, display %u:"), 0, DisplayIndex);
-					UE_LOG(LogD3D11RHI, Log, TEXT("\t\tMinLuminance = %f"), OutputDesc.MinLuminance);
-					UE_LOG(LogD3D11RHI, Log, TEXT("\t\tMaxLuminance = %f"), OutputDesc.MaxLuminance);
-					UE_LOG(LogD3D11RHI, Log, TEXT("\t\tMaxFullFrameLuminance = %f"), OutputDesc.MaxFullFrameLuminance);
+					UE_LOGF(LogD3D11RHI, Log, "HDR output is supported on adapter %i, display %u:", 0, DisplayIndex);
+					UE_LOGF(LogD3D11RHI, Log, "\t\tMinLuminance = %f", OutputDesc.MinLuminance);
+					UE_LOGF(LogD3D11RHI, Log, "\t\tMaxLuminance = %f", OutputDesc.MaxLuminance);
+					UE_LOGF(LogD3D11RHI, Log, "\t\tMaxFullFrameLuminance = %f", OutputDesc.MaxFullFrameLuminance);
 
 					bSupportsHDROutput = true;
 				}
@@ -651,15 +651,15 @@ static uint32 CountAdapterOutputs(TRefCountPtr<IDXGIAdapter>& Adapter)
 
 static void LogDXGIAdapterDesc(const DXGI_ADAPTER_DESC& AdapterDesc)
 {
-	UE_LOG(LogD3D11RHI, Log, TEXT("    Description : %s"), AdapterDesc.Description);
-	UE_LOG(LogD3D11RHI, Log, TEXT("    VendorId    : %04x"), AdapterDesc.VendorId);
-	UE_LOG(LogD3D11RHI, Log, TEXT("    DeviceId    : %04x"), AdapterDesc.DeviceId);
-	UE_LOG(LogD3D11RHI, Log, TEXT("    SubSysId    : %04x"), AdapterDesc.SubSysId);
-	UE_LOG(LogD3D11RHI, Log, TEXT("    Revision    : %04x"), AdapterDesc.Revision);
-	UE_LOG(LogD3D11RHI, Log, TEXT("    DedicatedVideoMemory : %zu bytes"), AdapterDesc.DedicatedVideoMemory);
-	UE_LOG(LogD3D11RHI, Log, TEXT("    DedicatedSystemMemory : %zu bytes"), AdapterDesc.DedicatedSystemMemory);
-	UE_LOG(LogD3D11RHI, Log, TEXT("    SharedSystemMemory : %zu bytes"), AdapterDesc.SharedSystemMemory);
-	UE_LOG(LogD3D11RHI, Log, TEXT("    AdapterLuid : %lu %lu"), AdapterDesc.AdapterLuid.HighPart, AdapterDesc.AdapterLuid.LowPart);
+	UE_LOGF(LogD3D11RHI, Log, "    Description : %ls", AdapterDesc.Description);
+	UE_LOGF(LogD3D11RHI, Log, "    VendorId    : %04x", AdapterDesc.VendorId);
+	UE_LOGF(LogD3D11RHI, Log, "    DeviceId    : %04x", AdapterDesc.DeviceId);
+	UE_LOGF(LogD3D11RHI, Log, "    SubSysId    : %04x", AdapterDesc.SubSysId);
+	UE_LOGF(LogD3D11RHI, Log, "    Revision    : %04x", AdapterDesc.Revision);
+	UE_LOGF(LogD3D11RHI, Log, "    DedicatedVideoMemory : %zu bytes", AdapterDesc.DedicatedVideoMemory);
+	UE_LOGF(LogD3D11RHI, Log, "    DedicatedSystemMemory : %zu bytes", AdapterDesc.DedicatedSystemMemory);
+	UE_LOGF(LogD3D11RHI, Log, "    SharedSystemMemory : %zu bytes", AdapterDesc.SharedSystemMemory);
+	UE_LOGF(LogD3D11RHI, Log, "    AdapterLuid : %lu %lu", AdapterDesc.AdapterLuid.HighPart, AdapterDesc.AdapterLuid.LowPart);
 }
 
 void FD3D11DynamicRHIModule::FindAdapter()
@@ -686,10 +686,10 @@ void FD3D11DynamicRHIModule::FindAdapter()
 	D3D_FEATURE_LEVEL MinAllowedFeatureLevel = GetMinAllowedD3DFeatureLevel();
 	D3D_FEATURE_LEVEL MaxAllowedFeatureLevel = GetMaxAllowedD3DFeatureLevel();
 
-	UE_LOG(LogD3D11RHI, Log, TEXT("D3D11 min allowed feature level: %s"), GetFeatureLevelString(MinAllowedFeatureLevel));
-	UE_LOG(LogD3D11RHI, Log, TEXT("D3D11 max allowed feature level: %s"), GetFeatureLevelString(MaxAllowedFeatureLevel));
+	UE_LOGF(LogD3D11RHI, Log, "D3D11 min allowed feature level: %ls", GetFeatureLevelString(MinAllowedFeatureLevel));
+	UE_LOGF(LogD3D11RHI, Log, "D3D11 max allowed feature level: %ls", GetFeatureLevelString(MaxAllowedFeatureLevel));
 
-	UE_LOG(LogD3D11RHI, Log, TEXT("D3D11 adapters:"));
+	UE_LOGF(LogD3D11RHI, Log, "D3D11 adapters:");
 
 	int GpuPreferenceInt = DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
 	FParse::Value(FCommandLine::Get(), TEXT("-gpupreference="), GpuPreferenceInt);
@@ -719,7 +719,7 @@ void FD3D11DynamicRHIModule::FindAdapter()
 		// Check that if adapter supports D3D11.
 		if(TempAdapter)
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Testing D3D11 Adapter %u:"), AdapterIndex);
+			UE_LOGF(LogD3D11RHI, Log, "Testing D3D11 Adapter %u:", AdapterIndex);
 			DXGI_ADAPTER_DESC AdapterDesc;
 			if (HRESULT DescResult = TempAdapter->GetDesc(&AdapterDesc); SUCCEEDED(DescResult))
 			{
@@ -732,14 +732,14 @@ void FD3D11DynamicRHIModule::FindAdapter()
 
 					uint32 OutputCount = CountAdapterOutputs(TempAdapter);
 
-					UE_LOG(LogD3D11RHI, Log,
-						TEXT("  %2u. '%s' (Feature Level %s)"),
+					UE_LOGF(LogD3D11RHI, Log,
+						"  %2u. '%ls' (Feature Level %ls)",
 						AdapterIndex,
 						AdapterDesc.Description,
 						GetFeatureLevelString(DeviceInfo.MaxFeatureLevel)
 						);
-					UE_LOG(LogD3D11RHI, Log,
-						TEXT("      %u/%u/%u MB DedicatedVideo/DedicatedSystem/SharedSystem, Outputs:%d, VendorId:0x%x UMA:%s"),
+					UE_LOGF(LogD3D11RHI, Log,
+						"      %u/%u/%u MB DedicatedVideo/DedicatedSystem/SharedSystem, Outputs:%d, VendorId:0x%x UMA:%ls",
 						(uint32)(AdapterDesc.DedicatedVideoMemory / (1024*1024)),
 						(uint32)(AdapterDesc.DedicatedSystemMemory / (1024*1024)),
 						(uint32)(AdapterDesc.SharedSystemMemory / (1024*1024)),
@@ -759,19 +759,19 @@ void FD3D11DynamicRHIModule::FindAdapter()
 			}
 			else
 			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to get description for adapter %u."), AdapterIndex);
+				UE_LOGF(LogD3D11RHI, Warning, "Failed to get description for adapter %u.", AdapterIndex);
 			}
 		}
 	}
 
 	if(ChosenAdapter.IsValid())
 	{
-		UE_LOG(LogD3D11RHI, Log, TEXT("Chosen D3D11 Adapter:"));
+		UE_LOGF(LogD3D11RHI, Log, "Chosen D3D11 Adapter:");
 		LogDXGIAdapterDesc(ChosenAdapter.DXGIAdapterDesc);
 	}
 	else
 	{
-		UE_LOG(LogD3D11RHI, Error, TEXT("Failed to choose a D3D11 Adapter."));
+		UE_LOGF(LogD3D11RHI, Error, "Failed to choose a D3D11 Adapter.");
 	}
 
 	GRHIAdapterName = ChosenAdapter.DXGIAdapterDesc.Description;
@@ -782,7 +782,7 @@ void FD3D11DynamicRHIModule::FindAdapter()
 	GRHIDeviceIsIntegrated = ChosenAdapter.bUMA;
 	GRHIDeviceIsUMASeparateVA = ChosenAdapter.bUMA;
 
-	UE_LOG(LogD3D11RHI, Log, TEXT("Integrated GPU (iGPU): %s"), GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogD3D11RHI, Log, "Integrated GPU (iGPU): %ls", GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
 }
 
 FDynamicRHI* FD3D11DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
@@ -875,7 +875,7 @@ void FD3D11DynamicRHI::FlushPendingLogs()
 
 			if (FullMessage.Len() > 0)
 			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("d3debug warnings/errors found:%s"), *FullMessage);
+				UE_LOGF(LogD3D11RHI, Warning, "d3debug warnings/errors found:%ls", *FullMessage);
 			}
 			InfoQueue->ClearStoredMessages();
 		}
@@ -900,7 +900,7 @@ void FD3D11DynamicRHI::StartIntelExtensions()
 
 	if (FAILED(INTC_LoadExtensionsLibrary(false)))
 	{
-		UE_LOG(LogD3D11RHI, Log, TEXT("Failed to load Intel Extensions Library"));
+		UE_LOGF(LogD3D11RHI, Log, "Failed to load Intel Extensions Library");
 	}
 
 	if (SUCCEEDED(INTC_D3D11_GetSupportedVersions(Direct3DDevice, nullptr, &SupportedExtensionsVersionCount)))
@@ -920,7 +920,7 @@ void FD3D11DynamicRHI::StartIntelExtensions()
 				(SupportedExtensionsVersions[i].Revision >= AtomicsRequiredVersion.Revision) &&
 				!GRHISupportsAtomicUInt64)
 			{
-				UE_LOG(LogD3D11RHI, Log, TEXT("Intel Extensions loaded requested version Atomics Version: %u.%u.%u"),
+				UE_LOGF(LogD3D11RHI, Log, "Intel Extensions loaded requested version Atomics Version: %u.%u.%u",
 					SupportedExtensionsVersions[i].HWFeatureLevel,
 					SupportedExtensionsVersions[i].APIVersion,
 					SupportedExtensionsVersions[i].Revision);
@@ -934,7 +934,7 @@ void FD3D11DynamicRHI::StartIntelExtensions()
 				(SupportedExtensionsVersions[i].Revision >= UAVOverlapRequiredVersion.Revision) &&
 				!bIntelSupportsUAVOverlap)
 			{
-				UE_LOG(LogD3D11RHI, Log, TEXT("Intel Extensions loaded requested version for UAVOverlap: %u.%u.%u"),
+				UE_LOGF(LogD3D11RHI, Log, "Intel Extensions loaded requested version for UAVOverlap: %u.%u.%u",
 					SupportedExtensionsVersions[i].HWFeatureLevel,
 					SupportedExtensionsVersions[i].APIVersion,
 					SupportedExtensionsVersions[i].Revision);
@@ -965,15 +965,15 @@ void FD3D11DynamicRHI::StartIntelExtensions()
 	if (SUCCEEDED(hr))
 	{
 		bEnabled = true;
-		UE_LOG(LogD3D11RHI, Log, TEXT("Intel Extensions Framework enabled"));
+		UE_LOGF(LogD3D11RHI, Log, "Intel Extensions Framework enabled");
 	}
 	else if (hr == E_OUTOFMEMORY)
 	{
-		UE_LOG(LogD3D11RHI, Log, TEXT("Intel Extensions Framework not supported by driver"));
+		UE_LOGF(LogD3D11RHI, Log, "Intel Extensions Framework not supported by driver");
 	}
 	else if (hr == E_INVALIDARG)
 	{
-		UE_LOG(LogD3D11RHI, Log, TEXT("Intel Extensions Framework passed invalid creation arguments"));
+		UE_LOGF(LogD3D11RHI, Log, "Intel Extensions Framework passed invalid creation arguments");
 	}
 
 	if (!bEnabled)
@@ -996,11 +996,11 @@ void FD3D11DynamicRHI::StopIntelExtensions()
 
 		if (hr == S_OK)
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Intel Extensions Framework unloaded"));
+			UE_LOGF(LogD3D11RHI, Log, "Intel Extensions Framework unloaded");
 		}
 		else if (hr == E_INVALIDARG)
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Intel Extensions Framework error when unloading"));
+			UE_LOGF(LogD3D11RHI, Log, "Intel Extensions Framework error when unloading");
 		}
 
 		IntelExtensionContext = nullptr;
@@ -1033,7 +1033,7 @@ void FD3D11DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 				if (Adapter.DXGIAdapterDesc.VendorId == DeviceInfo.vendorId && Adapter.DXGIAdapterDesc.DeviceId == DeviceInfo.deviceId)
 				{
 					const uint32 AsicFamily = DeviceInfo.asicFamily;
-					UE_LOG(LogD3D11RHI, Log, TEXT("AMD asicFamily=%u"), AsicFamily);
+					UE_LOGF(LogD3D11RHI, Log, "AMD asicFamily=%u", AsicFamily);
 					GRHIDeviceIsAMDPreGCNArchitecture = DeviceInfo.asicFamily == AGSDeviceInfo::AsicFamily_PreGCN;
 					GRHIGlobals.GpuInfo.AdapterGeneration = AsicFamily;
 				}
@@ -1041,12 +1041,12 @@ void FD3D11DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 
 			if (GRHIDeviceIsAMDPreGCNArchitecture)
 			{
-				UE_LOG(LogD3D11RHI, Log, TEXT("AMD Pre GCN architecture detected, some driver workarounds will be in place"));
+				UE_LOGF(LogD3D11RHI, Log, "AMD Pre GCN architecture detected, some driver workarounds will be in place");
 			}
 		}
 		else
 		{
-			UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to initialize AMD AGS API"));
+			UE_LOGF(LogD3D11RHI, Warning, "Failed to initialize AMD AGS API");
 
 			FMemory::Memzero(&AmdInfo, sizeof(AmdInfo));
 			// If agsInitialize returns anything but AGS_SUCCESS, the context pointer should be
@@ -1094,14 +1094,14 @@ void FD3D11DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 					}
 
 					const uint32 Architecture = ArchInfo.architecture;
-					UE_LOG(LogD3D11RHI, Log, TEXT("NVIDIA Architecture=%u"), Architecture);
+					UE_LOGF(LogD3D11RHI, Log, "NVIDIA Architecture=%u", Architecture);
 					GRHIGlobals.GpuInfo.AdapterGeneration = Architecture;
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to initialize NVAPI"));
+			UE_LOGF(LogD3D11RHI, Warning, "Failed to initialize NVAPI");
 		}
 	}
 #endif // NVAPI_INTERFACE
@@ -1119,7 +1119,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 		// Wait for the rendering thread to go idle.
 		FlushRenderingCommands();
 
-		UE_LOG(LogD3D11RHI, Log, TEXT("Creating new Direct3DDevice"));
+		UE_LOGF(LogD3D11RHI, Log, "Creating new Direct3DDevice");
 		check(!GIsRHIInitialized);
 
 		// Clear shadowed shader resources.
@@ -1160,7 +1160,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 		{
 			DeviceFlags |= D3D11_CREATE_DEVICE_DEBUG;
 
-			UE_LOG(LogD3D11RHI, Log, TEXT("InitD3DDevice: -D3DDebug = %s"), bWithD3DDebug ? TEXT("on") : TEXT("off"));
+			UE_LOGF(LogD3D11RHI, Log, "InitD3DDevice: -D3DDebug = %ls", bWithD3DDebug ? TEXT("on") : TEXT("off"));
 		}
 
 		// @MIXEDREALITY_CHANGE : BEGIN - Add BGRA flag for Windows Mixed Reality HMD's
@@ -1173,7 +1173,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 		GRHISupportsMultithreadedShaderCreation = !IsRHIDeviceNVIDIA();
 		GRequiredRecursiveShaders = ERecursiveShader::Resolve | ERecursiveShader::Clear;
 
-		UE_LOG(LogD3D11RHI, Log, TEXT("    GPU DeviceId: 0x%x (for the marketing name, search the web for \"GPU Device Id\")"), Adapter.DXGIAdapterDesc.DeviceId);
+		UE_LOGF(LogD3D11RHI, Log, "    GPU DeviceId: 0x%x (for the marketing name, search the web for \"GPU Device Id\")", Adapter.DXGIAdapterDesc.DeviceId);
 
 		// Issue: 32bit windows doesn't report 64bit value, we take what we get.
 		FD3D11GlobalStats::GDedicatedVideoMemory = int64(Adapter.DXGIAdapterDesc.DedicatedVideoMemory);
@@ -1237,7 +1237,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 			// Truncate GTexturePoolSize to MB (but still counted in bytes)
 			GTexturePoolSize = int64(FGenericPlatformMath::TruncToFloat(PoolSize / 1024.0f / 1024.0f)) * 1024 * 1024;
 
-			UE_LOG(LogRHI,Log,TEXT("Texture pool is %llu MB (%d%% of %llu MB)"),
+			UE_LOGF(LogRHI,Log,"Texture pool is %llu MB (%d%% of %llu MB)",
 				GTexturePoolSize / 1024 / 1024,
 				GPoolSizeVRAMPercentage,
 				FD3D11GlobalStats::GTotalGraphicsMemory / 1024 / 1024);
@@ -1267,7 +1267,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 		{
 			uint32 AmdSupportedExtensionFlags = 0;
 
-			UE_LOG(LogD3D11RHI, Log, TEXT("Creating D3DDevice with AMD AGS, using adapter:"));
+			UE_LOGF(LogD3D11RHI, Log, "Creating D3DDevice with AMD AGS, using adapter:");
 			LogDXGIAdapterDesc(Adapter.DXGIAdapterDesc);
 
 			AGSDX11DeviceCreationParams DeviceCreationParams = 
@@ -1326,7 +1326,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 				D3DDeviceContextPreload.GetInitReference());
 			if (FAILED(Result))
 			{
-				UE_LOG(LogD3D11RHI, Error, TEXT("Failed to load the AMD DriverStore library (0x%08X)"), Result);
+				UE_LOGF(LogD3D11RHI, Error, "Failed to load the AMD DriverStore library (0x%08X)", Result);
 			}
 
 			AGSDX11ReturnedParams DeviceCreationReturnedParams;
@@ -1349,7 +1349,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 				Direct3DDeviceIMContext = DeviceCreationReturnedParams.pImmediateContext;
 				AmdSupportedExtensionFlags = *(uint32*)&DeviceCreationReturnedParams.extensionsSupported;
 				bDeviceCreated = true;
-				UE_LOG(LogD3D11RHI, Log, TEXT("Created device via AGS, feature level %s, supported extensions %x."), GetFeatureLevelString(ActualFeatureLevel), AmdSupportedExtensionFlags);
+				UE_LOGF(LogD3D11RHI, Log, "Created device via AGS, feature level %ls, supported extensions %x.", GetFeatureLevelString(ActualFeatureLevel), AmdSupportedExtensionFlags);
 
 				GRHISupportsAtomicUInt64 = DeviceCreationReturnedParams.extensionsSupported.intrinsics19 != 0;  // "intrinsics19" includes AtomicU64
 				GSupportsDepthBoundsTest = DeviceCreationReturnedParams.extensionsSupported.depthBoundsTest != 0;
@@ -1361,14 +1361,14 @@ void FD3D11DynamicRHI::InitD3DDevice()
 				AmdSupportedExtensionFlags = 0;
 				FMemory::Memzero(&AmdInfo, sizeof(AmdInfo));
 				GRHIDeviceIsAMDPreGCNArchitecture = false;
-				UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to create device via AGS, code %d."), DeviceCreation);
+				UE_LOGF(LogD3D11RHI, Warning, "Failed to create device via AGS, code %d.", DeviceCreation);
 			}
 		}
 #endif //AMD_AGS_API
 
 		if (!bDeviceCreated)
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Creating D3DDevice using adapter:"));
+			UE_LOGF(LogD3D11RHI, Log, "Creating D3DDevice using adapter:");
 			LogDXGIAdapterDesc(Adapter.DXGIAdapterDesc);
 
 			// Creating the Direct3D device.
@@ -1483,7 +1483,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 		{
 			if (NvAPI_D3D11_IsNvShaderExtnOpCodeSupported(Direct3DDevice, NV_EXTN_OP_UINT64_ATOMIC, &GRHISupportsAtomicUInt64) != NVAPI_OK)
 			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("Failed to query support for 64 bit atomics"));
+				UE_LOGF(LogD3D11RHI, Warning, "Failed to query support for 64 bit atomics");
 			}
 		}
 
@@ -1494,7 +1494,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 			bool bNVSHFLSupported = false;
 			if (NvAPI_D3D11_IsNvShaderExtnOpCodeSupported(Direct3DDevice, NV_EXTN_OP_SHFL, &bNVSHFLSupported) == NVAPI_OK && !bNVSHFLSupported)
 			{
-				UE_LOG(LogD3D11RHI, Display, TEXT("Timestamp queries are currently disabled on this hardware due to instability. Realtime GPU stats will not be available. You can override this behaviour by setting r.NVIDIATimestampWorkaround to 0"));
+				UE_LOGF(LogD3D11RHI, Display, "Timestamp queries are currently disabled on this hardware due to instability. Realtime GPU stats will not be available. You can override this behaviour by setting r.NVIDIATimestampWorkaround to 0");
 				GSupportsTimestampRenderQueries = false;
 			}
 		}
@@ -1536,11 +1536,11 @@ void FD3D11DynamicRHI::InitD3DDevice()
 
 		if (GRHISupportsAtomicUInt64)
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("RHI has support for 64 bit atomics"));
+			UE_LOGF(LogD3D11RHI, Log, "RHI has support for 64 bit atomics");
 		}
 		else
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("RHI does not have support for 64 bit atomics"));
+			UE_LOGF(LogD3D11RHI, Log, "RHI does not have support for 64 bit atomics");
 		}
 
 		// Disable the RHI thread by default for devices that will likely suffer in performance
@@ -1594,16 +1594,16 @@ static void GetAvailableResolutionsForOutput(IDXGIOutput* Output, ID3D11Device* 
 		{
 			if (HResult == DXGI_ERROR_NOT_FOUND)
 			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions failed with generic error."));
+				UE_LOGF(LogD3D11RHI, Warning, "RHIGetAvailableResolutions failed with generic error.");
 			}
 			else if (HResult == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
 			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions does not return results when running under remote desktop."));
+				UE_LOGF(LogD3D11RHI, Warning, "RHIGetAvailableResolutions does not return results when running under remote desktop.");
 				return;
 			}
 			else
 			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions failed with unknown error (0x%x)."), HResult);
+				UE_LOGF(LogD3D11RHI, Warning, "RHIGetAvailableResolutions failed with unknown error (0x%x).", HResult);
 				return;
 			}
 		}
@@ -1626,8 +1626,8 @@ static void GetAvailableResolutionsForOutput(IDXGIOutput* Output, ID3D11Device* 
 		FMemory::Memzero(OutputDesc);
 		HRESULT OutputDescRes = Output->GetDesc(&OutputDesc);
 
-		UE_LOG(LogD3D11RHI, Warning,
-			TEXT("RHIGetAvailableResolutions could not get any display modes from output %i (D:%i) (Res:'%s'(0x%08X)"),
+		UE_LOGF(LogD3D11RHI, Warning,
+			"RHIGetAvailableResolutions could not get any display modes from output %i (D:%i) (Res:'%ls'(0x%08X)",
 			CurrentOutput,
 			OutputDesc.AttachedToDesktop,
 			*GetD3D11ErrorString(OutputDescRes, Device), OutputDescRes);
@@ -1700,7 +1700,7 @@ static void GetAvailableResolutionsForOutput(IDXGIOutput* Output, ID3D11Device* 
 	}
 	else
 	{
-		UE_LOG(LogD3D11RHI, Warning, TEXT("No display modes found for the standard format DXGI_FORMAT_R8G8B8A8_UNORM!"));
+		UE_LOGF(LogD3D11RHI, Warning, "No display modes found for the standard format DXGI_FORMAT_R8G8B8A8_UNORM!");
 	}
 }
 

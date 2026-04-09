@@ -903,8 +903,8 @@ void FSlateInvalidationRoot::ProcessPreUpdate()
 #if WITH_SLATE_DEBUGGING
 			if (GSlateInvalidationRootDumpPreInvalidationList)
 			{
-				UE_LOG(LogSlate, Log, TEXT("Dumping Pre Invalidation List"));
-				UE_LOG(LogSlate, Log, TEXT("-------------------"));
+				UE_LOGF(LogSlate, Log, "Dumping Pre Invalidation List");
+				UE_LOGF(LogSlate, Log, "-------------------");
 			}
 #endif
 
@@ -1166,8 +1166,8 @@ void FSlateInvalidationRoot::ProcessPrepassUpdate()
 #if WITH_SLATE_DEBUGGING
 	if (GSlateInvalidationRootDumpPostInvalidationList)
 	{
-		UE_LOG(LogSlate, Log, TEXT("Dumping Prepass Invalidation List"));
-		UE_LOG(LogSlate, Log, TEXT("-------------------"));
+		UE_LOGF(LogSlate, Log, "Dumping Prepass Invalidation List");
+		UE_LOGF(LogSlate, Log, "-------------------");
 	}
 #endif
 
@@ -1235,8 +1235,8 @@ bool FSlateInvalidationRoot::ProcessPostUpdate()
 #if WITH_SLATE_DEBUGGING
 	if (GSlateInvalidationRootDumpPostInvalidationList)
 	{
-		UE_LOG(LogSlate, Log, TEXT("Dumping Post Invalidation List"));
-		UE_LOG(LogSlate, Log, TEXT("-------------------"));
+		UE_LOGF(LogSlate, Log, "Dumping Post Invalidation List");
+		UE_LOGF(LogSlate, Log, "-------------------");
 	}
 #endif
 
@@ -1479,8 +1479,8 @@ void FSlateInvalidationRoot::Advanced_ResetInvalidation(bool bClearResourcesImme
 #if WITH_SLATE_DEBUGGING
 void DumpUpdateList(const FSlateInvalidationWidgetList& FastWidgetPathList, const TArray<FSlateInvalidationWidgetHeapElement>& FinalUpdateList)
 {
-	UE_LOG(LogSlate, Log, TEXT("Dumping Update List"));
-	UE_LOG(LogSlate, Log, TEXT("-------------------"));
+	UE_LOGF(LogSlate, Log, "Dumping Update List");
+	UE_LOGF(LogSlate, Log, "-------------------");
 	// The update list is put in reverse order 
 	for (int32 ListIndex = FinalUpdateList.Num() - 1; ListIndex >= 0; --ListIndex)
 	{
@@ -1492,27 +1492,27 @@ void DumpUpdateList(const FSlateInvalidationWidgetList& FastWidgetPathList, cons
 		{
 			if (WidgetPtr->HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsVolatilePaint))
 			{
-				UE_LOG(LogSlate, Log, TEXT("Volatile Repaint %s"), *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
+				UE_LOGF(LogSlate, Log, "Volatile Repaint %ls", *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
 			}
 			else if (WidgetPtr->HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsRepaint))
 			{
-				UE_LOG(LogSlate, Log, TEXT("Repaint %s"), *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
+				UE_LOGF(LogSlate, Log, "Repaint %ls", *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
 			}
 			else
 			{
 				if (WidgetPtr->HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsActiveTimerUpdate))
 				{
-					UE_LOG(LogSlate, Log, TEXT("ActiveTimer %s"), *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
+					UE_LOGF(LogSlate, Log, "ActiveTimer %ls", *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
 				}
 
 				if (WidgetPtr->HasAnyUpdateFlags(EWidgetUpdateFlags::NeedsTick))
 				{
-					UE_LOG(LogSlate, Log, TEXT("Tick %s"), *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
+					UE_LOGF(LogSlate, Log, "Tick %ls", *FReflectionMetaData::GetWidgetDebugInfo(WidgetPtr));
 				}
 			}
 		}
 	}
-	UE_LOG(LogSlate, Log, TEXT("-------------------"));
+	UE_LOGF(LogSlate, Log, "-------------------");
 
 	GSlateInvalidationRootDumpUpdateListOnce = false;
 }
@@ -1524,22 +1524,22 @@ void LogPreInvalidationItem(const FSlateInvalidationWidgetList& FastWidgetPathLi
 
 	if (EnumHasAnyFlags(Proxy.CurrentInvalidateReason, EInvalidateWidgetReason::AttributeRegistration))
 	{
-		UE_LOG(LogSlate, Log, TEXT("  AttributeRegistration %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+		UE_LOGF(LogSlate, Log, "  AttributeRegistration %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 	}
 	else if (EnumHasAnyFlags(Proxy.CurrentInvalidateReason, EInvalidateWidgetReason::ChildOrder))
 	{
-		UE_LOG(LogSlate, Log, TEXT("  Child Order %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+		UE_LOGF(LogSlate, Log, "  Child Order %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 	}
 	else
 	{
-		UE_LOG(LogSlate, Log, TEXT("  [?] %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+		UE_LOGF(LogSlate, Log, "  [?] %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 	}
 }
 
 void LogPrepassInvalidationItem(const FSlateInvalidationWidgetList& FastWidgetPathList, FSlateInvalidationWidgetIndex WidgetIndex)
 {
 	const FWidgetProxy& Proxy = FastWidgetPathList[WidgetIndex];
-	UE_LOG(LogSlate, Log, TEXT("  Prepass %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+	UE_LOGF(LogSlate, Log, "  Prepass %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 }
 
 void LogPostInvalidationItem(const FSlateInvalidationWidgetList& FastWidgetPathList, FSlateInvalidationWidgetIndex WidgetIndex)
@@ -1548,27 +1548,27 @@ void LogPostInvalidationItem(const FSlateInvalidationWidgetList& FastWidgetPathL
 
 	if (EnumHasAnyFlags(Proxy.CurrentInvalidateReason, EInvalidateWidgetReason::Layout))
 	{
-		UE_LOG(LogSlate, Log, TEXT("  Layout %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+		UE_LOGF(LogSlate, Log, "  Layout %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 	}
 	else if (EnumHasAnyFlags(Proxy.CurrentInvalidateReason, EInvalidateWidgetReason::Visibility))
 	{
-		UE_LOG(LogSlate, Log, TEXT("  Visibility %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+		UE_LOGF(LogSlate, Log, "  Visibility %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 	}
 	else if (EnumHasAnyFlags(Proxy.CurrentInvalidateReason, EInvalidateWidgetReason::Volatility))
 	{
-		UE_LOG(LogSlate, Log, TEXT("  Volatility %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+		UE_LOGF(LogSlate, Log, "  Volatility %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 	}
 	else if (EnumHasAnyFlags(Proxy.CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform))
 	{
-		UE_LOG(LogSlate, Log, TEXT("  RenderTransform %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+		UE_LOGF(LogSlate, Log, "  RenderTransform %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 	}
 	else if (EnumHasAnyFlags(Proxy.CurrentInvalidateReason, EInvalidateWidgetReason::Paint))
 	{
-		UE_LOG(LogSlate, Log, TEXT("  Paint %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+		UE_LOGF(LogSlate, Log, "  Paint %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 	}
 	else if (!Proxy.GetWidget()->HasAnyUpdateFlags(EWidgetUpdateFlags::AnyUpdate))
 	{
-		UE_LOG(LogSlate, Log, TEXT("  [?] %s"), *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
+		UE_LOGF(LogSlate, Log, "  [?] %ls", *FReflectionMetaData::GetWidgetDebugInfo(Proxy.GetWidget()));
 	}
 }
 #endif
@@ -1591,9 +1591,9 @@ void VerifyWidgetList(TSharedRef<SWidget> RootWidget, FSlateInvalidationRootHand
 	bool bIsIdentical = (List.DeepCompare(WidgetList));
 	if (!bIsIdentical)
 	{
-		UE_LOG(LogSlate, Log, TEXT("**-- New Build List --**"));
+		UE_LOGF(LogSlate, Log, "**-- New Build List --**");
 		List.LogWidgetsList(true);
-		UE_LOG(LogSlate, Log, TEXT("**-- Invaliation Root List --**"));
+		UE_LOGF(LogSlate, Log, "**-- Invaliation Root List --**");
 		WidgetList.LogWidgetsList(true);
 
 		UE_SLATE_LOG_ERROR_IF_FALSE(false, CVarSlateInvalidationRootVerifyWidgetList, TEXT("The updated list doesn't match a newly created list."));

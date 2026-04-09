@@ -124,7 +124,7 @@ void FArchiveSaveCompressedProxy::Seek( int64 InPos )
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Fatal,TEXT("Seeking not supported with FArchiveSaveCompressedProxy"));
+		UE_LOGF(LogSerialization, Fatal,"Seeking not supported with FArchiveSaveCompressedProxy");
 	}
 }
 

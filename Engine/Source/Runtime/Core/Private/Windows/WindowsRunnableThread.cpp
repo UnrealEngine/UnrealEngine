@@ -50,7 +50,7 @@ int FRunnableThreadWin::TranslateThreadPriority(EThreadPriority Priority)
 	// If we discover thread scheduling issues it would maybe be better to 
 	// adjust actual thread priorities at the source instead of this mapping?
 
-	default: UE_LOG(LogHAL, Fatal, TEXT("Unknown Priority passed to TranslateThreadPriority()")); return THREAD_PRIORITY_NORMAL;
+	default: UE_LOGF(LogHAL, Fatal, "Unknown Priority passed to TranslateThreadPriority()"); return THREAD_PRIORITY_NORMAL;
 	}
 }
 
@@ -92,7 +92,7 @@ uint32 FRunnableThreadWin::GuardedRun()
 			__try
 			{
 				// Make sure the information which thread crashed makes it into the log.
-				UE_LOG( LogThreadingWindows, Error, TEXT( "Runnable thread %s crashed." ), *ThreadName );
+				UE_LOGF( LogThreadingWindows, Error, "Runnable thread %ls crashed.", *ThreadName );
 				GWarn->Flush();
 
 				// Append the thread name at the end of the error report.
@@ -142,7 +142,7 @@ bool FRunnableThreadWin::SetThreadAffinity(const FThreadAffinity& Affinity)
 	if (SetThreadGroupAffinity(Thread, &GroupAffinity, &PreviousGroupAffinity) == 0)
 	{
 		DWORD LastError = GetLastError();
-		UE_LOG( LogThreadingWindows, Warning, TEXT( "Runnable thread %s call to SetThreadAffinity failed with: 0x%x" ), *ThreadName, LastError);
+		UE_LOGF( LogThreadingWindows, Warning, "Runnable thread %ls call to SetThreadAffinity failed with: 0x%x", *ThreadName, LastError);
 		return  false;
 	}
 	ThreadAffinityMask = Affinity.ThreadAffinityMask;

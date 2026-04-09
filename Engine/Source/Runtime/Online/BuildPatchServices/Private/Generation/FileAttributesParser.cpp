@@ -55,12 +55,12 @@ namespace BuildPatchServices
 			}
 			else
 			{
-				UE_LOG(LogFileAttributesParser, Error, TEXT("Could not read meta file %s"), *MetaFilename);
+				UE_LOGF(LogFileAttributesParser, Error, "Could not read meta file %ls", *MetaFilename);
 			}
 		}
 		else
 		{
-			UE_LOG(LogFileAttributesParser, Error, TEXT("Could not open meta file %s"), *MetaFilename);
+			UE_LOGF(LogFileAttributesParser, Error, "Could not open meta file %ls", *MetaFilename);
 		}
 
 		return false;
@@ -86,7 +86,7 @@ namespace BuildPatchServices
 			{
 				if (!FoundFilename)
 				{
-					UE_LOG(LogFileAttributesParser, Error, TEXT("Did not find opening quote for filename!"));
+					UE_LOGF(LogFileAttributesParser, Error, "Did not find opening quote for filename!");
 					return false;
 				}
 				break;
@@ -172,7 +172,7 @@ namespace BuildPatchServices
 				}
 				else
 				{
-					UE_LOG(LogFileAttributesParser, Error, TEXT("Unrecognised attribute %s for %s"), *AttributeParam, *Filename);
+					UE_LOGF(LogFileAttributesParser, Error, "Unrecognised attribute %ls for %ls", *AttributeParam, *Filename);
 					Successful = false;
 				}
 			}

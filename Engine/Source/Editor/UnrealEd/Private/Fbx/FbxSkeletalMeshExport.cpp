@@ -324,7 +324,7 @@ FbxNode* FFbxExporter::CreateMesh(const USkeletalMesh* SkelMesh, const TCHAR* Me
 
 			if ( bHasBadMorphTarget )
 			{
-				UE_LOG( LogFbx, Warning, TEXT( "Encountered corrupted morphtarget(s) during export of SkeletalMesh %s, bad vertices were ignored." ), *SkelMesh->GetName() );
+				UE_LOGF( LogFbx, Warning, "Encountered corrupted morphtarget(s) during export of SkeletalMesh %ls, bad vertices were ignored.", *SkelMesh->GetName() );
 			}
 		}
 

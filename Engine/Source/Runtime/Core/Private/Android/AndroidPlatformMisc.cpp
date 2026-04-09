@@ -200,11 +200,11 @@ static void OverrideCpuThermalSensorFileFromCVar(IConsoleVariable* Var)
 	if (Len < UE_ARRAY_COUNT(AndroidCpuThermalSensorFileBuf))
 	{
 		FCStringAnsi::Strcpy(AndroidCpuThermalSensorFileBuf, TCHAR_TO_ANSI(*Override));
-		UE_LOG(LogAndroid, Display, TEXT("Thermal sensor's filepath was set to `%s`"), *Override);
+		UE_LOGF(LogAndroid, Display, "Thermal sensor's filepath was set to `%ls`", *Override);
 		return;
 	}
 
-	UE_LOG(LogAndroid, Display, TEXT("Thermal sensor's filepath is too long, max path is `%u`"), UE_ARRAY_COUNT(AndroidCpuThermalSensorFileBuf));
+	UE_LOGF(LogAndroid, Display, "Thermal sensor's filepath is too long, max path is `%u`", UE_ARRAY_COUNT(AndroidCpuThermalSensorFileBuf));
 }
 
 static void InitCpuThermalSensor()
@@ -236,7 +236,7 @@ static void InitCpuThermalSensor()
 				FCStringAnsi::Sprintf(AndroidCpuThermalSensorFileBuf, "/sys/devices/virtual/thermal/thermal_zone%u/temp", Counter);
 			}
 
-			UE_LOG(LogAndroid, Display, TEXT("Detected thermal sensor `%s` at /sys/devices/virtual/thermal/thermal_zone%u/temp"), ANSI_TO_TCHAR(Buf), Counter);
+			UE_LOGF(LogAndroid, Display, "Detected thermal sensor `%ls` at /sys/devices/virtual/thermal/thermal_zone%u/temp", ANSI_TO_TCHAR(Buf), Counter);
 			++Counter;
 		}
 		else
@@ -255,7 +255,7 @@ static void InitCpuThermalSensor()
 		if (FILE* File = fopen(SensorFilePath, "r"))
 		{
 			FCStringAnsi::Strcpy(AndroidCpuThermalSensorFileBuf, SensorFilePath);
-			UE_LOG(LogAndroid, Display, TEXT("Selecting thermal sensor located at `%s`"), *SensorLocations[i]);
+			UE_LOGF(LogAndroid, Display, "Selecting thermal sensor located at `%ls`", *SensorLocations[i]);
 			fclose(File);
 			return;
 		}
@@ -263,11 +263,11 @@ static void InitCpuThermalSensor()
 
 	if (CPUSensorIndex != INVALID_INDEX)
 	{
-		UE_LOG(LogAndroid, Display, TEXT("Selecting thermal sensor located at `%s`"), ANSI_TO_TCHAR(AndroidCpuThermalSensorFileBuf));
+		UE_LOGF(LogAndroid, Display, "Selecting thermal sensor located at `%ls`", ANSI_TO_TCHAR(AndroidCpuThermalSensorFileBuf));
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Display, TEXT("No CPU thermal sensor was detected. To manually override the sensor path set android.CPUThermalSensorFilePath CVar."));
+		UE_LOGF(LogAndroid, Display, "No CPU thermal sensor was detected. To manually override the sensor path set android.CPUThermalSensorFilePath CVar.");
 	}
 }
 
@@ -285,7 +285,7 @@ void FAndroidMisc::RequestExit( bool Force, const TCHAR* CallSite)
 	}
 #endif
 
-	UE_LOG(LogAndroid, Log, TEXT("FAndroidMisc::RequestExit(%i, %s)"), Force,
+	UE_LOGF(LogAndroid, Log, "FAndroidMisc::RequestExit(%i, %ls)", Force,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 	if (GLog)
 	{
@@ -441,7 +441,7 @@ namespace UE::Jni
 			{
 				FGraphEventRef LowPowerTask = FFunctionGraphTask::CreateAndDispatchWhenReady([=]()
 				{
-					UE_LOG(LogAndroid, Display, TEXT("Low Power Mode Changed: %d"), bIsInLowPowerMode);
+					UE_LOGF(LogAndroid, Display, "Low Power Mode Changed: %d", bIsInLowPowerMode);
 					FCoreDelegates::OnLowPowerMode.Broadcast(bIsInLowPowerMode);
 				}, TStatId(), NULL, ENamedThreads::GameThread);	
 			}
@@ -469,7 +469,7 @@ static struct
 
 void InitializeJavaEventReceivers()
 {
-	UE_LOG(LogAndroid, Log, TEXT("InitializeJavaEventReceivers"));
+	UE_LOGF(LogAndroid, Log, "InitializeJavaEventReceivers");
 
 	// Register natives to receive Volume, Battery, Headphones events
 	JNIEnv* JEnv = AndroidJavaEnv::GetJavaEnv();
@@ -488,7 +488,7 @@ void InitializeJavaEventReceivers()
 			jmethodID Method = JEnv->GetStaticMethodID(Clazz, MethodName, "(Landroid/app/Activity;)V");
 			if (Method == 0)
 			{
-				UE_LOG(LogAndroid, Error, TEXT("Can't find method %s of class %s"), ANSI_TO_TCHAR(MethodName), ANSI_TO_TCHAR(ClazzName));
+				UE_LOGF(LogAndroid, Error, "Can't find method %ls of class %ls", ANSI_TO_TCHAR(MethodName), ANSI_TO_TCHAR(ClazzName));
 			}
 			CheckJNIExceptions();
 			return Method;
@@ -499,12 +499,12 @@ void InitializeJavaEventReceivers()
 			JavaEventReceiver.Clazz = AndroidJavaEnv::FindJavaClassGlobalRef(JavaEventReceiver.ClazzName);
 			if (JavaEventReceiver.Clazz == nullptr)
 			{
-				UE_LOG(LogAndroid, Error, TEXT("Can't find class for %s"), ANSI_TO_TCHAR(JavaEventReceiver.ClazzName));
+				UE_LOGF(LogAndroid, Error, "Can't find class for %ls", ANSI_TO_TCHAR(JavaEventReceiver.ClazzName));
 				continue;
 			}
 			if (JNI_OK != JEnv->RegisterNatives(JavaEventReceiver.Clazz, &JavaEventReceiver.Jnim, 1))
 			{
-				UE_LOG(LogAndroid, Error, TEXT("RegisterNatives failed for %s on %s"), ANSI_TO_TCHAR(JavaEventReceiver.ClazzName), ANSI_TO_TCHAR(JavaEventReceiver.Jnim.name));
+				UE_LOGF(LogAndroid, Error, "RegisterNatives failed for %ls on %ls", ANSI_TO_TCHAR(JavaEventReceiver.ClazzName), ANSI_TO_TCHAR(JavaEventReceiver.Jnim.name));
 				CheckJNIExceptions();
 			}
 			JavaEventReceiver.StartReceiver = GetStaticMethod("startReceiver", JavaEventReceiver.Clazz, JavaEventReceiver.ClazzName);
@@ -513,7 +513,7 @@ void InitializeJavaEventReceivers()
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("Failed to initialize java event receivers. JNIEnv is not valid."));
+		UE_LOGF(LogAndroid, Warning, "Failed to initialize java event receivers. JNIEnv is not valid.");
 	}
 }
 
@@ -546,7 +546,7 @@ static void StartTraceMarkers()
 {
 	if (FAndroidMisc::TraceMarkerFileDescriptor != -1)
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("Systrace event logging already open."));
+		UE_LOGF(LogAndroid, Warning, "Systrace event logging already open.");
 		return;
 	}
 
@@ -554,11 +554,11 @@ static void StartTraceMarkers()
 	FAndroidMisc::TraceMarkerFileDescriptor = open("/sys/kernel/debug/tracing/trace_marker", O_WRONLY);
 	if (FAndroidMisc::TraceMarkerFileDescriptor == -1)
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("Trace Marker failed to open; systrace support disabled"));
+		UE_LOGF(LogAndroid, Warning, "Trace Marker failed to open; systrace support disabled");
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Display, TEXT("Started systrace events logging."));
+		UE_LOGF(LogAndroid, Display, "Started systrace events logging.");
 	}
 }
 
@@ -569,7 +569,7 @@ static void StopTraceMarkers()
 	{
 		close(FAndroidMisc::TraceMarkerFileDescriptor);
 		FAndroidMisc::TraceMarkerFileDescriptor = -1;
-		UE_LOG(LogAndroid, Display, TEXT("Stopped systrace events logging."));
+		UE_LOGF(LogAndroid, Display, "Stopped systrace events logging.");
 	}
 }
 
@@ -965,7 +965,7 @@ int32 FAndroidMisc::NumberOfCores()
 			CalculatedNumberOfCores = CPU_COUNT(&cpuset);
 		}
 
-		UE_LOG(LogTemp, Log, TEXT("%d cores and %d assignable cores"), NumberOfCores, CalculatedNumberOfCores);
+		UE_LOGF(LogTemp, Log, "%d cores and %d assignable cores", NumberOfCores, CalculatedNumberOfCores);
 	}
 
 	return !CalculatedNumberOfCores ? NumberOfCores : CalculatedNumberOfCores;
@@ -1184,7 +1184,7 @@ void DefaultCrashHandler(const FAndroidCrashContext& Context)
 
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, Context.Context);
-		UE_LOG(LogAndroid, Error, TEXT("\n%s\n"), ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogAndroid, Error, "\n%ls\n", ANSI_TO_TCHAR(StackTrace));
 
 		if (GLog)
 		{
@@ -1500,7 +1500,7 @@ protected:
 		for (int32 i = 0; i < NumTargetSignals; ++i)
 		{
 			int result = sigaction(TargetSignals[i], &Action, &PrevActions[i]);
-			UE_CLOG(result != 0, LogAndroid, Error, TEXT("sigaction(%d) failed to set: %d, errno = %x "), i, result, errno);
+			UE_CLOGF(result != 0, LogAndroid, Error, "sigaction(%d) failed to set: %d, errno = %x ", i, result, errno);
 		}
 		PreviousSignalHandlersValid = true;
 	}
@@ -1512,7 +1512,7 @@ protected:
 			for (int32 i = 0; i < NumTargetSignals; ++i)
 			{
 				int result = sigaction(TargetSignals[i], &PrevActions[i], NULL);
-				UE_CLOG(result != 0, LogAndroid, Error, TEXT("sigaction(%d) failed to set prev action: %d, errno = %x "), i, result, errno);
+				UE_CLOGF(result != 0, LogAndroid, Error, "sigaction(%d) failed to set prev action: %d, errno = %x ", i, result, errno);
 			}
 			PreviousSignalHandlersValid = false;
 		}
@@ -1594,7 +1594,7 @@ void FAndroidMisc::TriggerCrashHandler(ECrashContextType InType, const TCHAR* In
 void FAndroidMisc::SetCrashHandler(void(*CrashHandler)(const FGenericCrashContext& Context))
 {
 #if ANDROID_HAS_RTSIGNALS
-	UE_LOG(LogAndroid, Log, TEXT("Setting Crash Handler = %p"), CrashHandler);
+	UE_LOGF(LogAndroid, Log, "Setting Crash Handler = %p", CrashHandler);
 
 	GCrashHandlerPointer = CrashHandler;
 
@@ -1877,7 +1877,7 @@ bool FAndroidMisc::FileExistsInPlatformPackage(const FString& RelativePath)
 #if USE_ANDROID_JNI
 	if (!FPathViews::IsRelativePath(RelativePath))
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("FileExistsInPlatformPackage: expected a relative path, but received %s"), *RelativePath);
+		UE_LOGF(LogAndroid, Warning, "FileExistsInPlatformPackage: expected a relative path, but received %ls", *RelativePath);
 		return false;
 	}
 
@@ -1902,7 +1902,7 @@ void FAndroidMisc::SetVersionInfo( FString InAndroidVersion, int32 InTargetSDKVe
 	DeviceBuildNumber = InDeviceBuildNumber;
 	OSLanguage = InOSLanguage;
 	ProductName = InProductName;
-	UE_LOG(LogAndroid, Display, TEXT("Android Version: %s, Make: %s, Model: %s, BuildNumber: %s, Language: %s, Product name: %s"), *AndroidVersion, *DeviceMake, *DeviceModel, *DeviceBuildNumber, *OSLanguage, ProductName.IsEmpty() ? TEXT("[not set]") : *ProductName);
+	UE_LOGF(LogAndroid, Display, "Android Version: %ls, Make: %ls, Model: %ls, BuildNumber: %ls, Language: %ls, Product name: %ls", *AndroidVersion, *DeviceMake, *DeviceModel, *DeviceBuildNumber, *OSLanguage, ProductName.IsEmpty() ? TEXT("[not set]") : *ProductName);
 }
 
 const FString FAndroidMisc::GetAndroidVersion()
@@ -2090,7 +2090,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 
 	if (!vkCreateInstance || !vkDestroyInstance || !vkEnumeratePhysicalDevices || !vkGetPhysicalDeviceProperties || !vkEnumerateDeviceExtensionProperties)
 	{
-		UE_LOG(LogAndroid, Log, TEXT("Vulkan not supported: vkCreateInstance: 0x%p, vkDestroyInstance: 0x%p, vkEnumeratePhysicalDevices: 0x%p, vkGetPhysicalDeviceProperties: 0x%p, vkEnumerateDeviceExtensionProperties: 0x%p"), vkCreateInstance, vkDestroyInstance, vkEnumeratePhysicalDevices, vkGetPhysicalDeviceProperties, vkEnumerateDeviceExtensionProperties);
+		UE_LOGF(LogAndroid, Log, "Vulkan not supported: vkCreateInstance: 0x%p, vkDestroyInstance: 0x%p, vkEnumeratePhysicalDevices: 0x%p, vkGetPhysicalDeviceProperties: 0x%p, vkEnumerateDeviceExtensionProperties: 0x%p", vkCreateInstance, vkDestroyInstance, vkEnumeratePhysicalDevices, vkGetPhysicalDeviceProperties, vkEnumerateDeviceExtensionProperties);
 		return EDeviceVulkanSupportStatus::NotSupported;
 	}
 
@@ -2174,7 +2174,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 			
 			for (int32 i = 0; i < ExtensionProps.Num(); ++i)
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Checking extension: %s."), ANSI_TO_TCHAR(ExtensionProps[i].extensionName));
+				UE_LOGF(LogAndroid, Log, "Checking extension: %ls.", ANSI_TO_TCHAR(ExtensionProps[i].extensionName));
 				if (!FCStringAnsi::Strcmp(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, ExtensionProps[i].extensionName))
 				{
 					bHasVKGoogleDisplayTiming = true;
@@ -2186,7 +2186,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 		{
 			vkDestroyInstance(Instance, nullptr);
 
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan not supported, cannot find VK_GOOGLE_display_timing extension."));
+			UE_LOGF(LogAndroid, Log, "Vulkan not supported, cannot find VK_GOOGLE_display_timing extension.");
 			return EDeviceVulkanSupportStatus::NotSupported;
 		}
 	}
@@ -2219,7 +2219,7 @@ bool FAndroidMisc::HasVulkanDriverSupport()
 		void* VulkanLib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
 		if (VulkanLib != nullptr)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan library detected, checking for available driver"));
+			UE_LOGF(LogAndroid, Log, "Vulkan library detected, checking for available driver");
 
 			// if Nougat, we can check the Vulkan version
 			if (FAndroidMisc::GetAndroidBuildVersion() >= 24)
@@ -2242,17 +2242,17 @@ bool FAndroidMisc::HasVulkanDriverSupport()
 
 			if (VulkanSupport == EDeviceVulkanSupportStatus::Supported)
 			{
-				UE_LOG(LogAndroid, Log, TEXT("VulkanRHI is available, Vulkan capable device detected."));
+				UE_LOGF(LogAndroid, Log, "VulkanRHI is available, Vulkan capable device detected.");
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan driver NOT available."));
+				UE_LOGF(LogAndroid, Log, "Vulkan driver NOT available.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan library NOT detected."));
+			UE_LOGF(LogAndroid, Log, "Vulkan library NOT detected.");
 		}
 	}
 #endif
@@ -2315,19 +2315,19 @@ bool FAndroidMisc::IsVulkanAvailable()
 
 			if (!FModuleManager::Get().ModuleExists(TEXT("VulkanRHI")))
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan not available as VulkanRHI not present."));
+				UE_LOGF(LogAndroid, Log, "Vulkan not available as VulkanRHI not present.");
 			}
 			else if (!(bSupportsVulkan || bSupportsVulkanSM5))
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan not available as project packaged without bSupportsVulkan or bSupportsVulkanSM5."));
+				UE_LOGF(LogAndroid, Log, "Vulkan not available as project packaged without bSupportsVulkan or bSupportsVulkanSM5.");
 			}
 			else if (bVulkanDisabledCmdLine)
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan API detection is disabled by a command line option."));
+				UE_LOGF(LogAndroid, Log, "Vulkan API detection is disabled by a command line option.");
 			}
             else if (!bDetectVulkanByDefault && !bDetectVulkanCmdLine)
 			{
-				UE_LOG(LogAndroid, Log, TEXT("Vulkan available but detection disabled by bDetectVulkanByDefault=False in AndroidRuntimeSettings. Use -detectvulkan to override."));
+				UE_LOGF(LogAndroid, Log, "Vulkan available but detection disabled by bDetectVulkanByDefault=False in AndroidRuntimeSettings. Use -detectvulkan to override.");
 			}
 			else
 			{
@@ -2357,20 +2357,20 @@ bool FAndroidMisc::ShouldUseVulkan()
 		if (bVulkanAvailable && !bVulkanDisabledCVar)
 		{
 			CachedShouldUseVulkan = 1;
-			UE_LOG(LogAndroid, Log, TEXT("VulkanRHI will be used!"));
+			UE_LOGF(LogAndroid, Log, "VulkanRHI will be used!");
 		}
 		else
 		{
-			UE_LOG(LogAndroid, Log, TEXT("VulkanRHI will NOT be used:"));
+			UE_LOGF(LogAndroid, Log, "VulkanRHI will NOT be used:");
 			if (!bVulkanAvailable)
 			{
-				UE_LOG(LogAndroid, Log, TEXT(" ** Vulkan support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)"));
+				UE_LOGF(LogAndroid, Log, " ** Vulkan support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)");
 			}
 			if (bVulkanDisabledCVar)
 			{
-				UE_LOG(LogAndroid, Log, TEXT(" ** Vulkan is disabled via console variable."));
+				UE_LOGF(LogAndroid, Log, " ** Vulkan is disabled via console variable.");
 			}
-			UE_LOG(LogAndroid, Log, TEXT("OpenGL ES will be used."));
+			UE_LOGF(LogAndroid, Log, "OpenGL ES will be used.");
 		}
 	}
 
@@ -2393,15 +2393,15 @@ bool FAndroidMisc::ShouldUseDesktopVulkan()
 		if (bVulkanSM5Enabled && !bVulkanSM5Disabled)
 		{
 			CachedShouldUseDesktopVulkan = 1;
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan SM5 RHI will be used!"));
+			UE_LOGF(LogAndroid, Log, "Vulkan SM5 RHI will be used!");
 		}
 		else if(bVulkanSM5Disabled)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("Vulkan SM5 is available but disabled for this device."));
+			UE_LOGF(LogAndroid, Log, "Vulkan SM5 is available but disabled for this device.");
 		}
 		else if (!bVulkanSM5Enabled)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("** Vulkan SM5 support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)"));
+			UE_LOGF(LogAndroid, Log, "** Vulkan SM5 support is not available (Driver, RHI or shaders are missing, or disabled by cmdline, see above logging for details)");
 		}
 	}
 
@@ -2454,15 +2454,15 @@ bool FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded()
 		// Consider replace the following check by using PhysicalDeviceFeatures.Core_1_1.samplerYcbcrConversion
 		if (!LoadedDeviceExtensions.Find(FAnsiString(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)))
 		{
-			UE_LOG(LogAndroid, Log, TEXT("VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION is not available!"));
+			UE_LOGF(LogAndroid, Log, "VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION is not available!");
 		}
 		else if (!LoadedDeviceExtensions.Find(FAnsiString(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)))
 		{
-			UE_LOG(LogAndroid, Log, TEXT("VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION is not available!"));
+			UE_LOGF(LogAndroid, Log, "VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION is not available!");
 		}
 		else
 		{
-			UE_LOG(LogAndroid, Log, TEXT("VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION is loaded."));
+			UE_LOGF(LogAndroid, Log, "VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION is loaded.");
 			return true;
 		}
 	}
@@ -3259,7 +3259,7 @@ bool FAndroidMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& Total
 	else
 	{
 		int ErrNo = errno;
-		UE_LOG(LogAndroid, Warning, TEXT("Unable to statfs('%s'): errno=%d (%s)"), *GExternalFilePath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogAndroid, Warning, "Unable to statfs('%ls'): errno=%d (%ls)", *GExternalFilePath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 	}
 
 	return (Err == 0);

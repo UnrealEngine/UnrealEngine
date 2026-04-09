@@ -267,7 +267,7 @@ public:
 
 			if (OldNumTangentModes != NumPoints)
 			{
-				UE_LOG(LogSpline, Display, TEXT("Incorrect number of tangent modes loaded (loaded %d, expected %d), fixing up."), OldNumTangentModes, NumPoints);
+				UE_LOGF(LogSpline, Display, "Incorrect number of tangent modes loaded (loaded %d, expected %d), fixing up.", OldNumTangentModes, NumPoints);
 
 				TangentModes.SetNum(NumPoints);
 				const int32 NewNumTangentModes = TangentModes.Num();
@@ -465,7 +465,7 @@ public:
         // Need at least 2 points to add a valid segment
         if (NumPoints < 2)
         {
-            UE_LOG(LogSpline, Warning, TEXT("AppendPoints requires at least 2 points to add a valid segment. Got %d points."), NumPoints);
+            UE_LOGF(LogSpline, Warning, "AppendPoints requires at least 2 points to add a valid segment. Got %d points.", NumPoints);
             return false;
         }
         
@@ -846,7 +846,7 @@ public:
 		{
 			// If we get here, TangentModes was in a bad state. We will correct the number of TangentModes, defaulting new points to Auto, before proceeding with the operation.
 
-			UE_LOG(LogSpline, Warning, TEXT("Index %d is an invalid index into TangentModes for %s spline with %d points."), Index, this->IsClosedLoop() ? TEXT("a closed") : TEXT("an open"), NumPoints);
+			UE_LOGF(LogSpline, Warning, "Index %d is an invalid index into TangentModes for %ls spline with %d points.", Index, this->IsClosedLoop() ? TEXT("a closed") : TEXT("an open"), NumPoints);
 
 			const int32 OldTangentModesNum = TangentModes.Num();
 			TangentModes.SetNum(NumPoints);

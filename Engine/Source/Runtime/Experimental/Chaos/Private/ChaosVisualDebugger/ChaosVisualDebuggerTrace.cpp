@@ -141,7 +141,7 @@ void FChaosVisualDebuggerTrace::TraceParticle(Chaos::FGeometryParticleHandle* Pa
 
 	if (!ParticleHandle)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Tried to Trace a null particle %hs"), __FUNCTION__);
+		UE_LOGF(LogChaos, Warning, "Tried to Trace a null particle %s", __FUNCTION__);
 		return;
 	}
 
@@ -205,7 +205,7 @@ void FChaosVisualDebuggerTrace::TraceParticleDestroyed(const Chaos::FGeometryPar
 
 	if (!ParticleHandle)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Tried to Trace a null particle %hs"), __FUNCTION__);
+		UE_LOGF(LogChaos, Warning, "Tried to Trace a null particle %s", __FUNCTION__);
 		return;
 	}
 
@@ -1453,7 +1453,7 @@ void FChaosVisualDebuggerTrace::TraceArchiveHeader()
 
 void FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(TConstArrayView<FString> EnabledDataChannelsOverrideList)
 {
-	UE_LOG(LogChaos, Log, TEXT("[%s] Channel list override provided - Enabling [%d] Requested channels..."), ANSI_TO_TCHAR(__FUNCTION__), EnabledDataChannelsOverrideList.Num());
+	UE_LOGF(LogChaos, Log, "[%ls] Channel list override provided - Enabling [%d] Requested channels...", ANSI_TO_TCHAR(__FUNCTION__), EnabledDataChannelsOverrideList.Num());
 
 	using namespace Chaos::VisualDebugger;
 	FChaosVDDataChannelsManager::Get().EnumerateDataChannels([&EnabledDataChannelsOverrideList](const TWeakPtr<FChaosVDOptionalDataChannel>& Channel)
@@ -1467,7 +1467,7 @@ void FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(TConstArrayVi
 				const bool bChannelShouldBeEnabled = EnabledDataChannelsOverrideList.Contains(ChannelIdAsString);
 				LockedChannel->SetChannelEnabled(bChannelShouldBeEnabled);
 
-				UE_LOG(LogChaos, Log, TEXT("[%s] Setting enabled state for channel [%s] to [%s]..."), ANSI_TO_TCHAR(__FUNCTION__), *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
+				UE_LOGF(LogChaos, Log, "[%ls] Setting enabled state for channel [%ls] to [%ls]...", ANSI_TO_TCHAR(__FUNCTION__), *ChannelIdAsString, bChannelShouldBeEnabled ? TEXT("True") : TEXT("False"));
 			}
 		}
 		return true;
@@ -1478,7 +1478,7 @@ void FChaosVisualDebuggerTrace::RegisterExternalParticleDebugNameGenerator(const
 {
 	if (SessionState.ExternalParticleMetadataGenerator.IsBound())
 	{
-		UE_LOG(LogChaos, Error, TEXT("An external debug name generator for particles is already registered. Ignoring new register attempt"));
+		UE_LOGF(LogChaos, Error, "An external debug name generator for particles is already registered. Ignoring new register attempt");
 		
 		return;
 	}

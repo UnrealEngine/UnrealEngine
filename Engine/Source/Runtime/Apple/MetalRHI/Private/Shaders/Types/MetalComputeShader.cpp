@@ -145,8 +145,8 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 
 		if (Kernel.get() == nullptr)
 		{
-			UE_LOG(LogRHI, Error, TEXT("*********** Error\n%s"), *NSStringToFString(GetSourceCode()));
-			UE_LOG(LogRHI, Fatal, TEXT("Failed to create compute kernel: %s"), *NSStringToFString(Error->description()));
+			UE_LOGF(LogRHI, Error, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
+			UE_LOGF(LogRHI, Fatal, "Failed to create compute kernel: %ls", *NSStringToFString(Error->description()));
 		}
 
 		Pipeline = FMetalShaderPipelinePtr(new FMetalShaderPipeline(Device));

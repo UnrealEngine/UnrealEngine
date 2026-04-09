@@ -24,7 +24,7 @@ FLargeMemoryWriter::~FLargeMemoryWriter() = default;
 
 void FLargeMemoryWriter::Serialize(void* InData, int64 Num)
 {
-	UE_CLOG(!Data.HasData(), LogSerialization, Fatal, TEXT("Tried to serialize data to an FLargeMemoryWriter that was already released. Archive name: %s."), *ArchiveName);
+	UE_CLOGF(!Data.HasData(), LogSerialization, Fatal, "Tried to serialize data to an FLargeMemoryWriter that was already released. Archive name: %ls.", *ArchiveName);
 
 	if (Data.Write(InData, Offset, Num))
 	{
@@ -39,6 +39,6 @@ FString FLargeMemoryWriter::GetArchiveName() const
 
 uint8* FLargeMemoryWriter::GetData() const
 {
-	UE_CLOG(!Data.HasData(), LogSerialization, Warning, TEXT("Tried to get written data from an FLargeMemoryWriter that was already released. Archive name: %s."), *ArchiveName);
+	UE_CLOGF(!Data.HasData(), LogSerialization, Warning, "Tried to get written data from an FLargeMemoryWriter that was already released. Archive name: %ls.", *ArchiveName);
 	return const_cast<uint8*>(Data.GetData());
 }

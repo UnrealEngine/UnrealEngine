@@ -235,8 +235,8 @@ void UAssetRegistryHelpers::GetBlueprintAssets(const FARFilter& InFilter, TArray
 
 	FARFilter Filter(InFilter);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	UE_CLOG(!InFilter.ClassNames.IsEmpty(), LogCore, Error,
-		TEXT("ARFilter.ClassNames is not supported by UAssetRegistryHelpers::GetBlueprintAssets and will be ignored."));
+	UE_CLOGF(!InFilter.ClassNames.IsEmpty(), LogCore, Error,
+		"ARFilter.ClassNames is not supported by UAssetRegistryHelpers::GetBlueprintAssets and will be ignored.");
 	Filter.ClassNames.Empty();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 

@@ -80,7 +80,7 @@ void UMotionTrailToolOptions::AddPinned(const FPinnedTrail& InPinnedTrail)
 {
 	if (PinnedTrails.Num() >= MaxNumberPinned)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("MotionTrails: Cannot Pin trail %s Max number reached. Please delete pinned trail if you want to add this one."), *InPinnedTrail.TrailName.ToString());
+		UE_LOGF(LogTemp, Warning, "MotionTrails: Cannot Pin trail %ls Max number reached. Please delete pinned trail if you want to add this one.", *InPinnedTrail.TrailName.ToString());
 		return;
 	}
 	if (UMotionTrailToolOptions::FPinnedTrail* Trail = PinnedTrails.FindByKey(InPinnedTrail.TrailGuid))

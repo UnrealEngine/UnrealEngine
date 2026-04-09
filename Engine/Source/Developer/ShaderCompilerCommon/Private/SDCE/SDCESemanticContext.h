@@ -214,7 +214,7 @@ namespace UE::ShaderMinifier::SDCE
 			FrameStack.Empty();
 	
 	#if UE_SHADER_SDCE_LOG_ALL
-			UE_LOG(LogTemp, Error, TEXT("End of statement"));
+			UE_LOGF(LogTemp, Error, "End of statement");
 	#endif // UE_SHADER_SDCE_LOG_ALL
 		}
 
@@ -283,7 +283,7 @@ namespace UE::ShaderMinifier::SDCE
 					if (!LHSSymbol)
 					{
 #if UE_SHADER_SDCE_LOG_COMPLEX
-						UE_LOG(LogTemp, Error, TEXT("LHS Complex: Failed to resolve"));
+						UE_LOGF(LogTemp, Error, "LHS Complex: Failed to resolve");
 #endif // UE_SHADER_SDCE_LOG_COMPLEX
 
 						// Failed to resolve, treat as complex
@@ -307,7 +307,7 @@ namespace UE::ShaderMinifier::SDCE
 						if (!LHSSymbol)
 						{
 #if UE_SHADER_SDCE_LOG_COMPLEX
-							UE_LOG(LogTemp, Error, TEXT("LHS Complex: Failed to resolve variable type"));
+							UE_LOGF(LogTemp, Error, "LHS Complex: Failed to resolve variable type");
 #endif // UE_SHADER_SDCE_LOG_COMPLEX
 							
 							PushUnresolvedValue(LHS.Span | RHS.Span);
@@ -330,7 +330,7 @@ namespace UE::ShaderMinifier::SDCE
 #if UE_SHADER_SDCE_LOG_ALL
 					if (LHSSymbol && ContainedSymbol)
 					{
-						UE_LOG(LogTemp, Error, TEXT("Access %hs . %hs"), *FParseStringType::ConstructFromPtrSize(LHSSymbol->ID.Begin, LHSSymbol->ID.Length), *FParseStringType::ConstructFromPtrSize(ContainedSymbol->ID.Begin, ContainedSymbol->ID.Length));
+						UE_LOGF(LogTemp, Error, "Access %s . %s", *FParseStringType::ConstructFromPtrSize(LHSSymbol->ID.Begin, LHSSymbol->ID.Length), *FParseStringType::ConstructFromPtrSize(ContainedSymbol->ID.Begin, ContainedSymbol->ID.Length));
 					}
 #endif // UE_SHADER_SDCE_LOG_ALL
 
@@ -379,7 +379,7 @@ namespace UE::ShaderMinifier::SDCE
 #if UE_SHADER_SDCE_LOG_ALL
 					if (LHSSymbol && RHSSymbol)
 					{
-						UE_LOG(LogTemp, Error, TEXT("BINARY %hs = %hs"), *FParseStringType::ConstructFromPtrSize(LHSSymbol->ID.Begin, LHSSymbol->ID.Length), *FParseStringType::ConstructFromPtrSize(RHS.ID.Begin, RHS.ID.Length));
+						UE_LOGF(LogTemp, Error, "BINARY %s = %s", *FParseStringType::ConstructFromPtrSize(LHSSymbol->ID.Begin, LHSSymbol->ID.Length), *FParseStringType::ConstructFromPtrSize(RHS.ID.Begin, RHS.ID.Length));
 					}
 #endif // UE_SHADER_SDCE_LOG_ALL
 
@@ -446,7 +446,7 @@ namespace UE::ShaderMinifier::SDCE
 					Scope.Symbols.Add(ID.ID, Symbol);
 
 #if UE_SHADER_SDCE_LOG_ALL
-					UE_LOG(LogTemp, Error, TEXT("DECLARE %hs %hs"), *FParseStringType::ConstructFromPtrSize(Type.ID.Begin, Type.ID.Length), *FParseStringType::ConstructFromPtrSize(ID.ID.Begin, ID.ID.Length));
+					UE_LOGF(LogTemp, Error, "DECLARE %s %s", *FParseStringType::ConstructFromPtrSize(Type.ID.Begin, Type.ID.Length), *FParseStringType::ConstructFromPtrSize(ID.ID.Begin, ID.ID.Length));
 #endif // UE_SHADER_SDCE_LOG_ALL
 
 					FStackValue Value;

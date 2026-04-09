@@ -69,7 +69,7 @@ bool UUserDefinedEnum::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFl
 {
 	if (!FEnumEditorUtils::IsNameAvailebleForUserDefinedEnum(FName(NewName)))
 	{
-		UE_LOG(LogClass, Warning, TEXT("UEnum::Rename: Name '%s' is already used."), NewName);
+		UE_LOGF(LogClass, Warning, "UEnum::Rename: Name '%ls' is already used.", NewName);
 		return false;
 	}
 	
@@ -259,7 +259,7 @@ bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm I
 
 	Names.DiscardPlaceholder();
 	check(Names.Num() == InNames.Num());
-	UE_LOG(LogClass, Error, TEXT("Unable to generate enum MAX entry due to name collision. Enum: %s"), *GetPathName());
+	UE_LOGF(LogClass, Error, "Unable to generate enum MAX entry due to name collision. Enum: %ls", *GetPathName());
 
 	return false;
 }

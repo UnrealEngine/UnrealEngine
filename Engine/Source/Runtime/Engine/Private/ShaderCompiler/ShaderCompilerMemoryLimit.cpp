@@ -71,7 +71,7 @@ bool FWindowsResourceProcessTreeMemory::TryGetMemoryUsage(FPlatformProcessMemory
 				}
 				else
 				{
-					UE_LOG(LogWindows, Warning, TEXT("Failure in call to GetProcessMemoryInfo (GetLastError=%d)"), ::GetLastError());
+					UE_LOGF(LogWindows, Warning, "Failure in call to GetProcessMemoryInfo (GetLastError=%d)", ::GetLastError());
 				}
 
 				::CloseHandle(ProcessHandle);

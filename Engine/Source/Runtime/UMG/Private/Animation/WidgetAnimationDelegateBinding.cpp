@@ -35,7 +35,7 @@ void UWidgetAnimationDelegateBinding::BindDynamicDelegates(UObject* InInstance) 
 			}
 			else
 			{
-				UE_LOG(LogUMG, Error, TEXT("Unable to find Animation %s on Widget Class '%s', was the animation deleted?"), *Binding.AnimationToBind.ToString(), *InUserWidget->GetClass()->GetName());
+				UE_LOGF(LogUMG, Error, "Unable to find Animation %ls on Widget Class '%ls', was the animation deleted?", *Binding.AnimationToBind.ToString(), *InUserWidget->GetClass()->GetName());
 			}
 		}
 	}

@@ -345,7 +345,7 @@ bool UWorldPartitionLandscapeSplineMeshesBuilder::RunInternal(UWorld* InWorld, c
 	UWorldPartition* WorldPartition = InWorld->GetWorldPartition();
 	if (!WorldPartition)
 	{
-		UE_LOG(LogWorldPartitionLandscapeSplineMeshBuilder, Error, TEXT("World is not partitioned."));
+		UE_LOGF(LogWorldPartitionLandscapeSplineMeshBuilder, Error, "World is not partitioned.");
 		return false;
 	}
 
@@ -363,7 +363,7 @@ bool UWorldPartitionLandscapeSplineMeshesBuilder::RunInternal(UWorld* InWorld, c
 	// Update world settings if necessary
 	if (NewGridSize != 0 && (InWorld->GetWorldSettings()->LandscapeSplineMeshesGridSize != NewGridSize))
 	{
-		UE_LOG(LogWorldPartitionLandscapeSplineMeshBuilder, Display, TEXT("Changing Landscape Spline Meshes Grid Size from %d to %d"), InWorld->GetWorldSettings()->LandscapeSplineMeshesGridSize, NewGridSize);
+		UE_LOGF(LogWorldPartitionLandscapeSplineMeshBuilder, Display, "Changing Landscape Spline Meshes Grid Size from %d to %d", InWorld->GetWorldSettings()->LandscapeSplineMeshesGridSize, NewGridSize);
 		InWorld->GetWorldSettings()->Modify();
 		InWorld->GetWorldSettings()->LandscapeSplineMeshesGridSize = NewGridSize;
 		AddObjectToSaveIfDirty(InWorld->GetWorldSettings());
@@ -512,10 +512,10 @@ bool UWorldPartitionLandscapeSplineMeshesBuilder::RunInternal(UWorld* InWorld, c
 	static const FName FolderPath(TEXT("Spline Mesh Actors"));
 
 	int32 Progress = 0;
-	UE_LOG(LogWorldPartitionLandscapeSplineMeshBuilder, Display, TEXT("Processing Landscape Splines for world %s"), *InWorld->GetName());
+	UE_LOGF(LogWorldPartitionLandscapeSplineMeshBuilder, Display, "Processing Landscape Splines for world %ls", *InWorld->GetName());
 	for (ALandscapeSplineMeshesActor* Actor : ActorsToProcess)
 	{
-		UE_LOG(LogWorldPartitionLandscapeSplineMeshBuilder, Display, TEXT("Processing Splines for %s [%d/%d]"), *Actor->GetName(), ++Progress, ActorsToProcess.Num());
+		UE_LOGF(LogWorldPartitionLandscapeSplineMeshBuilder, Display, "Processing Splines for %ls [%d/%d]", *Actor->GetName(), ++Progress, ActorsToProcess.Num());
 
 		// Add tag to track actors created from this tool
 		Actor->Tags.AddUnique(CreatedFromBuilderTag);
@@ -583,14 +583,14 @@ bool UWorldPartitionLandscapeSplineMeshesBuilder::RunOnInitializedWorld(UWorld* 
 {
 	if (!InWorld || !InWorld->bIsWorldInitialized)
 	{
-		UE_LOG(LogWorldPartitionLandscapeSplineMeshBuilder, Error, TEXT("World must be initialized."));
+		UE_LOGF(LogWorldPartitionLandscapeSplineMeshBuilder, Error, "World must be initialized.");
 		return false;
 	}
 
 	UWorldPartitionLandscapeSplineMeshesBuilder* Builder = NewObject<UWorldPartitionLandscapeSplineMeshesBuilder>(GetTransientPackage(), UWorldPartitionLandscapeSplineMeshesBuilder::StaticClass());
 	if (!Builder)
 	{
-		UE_LOG(LogWorldPartitionLandscapeSplineMeshBuilder, Error, TEXT("Failed to create WorldPartitionLandscapeSplineMeshesBuilder."));
+		UE_LOGF(LogWorldPartitionLandscapeSplineMeshBuilder, Error, "Failed to create WorldPartitionLandscapeSplineMeshesBuilder.");
 		return false;
 	}
 	

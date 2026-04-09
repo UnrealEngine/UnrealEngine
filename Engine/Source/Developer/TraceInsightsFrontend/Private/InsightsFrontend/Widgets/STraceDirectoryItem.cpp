@@ -208,7 +208,7 @@ FReply STraceDirectoryItem::OnDelete()
 
 		if (Response == EDialogResponse::OK)
 		{
-			UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Removing monitored directory: \"%s\"..."), *Model->Path);
+			UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Removing monitored directory: \"%ls\"...", *Model->Path);
 
 			UE::Trace::FStoreClient* StoreClient = Window->GetTraceStoreConnection().GetStoreClient();
 			if (!StoreClient ||
@@ -273,7 +273,7 @@ FReply STraceDirectoryItem::OnModifyStore()
 				RemoveWatchDirs.Emplace(SelectedDirectory);
 			}
 
-			UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Changing store directory: \"%s\"..."), *SelectedDirectory);
+			UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Changing store directory: \"%ls\"...", *SelectedDirectory);
 
 			UE::Trace::FStoreClient* StoreClient = Window->GetTraceStoreConnection().GetStoreClient();
 			if (!StoreClient ||

@@ -81,7 +81,7 @@ void UPanelExtensionSubsystem::RegisterPanelFactory(FName ExtensionPanelID, cons
 {
 	if (const FText* DeprecationMessage = DeprecatedExtensions.Find(ExtensionPanelID))
 	{
-		UE_LOG(LogPanelExtensions, Warning, TEXT("Extension panel id \"%s\" has been deprecated. %s"), *ExtensionPanelID.ToString(), *DeprecationMessage->ToString());
+		UE_LOGF(LogPanelExtensions, Warning, "Extension panel id \"%ls\" has been deprecated. %ls", *ExtensionPanelID.ToString(), *DeprecationMessage->ToString());
 	}
 
 	TArray<FPanelExtensionFactory>& Factories = ExtensionPointMap.FindOrAdd(ExtensionPanelID);
@@ -134,7 +134,7 @@ void UPanelExtensionSubsystem::MarkDeprecatedExtension(FName ExtensionID, const 
 	{
 		if (Factories->Num())
 		{
-			UE_LOG(LogPanelExtensions, Warning, TEXT("Extension panel id \"%s\" has been deprecated. %s"), *ExtensionID.ToString(), *Message.ToString());
+			UE_LOGF(LogPanelExtensions, Warning, "Extension panel id \"%ls\" has been deprecated. %ls", *ExtensionID.ToString(), *Message.ToString());
 		}
 	}
 }

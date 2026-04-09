@@ -133,7 +133,7 @@ bool FUncontrolledChangelistState::Deserialize(const TSharedRef<FJsonObject> InJ
 
 	if (!InJsonValue->TryGetStringField(DESCRIPTION_NAME, TempString) && !InJsonValue->TryGetStringField(NAME_NAME, TempString))
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Cannot get field %s or %s."), DESCRIPTION_NAME, NAME_NAME);
+		UE_LOGF(LogSourceControl, Error, "Cannot get field %ls or %ls.", DESCRIPTION_NAME, NAME_NAME);
 		return false;
 	}
 
@@ -141,7 +141,7 @@ bool FUncontrolledChangelistState::Deserialize(const TSharedRef<FJsonObject> InJ
 
 	if ((!InJsonValue->TryGetArrayField(FILES_NAME, FileValues)) || (FileValues == nullptr))
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Cannot get field %s."), FILES_NAME);
+		UE_LOGF(LogSourceControl, Error, "Cannot get field %ls.", FILES_NAME);
 		return false;
 	}
 

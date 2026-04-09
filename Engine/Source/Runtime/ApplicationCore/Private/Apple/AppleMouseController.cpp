@@ -32,7 +32,7 @@ FAppleMouseController::FAppleMouseController(const TSharedRef<FGenericApplicatio
 	}
 	else
 	{
-		UE_LOG(LogAppleController, Warning, TEXT("GCMouse API is not available in the current OS version. Physical mouse support via FAppleMouseController will not be available."));	
+		UE_LOGF(LogAppleController, Warning, "GCMouse API is not available in the current OS version. Physical mouse support via FAppleMouseController will not be available.");	
 	}
 }
 
@@ -77,7 +77,7 @@ FAppleMouseController::~FAppleMouseController()
 
 void FAppleMouseController::HandleMouseConnected(GCMouse* Mouse)
 {
-	UE_LOG(LogAppleController, Log, TEXT("[%hs] Handling physical mouse connection..."), __func__);
+	UE_LOGF(LogAppleController, Log, "[%s] Handling physical mouse connection...", __func__);
 	
 	GCMouseInput* MouseInput = Mouse ? Mouse.mouseInput : nullptr;
 	
@@ -215,7 +215,7 @@ void FAppleMouseController::HandleMouseDisconnected()
 {
 	AvailabilityChangedDelegate.Broadcast();
 
-	UE_LOG(LogAppleController, Log, TEXT("[%hs] Handling physical mouse disconnection..."), __func__);
+	UE_LOGF(LogAppleController, Log, "[%s] Handling physical mouse disconnection...", __func__);
 }
 
 void FAppleMouseController::SetEnabled(bool bInEnabled)

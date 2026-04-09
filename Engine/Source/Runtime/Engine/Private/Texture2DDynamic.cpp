@@ -222,7 +222,7 @@ UTexture2DDynamic* UTexture2DDynamic::Create(int32 InSizeX, int32 InSizeY, const
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid parameters specified for UTexture2DDynamic::Create()"));
+		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UTexture2DDynamic::Create()");
 		return NULL;
 	}
 }

@@ -226,7 +226,7 @@ void AMassEntityTestFarmPlot::BeginPlay()
 		|| TestDataFlowerIndicies.Num() == 0
 		|| VisualDataTable.Num() == 0)
 	{
-		UE_LOG(LogMass, Error, TEXT("%s is misconfigured. Make sure TestDataCropIndicies, TestDataFlowerIndicies and VisualDataTable are not empty"), *GetName());
+		UE_LOGF(LogMass, Error, "%ls is misconfigured. Make sure TestDataCropIndicies, TestDataFlowerIndicies and VisualDataTable are not empty", *GetName());
 		return;
 	}
 

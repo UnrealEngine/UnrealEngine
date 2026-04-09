@@ -462,7 +462,7 @@ void FPsymResolver::LoadModuleSymbols(const FModule* Module, const TCHAR* Path, 
 	uint64 BytesAllocated = StringAllocator.GetAllocatedSize();
 	uint64 BytesUsed = StringAllocator.GetUsedSize();
 	uint64 BytesWasted = BytesAllocated - BytesUsed;
-	UE_LOG(LogPsymResolver, VeryVerbose, TEXT("String allocator: %.02f KiB used (+ %.02f KiB wasted) in %d blocks"),
+	UE_LOGF(LogPsymResolver, VeryVerbose, "String allocator: %.02f KiB used (+ %.02f KiB wasted) in %d blocks",
 		(double)BytesUsed / 1024.0,
 		(double)BytesWasted / 1024.0,
 		StringAllocator.GetNumAllocatedBlocks());
@@ -481,7 +481,7 @@ void FPsymResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target)
 	const FModuleEntry* Entry = GetModuleForAddress(Address);
 	if (!Entry)
 	{
-		UE_LOG(LogPsymResolver, Warning, TEXT("No module mapped to address 0x%llX."), Address);
+		UE_LOGF(LogPsymResolver, Warning, "No module mapped to address 0x%llX.", Address);
 		UpdateResolvedSymbol(Target,
 			ESymbolQueryResult::NotLoaded,
 			GUnknownModuleTextPsym,

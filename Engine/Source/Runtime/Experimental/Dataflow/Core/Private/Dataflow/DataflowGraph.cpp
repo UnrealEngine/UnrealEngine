@@ -340,7 +340,7 @@ namespace UE::Dataflow
 		const EConnectType ConnectType = GetConnectType(Output, Input);
 		if (ConnectType == EConnectType::REJECTED)
 		{
-			UE_LOG(LogChaosDataflow, Error, TEXT("FGraph::Connect(): failed to connect output [%s] from input [%s] - incompatible types"),
+			UE_LOGF(LogChaosDataflow, Error, "FGraph::Connect(): failed to connect output [%ls] from input [%ls] - incompatible types",
 				*Private::GetConnectionFullName(Output),
 				*Private::GetConnectionFullName(Input)
 			);
@@ -349,7 +349,7 @@ namespace UE::Dataflow
 
 		if (ConnectType == EConnectType::INPUT_PROMOTION)
 		{
-			UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): updating input [%s] type to match output [%s] type (%s)"),
+			UE_LOGF(LogChaosDataflow, Verbose, "FGraph::Connect(): updating input [%ls] type to match output [%ls] type (%ls)",
 				*Private::GetConnectionFullName(Output),
 				*Private::GetConnectionFullName(Input),
 				*Output.GetType().ToString()
@@ -361,7 +361,7 @@ namespace UE::Dataflow
 		}
 		else if (ConnectType == EConnectType::OUTPUT_PROMOTION)
 		{
-			UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): updating output [%s] type to match input [%s] type (%s)"),
+			UE_LOGF(LogChaosDataflow, Verbose, "FGraph::Connect(): updating output [%ls] type to match input [%ls] type (%ls)",
 				*Private::GetConnectionFullName(Output),
 				*Private::GetConnectionFullName(Input),
 				*Input.GetType().ToString()
@@ -377,7 +377,7 @@ namespace UE::Dataflow
 		{
 			if (OldOutput)
 			{
-				UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): Disconnecting output [%s] from input [%s]"), 
+				UE_LOGF(LogChaosDataflow, Verbose, "FGraph::Connect(): Disconnecting output [%ls] from input [%ls]", 
 					*Private::GetConnectionFullName(*OldOutput), 
 					*Private::GetConnectionFullName(Input)
 				);
@@ -388,7 +388,7 @@ namespace UE::Dataflow
 				Connections.RemoveSwap(Private::MakeConnectionLink(*OldOutput, Input));
 			}
 
-			UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Connect(): Connecting output [%s] to input [%s]"),
+			UE_LOGF(LogChaosDataflow, Verbose, "FGraph::Connect(): Connecting output [%ls] to input [%ls]",
 				*Private::GetConnectionFullName(Output),
 				*Private::GetConnectionFullName(Input)
 			);
@@ -406,7 +406,7 @@ namespace UE::Dataflow
 	{
 		if (OutputConnection && InputConnection)
 		{
-			UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Disconnect(): Disconnecting output [%s] from input [%s]"),
+			UE_LOGF(LogChaosDataflow, Verbose, "FGraph::Disconnect(): Disconnecting output [%ls] from input [%ls]",
 				*Private::GetConnectionFullName(*OutputConnection),
 				*Private::GetConnectionFullName(*InputConnection)
 			);
@@ -648,7 +648,7 @@ namespace UE::Dataflow
 							{
 								// Find out if the output has recently been redirected
 								Output = Node->RedirectSerializedOutput(ArName);
-								UE_CLOG(Output, LogChaos, Display, TEXT("Output (%s) has been redirected to output (%s) in Dataflow node (%s).")
+								UE_CLOGF(Output, LogChaos, Display, "Output (%ls) has been redirected to output (%ls) in Dataflow node (%ls)."
 									, *ArName.ToString(), *Output->GetName().ToString(), *ArNodeName.ToString());
 							}
 							if (Output)
@@ -675,7 +675,7 @@ namespace UE::Dataflow
 							{
 								// output has been serialized but cannot be found
 								// this means the definition of the node has changed and the output is no longer registered
-								UE_LOG(LogChaos, Display, TEXT("Cannot find registered output (%s) in Dataflow node (%s) - this may result in missing connection(s).")
+								UE_LOGF(LogChaos, Display, "Cannot find registered output (%ls) in Dataflow node (%ls) - this may result in missing connection(s)."
 									, *ArName.ToString(), *ArNodeName.ToString());
 							}
 						}
@@ -703,7 +703,7 @@ namespace UE::Dataflow
 							{
 								// Find out if the input has recently been redirected
 								Input = Node->RedirectSerializedInput(ArName);
-								UE_CLOG(Input, LogChaos, Display, TEXT("Input (%s) has been redirected to input (%s) in Dataflow node (%s).")
+								UE_CLOGF(Input, LogChaos, Display, "Input (%ls) has been redirected to input (%ls) in Dataflow node (%ls)."
 									, *ArName.ToString(), *Input->GetName().ToString(), *ArNodeName.ToString());
 							}
 							if (Input)
@@ -730,7 +730,7 @@ namespace UE::Dataflow
 							{
 								// input has been serialized but cannot be found
 								// this means the definition of the node has changed and the input is no longer registered
-								UE_LOG(LogChaos, Display, TEXT("Cannot find registered input (%s) in Dataflow node (%s) - this may result in missing connection(s).")
+								UE_LOGF(LogChaos, Display, "Cannot find registered input (%ls) in Dataflow node (%ls) - this may result in missing connection(s)."
 									, *ArName.ToString(), *ArNodeName.ToString());
 							}
 						}

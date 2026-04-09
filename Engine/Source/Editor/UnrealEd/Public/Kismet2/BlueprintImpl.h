@@ -14,7 +14,7 @@ void UBlueprint::Message_Note(const FString& MessageToLog, ArgTypes... Args)
 	}
 	else
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("[%s] %s"), *GetName(), *MessageToLog);
+		UE_LOGF(LogBlueprint, Log, "[%ls] %ls", *GetName(), *MessageToLog);
 	}
 }
 
@@ -27,7 +27,7 @@ void UBlueprint::Message_Warn(const FString& MessageToLog, ArgTypes... Args)
 	}
 	else
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("[%s] %s"), *GetName(), *MessageToLog);
+		UE_LOGF(LogBlueprint, Warning, "[%ls] %ls", *GetName(), *MessageToLog);
 	}
 }
 
@@ -40,6 +40,6 @@ void UBlueprint::Message_Error(const FString& MessageToLog, ArgTypes... Args)
 	}
 	else
 	{
-		UE_LOG(LogBlueprint, Error, TEXT("[%s] %s"), *GetName(), *MessageToLog);
+		UE_LOGF(LogBlueprint, Error, "[%ls] %ls", *GetName(), *MessageToLog);
 	}
 }

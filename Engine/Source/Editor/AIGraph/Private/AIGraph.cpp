@@ -121,7 +121,7 @@ void UpdateAIGraphNodeErrorMessage(UAIGraphNode& Node)
 
 	if (Node.HasErrors())
 	{
-		UE_LOG(LogAIGraph, Error, TEXT("%s"), *Node.ErrorMessage);
+		UE_LOGF(LogAIGraph, Error, "%ls", *Node.ErrorMessage);
 	}
 }
 

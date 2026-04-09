@@ -165,7 +165,7 @@ bool UEnvQueryInstanceBlueprintWrapper::IsSupportedForNetworking() const
 	InstigatorName = *GetNameSafe(Instigator.Get());
 #endif // !UE_BUILD_SHIPPING
 
-	UE_LOG(LogEQS, Warning, TEXT("%s can't be replicated over network!\n- Query: %s\n- Querier:%s\n- Instigator:%s"),
+	UE_LOGF(LogEQS, Warning, "%ls can't be replicated over network!\n- Query: %ls\n- Querier:%ls\n- Instigator:%ls",
 		*GetName(),
 		InstancePtr ? *InstancePtr->QueryName : TEXT("instance not found"),
 		InstancePtr ? *GetNameSafe(InstancePtr->Owner.Get()) : TEXT("instance not found"),

@@ -198,7 +198,7 @@ bool FPreloadableArchive::StartPreload()
 	}
 	if (!bInitialized)
 	{
-		UE_LOG(LogCore, Error, TEXT("Attempted FPreloadableArchive::StartPreload when uninitialized. Call will be ignored."));
+		UE_LOGF(LogCore, Error, "Attempted FPreloadableArchive::StartPreload when uninitialized. Call will be ignored.");
 		return false;
 	}
 	if (!AllocateCache())
@@ -245,7 +245,7 @@ bool FPreloadableArchive::AllocateCache()
 	}
 	if (!bInitialized)
 	{
-		UE_LOG(LogCore, Error, TEXT("Attempted FPreloadableArchive::AllocateCache when uninitialized. Call will be ignored."));
+		UE_LOGF(LogCore, Error, "Attempted FPreloadableArchive::AllocateCache when uninitialized. Call will be ignored.");
 		return false;
 	}
 	if (Size < 0)
@@ -361,7 +361,7 @@ bool FPreloadableArchive::ResumePreloadNonRecursive()
 	if (!ReadRequest)
 	{
 		// There was a bug with our request
-		UE_LOG(LogCore, Warning, TEXT("ReadRequest returned null"));
+		UE_LOGF(LogCore, Warning, "ReadRequest returned null");
 		bIsInlineReadComplete = false;
 		FPlatformMisc::MemoryBarrier(); // Make sure we have fully written any values of CacheEnd written by our caller before we set the thread-safe bIsPreloading variable to false
 		bIsPreloading = false;
@@ -402,7 +402,7 @@ void FPreloadableArchive::OnReadComplete(bool bCanceled, IAsyncReadRequest* Read
 		uint8* ReadResults = ReadRequest->GetReadResults();
 		if (bCanceled || !ReadResults)
 		{
-			UE_LOG(LogCore, Warning, TEXT("Precaching failed for %s: %s."), *GetArchiveName(), (bCanceled ? TEXT("Canceled") : TEXT("GetReadResults returned null")));
+			UE_LOGF(LogCore, Warning, "Precaching failed for %ls: %ls.", *GetArchiveName(), (bCanceled ? TEXT("Canceled") : TEXT("GetReadResults returned null")));
 			RetiredRequests.Append(MoveTemp(LocalRetired));
 			FPlatformMisc::MemoryBarrier(); // Make sure we have fully written any values of CacheEnd written earlier in the loop before we set the thread-safe bIsPreloading value to false
 			bIsPreloading = false;
@@ -476,7 +476,7 @@ void FPreloadableArchive::Serialize(void* V, int64 Length)
 	bool bPosMatch = Pos == TestArchive->Tell();
 	if (!bBytesMatch || !bPosMatch)
 	{
-		UE_LOG(LogCore, Warning, TEXT("FPreloadableArchive::Serialize Mismatch on %s. BytesMatch=%s, PosMatch=%s, WasPreloading=%s"),
+		UE_LOGF(LogCore, Warning, "FPreloadableArchive::Serialize Mismatch on %ls. BytesMatch=%ls, PosMatch=%ls, WasPreloading=%ls",
 			*GetArchiveName(), (bBytesMatch ? TEXT("true") : TEXT("false")), (bPosMatch ? TEXT("true") : TEXT("false")),
 			(bWasPreloading ? TEXT("true") : TEXT("false")));
 		Seek(SavedPos);
@@ -492,7 +492,7 @@ void FPreloadableArchive::SerializeInternal(void* V, int64 Length)
 	if (!bInitialized)
 	{
 		SetError();
-		UE_LOG(LogCore, Error, TEXT("Attempted to Serialize from FPreloadableArchive when not initialized."));
+		UE_LOGF(LogCore, Error, "Attempted to Serialize from FPreloadableArchive when not initialized.");
 		return;
 	}
 	if (Pos + Length > Size)
@@ -563,7 +563,7 @@ void FPreloadableArchive::SerializeSynchronously(void* V, int64 Length)
 		{
 			if (!IsError())
 			{
-				UE_LOG(LogCore, Warning, TEXT("Failed to seek to offset %ld in %s."), Pos, *GetArchiveName());
+				UE_LOGF(LogCore, Warning, "Failed to seek to offset %ld in %ls.", Pos, *GetArchiveName());
 				SetError();
 			}
 		}
@@ -572,7 +572,7 @@ void FPreloadableArchive::SerializeSynchronously(void* V, int64 Length)
 			SynchronousArchive->Serialize(V, Length);
 			if (SynchronousArchive->IsError() && !IsError())
 			{
-				UE_LOG(LogCore, Warning, TEXT("Failed to read %ld bytes at offset %ld in %s."), Length, Pos, *GetArchiveName());
+				UE_LOGF(LogCore, Warning, "Failed to read %ld bytes at offset %ld in %ls.", Length, Pos, *GetArchiveName());
 				SetError();
 			}
 		}
@@ -590,7 +590,7 @@ void FPreloadableArchive::SerializeSynchronously(void* V, int64 Length)
 		{
 			if (!IsError())
 			{
-				UE_LOG(LogCore, Warning, TEXT("Failed to create ReadRequest to offset %ld in %s."), Pos, *GetArchiveName());
+				UE_LOGF(LogCore, Warning, "Failed to create ReadRequest to offset %ld in %ls.", Pos, *GetArchiveName());
 				SetError();
 			}
 		}
@@ -600,7 +600,7 @@ void FPreloadableArchive::SerializeSynchronously(void* V, int64 Length)
 			{
 				if (!IsError())
 				{
-					UE_LOG(LogCore, Warning, TEXT("Failed to WaitCompletion on ReadRequest to offset %ld in %s."), Pos, *GetArchiveName());
+					UE_LOGF(LogCore, Warning, "Failed to WaitCompletion on ReadRequest to offset %ld in %ls.", Pos, *GetArchiveName());
 					SetError();
 				}
 			}
@@ -617,7 +617,7 @@ void FPreloadableArchive::SerializeSynchronously(void* V, int64 Length)
 	{
 		if (!IsError())
 		{
-			UE_LOG(LogCore, Warning, TEXT("No InnerArchive available for serialization in %s"), *GetArchiveName());
+			UE_LOGF(LogCore, Warning, "No InnerArchive available for serialization in %ls", *GetArchiveName());
 			SetError();
 		}
 	}

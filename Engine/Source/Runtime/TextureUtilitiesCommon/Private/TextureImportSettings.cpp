@@ -86,7 +86,7 @@ int64 UTextureImportSettings::GetAutoLimitPixelCount() const
 			// AutoVTSize and AutoLimitDimension cannot both be enabled and be different
 
 			UE_CALL_ONCE( [&](){	
-				UE_LOG(LogCore, Warning, TEXT("VT is enabled with AutoVTSize (%d) not equal AutoLimitDimension (%d); they must be equal or zero, fix config!  Ignoring AutoLimitDimension and using AutoVTSize."), 
+				UE_LOGF(LogCore, Warning, "VT is enabled with AutoVTSize (%d) not equal AutoLimitDimension (%d); they must be equal or zero, fix config!  Ignoring AutoLimitDimension and using AutoVTSize.", 
 					AutoVTSize,AutoLimitDimension
 					);	
 			} );
@@ -143,7 +143,7 @@ namespace UE::TextureUtilitiesCommon
 
 				if ( bIsPowerOfTwo )
 				{
-					UE_LOG(LogCore, Display, TEXT("Texture [%s] settings changed by reimport; was NoMips UI, is now pow2 Default"), 
+					UE_LOGF(LogCore, Display, "Texture [%ls] settings changed by reimport; was NoMips UI, is now pow2 Default", 
 						*Texture->GetName() );	
 
 					// change to standard defaults for pow2 textures

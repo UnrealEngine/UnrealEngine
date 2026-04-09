@@ -101,7 +101,7 @@ static bool CompressImageUsingEtc2comp(
 		EtcFormat = Image::Format::RG11;
 		break;
 	default:
-		UE_LOG(LogTextureFormatETC2, Fatal, TEXT("Unsupported EPixelFormat for compression: %u"), (uint32)PixelFormat);
+		UE_LOGF(LogTextureFormatETC2, Fatal, "Unsupported EPixelFormat for compression: %u", (uint32)PixelFormat);
 		return false;
 	}
 
@@ -268,7 +268,7 @@ public:
 			return PF_ETC2_RG11_EAC;
 		}
 
-		UE_LOG(LogTextureFormatETC2, Fatal, TEXT("Unhandled texture format '%s' given to FTextureFormatAndroid::GetEncodedPixelFormat()"), *BuildSettings.TextureFormatName.ToString());
+		UE_LOGF(LogTextureFormatETC2, Fatal, "Unhandled texture format '%ls' given to FTextureFormatAndroid::GetEncodedPixelFormat()", *BuildSettings.TextureFormatName.ToString());
 		return PF_Unknown;
 	}
 
@@ -336,8 +336,8 @@ public:
 					uint64 BlockOffset = BytesPerBlock * (BlockY * NumBlocksX + BlockX) + BytesPerSlice * Slice;
 					if (BlockOffset + BytesPerBlock > InEncodedData.GetSize())
 					{
-						UE_LOG(LogTextureFormatETC2, Error, TEXT("Invalid block offset calculated during DecodeImage: %llu + %d, have %llu bytes available. Texture %.*s"), BlockOffset, BytesPerBlock, InEncodedData.GetSize(), InTextureName.Len(), InTextureName.GetData());
-						UE_LOG(LogTextureFormatETC2, Error, TEXT("....Slice %llu BlockX %llu BlockY %llu NumBlocksX %llu NumBlocksY %llu BytesPerSlice %llu"), Slice, BlockX, BlockY, NumBlocksX, NumBlocksY, BytesPerSlice);
+						UE_LOGF(LogTextureFormatETC2, Error, "Invalid block offset calculated during DecodeImage: %llu + %d, have %llu bytes available. Texture %.*ls", BlockOffset, BytesPerBlock, InEncodedData.GetSize(), InTextureName.Len(), InTextureName.GetData());
+						UE_LOGF(LogTextureFormatETC2, Error, "....Slice %llu BlockX %llu BlockY %llu NumBlocksX %llu NumBlocksY %llu BytesPerSlice %llu", Slice, BlockX, BlockY, NumBlocksX, NumBlocksY, BytesPerSlice);
 						return false;
 					}
 					const uint8* BlockBits = (uint8*)InEncodedData.GetData() + BlockOffset;

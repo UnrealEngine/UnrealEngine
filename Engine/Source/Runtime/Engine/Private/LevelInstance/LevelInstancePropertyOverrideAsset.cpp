@@ -91,7 +91,7 @@ bool ULevelInstancePropertyOverrideAsset::SerializeActorPropertyOverrides(ULevel
 		}
 		else
 		{
-			UE_LOG(LogLevelInstance, Warning, TEXT("Failed to find Property Override Archetype for: %s"), *Object->GetPathName());
+			UE_LOGF(LogLevelInstance, Warning, "Failed to find Property Override Archetype for: %ls", *Object->GetPathName());
 		}
 	}
 
@@ -258,7 +258,7 @@ void ULevelInstancePropertyOverrideAsset::SerializePropertyOverrides(ILevelInsta
 				}
 				else
 				{
-					UE_LOG(LogLevelInstance, Warning, TEXT("Failed to find Property Override Archetype for: %s"), *Actor->GetPathName());
+					UE_LOGF(LogLevelInstance, Warning, "Failed to find Property Override Archetype for: %ls", *Actor->GetPathName());
 				}
 			}
 		}

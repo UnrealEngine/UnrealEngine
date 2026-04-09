@@ -283,20 +283,20 @@ void UMockDataMeshTrackerComponent::ConnectMRMesh(UMRMeshComponent* InMRMeshPtr)
 {
 	if (!InMRMeshPtr)
 	{
-		UE_LOG(LogMockMeshDataTracker, Warning,
-			TEXT("MRMesh given is not valid. Ignoring this connect."));
+		UE_LOGF(LogMockMeshDataTracker, Warning,
+			"MRMesh given is not valid. Ignoring this connect.");
 		return;
 	}
 	else if (MRMesh)
 	{
-		UE_LOG(LogMockMeshDataTracker, Warning,
-			TEXT("MeshTrackerComponent already has a MRMesh connected.  Ignoring this connect."));
+		UE_LOGF(LogMockMeshDataTracker, Warning,
+			"MeshTrackerComponent already has a MRMesh connected.  Ignoring this connect.");
 		return;
 	}
 	else if (InMRMeshPtr->IsConnected())
 	{
-		UE_LOG(LogMockMeshDataTracker, Warning,
-			TEXT("MRMesh is already connected to a UMockDataMeshTrackerComponent. Ignoring this connect."));
+		UE_LOGF(LogMockMeshDataTracker, Warning,
+			"MRMesh is already connected to a UMockDataMeshTrackerComponent. Ignoring this connect.");
 		return;
 	}
 	else
@@ -310,15 +310,15 @@ void UMockDataMeshTrackerComponent::DisconnectMRMesh(class UMRMeshComponent* InM
 {
 	if (!MRMesh)
 	{
-		UE_LOG(LogMockMeshDataTracker, Warning,
-			TEXT("MeshTrackerComponent MRMesh is already disconnected. Ignoring this disconnect."));
+		UE_LOGF(LogMockMeshDataTracker, Warning,
+			"MeshTrackerComponent MRMesh is already disconnected. Ignoring this disconnect.");
 		return;
 	}
 	else if (InMRMeshPtr != MRMesh)
 	{
-		UE_LOG(LogMockMeshDataTracker, Warning,
-			TEXT("MeshTrackerComponent MRMesh given is not the MRMesh connected. "
-				 "Ignoring this disconnect."));
+		UE_LOGF(LogMockMeshDataTracker, Warning,
+			"MeshTrackerComponent MRMesh given is not the MRMesh connected. "
+				 "Ignoring this disconnect.");
 		return;
 	}
 	else
@@ -334,7 +334,7 @@ void UMockDataMeshTrackerComponent::PostEditChangeProperty(FPropertyChangedEvent
 {
 	if (e.Property != nullptr)
 	{
-		UE_LOG(LogMockMeshDataTracker, Log, TEXT("PostEditChangeProperty is changing MLMeshingSettings"));
+		UE_LOGF(LogMockMeshDataTracker, Log, "PostEditChangeProperty is changing MLMeshingSettings");
 	}
 
 	Super::PostEditChangeProperty(e);
@@ -386,7 +386,7 @@ void UMockDataMeshTrackerComponent::TickComponent(float DeltaTime, enum ELevelTi
 			// Remove oldest block
 			const int32 RemoveBlockIndex = (UpdateCount - NumBlocks + 1) % NumBlocks;
 
-			UE_LOG(LogMockMeshDataTracker, Log, TEXT("TickComponent is updating Add: %i Update: %i Remove: %i"), AddBlockIndex, UpdateBlockIndex, RemoveBlockIndex);
+			UE_LOGF(LogMockMeshDataTracker, Log, "TickComponent is updating Add: %i Update: %i Remove: %i", AddBlockIndex, UpdateBlockIndex, RemoveBlockIndex);
 
 			UpdateBlock(AddBlockIndex);
 			UpdateBlock(UpdateBlockIndex);
@@ -395,7 +395,7 @@ void UMockDataMeshTrackerComponent::TickComponent(float DeltaTime, enum ELevelTi
 		else
 		{
 			// Add then update 4 blocks.
-			UE_LOG(LogMockMeshDataTracker, Log, TEXT("TickComponent is adding 4 blocks"));
+			UE_LOGF(LogMockMeshDataTracker, Log, "TickComponent is adding 4 blocks");
 			UpdateBlock(0);
 			UpdateBlock(1);
 			UpdateBlock(2);
@@ -545,8 +545,8 @@ void UMockDataMeshTrackerComponent::UpdateBlock(int32 BlockIndex)
 			}
 			else
 			{
-				UE_LOG(LogMockMeshDataTracker, Warning, TEXT("MeshTracker vertex color mode is Confidence "
-					"but no confidence values available. Using white for all blocks."));
+				UE_LOGF(LogMockMeshDataTracker, Warning, "MeshTracker vertex color mode is Confidence "
+					"but no confidence values available. Using white for all blocks.");
 			}
 			break;
 		}
@@ -564,8 +564,8 @@ void UMockDataMeshTrackerComponent::UpdateBlock(int32 BlockIndex)
 			}
 			else
 			{
-				UE_LOG(LogMockMeshDataTracker, Warning, TEXT("MeshTracker vertex color mode is Block but "
-					"no BlockVertexColors set. Using white for all blocks."));
+				UE_LOGF(LogMockMeshDataTracker, Warning, "MeshTracker vertex color mode is Block but "
+					"no BlockVertexColors set. Using white for all blocks.");
 			}
 			break;
 		}

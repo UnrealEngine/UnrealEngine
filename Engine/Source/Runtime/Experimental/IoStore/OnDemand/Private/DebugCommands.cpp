@@ -42,7 +42,7 @@ void FOnDemandDebugCommands::BindConsoleCommands()
 			TEXT("Marks the current ias http connections as failed and forcing them  to try to reconnect"),
 			FConsoleCommandDelegate::CreateLambda([this]()
 				{
-					UE_LOG(LogIas, Display, TEXT("User invoked http error via 'ias.InvokeHttpFailure'"));
+					UE_LOGF(LogIas, Display, "User invoked http error via 'ias.InvokeHttpFailure'");
 					FHostGroupManager::Get().DisconnectAll();
 				}),
 			ECVF_Default)
@@ -93,7 +93,7 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 		{
 			if (NumToRequest != -1)
 			{
-				UE_LOG(LogIas, Error, TEXT("Too many numeric args for 'ias.RunRequestTest'"));
+				UE_LOGF(LogIas, Error, "Too many numeric args for 'ias.RunRequestTest'");
 				return;
 			}
 
@@ -110,7 +110,7 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 		}
 		else
 		{
-			UE_LOG(LogIas, Error, TEXT("Unknown arg '%s' for 'ias.RunRequestTest'"), *Arg);
+			UE_LOGF(LogIas, Error, "Unknown arg '%ls' for 'ias.RunRequestTest'", *Arg);
 			return;
 		}
 	}
@@ -120,7 +120,7 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 
 	TArray<FIoChunkId> RequestIds = OnDemandIoStore->DebugFindStreamingChunkIds(NumToRequest);
 
-	UE_LOG(LogIas, Display, TEXT("Running IAS Request Test with %d requests..."), RequestIds.Num());
+	UE_LOGF(LogIas, Display, "Running IAS Request Test with %d requests...", RequestIds.Num());
 
 	TArray<FIoRequest> Requests;
 
@@ -142,18 +142,18 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 			const double DataSizeMiB = static_cast<double>(TotalDownloadSize) / (1024.0 * 1024.0);
 			const double DataRate = TotalTime > 0.0 ? DataSizeMiB / TotalTime : 0.0;
 
-			UE_LOG(LogIas, Display, TEXT("IAS Request Test downloaded %.2f(MiB) in %.3f(s) %.3f(MiB/s)"), DataSizeMiB, TotalTime, DataRate);
+			UE_LOGF(LogIas, Display, "IAS Request Test downloaded %.2f(MiB) in %.3f(s) %.3f(MiB/s)", DataSizeMiB, TotalTime, DataRate);
 
 			if (bQuitAfterTest)
 			{
-				UE_LOG(LogIas, Display, TEXT("Quitting now that the request batch has completed"));
+				UE_LOGF(LogIas, Display, "Quitting now that the request batch has completed");
 				FPlatformMisc::RequestExitWithStatus(false, 0);
 			}
 		});
 
 	if (bCancelRequests)
 	{
-		UE_LOG(LogIas, Display, TEXT("Requests will be canceled in %f seconds"), CancelWaitTime);
+		UE_LOGF(LogIas, Display, "Requests will be canceled in %f seconds", CancelWaitTime);
 
 		FTSTicker::GetCoreTicker().AddTicker(TEXT("IASDebugCancel"), CancelWaitTime, [Requests = MoveTemp(Requests)](float DeltaTime) mutable
 			{
@@ -162,12 +162,12 @@ void FOnDemandDebugCommands::RunRequestTest(const TArray<FString>& Args) const
 					Request.Cancel();
 				}
 
-				UE_LOG(LogIas, Display, TEXT("Canceled all requests!"));
+				UE_LOGF(LogIas, Display, "Canceled all requests!");
 				return false;
 			});
 	}
 
-	UE_CLOG(bQuitAfterTest, LogIas, Display, TEXT("Process will quit once the requests have been completed"));
+	UE_CLOGF(bQuitAfterTest, LogIas, Display, "Process will quit once the requests have been completed");
 }
 
 void FOnDemandDebugCommands::RunLatencyTests() const
@@ -183,8 +183,8 @@ void FOnDemandDebugCommands::RunLatencyTests() const
 
 		bLoggedHostGroup = true;
 
-		UE_LOG(LogIas, Log, TEXT("--------------------------------------------------------------------------------"));
-		UE_LOG(LogIas, Log, TEXT("Testing Hostgroup '%s':"), *HostGroup.GetName().ToString());
+		UE_LOGF(LogIas, Log, "--------------------------------------------------------------------------------");
+		UE_LOGF(LogIas, Log, "Testing Hostgroup '%ls':", *HostGroup.GetName().ToString());
 
 		for (const FAnsiString& Url : HostGroup.GetHostUrls())
 		{
@@ -192,7 +192,7 @@ void FOnDemandDebugCommands::RunLatencyTests() const
 		}
 	});
 
-	UE_CLOG(bLoggedHostGroup, LogIas, Log, TEXT("--------------------------------------------------------------------------------"));
+	UE_CLOGF(bLoggedHostGroup, LogIas, Log, "--------------------------------------------------------------------------------");
 }
 
 void FOnDemandDebugCommands::RecordReplayStop()
@@ -202,7 +202,7 @@ void FOnDemandDebugCommands::RecordReplayStop()
 		TValueOrError<FOnDemandContentInstallReplay, void> Result = Recorder->StopRecording();
 		if (Result.HasError())
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Internal Error occured while recording replay!"));
+			UE_LOGF(LogIoStoreOnDemand, Error, "Internal Error occured while recording replay!");
 			return;
 		}
 

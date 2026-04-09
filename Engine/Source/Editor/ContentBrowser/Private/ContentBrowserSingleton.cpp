@@ -478,7 +478,7 @@ TSharedPtr<SContentBrowser> FContentBrowserSingleton::FindContentBrowserToSync(b
 		Notification.ExpireDuration = 3.0f;
 		FSlateNotificationManager::Get().AddNotification(Notification);
 
-		UE_LOG(LogNet, Log, TEXT("%s"), *NotificationText.ToString());
+		UE_LOGF(LogNet, Log, "%ls", *NotificationText.ToString());
 	}
 
 	return ContentBrowserToSync;

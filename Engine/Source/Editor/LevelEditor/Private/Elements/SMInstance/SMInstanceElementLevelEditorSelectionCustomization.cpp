@@ -59,7 +59,7 @@ bool FSMInstanceElementLevelEditorSelectionCustomization::SelectElement(const TT
 		return false;
 	}
 
-	UE_LOG(LogSMInstanceLevelEditorSelection, Verbose, TEXT("Selected SMInstance: %s (%s), Index %d"), *SMInstance.GetISMComponent()->GetPathName(), *SMInstance.GetISMComponent()->GetClass()->GetName(), SMInstance.GetISMInstanceIndex());
+	UE_LOGF(LogSMInstanceLevelEditorSelection, Verbose, "Selected SMInstance: %ls (%ls), Index %d", *SMInstance.GetISMComponent()->GetPathName(), *SMInstance.GetISMComponent()->GetClass()->GetName(), SMInstance.GetISMInstanceIndex());
 	
 	return true;
 }
@@ -77,7 +77,7 @@ bool FSMInstanceElementLevelEditorSelectionCustomization::DeselectElement(const 
 		return false;
 	}
 
-	UE_LOG(LogSMInstanceLevelEditorSelection, Verbose, TEXT("Deselected SMInstance: %s (%s), Index %d"), *SMInstance.GetISMComponent()->GetPathName(), *SMInstance.GetISMComponent()->GetClass()->GetName(), SMInstance.GetISMInstanceIndex());
+	UE_LOGF(LogSMInstanceLevelEditorSelection, Verbose, "Deselected SMInstance: %ls (%ls), Index %d", *SMInstance.GetISMComponent()->GetPathName(), *SMInstance.GetISMComponent()->GetClass()->GetName(), SMInstance.GetISMInstanceIndex());
 
 	return true;
 }

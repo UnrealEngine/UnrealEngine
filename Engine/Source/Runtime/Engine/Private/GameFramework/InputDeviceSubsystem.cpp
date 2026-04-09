@@ -370,13 +370,13 @@ FInputDevicePropertyHandle UInputDeviceSubsystem::ActivateDeviceProperty(UInputD
 {
 	if (!Property)
 	{
-		UE_LOG(LogInputDeviceProperties, Error, TEXT("Invalid Property passed into ActivateDeviceProperty! Nothing will happen."));
+		UE_LOGF(LogInputDeviceProperties, Error, "Invalid Property passed into ActivateDeviceProperty! Nothing will happen.");
 		return FInputDevicePropertyHandle::InvalidHandle;
 	}
 
 	if (!Params.UserId.IsValid())
 	{
-		UE_LOG(LogInputDeviceProperties, Error, TEXT("Invalid Platform User Id '%d' given to ActivateDeviceProperty! Nothing will happen."), Params.UserId.GetInternalId());
+		UE_LOGF(LogInputDeviceProperties, Error, "Invalid Platform User Id '%d' given to ActivateDeviceProperty! Nothing will happen.", Params.UserId.GetInternalId());
 		return FInputDevicePropertyHandle::InvalidHandle;
 	}
 
@@ -430,7 +430,7 @@ FInputDevicePropertyHandle UInputDeviceSubsystem::ActivateDevicePropertyOfClass(
 {
 	if (!PropertyClass)
 	{
-		UE_LOG(LogInputDeviceProperties, Error, TEXT("Invalid PropertyClass passed into ActivateDeviceProperty! Nothing will happen."));
+		UE_LOGF(LogInputDeviceProperties, Error, "Invalid PropertyClass passed into ActivateDeviceProperty! Nothing will happen.");
 		return FInputDevicePropertyHandle::InvalidHandle;
 	}
 
@@ -472,7 +472,7 @@ void UInputDeviceSubsystem::RemoveDevicePropertyHandles(const TSet<FInputDeviceP
 	}
 	else
 	{
-		UE_LOG(LogInputDeviceProperties, Warning, TEXT("Provided an empty set of handles to remove. Nothing will happen."));
+		UE_LOGF(LogInputDeviceProperties, Warning, "Provided an empty set of handles to remove. Nothing will happen.");
 	}
 }
 

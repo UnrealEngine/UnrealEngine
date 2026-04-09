@@ -871,12 +871,12 @@ namespace DatasmithSceneUtilsImpl
 
 				if ( EnvironmentElement->GetEnvironmentComp()->GetMode() != EDatasmithCompMode::Regular || EnvironmentElement->GetEnvironmentComp()->GetParamSurfacesCount() != 1 )
 				{
-					UE_LOG(LogDatasmith, Warning, TEXT("Environment %s removed because it is not supported yet"), EnvironmentElement->GetName());
+					UE_LOGF(LogDatasmith, Warning, "Environment %ls removed because it is not supported yet", EnvironmentElement->GetName());
 					Scene->RemoveActor( EnvironmentElement, EDatasmithActorRemovalRule::RemoveChildren );
 				}
 				else if ( !EnvironmentElement->GetEnvironmentComp()->GetUseTexture(0) )
 				{
-					UE_LOG(LogDatasmith, Warning, TEXT("Environment %s removed because it is not supported yet"), EnvironmentElement->GetName());
+					UE_LOGF(LogDatasmith, Warning, "Environment %ls removed because it is not supported yet", EnvironmentElement->GetName());
 					Scene->RemoveActor( EnvironmentElement, EDatasmithActorRemovalRule::RemoveChildren );
 				}
 			}
@@ -907,7 +907,7 @@ namespace DatasmithSceneUtilsImpl
 
 				if ( bIsADuplicate )
 				{
-					UE_LOG(LogDatasmith, Warning, TEXT("Environment %s removed because only one environment of its type is supported"), EnvironmentElement->GetName());
+					UE_LOGF(LogDatasmith, Warning, "Environment %ls removed because only one environment of its type is supported", EnvironmentElement->GetName());
 					Scene->RemoveActor( EnvironmentElement, EDatasmithActorRemovalRule::RemoveChildren );
 				}
 			}
@@ -1341,7 +1341,7 @@ namespace DatasmithSceneUtilsImpl
 				const TSharedPtr< IDatasmithMeshElement >& MeshElement = Scene->GetMesh(Index);
 				if ( !ReferencedMeshes.Contains(MeshElement) )
 				{
-					UE_LOG(LogDatasmith, Warning, TEXT("Mesh element %s removed because it is unused"), MeshElement->GetName());
+					UE_LOGF(LogDatasmith, Warning, "Mesh element %ls removed because it is unused", MeshElement->GetName());
 					Scene->RemoveMesh(MeshElement);
 				}
 			}
@@ -1351,7 +1351,7 @@ namespace DatasmithSceneUtilsImpl
 				const TSharedPtr< IDatasmithBaseMaterialElement >& MaterialElement = Scene->GetMaterial(Index);
 				if ( !ReferencedMaterials.Contains(MaterialElement) )
 				{
-					UE_LOG(LogDatasmith, Warning, TEXT("Material element %s removed because it is unused"), MaterialElement->GetName());
+					UE_LOGF(LogDatasmith, Warning, "Material element %ls removed because it is unused", MaterialElement->GetName());
 					Scene->RemoveMaterial(MaterialElement);
 				}
 			}
@@ -1361,7 +1361,7 @@ namespace DatasmithSceneUtilsImpl
 				const TSharedPtr< IDatasmithTextureElement >& TextureElement = Scene->GetTexture(Index);
 				if ( !ReferencedTextures.Contains(TextureElement->GetName()) )
 				{
-					UE_LOG(LogDatasmith, Warning, TEXT("Texture element %s removed because it is unused"), TextureElement->GetName());
+					UE_LOGF(LogDatasmith, Warning, "Texture element %ls removed because it is unused", TextureElement->GetName());
 					Scene->RemoveTexture(TextureElement);
 				}
 			}
@@ -1407,7 +1407,7 @@ namespace DatasmithSceneUtilsImpl
 
 				if (!bValidVariantSets)
 				{
-					UE_LOG(LogDatasmith, Warning, TEXT("VariantSets element %s removed because it references no actor part of the scene"), VariantSetsElement->GetName());
+					UE_LOGF(LogDatasmith, Warning, "VariantSets element %ls removed because it references no actor part of the scene", VariantSetsElement->GetName());
 					Scene->RemoveLevelVariantSets(VariantSetsElement);
 				}
 			}
@@ -1559,7 +1559,7 @@ namespace DatasmithSceneUtilsImpl
 
 				if (!bValidSequence)
 				{
-					UE_LOG(LogDatasmith, Warning, TEXT("LevelSequence element %s removed because it references no actor part of the scene"), SequenceElement->GetName());
+					UE_LOGF(LogDatasmith, Warning, "LevelSequence element %ls removed because it references no actor part of the scene", SequenceElement->GetName());
 					Scene->RemoveLevelSequence(SequenceElement.ToSharedRef());
 				}
 			}
@@ -1688,7 +1688,7 @@ FString FDatasmithUniqueNameProviderBase::GenerateUniqueName(const FString& InBa
 		return NumberedName;
 	}
 
-	UE_LOG(LogDatasmith, Warning, TEXT("Cannot generate a unique name from '%s'."), *InBaseName);
+	UE_LOGF(LogDatasmith, Warning, "Cannot generate a unique name from '%ls'.", *InBaseName);
 	return {};
 }
 

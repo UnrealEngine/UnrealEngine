@@ -327,14 +327,14 @@ void UAIPerceptionSystem::OnListenerConfigUpdated(FAISenseID SenseID, const UAIP
 
 	if (!IsSenseInstantiated(SenseID))
 	{
-		UE_LOG(LogAIPerception, Warning, TEXT("Sense must exist to update its sense config"));
+		UE_LOGF(LogAIPerception, Warning, "Sense must exist to update its sense config");
 		return;
 	}
 
 	const FPerceptionListenerID ListenerId = Listener.GetListenerId();
 	if (ListenerId == FPerceptionListenerID::InvalidID() || !ListenerContainer.Contains(ListenerId))
 	{
-		UE_LOG(LogAIPerception, Warning, TEXT("Listener must have a valid id to update its sense config"));
+		UE_LOGF(LogAIPerception, Warning, "Listener must have a valid id to update its sense config");
 		return;
 	}
 
@@ -532,8 +532,8 @@ bool UAIPerceptionSystem::DeliverDelayedStimuli(UAIPerceptionSystem::EDelayedSti
 
 void UAIPerceptionSystem::MakeNoiseImpl(AActor* NoiseMaker, float Loudness, APawn* NoiseInstigator, const FVector& NoiseLocation, float MaxRange, FName Tag)
 {
-	UE_CLOG(NoiseMaker == nullptr && NoiseInstigator == nullptr, LogAIPerception, Warning
-		, TEXT("UAIPerceptionSystem::MakeNoiseImpl called with both NoiseMaker and NoiseInstigator being null. Unable to resolve UWorld context!"));
+	UE_CLOGF(NoiseMaker == nullptr && NoiseInstigator == nullptr, LogAIPerception, Warning
+		, "UAIPerceptionSystem::MakeNoiseImpl called with both NoiseMaker and NoiseInstigator being null. Unable to resolve UWorld context!");
 	
 	UWorld* World = NoiseMaker ? NoiseMaker->GetWorld() : (NoiseInstigator ? NoiseInstigator->GetWorld() : nullptr);
 

@@ -48,7 +48,7 @@ namespace Chaos::Softs
 						if (!RestParticles.XArray().IsValidIndex(MuscleActivationData.OriginInsertionPair[0]) ||
 							!RestParticles.XArray().IsValidIndex(MuscleActivationData.OriginInsertionPair[1]))
 						{
-							UE_LOG(LogMuscleActivationConstraint, Error, TEXT("Muscle Idx[%d] has invalid origin[%d] or insertion[%d]."),
+							UE_LOGF(LogMuscleActivationConstraint, Error, "Muscle Idx[%d] has invalid origin[%d] or insertion[%d].",
 								MuscleIdx, MuscleActivationData.OriginInsertionPair[0], MuscleActivationData.OriginInsertionPair[1]);
 							continue;
 						}
@@ -77,7 +77,7 @@ namespace Chaos::Softs
 				}
 				else
 				{
-					UE_LOG(LogMuscleActivationConstraint, Error, TEXT("Muscle Idx[%d] has invalid geometry index[%d]."), 
+					UE_LOGF(LogMuscleActivationConstraint, Error, "Muscle Idx[%d] has invalid geometry index[%d].", 
 						MuscleIdx, MuscleActivationData.GeometryGroupIndex);
 				}
 			}

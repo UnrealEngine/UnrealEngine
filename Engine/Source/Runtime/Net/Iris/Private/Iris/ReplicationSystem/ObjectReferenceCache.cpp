@@ -508,12 +508,12 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 		FNetRefHandle SharedNetRefHandle = SharedObjectReferenceCache->GetObjectReferenceHandleFromObject(Object); 
 		if (SharedNetRefHandle.IsValid())
 		{
-			UE_LOG(LogIris, Verbose, TEXT("ObjectReferenceCache::CreateObjectReferenceHandle Found a valid NetRefHandle %s in the shared object reference cache for object %s"), *SharedNetRefHandle.ToString(), *Object->GetName());
+			UE_LOGF(LogIris, Verbose, "ObjectReferenceCache::CreateObjectReferenceHandle Found a valid NetRefHandle %ls in the shared object reference cache for object %ls", *SharedNetRefHandle.ToString(), *Object->GetName());
 			NetRefHandle = NetRefHandleManager.MakeNetRefHandle(SharedNetRefHandle.GetId(), ReplicationSystem->GetId());
 		}
 		else
 		{
-			UE_LOG(LogIris, Warning, TEXT("ObjectReferenceCache::CreateObjectReferenceHandle Unable to find a NetRefHandle for object %s in the shared object reference cache."), *Object->GetName());			
+			UE_LOGF(LogIris, Warning, "ObjectReferenceCache::CreateObjectReferenceHandle Unable to find a NetRefHandle for object %ls in the shared object reference cache.", *Object->GetName());			
 			return false;
 		}
 	}
@@ -965,7 +965,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 			// Shouldn't be possible, but just in case...
 			if (CacheObjectPtr->OuterNetRefHandle.IsStatic())
 			{
-				UE_LOG(LogIris, Error, TEXT("GetObjectFromRefHandle: Static outer not registered. FullPath: %s"), ToCStr(FullPath(RefHandle, ResolveContext)))
+				UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Static outer not registered. FullPath: %ls", ToCStr(FullPath(RefHandle, ResolveContext)))
 				CacheObjectPtr->bIsBroken = 1;	// Set this to 1 so that we don't keep spamming
 			}
 			return nullptr;
@@ -974,7 +974,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		// If outer is broken, we will never load, set ourselves to broken as well and bail
 		if (OuterCacheObject->bIsBroken)
 		{
-			UE_LOG(LogIris, Error, TEXT("GetObjectFromRefHandle:  Outer is broken. FullPath: %s"), ToCStr(FullPath(RefHandle, ResolveContext)));
+			UE_LOGF(LogIris, Error, "GetObjectFromRefHandle:  Outer is broken. FullPath: %ls", ToCStr(FullPath(RefHandle, ResolveContext)));
 			CacheObjectPtr->bIsBroken = 1;	// Set this to 1 so that we don't keep spamming
 
 			return nullptr;
@@ -997,7 +997,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 
 	if (!ensure(ObjOuter == nullptr || ObjOuter->GetPackage()->IsFullyLoaded() || ObjOuter->GetPackage()->HasAnyPackageFlags(TreatAsLoadedFlags)))
 	{
-		UE_LOG(LogIris, Error, TEXT("GetObjectFromRefHandle: Outer is null or package is not fully loaded. FullPath: %s Outer: %s"), ToCStr(FullPath(RefHandle, ResolveContext)), *GetFullNameSafe(ObjOuter));
+		UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Outer is null or package is not fully loaded. FullPath: %ls Outer: %ls", ToCStr(FullPath(RefHandle, ResolveContext)), *GetFullNameSafe(ObjOuter));
 	}
 
 	const TCHAR* ResolvedToken = CacheObjectPtr->RelativePath.ResolveToken();
@@ -1035,7 +1035,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		if (IsAuthority())
 		{
 			// Log when the server needs to re-load an object, it's probably due to a GC after initially loading as default reference
-			UE_LOG(LogIris, Error, TEXT("GetObjectFromRefHandle: Server re-loading object (might have been GC'd). FullPath: %s"), ToCStr(FullPath(RefHandle, ResolveContext)));
+			UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Server re-loading object (might have been GC'd). FullPath: %ls", ToCStr(FullPath(RefHandle, ResolveContext)));
 		}
 
 		if (bIsPackage)
@@ -1101,7 +1101,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 				}
 				else
 				{
-					UE_LOG(LogIris, Error, TEXT( "GetObjectFromRefHandle: Forced blocking load. Path: %s, %s"), *ObjectPath, *RefHandle.ToString());
+					UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Forced blocking load. Path: %ls, %ls", *ObjectPath, *RefHandle.ToString());
 				}
 			}
 
@@ -1114,7 +1114,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		if (!CacheObjectPtr->bIgnoreWhenMissing)
 		{
 			CacheObjectPtr->bIsBroken = 1;	// Set this to 1 so that we don't keep spamming
-			UE_LOG(LogIris, Error, TEXT("GetObjectFromRefHandle: Failed to resolve. FullPath: %s"), ToCStr(FullPath(RefHandle, ResolveContext)));
+			UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Failed to resolve. FullPath: %ls", ToCStr(FullPath(RefHandle, ResolveContext)));
 		}
 
 		return nullptr;
@@ -1128,7 +1128,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		{
 			// This isn't really a package but it should be
 			CacheObjectPtr->bIsBroken = true;
-			UE_LOG(LogIris, Error, TEXT( "GetObjectFromRefHandle: Object is not a package but should be! Path: %s, NetRefHandle: %s" ), *ObjectPath, *RefHandle.ToString() );
+			UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Object is not a package but should be! Path: %ls, NetRefHandle: %ls", *ObjectPath, *RefHandle.ToString() );
 			return nullptr;
 		}
 
@@ -1139,7 +1139,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 			{
 				// Something else is already async loading this package, calling load again will add our callback to the existing load request
 				StartAsyncLoadingPackage(*CacheObjectPtr, ObjectPathName, ResolveContext.AsyncLoadingPriority, RefHandle, true, ResolveContext.ReplicationSystem);
-				UE_LOG(LogIrisReferences, Verbose, TEXT("GetObjectFromRefHandle: Listening to existing async load. Path: %s, NetRefHandle: %s"), *ObjectPath, *RefHandle.ToString());
+				UE_LOGF(LogIrisReferences, Verbose, "GetObjectFromRefHandle: Listening to existing async load. Path: %ls, NetRefHandle: %ls", *ObjectPath, *RefHandle.ToString());
 			}
 			else if (/*!GbNetCheckNoLoadPackages ||*/ !CacheObjectPtr->bNoLoad)
 			{
@@ -1168,7 +1168,7 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 		if (!CacheObjectPtr->bIgnoreWhenMissing)
 		{
 			CacheObjectPtr->bIsBroken = 1;	// Set this to 1 so that we don't keep spamming
-			UE_LOG(LogIris, Error, TEXT("GetObjectFromRefHandle: Failed to resolve. FullPath: %s non existing"), ToCStr(FullPath(RefHandle, ResolveContext)));
+			UE_LOGF(LogIris, Error, "GetObjectFromRefHandle: Failed to resolve. FullPath: %ls non existing", ToCStr(FullPath(RefHandle, ResolveContext)));
 		}
 		return nullptr;
 	}
@@ -1441,7 +1441,7 @@ void FObjectReferenceCache::WriteFullReferenceInternal(FNetSerializationContext&
 	// Write invalid handle
 	if (!CachedObject)
 	{
-		UE_CLOG(RefHandle.IsValid(), LogIrisReferences, Log, TEXT("ObjectReferenceCache::WriteFullReference Trying to write Stale handle, %s"), *RefHandle.ToString());
+		UE_CLOGF(RefHandle.IsValid(), LogIrisReferences, Log, "ObjectReferenceCache::WriteFullReference Trying to write Stale handle, %ls", *RefHandle.ToString());
 
 		WriteNetRefHandle(Context, FNetRefHandle::GetInvalid());
 		return;
@@ -1740,7 +1740,7 @@ void FObjectReferenceCache::WriteReference(FNetSerializationContext& Context, FN
 	// Write invalid handle
 	if (!CachedObject)
 	{
-		UE_CLOG(RefHandle.IsValid(), LogIrisReferences, Verbose, TEXT("ObjectReferenceCache::WriteReference Trying to write Stale handle, %s"), *RefHandle.ToString());
+		UE_CLOGF(RefHandle.IsValid(), LogIrisReferences, Verbose, "ObjectReferenceCache::WriteReference Trying to write Stale handle, %ls", *RefHandle.ToString());
 
 		WriteNetRefHandle(Context, FNetRefHandle::GetInvalid());
 
@@ -1918,7 +1918,7 @@ FObjectReferenceCache::EWriteExportsResult FObjectReferenceCache::WritePendingEx
 				Writer.WriteBool(true);
 				WriteFullReference(Context, Reference);
 
-				//UE_LOG(LogIrisReferences, Verbose, TEXT("WritePendingExports for %s : Export[%d] %s"), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CountExports, *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
+				//UE_LOGF(LogIrisReferences, Verbose, "WritePendingExports for %ls : Export[%d] %ls", *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex), CountExports, *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
 
 #if UE_NET_IRIS_CSV_STATS
 				++CountExports;
@@ -2050,7 +2050,7 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 				WriteNetRefHandle(Context, Handle);
 
 #if UE_NET_IRIS_CSV_STATS
-				UE_LOG(LogIrisReferences, VeryVerbose, TEXT("WriteMustBeMappedExports for %s. MustBeMapped[%d] %s (%s)"), *NetRefHandleManager.PrintObjectFromIndex(ObjectIndex), CountExports, *GetNameSafe(CachedObject->Object.Get()), *Handle.ToString());
+				UE_LOGF(LogIrisReferences, VeryVerbose, "WriteMustBeMappedExports for %ls. MustBeMapped[%d] %ls (%ls)", *NetRefHandleManager.PrintObjectFromIndex(ObjectIndex), CountExports, *GetNameSafe(CachedObject->Object.Get()), *Handle.ToString());
 #endif
 
 #if UE_NET_IRIS_CSV_STATS
@@ -2060,7 +2060,7 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 		}
 
 #if UE_NET_IRIS_CSV_STATS
-		UE_CLOG(CountExports>0, LogIrisReferences, VeryVerbose, TEXT("WriteMustBeMappedExports for %s. Wrote %d exports with priority: %s"), *NetRefHandleManager.PrintObjectFromIndex(ObjectIndex), CountExports, LexToString(IrisAsyncLoadingPriority));
+		UE_CLOGF(CountExports>0, LogIrisReferences, VeryVerbose, "WriteMustBeMappedExports for %ls. Wrote %d exports with priority: %ls", *NetRefHandleManager.PrintObjectFromIndex(ObjectIndex), CountExports, LexToString(IrisAsyncLoadingPriority));
 #endif
 
 		// $TODO: This should be a separate state, as MustBeMapped is not really an export, just a list of important exports
@@ -2101,12 +2101,12 @@ void FObjectReferenceCache::ReadMustBeMappedExports(const FNetRefHandle& NetObje
 
 		bHasExportsToRead = Reader.ReadBool();
 
-		UE_LOG(LogIrisReferences, VeryVerbose, TEXT("ReadMustBeMappedExports for %s. MustBeMapped[%d] %s"), *NetObjectHandle.ToString(), MustBeMappedExports->Num(), *MustBeMappedHandle.ToString());
+		UE_LOGF(LogIrisReferences, VeryVerbose, "ReadMustBeMappedExports for %ls. MustBeMapped[%d] %ls", *NetObjectHandle.ToString(), MustBeMappedExports->Num(), *MustBeMappedHandle.ToString());
 
 		MustBeMappedExports->Add(MustBeMappedHandle);
 	}
 
-	UE_CLOG(MustBeMappedExports->Num() > 0, LogIrisReferences, VeryVerbose, TEXT("ReadMustBeMappedExports for %s. Read %d references with priority: %s"), *NetObjectHandle.ToString(), MustBeMappedExports->Num(), LexToString(OutIrisAsyncLoadingPriority));
+	UE_CLOGF(MustBeMappedExports->Num() > 0, LogIrisReferences, VeryVerbose, "ReadMustBeMappedExports for %ls. Read %d references with priority: %ls", *NetObjectHandle.ToString(), MustBeMappedExports->Num(), LexToString(OutIrisAsyncLoadingPriority));
 }
 
 FString FObjectReferenceCache::DescribeObjectReference(const FNetObjectReference Ref, const FNetObjectResolveContext& ResolveContext)
@@ -2246,7 +2246,7 @@ void FObjectReferenceCache::StartAsyncLoadingPackage(FCachedNetObjectReference& 
 
 	FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
 
-	UE_LOG(LogIrisReferences, Verbose, TEXT("StartAsyncLoadingPackage for %s: Package: %s (Async loading priority: %d)"), *NetRefHandleManager.PrintObjectFromNetRefHandle(RefHandle), *PackagePath.ToString(), AsyncLoadingPriority);
+	UE_LOGF(LogIrisReferences, Verbose, "StartAsyncLoadingPackage for %ls: Package: %ls (Async loading priority: %d)", *NetRefHandleManager.PrintObjectFromNetRefHandle(RefHandle), *PackagePath.ToString(), AsyncLoadingPriority);
 
 	// Need timer?
 	FPendingAsyncLoadRequest LoadRequest(RefHandle, ReplicationSystem->GetElapsedTime());
@@ -2408,7 +2408,7 @@ void FObjectReferenceCache::StartAsyncLoadingObject(FCachedNetObjectReference& C
 
 	FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
 
-	UE_LOG(LogIrisReferences, Verbose, TEXT("StartAsyncLoadingObject for %s: Object: %s (Async loading priority: %d)"), *NetRefHandleManager.PrintObjectFromNetRefHandle(RefHandle), *ObjectPath.ToString(), AsyncLoadingPriority);
+	UE_LOGF(LogIrisReferences, Verbose, "StartAsyncLoadingObject for %ls: Object: %ls (Async loading priority: %d)", *NetRefHandleManager.PrintObjectFromNetRefHandle(RefHandle), *ObjectPath.ToString(), AsyncLoadingPriority);
 
 	FPendingAsyncObjectLoadRequest LoadRequest(RefHandle, ReplicationSystem->GetElapsedTime());
 

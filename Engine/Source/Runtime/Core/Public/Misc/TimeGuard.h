@@ -184,7 +184,7 @@ protected:
 		if ( UE_JOIN(__TimeGuard_MSElapsed_,Name) > UE_JOIN(__TimeGuard_ThresholdMS_, Name) ) \
 		{ \
 			FString ReportName = NameStringCode; \
-			UE_LOG(LogCore, Warning, TEXT("LIGHTWEIGHT_TIME_GUARD: %s - %s took %.2fms!"), TEXT(#Name), *ReportName, UE_JOIN(__TimeGuard_MSElapsed_,Name)); \
+			UE_LOGF(LogCore, Warning, "LIGHTWEIGHT_TIME_GUARD: %ls - %ls took %.2fms!", TEXT(#Name), *ReportName, UE_JOIN(__TimeGuard_MSElapsed_,Name)); \
 		} \
 	}
 #else

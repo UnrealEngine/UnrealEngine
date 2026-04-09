@@ -172,7 +172,7 @@ static FString GetSDKInfo(const TCHAR* Platform, const TCHAR* Key)
 			}
 			else
 			{
-				UE_LOG(LogTargetPlatformManager, Error, TEXT("Failed to parse SDK json file '%s'"), *InfoFile);
+				UE_LOGF(LogTargetPlatformManager, Error, "Failed to parse SDK json file '%ls'", *InfoFile);
 			}
 		} while (bContinueUpToParent);
 	}
@@ -260,7 +260,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 	bool bNeedsToRun = false;
 	if (SDKsRoot != CachedValue)
 	{
-		UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the value of %s changed"), UE::AutoSDK::SDKRootEnvVar);
+		UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the value of %ls changed", UE::AutoSDK::SDKRootEnvVar);
 		bNeedsToRun = true;
 	}
 
@@ -284,7 +284,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 
 		if (AutoSDKVersion != CachedValue)
 		{
-			UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because AutoSDK version for %s changed"), *PlatformName);
+			UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because AutoSDK version for %ls changed", *PlatformName);
 			bNeedsToRun = true;
 		}
 
@@ -302,7 +302,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 		GetCachedInfoToSaveAfterUBT().SetBool(*PlatformName, TEXT("bSetupScriptExists"), bSetupScriptExists);
 		if (bSetupScriptExists != bCachedValue)
 		{
-			UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the existence of %s changed"), *SetupScript);
+			UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the existence of %ls changed", *SetupScript);
 			bNeedsToRun = true;
 		}
 
@@ -322,13 +322,13 @@ static bool NeedsToRunSetupPlatformsUBT()
 				}
 				if (FileLines[0] != AutoSDKVersion && !bIsManualInstall)
 				{
-					UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the installed version of %s doesn't match the required version"), *PlatformName);
+					UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the installed version of %ls doesn't match the required version", *PlatformName);
 					bNeedsToRun = true;
 				}
 			}
 			else
 			{
-				UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the the file %s is invalid"), *(TargetSDKRoot / UE::AutoSDK::SDKInstallManifestFileName));
+				UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the the file %ls is invalid", *(TargetSDKRoot / UE::AutoSDK::SDKInstallManifestFileName));
 				bNeedsToRun = true;
 			}
 
@@ -345,7 +345,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 				if (!FFileHelper::LoadFileToString(InstalledScriptVersion, *(TargetSDKRoot / UE::AutoSDK::SDKLastScriptRunVersionFileName)) ||
 					RequiredScriptVersion.TrimStartAndEnd() != InstalledScriptVersion.TrimStartAndEnd())
 				{
-					UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the last run script version in %s doesn't match required (%s !- %s)"), *(TargetSDKRoot / UE::AutoSDK::SDKLastScriptRunVersionFileName), *InstalledScriptVersion, *RequiredScriptVersion);
+					UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the last run script version in %ls doesn't match required (%ls !- %ls)", *(TargetSDKRoot / UE::AutoSDK::SDKLastScriptRunVersionFileName), *InstalledScriptVersion, *RequiredScriptVersion);
 					bNeedsToRun = true;
 				}
 			}
@@ -353,7 +353,7 @@ static bool NeedsToRunSetupPlatformsUBT()
 			// autosdk writes out the OUtputEnvvars.txt file that should exists if autosdk ran
 			if (!bIsManualInstall && !FPaths::FileExists(*(TargetSDKRoot / UE::AutoSDK::SDKEnvironmentVarsFile)))
 			{
-				UE_LOG(LogTargetPlatformManager, Log, TEXT("Running UBT for AutoSDK init because the file %s is missing"), *(TargetSDKRoot / UE::AutoSDK::SDKEnvironmentVarsFile));
+				UE_LOGF(LogTargetPlatformManager, Log, "Running UBT for AutoSDK init because the file %ls is missing", *(TargetSDKRoot / UE::AutoSDK::SDKEnvironmentVarsFile));
 				bNeedsToRun = true;
 			}
 		}
@@ -396,7 +396,7 @@ void LaunchUBTValidatePlatformsProc(FName PlatformName = NAME_None)
 		SDKSetupUBTProc = FDesktopPlatformModule::Get()->InvokeUnrealBuildToolAsync(UBTParams, *GLog, ReadPipe, WritePipe, true);
 		if (!SDKSetupUBTProc.IsValid())
 		{
-			UE_LOG(LogTargetPlatformManager, Warning, TEXT("AutoSDK is enabled (UE_SDKS_ROOT is set), but failed to run UBT to check SDK status! Check your installation."));
+			UE_LOGF(LogTargetPlatformManager, Warning, "AutoSDK is enabled (UE_SDKS_ROOT is set), but failed to run UBT to check SDK status! Check your installation.");
 		}
 	}
 }
@@ -1020,7 +1020,7 @@ public:
 		{
 			const FString& EnvVarName = EnvVarNames[i];
 			const FString& EnvVarValue = EnvVarValues[i];
-			UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Setting variable '%s' to '%s'."), *EnvVarName, *EnvVarValue);
+			UE_LOGF(LogTargetPlatformManager, Verbose, "Setting variable '%ls' to '%ls'.", *EnvVarName, *EnvVarValue);
 			FPlatformMisc::SetEnvironmentVar(*EnvVarName, *EnvVarValue);
 		}
 	}
@@ -1145,7 +1145,7 @@ protected:
 				TArray<ITargetPlatform*> TargetPlatforms = Module->GetTargetPlatforms();
 				for (ITargetPlatform* Platform : TargetPlatforms)
 				{
-					UE_LOG(LogTargetPlatformManager, Display, TEXT("Loaded TargetPlatform '%s'"), *Platform->PlatformName());
+					UE_LOGF(LogTargetPlatformManager, Display, "Loaded TargetPlatform '%ls'", *Platform->PlatformName());
 					Platforms.Add(Platform);
 					PlatformsByName.Add(FName(Platform->PlatformName()), Platform);
 				}
@@ -1166,7 +1166,7 @@ protected:
 						goto RETRY_SETUPANDVALIDATE;
 					}
 				}
-				UE_LOG(LogTargetPlatformManager, Display, TEXT("Failed to SetupSDK for platform '%s'"), *PlatformName.ToString());
+				UE_LOGF(LogTargetPlatformManager, Display, "Failed to SetupSDK for platform '%ls'", *PlatformName.ToString());
 			}
 		}
 
@@ -1255,7 +1255,7 @@ protected:
 
 		if (!Platforms.Num())
 		{
-			UE_LOG(LogTargetPlatformManager, Error, TEXT("No target platforms found!"));
+			UE_LOGF(LogTargetPlatformManager, Error, "No target platforms found!");
 		}
 	}
 
@@ -1285,20 +1285,20 @@ protected:
 		{
 			if (FileLines.Num() != 2 && FileLines.Num() != 3)
 			{
-				UE_LOG(LogTargetPlatformManager, Warning, TEXT("Malformed install manifest file for Platform %s"), *AutoSDKPath);
+				UE_LOGF(LogTargetPlatformManager, Warning, "Malformed install manifest file for Platform %ls", *AutoSDKPath);
 				return false;
 			}
 
 			static const FString ManualSDKString(TEXT("ManualSDK"));
 			if (FileLines[1].Compare(ManualSDKString, ESearchCase::IgnoreCase) == 0)
 			{
-				UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Platform %s has manual sdk install"), *AutoSDKPath);
+				UE_LOGF(LogTargetPlatformManager, Verbose, "Platform %ls has manual sdk install", *AutoSDKPath);
 				return true;
 			}
 		}
 		else
 		{
-			UE_LOG(LogTargetPlatformManager, Log, TEXT("Install manifest file for Platform %s not found.  Platform not set up."), *AutoSDKPath);
+			UE_LOGF(LogTargetPlatformManager, Log, "Install manifest file for Platform %ls not found.  Platform not set up.", *AutoSDKPath);
 			return false;			
 		}
 
@@ -1307,11 +1307,11 @@ protected:
 
 		if (!SetupEnvironmentFromEnvVarFile(EnvVarFileName))
 		{
-			UE_LOG(LogTargetPlatformManager, Warning, TEXT("OutputEnvVars.txt not found for platform: '%s'"), *AutoSDKPath);
+			UE_LOGF(LogTargetPlatformManager, Warning, "OutputEnvVars.txt not found for platform: '%ls'", *AutoSDKPath);
 			return false;
 		}
 
-		UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Platform %s has auto sdk install"), *AutoSDKPath);
+		UE_LOGF(LogTargetPlatformManager, Verbose, "Platform %ls has auto sdk install", *AutoSDKPath);
 		return true;
 	}
 
@@ -1348,7 +1348,7 @@ protected:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTargetPlatformManagerModule::SetupEnvironmentFromManualSDK);
 
-		UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Reading the manifest for auto-selected manual sdks") );
+		UE_LOGF(LogTargetPlatformManager, Verbose, "Reading the manifest for auto-selected manual sdks" );
 		bool bResult = SetupEnvironmentFromEnvVarFile(EnvVarFileName);
 		IFileManager::Get().Delete(*EnvVarFileName);
 		return bResult;
@@ -1431,7 +1431,7 @@ protected:
 					const FString& PathVar = PathVars[PathVarIndex];
 					if (PathVar.Find(PathRemove, ESearchCase::IgnoreCase) >= 0)
 					{
-						UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Removing Path: '%s'"), *PathVar);
+						UE_LOGF(LogTargetPlatformManager, Verbose, "Removing Path: '%ls'", *PathVar);
 						ModifiedPathVars.Remove(PathVar);
 					}
 				}
@@ -1447,7 +1447,7 @@ protected:
 					const FString& PathVar = PathVars[PathVarIndex];
 					if (PathVar.Find(PathAdd, ESearchCase::IgnoreCase) >= 0)
 					{
-						UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Removing Path: '%s'"), *PathVar);
+						UE_LOGF(LogTargetPlatformManager, Verbose, "Removing Path: '%ls'", *PathVar);
 						ModifiedPathVars.Remove(PathVar);
 					}
 				}
@@ -1459,7 +1459,7 @@ protected:
 				const FString& PathAdd = PathAdds[PathAddIndex];
 				if (!ModifiedPathVars.Contains(PathAdd))
 				{
-					UE_LOG(LogTargetPlatformManager, Verbose, TEXT("Adding Path: '%s'"), *PathAdd);					
+					UE_LOGF(LogTargetPlatformManager, Verbose, "Adding Path: '%ls'", *PathAdd);					
 					ModifiedPathVars.Add(PathAdd);
 				}
 			}
@@ -1607,7 +1607,7 @@ private:
 					}
 					bHasInitErrors = true;
 					InitErrorMessages.Appendf(TEXT("Invalid target platform specified (%s). Available = { %s } "), *PlatformStr, *AvailablePlatforms);
-					UE_LOG(LogTargetPlatformManager, Error, TEXT("Invalid target platform specified (%s). Available = { %s } "), *PlatformStr, *AvailablePlatforms);
+					UE_LOGF(LogTargetPlatformManager, Error, "Invalid target platform specified (%ls). Available = { %ls } ", *PlatformStr, *AvailablePlatforms);
 					return false;
 				}
 			}
@@ -1628,13 +1628,13 @@ private:
 
 		if (!OutResults.Num())
 		{
-			UE_LOG(LogTargetPlatformManager, Display, TEXT("Not building assets for any platform."));
+			UE_LOGF(LogTargetPlatformManager, Display, "Not building assets for any platform.");
 		}
 		else
 		{
 			for (int32 Index = 0; Index < OutResults.Num(); Index++)
 			{
-				UE_LOG(LogTargetPlatformManager, Display, TEXT("Building Assets For %s"), *OutResults[Index]->PlatformName());
+				UE_LOGF(LogTargetPlatformManager, Display, "Building Assets For %ls", *OutResults[Index]->PlatformName());
 			}
 		}
 
@@ -1684,7 +1684,7 @@ private:
 		{
 			if (!SupportedFormatsByHints.Contains(Format))
 			{
-				UE_LOG(LogTargetPlatformManager, Log, TEXT("Unable to find %s format %s from hinted modules, loading all potential format modules to find it"), HelperType::GetFormatDesc(), *Format.ToString());
+				UE_LOGF(LogTargetPlatformManager, Log, "Unable to find %ls format %ls from hinted modules, loading all potential format modules to find it", HelperType::GetFormatDesc(), *Format.ToString());
 				bFoundAllFormats = false;
 				break;
 			}
@@ -1707,9 +1707,9 @@ private:
 			// Only log this information to file, but don't report this as an error for standalone programs.
 			//   UnrealPak for instance loads TPM to request shader formats only, but doesn't care about audio formats.
 			//   The only format UnrealPak is built against is MetalShaderFormat to check whether native shader libs are supported.
-			UE_LOG(LogTargetPlatformManager, Log, TEXT("No target %s formats found!"), HelperType::GetFormatDesc());
+			UE_LOGF(LogTargetPlatformManager, Log, "No target %ls formats found!", HelperType::GetFormatDesc());
 #else
-			UE_LOG(LogTargetPlatformManager, Error, TEXT("No target %s formats found!"), HelperType::GetFormatDesc());
+			UE_LOGF(LogTargetPlatformManager, Error, "No target %ls formats found!", HelperType::GetFormatDesc());
 #endif
 		}
 
@@ -1719,14 +1719,14 @@ private:
 			if (Module)
 			{
 				FormatType* Format = HelperType::GetFormatFromModule(Module);
-				UE_LOG(LogTargetPlatformManager, Log, TEXT("Loaded format module %s"), *Modules[Index].ToString());
+				UE_LOGF(LogTargetPlatformManager, Log, "Loaded format module %ls", *Modules[Index].ToString());
 				if (Format != nullptr)
 				{
 					TArray<FName> Formats;
 					Format->GetSupportedFormats(Formats);
 					for (FName Name : Formats)
 					{
-						UE_LOG(LogTargetPlatformManager, Log, TEXT("  %s"), *Name.ToString());
+						UE_LOGF(LogTargetPlatformManager, Log, "  %ls", *Name.ToString());
 					}
 
 					OutResults.AddUnique(Format);
@@ -1755,7 +1755,7 @@ private:
 		const uint32* Result = FormatVersionCache.Find(Name);
 		if (!Result)
 		{
-			UE_LOG(LogTargetPlatformManager, Fatal, TEXT("ShaderFormat not found for %s!  Dynamically loaded shader formats require invalidation of FormatVersionCache."), *Name.ToString());
+			UE_LOGF(LogTargetPlatformManager, Fatal, "ShaderFormat not found for %ls!  Dynamically loaded shader formats require invalidation of FormatVersionCache.", *Name.ToString());
 			return INDEX_NONE;
 		}
 		return *Result;

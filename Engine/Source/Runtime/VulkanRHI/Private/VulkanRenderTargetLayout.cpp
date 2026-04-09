@@ -541,7 +541,7 @@ FVulkanRenderTargetLayout::FVulkanRenderTargetLayout(FVulkanDevice& InDevice, co
 	// Depth prepass has no color RTs but has a depth attachment that must be multiview
 	if (MultiViewCount > 1 && !bMultiviewRenderTargets && !(NumColorRenderTargets == 0 && bMultiViewDepthStencil))
 	{
-		UE_LOG(LogVulkan, Error, TEXT("Non multiview textures on a multiview layout!"));
+		UE_LOGF(LogVulkan, Error, "Non multiview textures on a multiview layout!");
 	}
 
 	RenderPassCompatibleHash = FCrc::MemCrc32(&CompatibleHashInfo, sizeof(CompatibleHashInfo));

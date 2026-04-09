@@ -25,7 +25,7 @@ namespace UE::IoStore::Tool
 ////////////////////////////////////////////////////////////////////////////////
 FIoStatus ExportGephiCsv(const FPackageGraph& Graph, const FString& OutFilename)
 {
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Exporting CSV with %d nodes and %d edges"), Graph.GetNodeCount(), Graph.GetEdgeCount());
+	UE_LOGF(LogIoStoreOnDemand, Display, "Exporting CSV with %d nodes and %d edges", Graph.GetNodeCount(), Graph.GetEdgeCount());
 	IFileManager& Ifm = IFileManager::Get();
 	{
 		TUniquePtr<FArchive> Ar(Ifm.CreateFileWriter(*OutFilename));
@@ -34,7 +34,7 @@ FIoStatus ExportGephiCsv(const FPackageGraph& Graph, const FString& OutFilename)
 			return FIoStatus(EIoErrorCode::WriteError);
 		}
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Saving '%s'"), *OutFilename);
+		UE_LOGF(LogIoStoreOnDemand, Display, "Saving '%ls'", *OutFilename);
 		Ar->Logf(TEXT("Id, Label"));
 		for (int32 Idx = 0; Idx < Graph.GetNodeCount(); ++Idx)
 		{
@@ -60,7 +60,7 @@ FIoStatus ExportGephiCsv(const FPackageGraph& Graph, const FString& OutFilename)
 			return FIoStatus(EIoErrorCode::WriteError);
 		}
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Saving '%s'"), *EdgesFilename);
+		UE_LOGF(LogIoStoreOnDemand, Display, "Saving '%ls'", *EdgesFilename);
 		Ar->Logf(TEXT("Source, Target, Type, Weight, Id"));
 		for (int32 Idx = 0; Idx < Graph.GetEdgeCount(); ++Idx)
 		{
@@ -212,7 +212,7 @@ void FPackageGraph::Build(
 	bool bIncludeSoftRefs,
 	FPackageGraph& Graph)
 {
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Building package graph..."));
+	UE_LOGF(LogIoStoreOnDemand, Display, "Building package graph...");
 
 	TMap<FGuid, FAES::FAESKey> EncryptionKeys;
 	for (const TPair<FGuid, FNamedAESKey>& KeyPair: KeyChain.GetEncryptionKeys())
@@ -253,7 +253,7 @@ void FPackageGraph::Build(
 		FIoStatus Status = Container->Reader.Initialize(*FPaths::ChangeExtension(Path, TEXT("")), EncryptionKeys);
 		if (!Status.IsOk())
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open container '%s' for reading due to: '%s'"), *Path, *Status.ToString());
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open container '%ls' for reading due to: '%ls'", *Path, *Status.ToString());
 			continue;
 		}
 
@@ -272,7 +272,7 @@ void FPackageGraph::Build(
 		Ar << Container->Header;
 		if (Ar.IsError() || Ar.IsCriticalError())
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to serialize container header, filename '%s'"), *Filename);
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to serialize container header, filename '%ls'", *Filename);
 			continue;
 		}
 
@@ -284,7 +284,7 @@ void FPackageGraph::Build(
 
 		if (Ar.IsError() || Ar.IsCriticalError())
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to serialize container soft references, filename '%s'"), *Filename);
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to serialize container soft references, filename '%ls'", *Filename);
 			continue;
 		}
 
@@ -332,14 +332,14 @@ void FPackageGraph::Build(
 			TIoStatusOr<FIoStoreTocChunkInfo> ChunkInfo = Reader.GetChunkInfo(ChunkId);
 			if (ChunkInfo.IsOk() == false)
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to find chunk info for package '%s'"), *LexToString(PackageId));
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find chunk info for package '%ls'", *LexToString(PackageId));
 				continue;
 			}
 
 			Graph.AddNode(ContainerNode, PackageId, ChunkFilename, Align(ChunkInfo.ValueOrDie().CompressedSize, 16));
 		}
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Created %d node(s) from '%s'"), Graph.GetNodeCount() - NodeCount, *Container->Name);
+		UE_LOGF(LogIoStoreOnDemand, Display, "Created %d node(s) from '%ls'", Graph.GetNodeCount() - NodeCount, *Container->Name);
 	}
 
 	// Create graph edges
@@ -408,7 +408,7 @@ void FPackageGraph::Build(
 			}
 		}
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Created %d edges(s) from '%s'"), Graph.GetEdgeCount() - EdgeCount, *Container->Name);
+		UE_LOGF(LogIoStoreOnDemand, Display, "Created %d edges(s) from '%ls'", Graph.GetEdgeCount() - EdgeCount, *Container->Name);
 	}
 }
 
@@ -418,7 +418,7 @@ FIoStatus FPackageGraph::Save(const FPackageGraph& Graph, const FString& Filenam
 
 	if (Ext == TEXT("json") || Ext == TEXT("cb"))
 	{
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Saving graph to '%s'"), *Filename);
+		UE_LOGF(LogIoStoreOnDemand, Display, "Saving graph to '%ls'", *Filename);
 
 		IFileManager&	Ifm = IFileManager::Get();
 		FCbWriter		Writer;
@@ -917,13 +917,13 @@ static int32 BuildGraphCommandEntry(const FContext& Context)
 
 	if (Containers.IsEmpty())
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to find any container(s)."));
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find any container(s).");
 		return -1;
 	}
 
 	if (OutFilename.IsEmpty())
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("No filename specified"));
+		UE_LOGF(LogIoStoreOnDemand, Error, "No filename specified");
 		return -1;
 	}
 
@@ -934,7 +934,7 @@ static int32 BuildGraphCommandEntry(const FContext& Context)
 
 	if (Status.IsOk() == false)
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *Status.ToString());
+		UE_LOGF(LogIoStoreOnDemand, Error, "%ls", *Status.ToString());
 		return -1;
 	}
 
@@ -969,21 +969,21 @@ static int32 QueryGraphCommandEntry(const FContext& Context)
 
 	if (PackageId.IsValid() == false)
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid package ID 0x%s"), *LexToString(PackageId));
+		UE_LOGF(LogIoStoreOnDemand, Error, "Invalid package ID 0x%ls", *LexToString(PackageId));
 		return -1;
 	}
 
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Loading graph '%s'"), *GraphFilename);
+	UE_LOGF(LogIoStoreOnDemand, Display, "Loading graph '%ls'", *GraphFilename);
 	if (FIoStatus Status = LoadFromCompactBinary(GraphFilename, Graph); !Status.IsOk()) 
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *Status.ToString());
+		UE_LOGF(LogIoStoreOnDemand, Error, "%ls", *Status.ToString());
 		return -1;
 	}
 
 	const FPackageGraph::FNode Node = Graph.GetNode(PackageId);
 	if (Node.IsValid() == false)
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to find graph node for 0x%s"), *LexToString(PackageId));
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find graph node for 0x%ls", *LexToString(PackageId));
 		return -1;
 	}
 
@@ -1022,14 +1022,14 @@ static int32 QueryGraphCommandEntry(const FContext& Context)
 		const bool bSkipSoftRefs	= Context.Get<bool>(TEXT("-SkipSoftRefs"));
 		const bool bIncoming		= Context.Get<bool>(TEXT("-Incoming"));
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Traversing %s graph node(s) %s for package ID 0x%s"),
+		UE_LOGF(LogIoStoreOnDemand, Display, "Traversing %ls graph node(s) %ls for package ID 0x%ls",
 			bIncoming ? TEXT("incoming") : TEXT("outgoing"),
 			bSkipSoftRefs ? TEXT("skipping soft references") : TEXT("including soft references"),
 			*LexToString(PackageId));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT(""));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%4s %-20s %-40s %-20s %s"),
+		UE_LOGF(LogIoStoreOnDemand, Display, "");
+		UE_LOGF(LogIoStoreOnDemand, Display, "%4ls %-20ls %-40ls %-20ls %ls",
 			TEXT("#"), TEXT("Container ID"), TEXT("Container"), TEXT("Package ID"), TEXT("Filename"));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("----------------------------------------------------------------------------------------------------"));
+		UE_LOGF(LogIoStoreOnDemand, Display, "----------------------------------------------------------------------------------------------------");
 
 		FVisitor Visitor;
 		Graph.Traverse(Node, bIncoming, bSkipSoftRefs, Visitor);
@@ -1039,18 +1039,18 @@ static int32 QueryGraphCommandEntry(const FContext& Context)
 			const FPackageGraph::FNodeData&			Data = Graph.GetNodeData(Traversed);
 			const FPackageGraph::FContainerData&	ContainerData = Graph.GetContainerData(Data.ContainerNode);
 
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("%3d: 0x%-18s %-40s %s%-18s '%s' (%.2fKiB)"),
+			UE_LOGF(LogIoStoreOnDemand, Display, "%3d: 0x%-18ls %-40ls %ls%-18ls '%ls' (%.2fKiB)",
 				Idx++, *LexToString(ContainerData.Id), *ContainerData.Name, TEXT("0x"), *LexToString(Data.PackageId), *Data.Filename, float(Data.Size) / 1024.0f);
 		}
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("----------------------------------------------------------------------------------------------------"));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Traversed %d package(s) of total %.2f KiB in %d container(s) for package ID 0x%s"),
+		UE_LOGF(LogIoStoreOnDemand, Display, "----------------------------------------------------------------------------------------------------");
+		UE_LOGF(LogIoStoreOnDemand, Display, "Traversed %d package(s) of total %.2f KiB in %d container(s) for package ID 0x%ls",
 				Visitor.TraverseOrder.Num(), float(Visitor.TotalSize) / 1024.0f, Visitor.ContainerStats.Num(), *LexToString(PackageId));
 
 		for (const TPair<FPackageGraph::FContainerNode, FContainerStats>& Kv : Visitor.ContainerStats)
 		{
 			const FPackageGraph::FContainerData& ContainerData = Graph.GetContainerData(Kv.Key);
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("\t* %-40s : %.2f KiB (%llu)"), *ContainerData.Name, float(Kv.Value.TotalSize) / 1024.0f, Kv.Value.PackageCount);
+			UE_LOGF(LogIoStoreOnDemand, Display, "\t* %-40ls : %.2f KiB (%llu)", *ContainerData.Name, float(Kv.Value.TotalSize) / 1024.0f, Kv.Value.PackageCount);
 		}
 	}
 	else if (bPrintDeps)
@@ -1059,37 +1059,37 @@ static int32 QueryGraphCommandEntry(const FContext& Context)
 		const FPackageGraph::FNodeData&			NodeData		= Graph.GetNodeData(Node);
 		const FPackageGraph::FContainerData&	ContainerData	= Graph.GetContainerData(NodeData.ContainerNode);
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT(""));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Dependencies: 0x%s"), *LexToString(NodeData.PackageId));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("--------------------------------------------------------------------------------"));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%-16s: %s"), TEXT("Container"), *ContainerData.Name);
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%-16s: '%s'"), TEXT("Filename"), *LexToString(NodeData.Filename));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%-16s: %.2fKiB"), TEXT("Size"), float(NodeData.Size) / 1024.0f);
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT(""));
+		UE_LOGF(LogIoStoreOnDemand, Display, "");
+		UE_LOGF(LogIoStoreOnDemand, Display, "Dependencies: 0x%ls", *LexToString(NodeData.PackageId));
+		UE_LOGF(LogIoStoreOnDemand, Display, "--------------------------------------------------------------------------------");
+		UE_LOGF(LogIoStoreOnDemand, Display, "%-16ls: %ls", TEXT("Container"), *ContainerData.Name);
+		UE_LOGF(LogIoStoreOnDemand, Display, "%-16ls: '%ls'", TEXT("Filename"), *LexToString(NodeData.Filename));
+		UE_LOGF(LogIoStoreOnDemand, Display, "%-16ls: %.2fKiB", TEXT("Size"), float(NodeData.Size) / 1024.0f);
+		UE_LOGF(LogIoStoreOnDemand, Display, "");
 
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Outgoing:"));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("---------"));
+		UE_LOGF(LogIoStoreOnDemand, Display, "Outgoing:");
+		UE_LOGF(LogIoStoreOnDemand, Display, "---------");
 		for (int32 Idx = 1; FPackageGraph::FEdge Edge : NodeData.Connections.Out)
 		{
 			const FPackageGraph::FEdgeData&		EdgeData		= Graph.GetEdgeData(Edge);
 			const FPackageGraph::FNodeData&		ToData			= Graph.GetNodeData(EdgeData.To);
 			const FPackageGraph::FContainerData ToContainerData = Graph.GetContainerData(ToData.ContainerNode);
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("%d: %-40s %s%-18s '%s' (%.2f KiB)"),
+			UE_LOGF(LogIoStoreOnDemand, Display, "%d: %-40ls %ls%-18ls '%ls' (%.2f KiB)",
 				Idx++, *ToContainerData.Name, TEXT("0x"), *LexToString(ToData.PackageId), *ToData.Filename, float(ToData.Size) / 1024.0f);
 			ensure(EdgeData.From == Node);
 		}
 
 		if (bIncoming)
 		{
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT(""));
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Incoming:"));
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("---------"));
+			UE_LOGF(LogIoStoreOnDemand, Display, "");
+			UE_LOGF(LogIoStoreOnDemand, Display, "Incoming:");
+			UE_LOGF(LogIoStoreOnDemand, Display, "---------");
 			for (int32 Idx = 1; FPackageGraph::FEdge Edge : NodeData.Connections.In)
 			{
 				const FPackageGraph::FEdgeData&		EdgeData			= Graph.GetEdgeData(Edge);
 				const FPackageGraph::FNodeData&		FromData			= Graph.GetNodeData(EdgeData.From);
 				const FPackageGraph::FContainerData FromContainerData	= Graph.GetContainerData(FromData.ContainerNode);
-				UE_LOG(LogIoStoreOnDemand, Display, TEXT("%d: %-40s %s%-18s '%s' (%.2f KiB)"),
+				UE_LOGF(LogIoStoreOnDemand, Display, "%d: %-40ls %ls%-18ls '%ls' (%.2f KiB)",
 						Idx++, *FromContainerData.Name, TEXT("0x"), *LexToString(FromData.PackageId), *FromData.Filename, float(FromData.Size) / 1024.0f);
 				ensure(EdgeData.To == Node);
 			}

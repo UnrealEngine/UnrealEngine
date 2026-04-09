@@ -214,7 +214,7 @@ public:
 			FMemory::Memset(&Sigact, 0, sizeof(Sigact));
 			if (sigaction(PreserveSignals[i], nullptr, &Sigact) != 0)
 			{
-				UE_LOG(LogWebBrowser, Warning, TEXT("Failed to backup signal handler for %i."), PreserveSignals[i]);
+				UE_LOGF(LogWebBrowser, Warning, "Failed to backup signal handler for %i.", PreserveSignals[i]);
 			}
 			OriginalSignalHandlers[i] = Sigact;
 		}
@@ -226,7 +226,7 @@ public:
 		{
 			if(sigaction(PreserveSignals[i], &OriginalSignalHandlers[i], nullptr) != 0)
 			{
-				UE_LOG(LogWebBrowser, Warning, TEXT("Failed to restore signal handler for %i."), PreserveSignals[i]);
+				UE_LOGF(LogWebBrowser, Warning, "Failed to restore signal handler for %i.", PreserveSignals[i]);
 			}
 		}
 	}
@@ -376,7 +376,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		ResourcesPath = FPaths::ConvertRelativePathToFull(ResourcesPath);
 		if (!FPaths::DirectoryExists(ResourcesPath))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("Chromium Resources information not found at: %s."), *ResourcesPath);
+			UE_LOGF(LogWebBrowser, Error, "Chromium Resources information not found at: %ls.", *ResourcesPath);
 		}
 		CefString(&Settings.resources_dir_path) = TCHAR_TO_WCHAR(*ResourcesPath);
 
@@ -386,7 +386,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		LocalesPath = FPaths::ConvertRelativePathToFull(LocalesPath);
 		if (!FPaths::DirectoryExists(LocalesPath))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("Chromium Locales information not found at: %s."), *LocalesPath);
+			UE_LOGF(LogWebBrowser, Error, "Chromium Locales information not found at: %ls.", *LocalesPath);
 		}
 		CefString(&Settings.locales_dir_path) = TCHAR_TO_WCHAR(*LocalesPath);
 #else
@@ -417,7 +417,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 
 		if (!IPlatformFile::GetPlatformPhysical().FileExists(*SubProcessPath))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("EpicWebHelper.exe not found, check that this program has been built and is placed in: %s."), *SubProcessPath);
+			UE_LOGF(LogWebBrowser, Error, "EpicWebHelper.exe not found, check that this program has been built and is placed in: %ls.", *SubProcessPath);
 		}
 		CefString(&Settings.browser_subprocess_path) = TCHAR_TO_WCHAR(*SubProcessPath);
 
@@ -448,7 +448,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 			if (CefExitCode == CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED && NumRetries < CEF3_INIT_MAX_RETRIES)
 			{
 #if PLATFORM_WINDOWS
-				UE_LOG(LogWebBrowser, Warning, TEXT("Detected concurrent CEF initialization for cache dir %s! Retrying... (%d of %d)"), *CachePath, NumRetries + 1, CEF3_INIT_MAX_RETRIES);
+				UE_LOGF(LogWebBrowser, Warning, "Detected concurrent CEF initialization for cache dir %ls! Retrying... (%d of %d)", *CachePath, NumRetries + 1, CEF3_INIT_MAX_RETRIES);
 
 				// CEF/Chromium doesn't allow calling CefInitialize multiple times, even if the initialization failed,
 				// we have to fully unload the DLLs then reload them to restart from scratch.
@@ -460,7 +460,7 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 				if (!__FUnloadDelayLoadedDLL2(TCHAR_TO_UTF8(*FPaths::GetCleanFilename(CEFModuleFileName))))
 				{
 					// Don't attempt reloading if we couldn't clear the delay import address table, or it will result in crashes due to stale entries
-					UE_LOG(LogWebBrowser, Error, TEXT("Unable to cleanly reload CEF DLL, can't retry initialization!"));
+					UE_LOGF(LogWebBrowser, Error, "Unable to cleanly reload CEF DLL, can't retry initialization!");
 					break;
 				}
 
@@ -475,11 +475,11 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 				continue;
 #else
 				// No DLL unload/reload support on Linux or Mac, we have to bail out if CefInitialize reports an already existing instance
-				UE_LOG(LogWebBrowser, Warning, TEXT("Another CEF instance is already running with cache dir %s! WebBrowser module won't be functional."), *CachePath);
+				UE_LOGF(LogWebBrowser, Warning, "Another CEF instance is already running with cache dir %ls! WebBrowser module won't be functional.", *CachePath);
 				break;
 #endif // PLATFORM_WINDOWS
 			}
-			UE_LOG(LogWebBrowser, Error, TEXT("CEF initialization for cache dir %s failed with exit code %d!"), *CachePath, CefExitCode);
+			UE_LOGF(LogWebBrowser, Error, "CEF initialization for cache dir %ls failed with exit code %d!", *CachePath, CefExitCode);
 #endif // CEF_VERSION_MAJOR >= 128
 			break;
 		}
@@ -671,7 +671,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 			RECT ClientRect = { 0, 0, 0, 0 };
 			if (!GetClientRect((HWND)WindowSettings.OSWindowHandle, &ClientRect))
 			{
-				UE_LOG(LogWebBrowser, Error, TEXT("Failed to get client rect"));
+				UE_LOGF(LogWebBrowser, Error, "Failed to get client rect");
 			}
 #if CEF_VERSION_MAJOR < 128
 			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, ClientRect);
@@ -680,7 +680,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 			float DPIScale = 1.0f;
 			if (!GetWindowRect((HWND)WindowSettings.OSWindowHandle, &WindowRect))
 			{
-				UE_LOG(LogWebBrowser, Error, TEXT("Failed to get window rect"));
+				UE_LOGF(LogWebBrowser, Error, "Failed to get window rect");
 			}
 			else
 			{
@@ -739,7 +739,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				RequestContext = *ExistingRequestContext;
 			}
 			SchemeHandlerFactories.RegisterFactoriesWith(RequestContext);
-			UE_LOG(LogWebBrowser, Log, TEXT("Creating browser for ContextId=%s."), *WindowSettings.Context.GetValue().Id);
+			UE_LOGF(LogWebBrowser, Log, "Creating browser for ContextId=%ls.", *WindowSettings.Context.GetValue().Id);
 		}
 		if (RequestContext == nullptr)
 		{
@@ -1006,7 +1006,7 @@ TSharedPtr<IWebBrowserCookieManager> FWebBrowserSingleton::GetCookieManager(TOpt
 			}
 			else
 			{
-				UE_LOG(LogWebBrowser, Log, TEXT("No cookie manager for ContextId=%s.  Using default cookie manager"), *ContextId.GetValue());
+				UE_LOGF(LogWebBrowser, Log, "No cookie manager for ContextId=%ls.  Using default cookie manager", *ContextId.GetValue());
 			}
 		}
 #endif
@@ -1068,7 +1068,7 @@ FString FWebBrowserSingleton::GenerateWebCacheFolderName(const FString& InputPat
 			// CEF will replace the old lockfile with a new one.
 			if (!IsValidCEFLockFile(LockFile))
 			{
-				UE_LOG(LogWebBrowser, Warning, TEXT("Found stale CEF lockfile at %s, overwriting"), *LockFile);
+				UE_LOGF(LogWebBrowser, Warning, "Found stale CEF lockfile at %ls, overwriting", *LockFile);
 				return ConcurrentCachePath;
 			}
 		}
@@ -1118,7 +1118,7 @@ void FWebBrowserSingleton::ClearOldCacheFolders(const FString &CachePathRoot, co
 
 	for (const FString& CacheFolder: CacheFoldersToDelete)
 	{
-		UE_LOG(LogWebBrowser, Log, TEXT("Deleting outdated webcache folder %s"), *CacheFolder);
+		UE_LOGF(LogWebBrowser, Log, "Deleting outdated webcache folder %ls", *CacheFolder);
 		IPlatformFile::GetPlatformPhysical().DeleteDirectoryRecursively(*CacheFolder);
 	}
 #endif
@@ -1153,7 +1153,7 @@ bool FWebBrowserSingleton::RegisterContext(const FBrowserContextSettings& Settin
 		CefRefPtr<CefRequestContext> RequestContext = CefRequestContext::CreateContext(RequestContextSettings, ResourceContextHandler);
 		RequestContexts.Add(Settings.Id, RequestContext);
 		SchemeHandlerFactories.RegisterFactoriesWith(RequestContext);
-		UE_LOG(LogWebBrowser, Log, TEXT("Registering ContextId=%s."), *Settings.Id);
+		UE_LOGF(LogWebBrowser, Log, "Registering ContextId=%ls.", *Settings.Id);
 		return true;
 	}
 #endif
@@ -1166,7 +1166,7 @@ bool FWebBrowserSingleton::UnregisterContext(const FString& ContextId)
 	bool bFoundContext = false;
 	if (bCEFInitialized)
 	{
-		UE_LOG(LogWebBrowser, Log, TEXT("Unregistering ContextId=%s."), *ContextId);
+		UE_LOGF(LogWebBrowser, Log, "Unregistering ContextId=%ls.", *ContextId);
 
 		WaitForTaskQueueFlush();
 	

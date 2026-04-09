@@ -153,7 +153,7 @@ void LineCheckTracker::Tick()
 void LineCheckTracker::SetSpikeMinTraceCount(int32 MinTraceCount)
 {
 	TraceCountForSpikeDump = FMath::Max(0, MinTraceCount);
-	UE_LOG(LogSpawn, Log, TEXT("Line trace spike count is %d."), TraceCountForSpikeDump);
+	UE_LOGF(LogSpawn, Log, "Line trace spike count is %d.", TraceCountForSpikeDump);
 }
 
 /** Dump out the results of all line checks called in the game since the last call to ResetLineChecks() */
@@ -194,7 +194,7 @@ void LineCheckTracker::ResetLineChecks()
 void LineCheckTracker::ToggleLineChecks()
 {
 	bIsTrackingEnabled = !bIsTrackingEnabled;
-	UE_LOG(LogSpawn, Log, TEXT("Line tracing is now %s."), bIsTrackingEnabled ? TEXT("enabled") : TEXT("disabled"));
+	UE_LOGF(LogSpawn, Log, "Line tracing is now %ls.", bIsTrackingEnabled ? TEXT("enabled") : TEXT("disabled"));
 	
 	CurrentCountForSpike = 0;
 	if (LineCheckStackTracker == NULL)
@@ -467,7 +467,7 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 	// Make sure this class is spawnable.
 	if( !Class )
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because no class was specified") );
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because no class was specified" );
 		return NULL;
 	}
 
@@ -479,22 +479,22 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 
 	if( Class->HasAnyClassFlags(CLASS_Deprecated) )
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because class %s is deprecated"), *Class->GetName() );
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because class %ls is deprecated", *Class->GetName() );
 		return NULL;
 	}
 	if( Class->HasAnyClassFlags(CLASS_Abstract) )
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because class %s is abstract"), *Class->GetName() );
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because class %ls is abstract", *Class->GetName() );
 		return NULL;
 	}
 	else if( !Class->IsChildOf(AActor::StaticClass()) )
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because %s is not an actor class"), *Class->GetName() );
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because %ls is not an actor class", *Class->GetName() );
 		return NULL;
 	}
 	else if (SpawnParameters.Template != NULL && SpawnParameters.Template->GetClass() != Class)
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because template class (%s) does not match spawn class (%s)"), *SpawnParameters.Template->GetClass()->GetName(), *Class->GetName());
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because template class (%ls) does not match spawn class (%ls)", *SpawnParameters.Template->GetClass()->GetName(), *Class->GetName());
 		if (!SpawnParameters.bNoFail)
 		{
 			return NULL;
@@ -502,29 +502,29 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 	}
 	else if (bIsRunningConstructionScript && !SpawnParameters.bAllowDuringConstructionScript)
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because we are running a ConstructionScript (%s)"), *Class->GetName() );
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because we are running a ConstructionScript (%ls)", *Class->GetName() );
 		return NULL;
 	}
 	else if (bIsTearingDown)
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because we are in the process of tearing down the world"));
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because we are in the process of tearing down the world");
 		return NULL;
 	}
 	else if (UserTransformPtr && UserTransformPtr->ContainsNaN())
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because the given transform (%s) is invalid"), *(UserTransformPtr->ToString()));
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because the given transform (%ls) is invalid", *(UserTransformPtr->ToString()));
 		return NULL;
 	}
 #if !WITH_EDITOR
 	else if (SpawnParameters.bForceGloballyUniqueName && !SpawnParameters.Name.IsNone())
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because a globally unique name was requested and an actor name was provided (%s)"), *SpawnParameters.Name.ToString());
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because a globally unique name was requested and an actor name was provided (%ls)", *SpawnParameters.Name.ToString());
 		return NULL;
 	}
 #else
 	if (SpawnParameters.OverridePackage && SpawnParameters.bCreateActorPackage)
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because both the OverridePackage and bCreateActorPackage are set"));
+		UE_LOGF(LogSpawn, Warning, "SpawnActor failed because both the OverridePackage and bCreateActorPackage are set");
 		return nullptr;
 	}
 #endif
@@ -582,11 +582,11 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 			break;
 
 		case FActorSpawnParameters::ESpawnActorNameMode::Required_Fatal:
-			UE_LOG(LogSpawn, Fatal, TEXT("Cannot generate unique name for '%s' in level '%s'."), *NewActorName.ToString(), *LevelToSpawnIn->GetFullName());
+			UE_LOGF(LogSpawn, Fatal, "Cannot generate unique name for '%ls' in level '%ls'.", *NewActorName.ToString(), *LevelToSpawnIn->GetFullName());
 			return nullptr;
 
 		case FActorSpawnParameters::ESpawnActorNameMode::Required_ErrorAndReturnNull:
-			UE_LOG(LogSpawn, Error, TEXT("Cannot generate unique name for '%s' in level '%s'."), *NewActorName.ToString(), *LevelToSpawnIn->GetFullName());
+			UE_LOGF(LogSpawn, Error, "Cannot generate unique name for '%ls' in level '%ls'.", *NewActorName.ToString(), *LevelToSpawnIn->GetFullName());
 			return nullptr;
 
 		case FActorSpawnParameters::ESpawnActorNameMode::Required_ReturnNull:
@@ -600,7 +600,7 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 	// See if we can spawn on ded.server/client only etc (check NeedsLoadForClient & NeedsLoadForServer)
 	if(!CanCreateInCurrentContext(Template))
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("Unable to spawn class '%s' due to client/server context."), *Class->GetName() );
+		UE_LOGF(LogSpawn, Warning, "Unable to spawn class '%ls' due to client/server context.", *Class->GetName() );
 		return NULL;
 	}
 
@@ -660,7 +660,7 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 		if (EncroachingBlockingGeometry(Template, FinalRootLocation, FinalRootRotation))
 		{
 			// a native component is colliding, that's enough to reject spawning
-			UE_LOG(LogSpawn, Log, TEXT("SpawnActor failed because of collision at the spawn location [%s] for [%s]"), *FinalRootLocation.ToString(), *Class->GetName());
+			UE_LOGF(LogSpawn, Log, "SpawnActor failed because of collision at the spawn location [%ls] for [%ls]", *FinalRootLocation.ToString(), *Class->GetName());
 			return nullptr;
 		}
 	}
@@ -761,7 +761,7 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 
 	if (!IsValid(Actor) && !SpawnParameters.bNoFail)
 	{
-		UE_LOG(LogSpawn, Log, TEXT("SpawnActor failed because the spawned actor %s is invalid"), *Actor->GetPathName());
+		UE_LOGF(LogSpawn, Log, "SpawnActor failed because the spawned actor %ls is invalid", *Actor->GetPathName());
 		return NULL;
 	}
 
@@ -842,13 +842,13 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 
 	check(ThisActor);
 	check(ThisActor->IsValidLowLevel());
-	//UE_LOG(LogSpawn, Log,  "Destroy %s", *ThisActor->GetClass()->GetName() );
+	//UE_LOGF(LogSpawn, Log,  "Destroy %ls", *ThisActor->GetClass()->GetName() );
 
 	SCOPE_CYCLE_UOBJECT(ThisActor, ThisActor);
 
 	if (ThisActor->GetWorld() == NULL)
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("Destroying %s, which doesn't have a valid world pointer"), *ThisActor->GetPathName());
+		UE_LOGF(LogSpawn, Warning, "Destroying %ls, which doesn't have a valid world pointer", *ThisActor->GetPathName());
 	}
 
 	// If already on list to be deleted, pretend the call was successful.
@@ -1025,7 +1025,7 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 		{
 			// Inactive worlds do not have a world context, otherwise only worlds in the middle of seamless travel should have no context,
 			// and in that case, we shouldn't be destroying actors on them until they have become the current world (i.e. CopyWorldData has been called)
-			UE_LOG(LogSpawn, Warning, TEXT("UWorld::DestroyActor: World has no context! World: %s, Actor: %s"), *GetName(), *ThisActor->GetPathName());
+			UE_LOGF(LogSpawn, Warning, "UWorld::DestroyActor: World has no context! World: %ls, Actor: %ls", *GetName(), *ThisActor->GetPathName());
 		}
 	}
 
@@ -1086,7 +1086,7 @@ APlayerController* UWorld::SpawnPlayActor(UPlayer* NewPlayer, ENetRole RemoteRol
 		APlayerController* const NewPlayerController = GameMode->Login(NewPlayer, RemoteRole, *InURL.Portal, Options, UniqueId, Error);
 		if (NewPlayerController == NULL)
 		{
-			UE_LOG(LogSpawn, Warning, TEXT("Login failed: %s"), *Error);
+			UE_LOGF(LogSpawn, Warning, "Login failed: %ls", *Error);
 			return NULL;
 		}
 
@@ -1095,7 +1095,7 @@ APlayerController* UWorld::SpawnPlayActor(UPlayer* NewPlayer, ENetRole RemoteRol
 			NewPlayerController->SetClientHandshakeId(Connection->GetClientHandshakeId());
 		}
 
-		UE_LOG(LogSpawn, Log, TEXT("%s got player %s [%s]"), *NewPlayerController->GetName(), *NewPlayer->GetName(), UniqueId.IsValid() ? *UniqueId->ToString() : TEXT("Invalid"));
+		UE_LOGF(LogSpawn, Log, "%ls got player %ls [%ls]", *NewPlayerController->GetName(), *NewPlayer->GetName(), UniqueId.IsValid() ? *UniqueId->ToString() : TEXT("Invalid"));
 
 		// Possess the newly-spawned player.
 		NewPlayerController->NetPlayerIndex = InNetPlayerIndex;
@@ -1111,7 +1111,7 @@ APlayerController* UWorld::SpawnPlayActor(UPlayer* NewPlayer, ENetRole RemoteRol
 		return NewPlayerController;
 	}
 
-	UE_LOG(LogSpawn, Warning, TEXT("Login failed: No game mode set."));
+	UE_LOGF(LogSpawn, Warning, "Login failed: No game mode set.");
 	return nullptr;
 }
 
@@ -1150,8 +1150,8 @@ bool UWorld::FindTeleportSpot(const AActor* TestActor, FVector& TestLocation, FR
 			FCollisionShape shape = PrimComponent->GetCollisionShape();
 			if (shape.IsBox() && (Cast<UBoxComponent>(PrimComponent) == nullptr))
 			{
-				UE_LOG(LogPhysics, Warning, TEXT("UWorld::FindTeleportSpot called with an actor that is intersecting geometry. Failed to find new location likely due to "
-					"movement component's 'UpdatedComponent' not being a collider component."));
+				UE_LOGF(LogPhysics, Warning, "UWorld::FindTeleportSpot called with an actor that is intersecting geometry. Failed to find new location likely due to "
+					"movement component's 'UpdatedComponent' not being a collider component.");
 			}
 		}
 		else
@@ -1163,8 +1163,8 @@ bool UWorld::FindTeleportSpot(const AActor* TestActor, FVector& TestLocation, FR
 				FCollisionShape shape = PrimComponent->GetCollisionShape();
 				if (shape.IsBox() && (Cast<UBoxComponent>(PrimComponent) == nullptr))
 				{
-					UE_LOG(LogPhysics, Warning, TEXT("UWorld::FindTeleportSpot called with an actor that is intersecting geometry. Failed to find new location likely due to "
-						" actor's root component not being a collider component."));
+					UE_LOGF(LogPhysics, Warning, "UWorld::FindTeleportSpot called with an actor that is intersecting geometry. Failed to find new location likely due to "
+						" actor's root component not being a collider component.");
 				}
 			}
 		}
@@ -1286,7 +1286,7 @@ static bool ComponentEncroachesBlockingGeometry_NoAdjustment(UWorld const* World
 			}
 			else
 			{
-				UE_LOG(LogPhysics, Log, TEXT("Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %s TestActor: %s"), *PrimComp->GetName(), *TestActor->GetName());
+				UE_LOGF(LogPhysics, Log, "Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %ls TestActor: %ls", *PrimComp->GetName(), *TestActor->GetName());
 				return false;
 			}
 		}
@@ -1352,7 +1352,7 @@ static bool ComponentEncroachesBlockingGeometry_WithAdjustment(UWorld const* Wor
 			}
 			else
 			{
-				UE_LOG(LogPhysics, Log, TEXT("Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %s TestActor: %s"), *PrimComp->GetName(), *TestActor->GetName());
+				UE_LOGF(LogPhysics, Log, "Components must be registered in order to be used in a ComponentOverlapMulti call. PriComp: %ls TestActor: %ls", *PrimComp->GetName(), *TestActor->GetName());
 			}
 		}
 		else
@@ -1387,7 +1387,7 @@ static bool ComponentEncroachesBlockingGeometry_WithAdjustment(UWorld const* Wor
 					}
 					else
 					{
-						UE_LOG(LogPhysics, Log, TEXT("OverlapTest says we are overlapping, yet MTD says we're not. Something is wrong"));
+						UE_LOGF(LogPhysics, Log, "OverlapTest says we are overlapping, yet MTD says we're not. Something is wrong");
 						// It's not safe to use a partial result, that could push us out to an invalid location (like the other side of a wall).
 						OutProposedAdjustment = FVector::ZeroVector;
 						return true;
@@ -1407,7 +1407,7 @@ static bool ComponentEncroachesBlockingGeometry_WithAdjustment(UWorld const* Wor
 						else
 						{
 							// Ignore this overlap.
-							UE_LOG(LogPhysics, Log, TEXT("OverlapTest says we are overlapping, yet MTD says we're not (with smaller shape). Ignoring this overlap."));
+							UE_LOGF(LogPhysics, Log, "OverlapTest says we are overlapping, yet MTD says we're not (with smaller shape). Ignoring this overlap.");
 							NumBlockingHits--;
 							continue;
 						}
@@ -1643,7 +1643,7 @@ void UWorld::LoadSecondaryLevels(bool bForce, TSet<FName>* PackageNamesToSkip)
 						}
 						else
 						{
-							UE_LOG(LogSpawn, Warning, TEXT("Streaming level uses short package name (%s). Level will not be loaded."), *StreamingLevelWorldAssetPackageName);
+							UE_LOGF(LogSpawn, Warning, "Streaming level uses short package name (%ls). Level will not be loaded.", *StreamingLevelWorldAssetPackageName);
 						}
 
 						// Remove this level object if the file couldn't be found.
@@ -1676,17 +1676,17 @@ void UWorld::LoadSecondaryLevels(bool bForce, TSet<FName>* PackageNamesToSkip)
 								}
 								else if (LoadedLevel != WorldLevel)
 								{
-									UE_LOG(LogSpawn, Warning, TEXT("Streaming level already has a loaded level, but it differs from the one in the associated package (%s)."), *StreamingLevelWorldAssetPackageName);
+									UE_LOGF(LogSpawn, Warning, "Streaming level already has a loaded level, but it differs from the one in the associated package (%ls).", *StreamingLevelWorldAssetPackageName);
 								}
 							}
 							else
 							{
-								UE_LOG(LogSpawn, Warning, TEXT("Streaming level already has a loaded level, but the world in the associated package (%s) does not have its persistent level set."), *StreamingLevelWorldAssetPackageName);
+								UE_LOGF(LogSpawn, Warning, "Streaming level already has a loaded level, but the world in the associated package (%ls) does not have its persistent level set.", *StreamingLevelWorldAssetPackageName);
 							}
 						}
 						else
 						{
-							UE_LOG(LogSpawn, Warning, TEXT("Streaming level already has a loaded level, but the associated package (%s) seems to contain no world."), *StreamingLevelWorldAssetPackageName);
+							UE_LOGF(LogSpawn, Warning, "Streaming level already has a loaded level, but the associated package (%ls) seems to contain no world.", *StreamingLevelWorldAssetPackageName);
 						}
 					}
 				}

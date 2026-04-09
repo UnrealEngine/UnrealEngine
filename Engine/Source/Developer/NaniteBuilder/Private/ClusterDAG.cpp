@@ -101,8 +101,8 @@ void FClusterDAG::AddMesh(
 	}
 
 	uint32 BoundaryTime = FPlatformTime::Cycles();
-	UE_LOG( LogStaticMesh, Log,
-		TEXT("Adjacency [%.2fs], tris: %i, UVs %i%s%s"),
+	UE_LOGF( LogStaticMesh, Log,
+		"Adjacency [%.2fs], tris: %i, UVs %i%ls%ls",
 		FPlatformTime::ToMilliseconds( BoundaryTime - Time0 ) / 1000.0f,
 		Indexes.Num() / 3,
 		VertexFormat.NumTexCoords,
@@ -177,7 +177,7 @@ void FClusterDAG::AddMesh(
 	const uint32 OptimalNumClusters = FMath::DivideAndRoundUp< int32 >( Indexes.Num(), FCluster::ClusterSize * 3 );
 
 	uint32 ClusterTime = FPlatformTime::Cycles();
-	UE_LOG( LogStaticMesh, Log, TEXT("Clustering [%.2fs]. Ratio: %f"), FPlatformTime::ToMilliseconds( ClusterTime - BoundaryTime ) / 1000.0f, (float)Partitioner.Ranges.Num() / (float)OptimalNumClusters );
+	UE_LOGF( LogStaticMesh, Log, "Clustering [%.2fs]. Ratio: %f", FPlatformTime::ToMilliseconds( ClusterTime - BoundaryTime ) / 1000.0f, (float)Partitioner.Ranges.Num() / (float)OptimalNumClusters );
 
 	const uint32 BaseCluster = Clusters.Num();
 	Clusters.AddDefaulted( Partitioner.Ranges.Num() );
@@ -221,7 +221,7 @@ void FClusterDAG::AddMesh(
 #endif
 
 	uint32 LeavesTime = FPlatformTime::Cycles();
-	UE_LOG( LogStaticMesh, Log, TEXT("Leaves [%.2fs]"), FPlatformTime::ToMilliseconds( LeavesTime - ClusterTime ) / 1000.0f );
+	UE_LOGF( LogStaticMesh, Log, "Leaves [%.2fs]", FPlatformTime::ToMilliseconds( LeavesTime - ClusterTime ) / 1000.0f );
 }
 
 uint32 FClusterDAG::FindAdjacentClusters( 
@@ -692,7 +692,7 @@ void FClusterDAG::ReduceMesh( uint32 MeshIndex )
 		}
 		AvgError /= (float)LevelClusters.Num();
 
-		UE_LOG( LogStaticMesh, Verbose, TEXT("Num clusters %i. Error %.4f, %.4f, %.4f"), LevelClusters.Num(), MinError, AvgError, MaxError );
+		UE_LOGF( LogStaticMesh, Verbose, "Num clusters %i. Error %.4f, %.4f, %.4f", LevelClusters.Num(), MinError, AvgError, MaxError );
 
 		uint32 MaxClusterSize = FCluster::ClusterSize;
 		if( LevelClusters.Num() == 1 )
@@ -805,7 +805,7 @@ void FClusterDAG::ReduceMesh( uint32 MeshIndex )
 				{
 					return A.GUID < B.GUID;
 				} );
-			//UE_LOG(LogStaticMesh, Log, TEXT("SortTime Adjacency [%.2fs]"), FPlatformTime::ToMilliseconds(FPlatformTime::Cycles() - StartTime) / 1000.0f);
+			//UE_LOGF(LogStaticMesh, Log, "SortTime Adjacency [%.2fs]", FPlatformTime::ToMilliseconds(FPlatformTime::Cycles() - StartTime) / 1000.0f);
 		}
 	}
 

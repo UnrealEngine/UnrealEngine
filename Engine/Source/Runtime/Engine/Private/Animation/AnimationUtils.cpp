@@ -99,7 +99,7 @@ void FAnimationUtils::BuildSkeletonMetaData(USkeleton* Skeleton, TArray<FBoneDat
 	// Enumerate end effectors.  For each end effector, propagate its index up to all ancestors.
 	if( bEnableLogging )
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("Enumerate End Effectors for %s"), *Skeleton->GetFName().ToString());
+		UE_LOGF(LogAnimationCompression, Log, "Enumerate End Effectors for %ls", *Skeleton->GetFName().ToString());
 	}
 	for ( int32 BoneIndex = 0 ; BoneIndex < OutBoneData.Num() ; ++BoneIndex )
 	{
@@ -127,12 +127,12 @@ void FAnimationUtils::BuildSkeletonMetaData(USkeleton* Skeleton, TArray<FBoneDat
 			}
 			if( bEnableLogging )
 			{
-				UE_LOG(LogAnimationCompression, Log, TEXT("\t %s bKeyEndEffector: %d"), *BoneData.Name.ToString(), BoneData.bKeyEndEffector);
+				UE_LOGF(LogAnimationCompression, Log, "\t %ls bKeyEndEffector: %d", *BoneData.Name.ToString(), BoneData.bKeyEndEffector);
 			}
 		}
 	}
 #if 0
-	UE_LOG(LogAnimationCompression, Log,  TEXT("====END EFFECTORS:") );
+	UE_LOGF(LogAnimationCompression, Log,  "====END EFFECTORS:" );
 	int32 NumEndEffectors = 0;
 	for ( int32 BoneIndex = 0 ; BoneIndex < OutBoneData.Num() ; ++BoneIndex )
 	{
@@ -149,8 +149,8 @@ void FAnimationUtils::BuildSkeletonMetaData(USkeleton* Skeleton, TArray<FBoneDat
 			++NumEndEffectors;
 		}
 	}
-	UE_LOG(LogAnimationCompression, Log,  TEXT("====NUM EFFECTORS %i(%i)"), NumEndEffectors, OutBoneData(0).Children.Num() );
-	UE_LOG(LogAnimationCompression, Log,  TEXT("====NON END EFFECTORS:") );
+	UE_LOGF(LogAnimationCompression, Log,  "====NUM EFFECTORS %i(%i)", NumEndEffectors, OutBoneData(0).Children.Num() );
+	UE_LOGF(LogAnimationCompression, Log,  "====NON END EFFECTORS:" );
 	for ( int32 BoneIndex = 0 ; BoneIndex < OutBoneData.Num() ; ++BoneIndex )
 	{
 		const FBoneData& BoneData = OutBoneData(BoneIndex);
@@ -173,7 +173,7 @@ void FAnimationUtils::BuildSkeletonMetaData(USkeleton* Skeleton, TArray<FBoneDat
 			UE_LOG(LogAnimationCompression, Log,  *Message );
 		}
 	}
-	UE_LOG(LogAnimationCompression, Log,  TEXT("===================") );
+	UE_LOGF(LogAnimationCompression, Log,  "===================" );
 #endif
 }
 
@@ -407,7 +407,7 @@ static void GetBindPoseAtom(FTransform &OutBoneAtom, int32 BoneIndex, USkeleton 
 {
 	OutBoneAtom = Skeleton->GetRefLocalPoses()[BoneIndex];
 // #if DEBUG_ADDITIVE_CREATION
-// 	UE_LOG(LogAnimation, Log, TEXT("GetBindPoseAtom BoneIndex: %d, OutBoneAtom: %s"), BoneIndex, *OutBoneAtom.ToString());
+// 	UE_LOGF(LogAnimation, Log, "GetBindPoseAtom BoneIndex: %d, OutBoneAtom: %ls", BoneIndex, *OutBoneAtom.ToString());
 // #endif
 }
 
@@ -479,7 +479,7 @@ FString FAnimationUtils::GetAnimationCompressionFormatString(AnimationCompressio
 	case ACF_Identity:
 		return FString("ACF_Identity");
 	default:
-		UE_LOG(LogAnimationCompression, Warning, TEXT("AnimationCompressionFormat was not found:  %i"), static_cast<int32>(InFormat) );
+		UE_LOGF(LogAnimationCompression, Warning, "AnimationCompressionFormat was not found:  %i", static_cast<int32>(InFormat) );
 	}
 
 	return FString("Unknown");
@@ -502,7 +502,7 @@ FString FAnimationUtils::GetAnimationKeyFormatString(AnimationKeyFormat InFormat
 	case AKF_PerTrackCompression:
 		return FString("AKF_PerTrackCompression");
 	default:
-		UE_LOG(LogAnimationCompression, Warning, TEXT("AnimationKeyFormat was not found:  %i"), static_cast<int32>(InFormat) );
+		UE_LOGF(LogAnimationCompression, Warning, "AnimationKeyFormat was not found:  %i", static_cast<int32>(InFormat) );
 	}
 
 	return FString("Unknown");
@@ -857,7 +857,7 @@ static void EnsureDependenciesAreLoaded(UObject* Object)
 
 	if (Object->HasAnyFlags(RF_NeedLoad))
 	{
-		UE_LOG(LogAnimationCompression, Warning, TEXT("EnsureDependenciesAreLoaded: [Preload] %s"), *Object->GetPathName());
+		UE_LOGF(LogAnimationCompression, Warning, "EnsureDependenciesAreLoaded: [Preload] %ls", *Object->GetPathName());
 	}
 	
 	// Always call conditional preload as the test is a little bit more involved than the one we did for the warning above.
@@ -865,7 +865,7 @@ static void EnsureDependenciesAreLoaded(UObject* Object)
 
 	if (Object->HasAnyFlags(RF_NeedPostLoad))
 	{
-		UE_LOG(LogAnimationCompression, Warning, TEXT("EnsureDependenciesAreLoaded: [ConditionalPostLoad] %s"), *Object->GetPathName());
+		UE_LOGF(LogAnimationCompression, Warning, "EnsureDependenciesAreLoaded: [ConditionalPostLoad] %ls", *Object->GetPathName());
 		Object->ConditionalPostLoad();
 	}
 
@@ -876,7 +876,7 @@ static void EnsureDependenciesAreLoaded(UObject* Object)
 	{
 		if (Dependency->HasAnyFlags(RF_NeedLoad))
 		{
-			UE_LOG(LogAnimationCompression, Warning, TEXT("EnsureDependenciesAreLoaded: [Preload Dependency] %s"), *Dependency->GetPathName());
+			UE_LOGF(LogAnimationCompression, Warning, "EnsureDependenciesAreLoaded: [Preload Dependency] %ls", *Dependency->GetPathName());
 		}
 
 		// Always call conditional preload as the test is a little bit more involved than the one we did for the warning above.
@@ -884,7 +884,7 @@ static void EnsureDependenciesAreLoaded(UObject* Object)
 
 		if (Dependency->HasAnyFlags(RF_NeedPostLoad))
 		{
-			UE_LOG(LogAnimationCompression, Warning, TEXT("EnsureDependenciesAreLoaded: [ConditionalPostLoad Dependency] %s"), *Dependency->GetPathName());
+			UE_LOGF(LogAnimationCompression, Warning, "EnsureDependenciesAreLoaded: [ConditionalPostLoad Dependency] %ls", *Dependency->GetPathName());
 			Dependency->ConditionalPostLoad();
 		}
 	}
@@ -901,11 +901,11 @@ UObject* GetDefaultAnimationCompressionSettings(const TCHAR* IniValueName, bool 
 	{
 		if (bIsFatal)
 		{
-			UE_LOG(LogAnimationCompression, Fatal, TEXT("Couldn't find default compression setting for '%s' under '[Animation.DefaultObjectSettings]'"), IniValueName);
+			UE_LOGF(LogAnimationCompression, Fatal, "Couldn't find default compression setting for '%ls' under '[Animation.DefaultObjectSettings]'", IniValueName);
 		}
 		else
 		{
-			UE_LOG(LogAnimationCompression, Warning, TEXT("Couldn't find default compression setting for '%s' under '[Animation.DefaultObjectSettings]'"), IniValueName);
+			UE_LOGF(LogAnimationCompression, Warning, "Couldn't find default compression setting for '%ls' under '[Animation.DefaultObjectSettings]'", IniValueName);
 		}
 
 		return nullptr;
@@ -918,11 +918,11 @@ UObject* GetDefaultAnimationCompressionSettings(const TCHAR* IniValueName, bool 
 	{
 		if (bIsFatal)
 		{
-			UE_LOG(LogAnimationCompression, Fatal, TEXT("Couldn't load default compression settings asset with path '%s'"), *CompressionSettingsName);
+			UE_LOGF(LogAnimationCompression, Fatal, "Couldn't load default compression settings asset with path '%ls'", *CompressionSettingsName);
 		}
 		else
 		{
-			UE_LOG(LogAnimationCompression, Warning, TEXT("Couldn't load default compression settings asset with path '%s'"), *CompressionSettingsName);
+			UE_LOGF(LogAnimationCompression, Warning, "Couldn't load default compression settings asset with path '%ls'", *CompressionSettingsName);
 		}
 
 		return nullptr;
@@ -1103,8 +1103,8 @@ void FAnimationUtils::ExtractTransformFromTrack(const FRawAnimSequenceTrack& Raw
 		KeyAtom2 = FTransform(FQuat(RawTrack.RotKeys[RotKeyIndex2]), FVector(RawTrack.PosKeys[PosKeyIndex2]), DefaultScale3D);
 	}
 
-	// 	UE_LOG(LogAnimation, Log, TEXT(" *  *  *  Position. PosKeyIndex1: %3d, PosKeyIndex2: %3d, Alpha: %f"), PosKeyIndex1, PosKeyIndex2, Alpha);
-	// 	UE_LOG(LogAnimation, Log, TEXT(" *  *  *  Rotation. RotKeyIndex1: %3d, RotKeyIndex2: %3d, Alpha: %f"), RotKeyIndex1, RotKeyIndex2, Alpha);
+	// 	UE_LOGF(LogAnimation, Log, " *  *  *  Position. PosKeyIndex1: %3d, PosKeyIndex2: %3d, Alpha: %f", PosKeyIndex1, PosKeyIndex2, Alpha);
+	// 	UE_LOGF(LogAnimation, Log, " *  *  *  Rotation. RotKeyIndex1: %3d, RotKeyIndex2: %3d, Alpha: %f", RotKeyIndex1, RotKeyIndex2, Alpha);
 
 	// Ensure rotations are normalized (Added for Jira UE-53971)
 	KeyAtom1.NormalizeRotation();

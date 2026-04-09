@@ -63,7 +63,7 @@ namespace Audio
 			DelayBufferNumSamples = 2 * OutputNumSamples + 1;
 			DelayLine.SetNumZeroed(DelayBufferNumSamples);
 
-			UE_LOG(LogSignalProcessing, Warning, TEXT("FInterpolatedMultiTapDelay not configured with enough memory to process an output buffer - allocating extra space."));
+			UE_LOGF(LogSignalProcessing, Warning, "FInterpolatedMultiTapDelay not configured with enough memory to process an output buffer - allocating extra space.");
 		}
 		
 		if (DelayBufferNumSamples <= 0 || OutputNumSamples <= 0)

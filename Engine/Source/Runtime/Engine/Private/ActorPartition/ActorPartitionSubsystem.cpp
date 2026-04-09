@@ -499,7 +499,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 
 	if (!InActor->IsPartitionActorNameAffectedByDataLayers())
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("Failed to move actor %s to Data Layers: Use UDataLayerEditorSubsystem::MoveActorToDataLayers instead."), *InActor->GetName());
+		UE_LOGF(LogWorldPartition, Warning, "Failed to move actor %ls to Data Layers: Use UDataLayerEditorSubsystem::MoveActorToDataLayers instead.", *InActor->GetName());
 		return false;
 	}
 
@@ -532,7 +532,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 		FText FailureReason;
 		if (!FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer({ InActor }, Params, &FailureReason))
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("Can't move actor %s to External Data Layer. %s"), *InActor->GetName(), *FailureReason.ToString());
+			UE_LOGF(LogWorldPartition, Warning, "Can't move actor %ls to External Data Layer. %ls", *InActor->GetName(), *FailureReason.ToString());
 			return false;
 		}
 	}
@@ -542,7 +542,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 	constexpr bool bBoundsSearch = false;
 	if (APartitionActor* ExistingActor = GetActor(ActorPartitionId, CellCoord, bCreate, InActor->GetGridSize(), bBoundsSearch); ExistingActor && (ExistingActor != InActor))
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Failed to move actor %s to Data Layers: Another partition actor %s already exists."), *InActor->GetName(), *ExistingActor->GetName());
+		UE_LOGF(LogEngine, Warning, "Failed to move actor %ls to Data Layers: Another partition actor %ls already exists.", *InActor->GetName(), *ExistingActor->GetName());
 		return false;
 	}
 

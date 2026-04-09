@@ -472,7 +472,7 @@ inline UTextureCollection* GetIndexedTextureCollection(const FMaterial& Material
 		static bool bWarnedOnce = false;
 		if (!bWarnedOnce)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("%s: Requesting an invalid TextureIndex! (%u / %u)"), *Material.GetFriendlyName(), TextureCollectionIndex, ReferencedTextureCollections.Num());
+			UE_LOGF(LogMaterial, Warning, "%ls: Requesting an invalid TextureIndex! (%u / %u)", *Material.GetFriendlyName(), TextureCollectionIndex, ReferencedTextureCollections.Num());
 			bWarnedOnce = true;
 		}
 	}

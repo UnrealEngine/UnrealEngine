@@ -2889,7 +2889,7 @@ protected:
 		}
 		else
 		{
-			UE_LOG(LogBlueprintDebugTreeView, Warning, TEXT("Cannot select the non-actor object '%s'"), (ObjectContext != nullptr) ? *ObjectContext->GetName() : TEXT("(nullptr)"));
+			UE_LOGF(LogBlueprintDebugTreeView, Warning, "Cannot select the non-actor object '%ls'", (ObjectContext != nullptr) ? *ObjectContext->GetName() : TEXT("(nullptr)"));
 		}
 	}
 };

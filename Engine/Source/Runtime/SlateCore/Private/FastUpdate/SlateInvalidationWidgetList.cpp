@@ -1670,7 +1670,7 @@ void FSlateInvalidationWidgetList::LogWidgetsList(bool bOnlyVisible) const
 			}
 			Builder << TEXT("\t");
 
-			UE_LOG(LogSlate, Log, TEXT("%s"), Builder.ToString());
+			UE_LOGF(LogSlate, Log, "%ls", Builder.ToString());
 		}
 	}
 }
@@ -1687,7 +1687,7 @@ bool FSlateInvalidationWidgetList::VerifyWidgetsIndex() const
 			const FSlateInvalidationWidgetIndex WidgetIndex = Widget->GetProxyHandle().GetWidgetIndex();
 			if (Index != WidgetIndex)
 			{
-				UE_LOG(LogSlate, Warning, TEXT("Widget '%s' at index [%d,%d] is set to [%d,%d].")
+				UE_LOGF(LogSlate, Warning, "Widget '%ls' at index [%d,%d] is set to [%d,%d]."
 					, *FReflectionMetaData::GetWidgetDebugInfo(Widget)
 					, Index.ArrayIndex, Index.ElementIndex
 					, WidgetIndex.ArrayIndex, WidgetIndex.ElementIndex);
@@ -1695,7 +1695,7 @@ bool FSlateInvalidationWidgetList::VerifyWidgetsIndex() const
 			}
 			else if (InvalidateWidget.Index != Index)
 			{
-				UE_LOG(LogSlate, Warning, TEXT("Widget '%s' at index [%d,%d] is set to the correct proxy index [%d,%d].")
+				UE_LOGF(LogSlate, Warning, "Widget '%ls' at index [%d,%d] is set to the correct proxy index [%d,%d]."
 					, *FReflectionMetaData::GetWidgetDebugInfo(Widget)
 					, Index.ArrayIndex, Index.ElementIndex
 					, WidgetIndex.ArrayIndex, WidgetIndex.ElementIndex);
@@ -1704,7 +1704,7 @@ bool FSlateInvalidationWidgetList::VerifyWidgetsIndex() const
 		}
 		else
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Widget at index [%d,%d] is [null]"), Index.ArrayIndex, Index.ElementIndex);
+			UE_LOGF(LogSlate, Warning, "Widget at index [%d,%d] is [null]", Index.ArrayIndex, Index.ElementIndex);
 			bResult = false;
 		}
 	}
@@ -1722,7 +1722,7 @@ bool FSlateInvalidationWidgetList::VerifyProxiesWidget() const
 		{
 			if (SWidget* Widget = Node.ElementList[ElementIndex].GetWidget())
 			{
-				UE_LOG(LogSlate, Warning, TEXT("Element '%d' in the array of sort value '%d' as a valid widget '%s' when it should be set to none.")
+				UE_LOGF(LogSlate, Warning, "Element '%d' in the array of sort value '%d' as a valid widget '%ls' when it should be set to none."
 					, ElementIndex, Node.SortOrder
 					, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 				bResult = false;
@@ -1735,7 +1735,7 @@ bool FSlateInvalidationWidgetList::VerifyProxiesWidget() const
 			SWidget* Widget = Node.ElementList[ElementIndex].GetWidget();
 			if (!Widget)
 			{
-				UE_LOG(LogSlate, Warning, TEXT("Element '%d' in the array of sort value '%d' does not have a valid widget.")
+				UE_LOGF(LogSlate, Warning, "Element '%d' in the array of sort value '%d' does not have a valid widget."
 					, ElementIndex, Node.SortOrder);
 				bResult = false;
 			}
@@ -1755,7 +1755,7 @@ bool FSlateInvalidationWidgetList::VerifySortOrder() const
 		{
 			if (PreviousSortOrder >= Data[ArrayIndex].SortOrder)
 			{
-				UE_LOG(LogSlate, Warning, TEXT("Array '%d' has a bigger sort order than previous array node '%d'.")
+				UE_LOGF(LogSlate, Warning, "Array '%d' has a bigger sort order than previous array node '%d'."
 					, ArrayIndex, Data[ArrayIndex].PreviousArrayIndex);
 				bResult = false;
 				break;
@@ -1800,7 +1800,7 @@ bool FSlateInvalidationWidgetList::VerifyElementIndexList() const
 		bResult = WidgetListWithIterator == WidgetListWithForEachWidget;
 		if (!bResult)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("The 2 lists are not identical. With Attribute: %d. With ForEach: %d"), WidgetListWithIterator.Num(), WidgetListWithForEachWidget.Num());
+			UE_LOGF(LogSlate, Warning, "The 2 lists are not identical. With Attribute: %d. With ForEach: %d", WidgetListWithIterator.Num(), WidgetListWithForEachWidget.Num());
 		}
 	}
 
@@ -1813,7 +1813,7 @@ bool FSlateInvalidationWidgetList::VerifyElementIndexList() const
 			{
 				if (!ArrayNode.ElementList.IsValidIndex(ElementIndex))
 				{
-					UE_LOG(LogSlate, Warning, TEXT("ElementIndex '%d' in the array of sort value '%d' is invalid.")
+					UE_LOGF(LogSlate, Warning, "ElementIndex '%d' in the array of sort value '%d' is invalid."
 						, ElementIndex, ArrayNode.SortOrder);
 					bResult = false;
 					break;
@@ -1824,14 +1824,14 @@ bool FSlateInvalidationWidgetList::VerifyElementIndexList() const
 				{
 					if (!Widget->HasRegisteredSlateAttribute())
 					{
-						UE_LOG(LogSlate, Warning, TEXT("ElementIndex '%d' in the array of sort value '%d' should not be there since widget '%s' doesn't have registered SlateAttribute.")
+						UE_LOGF(LogSlate, Warning, "ElementIndex '%d' in the array of sort value '%d' should not be there since widget '%ls' doesn't have registered SlateAttribute."
 							, ElementIndex, ArrayNode.SortOrder
 							, *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 						bResult = false;
 					}
 					else if (!InvalidationWidget.Visibility.IsCollapsed() && !InvalidationWidget.bDebug_AttributeUpdated)
 					{
-						UE_LOG(LogSlate, Warning, TEXT("The widget '%s' was not updated."), *FReflectionMetaData::GetWidgetDebugInfo(Widget));
+						UE_LOGF(LogSlate, Warning, "The widget '%ls' was not updated.", *FReflectionMetaData::GetWidgetDebugInfo(Widget));
 						bResult = false;
 					}
 				}

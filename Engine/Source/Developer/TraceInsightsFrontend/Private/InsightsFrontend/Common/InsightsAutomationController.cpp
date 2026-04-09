@@ -39,7 +39,7 @@ void FInsightsAutomationController::RunTests(const FString& InCmd)
 	FString ActualCmd = InCmd.Replace(TEXT("\""), TEXT(""));
 	if (!ActualCmd.StartsWith(TEXT("Automation RunTests")))
 	{
-		UE_LOG(InsightsAutomationController, Warning, TEXT("[FInsightsAutomationController] Command %s does not start with Automation RunTests. Command will be ignored."), *InCmd);
+		UE_LOGF(InsightsAutomationController, Warning, "[FInsightsAutomationController] Command %ls does not start with Automation RunTests. Command will be ignored.", *InCmd);
 		return;
 	}
 

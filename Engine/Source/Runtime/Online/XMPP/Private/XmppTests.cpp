@@ -76,7 +76,7 @@ void FXmppTest::FinishTest()
 
 void FXmppTest::OnLoginComplete(const FXmppUserJid& UserJid, bool bWasSuccess, const FString& Error)
 {
-	UE_LOG(LogXmpp, Log, TEXT("FXmppTest::OnLoginComplete UserJid=%s Success=%s Error=%s"),
+	UE_LOGF(LogXmpp, Log, "FXmppTest::OnLoginComplete UserJid=%ls Success=%ls Error=%ls",
 		*UserJid.GetFullPath(), bWasSuccess ? TEXT("true") : TEXT("false"), *Error);
 
 	if (bWasSuccess)
@@ -91,7 +91,7 @@ void FXmppTest::OnLoginComplete(const FXmppUserJid& UserJid, bool bWasSuccess, c
 
 void FXmppTest::OnLogoutComplete(const FXmppUserJid& UserJid, bool bWasSuccess, const FString& Error)
 {
-	UE_LOG(LogXmpp, Log, TEXT("FXmppTest::OnLogoutComplete UserJid=%s Success=%s Error=%s"),
+	UE_LOGF(LogXmpp, Log, "FXmppTest::OnLogoutComplete UserJid=%ls Success=%ls Error=%ls",
 		*UserJid.GetFullPath(), bWasSuccess ? TEXT("true") : TEXT("false"), *Error);
 
 	FinishTest();

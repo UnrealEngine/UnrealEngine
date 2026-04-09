@@ -57,7 +57,7 @@ namespace UE::Interchange::PipelinePrivate
 
 		if (PathString.IsEmpty())
 		{
-			UE_LOG(LogInterchangeCore, Warning, TEXT("Failed to resolve pipeline's original pipeline path. Using class name based config section name."));
+			UE_LOGF(LogInterchangeCore, Warning, "Failed to resolve pipeline's original pipeline path. Using class name based config section name.");
 			// Fallback to class based config section name
 			PathString = TEXT("__PipelineClassName_") + PipelineAsset->GetClass()->GetName();
 		}
@@ -444,7 +444,7 @@ void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackNam
 					if (Property->ImportText_Direct(*Value, Property->ContainerPtrToValuePtr<uint8>(this, i), this, PortFlags) == NULL)
 					{
 						// this should be an error as the properties from the .ini / .int file are not correctly being read in and probably are affecting things in subtle ways
-						UE_LOG(LogInterchangeCore, Error, TEXT("UInterchangePipeline (class:%s) failed to load settings. Property: %s Value: %s"), *this->GetClass()->GetName(), *Property->GetName(), *Value);
+						UE_LOGF(LogInterchangeCore, Error, "UInterchangePipeline (class:%ls) failed to load settings. Property: %ls Value: %ls", *this->GetClass()->GetName(), *Property->GetName(), *Value);
 					}
 				}
 			}

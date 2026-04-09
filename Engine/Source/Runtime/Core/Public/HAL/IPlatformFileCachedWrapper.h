@@ -307,7 +307,7 @@ public:
 				bResult = true;
 			}
 
-			UE_LOG(LogPlatformFile, Verbose, TEXT("%s cached read wrapper"), bResult ? TEXT("Using") : TEXT("Not using"));
+			UE_LOGF(LogPlatformFile, Verbose, "%ls cached read wrapper", bResult ? TEXT("Using") : TEXT("Not using"));
 		}
 #endif
 		return bResult;

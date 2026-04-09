@@ -66,7 +66,7 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 			}
 			else
 			{
-				UE_LOG(LogIris, Error, TEXT("FPolymorphicNetSerializerScriptStructCache::InitForType Failed to create descriptor for type %s when building cache for base %s"), ToCStr(Struct->GetName()), ToCStr(InScriptStruct->GetName()));
+				UE_LOGF(LogIris, Error, "FPolymorphicNetSerializerScriptStructCache::InitForType Failed to create descriptor for type %ls when building cache for base %ls", ToCStr(Struct->GetName()), ToCStr(InScriptStruct->GetName()));
 			}
 		}
 	}
@@ -75,13 +75,13 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 
 	if ((uint32)UpdatedRegisteredTypes.Num() > MaxRegisteredTypeCount)
 	{
-		UE_LOG(LogIris, Error, TEXT("FPolymorphicNetSerializerScriptStructCache::InitForType Too many types (%u of %u) of base %s"), UpdatedRegisteredTypes.Num(), MaxRegisteredTypeCount,  ToCStr(InScriptStruct->GetName()));
+		UE_LOGF(LogIris, Error, "FPolymorphicNetSerializerScriptStructCache::InitForType Too many types (%u of %u) of base %ls", UpdatedRegisteredTypes.Num(), MaxRegisteredTypeCount,  ToCStr(InScriptStruct->GetName()));
 		check((uint32)RegisteredTypes.Num() <= MaxRegisteredTypeCount);
 	}
 
 	// Log if we updated the types
 	const bool bWasUpdated = (UpdatedRegisteredTypes.Num() != RegisteredTypes.Num()) || bFoundNewScriptStructs;
-	UE_CLOG(bWasUpdated, LogIris, Log,TEXT("FPolymorphicNetSerializerScriptStructCache::InitForType Updated CachedTypedIds for base %s, NumCachedTypeIDs: %d"), ToCStr(InScriptStruct->GetName()), UpdatedRegisteredTypes.Num());
+	UE_CLOGF(bWasUpdated, LogIris, Log,"FPolymorphicNetSerializerScriptStructCache::InitForType Updated CachedTypedIds for base %ls, NumCachedTypeIDs: %d", ToCStr(InScriptStruct->GetName()), UpdatedRegisteredTypes.Num());
 
 	RegisteredTypes = MoveTemp(UpdatedRegisteredTypes);
 }

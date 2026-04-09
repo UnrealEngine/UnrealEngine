@@ -111,7 +111,7 @@ TUniquePtr<FScopedEditorWorld> FAutomationEditorCommonUtils::CreateScopedEditorW
 	TUniquePtr<FScopedEditorWorld> ScopedWorld = MakeUnique<FScopedEditorWorld>(TSoftObjectPtr<UWorld>(FSoftObjectPath(TemplateNameOrPath)), InInitializationValues, InWorldType);
 	if (!ScopedWorld)
 	{
-		UE_LOG(LogAutomationEditorCommon, Error, TEXT("Failed to create scoped editor world. Could not resolve template name or path: %s"), *TemplateNameOrPath);
+		UE_LOGF(LogAutomationEditorCommon, Error, "Failed to create scoped editor world. Could not resolve template name or path: %ls", *TemplateNameOrPath);
 	}
 	return ScopedWorld;
 }
@@ -148,20 +148,20 @@ UObject* FAutomationEditorCommonUtils::ImportAssetUsingFactory(UFactory* ImportF
 
 		if (ImportedAsset != nullptr)
 		{
-			UE_LOG(LogAutomationEditorCommon, Display, TEXT("Imported %s"), *ImportPath);
+			UE_LOGF(LogAutomationEditorCommon, Display, "Imported %ls", *ImportPath);
 		}
 		else if (OutCanceled)
 		{
-			UE_LOG(LogAutomationEditorCommon, Display, TEXT("Canceled import of %s"), *ImportPath);
+			UE_LOGF(LogAutomationEditorCommon, Display, "Canceled import of %ls", *ImportPath);
 		}
 		else
 		{
-			UE_LOG(LogAutomationEditorCommon, Error, TEXT("Failed to import asset using factory %s!"), *ImportFactory->GetName());
+			UE_LOGF(LogAutomationEditorCommon, Error, "Failed to import asset using factory %ls!", *ImportFactory->GetName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomationEditorCommon, Error, TEXT("Failed to create a package!"));
+		UE_LOGF(LogAutomationEditorCommon, Error, "Failed to create a package!");
 	}
 
 	return ImportedAsset;
@@ -303,7 +303,7 @@ void FAutomationEditorCommonUtils::ApplyCustomFactorySetting(UObject* InObject, 
 			{
 				//Unknown nested object type
 				bValidPropertyType = false;
-				UE_LOG(LogAutomationEditorCommon, Error, TEXT("ERROR: Unknown nested object type for property: %s"), *PropertyName);
+				UE_LOGF(LogAutomationEditorCommon, Error, "ERROR: Unknown nested object type for property: %ls", *PropertyName);
 			}
 
 			if (SubObject)
@@ -312,13 +312,13 @@ void FAutomationEditorCommonUtils::ApplyCustomFactorySetting(UObject* InObject, 
 			}
 			else if (bValidPropertyType)
 			{
-				UE_LOG(LogAutomationEditorCommon, Error, TEXT("Error accessing null property: %s"), *PropertyName);
+				UE_LOGF(LogAutomationEditorCommon, Error, "Error accessing null property: %ls", *PropertyName);
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomationEditorCommon, Error, TEXT("ERROR: Could not find factory property: %s"), *PropertyName);
+		UE_LOGF(LogAutomationEditorCommon, Error, "ERROR: Could not find factory property: %ls", *PropertyName);
 	}
 }
 
@@ -401,11 +401,11 @@ float FAutomationEditorCommonUtils::TotalFromFloatArray(const TArray<float>& InF
 	//If bAverageInstead equals true then only the average is returned.
 	if (bIsAveragedInstead)
 	{
-		UE_LOG(LogEditorAutomationTests, VeryVerbose, TEXT("Average value of the Array is %f"), (TotalValue / InFloatArray.Num()));
+		UE_LOGF(LogEditorAutomationTests, VeryVerbose, "Average value of the Array is %f", (TotalValue / InFloatArray.Num()));
 		return (TotalValue / InFloatArray.Num());
 	}
 
-	UE_LOG(LogEditorAutomationTests, VeryVerbose, TEXT("Total Value of the Array is %f"), TotalValue);
+	UE_LOGF(LogEditorAutomationTests, VeryVerbose, "Total Value of the Array is %f", TotalValue);
 	return TotalValue;
 }
 
@@ -426,7 +426,7 @@ float FAutomationEditorCommonUtils::LargestValueInFloatArray(const TArray<float>
 			LargestValue = InFloatArray[I];
 		}
 	}
-	UE_LOG(LogEditorAutomationTests, VeryVerbose, TEXT("The Largest value of the array is %f"), LargestValue);
+	UE_LOGF(LogEditorAutomationTests, VeryVerbose, "The Largest value of the array is %f", LargestValue);
 	return LargestValue;
 }
 
@@ -441,12 +441,12 @@ void FAutomationEditorCommonUtils::CreateArrayFromFile(const FString& InFileLoca
 
 	if (FPaths::FileExists(InFileLocation))
 	{
-		UE_LOG(LogEditorAutomationTests, VeryVerbose, TEXT("Loading and parsing the data from '%s' into an array."), *InFileLocation);
+		UE_LOGF(LogEditorAutomationTests, VeryVerbose, "Loading and parsing the data from '%ls' into an array.", *InFileLocation);
 		FFileHelper::LoadFileToString(RawData, *InFileLocation);
 		RawData.ParseIntoArray(OutArray, TEXT(","), false);
 	}
 
-	UE_LOG(LogEditorAutomationTests, Warning, TEXT("Unable to create an array.  '%s' does not exist."), *InFileLocation);
+	UE_LOGF(LogEditorAutomationTests, Warning, "Unable to create an array.  '%ls' does not exist.", *InFileLocation);
 	RawData = TEXT("0");
 	OutArray.Add(RawData);
 }
@@ -460,7 +460,7 @@ bool FAutomationEditorCommonUtils::IsArchiveWriteable(const FString& InFilePath,
 {
 	if (!InArchiveName)
 	{
-		UE_LOG(LogEditorAutomationTests, Error, TEXT("Failed to write to the csv file: %s"), *FPaths::ConvertRelativePathToFull(InFilePath));
+		UE_LOGF(LogEditorAutomationTests, Error, "Failed to write to the csv file: %ls", *FPaths::ConvertRelativePathToFull(InFilePath));
 		return false;
 	}
 	return true;
@@ -537,7 +537,7 @@ bool FAutomationEditorCommonUtils::SetOrthoViewportView(const FVector& ViewLocat
 		}
 	}
 
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("An ortho viewport was not found.  May affect the test results."));
+	UE_LOGF(LogEditorAutomationTests, Log, "An ortho viewport was not found.  May affect the test results.");
 	return false;
 }
 
@@ -605,7 +605,7 @@ FString FAutomationEditorCommonUtils::ConvertPackagePathToAssetPath(const FStrin
 	}
 	else
 	{
-		UE_LOG(LogAutomationEditorCommon, Error, TEXT("PackagePath (%s) is invalid for the current project"), *PackagePath);
+		UE_LOGF(LogAutomationEditorCommon, Error, "PackagePath (%ls) is invalid for the current project", *PackagePath);
 		return TEXT("");
 	}
 }
@@ -754,7 +754,7 @@ void FAutomationEditorCommonUtils::CollectGameContentTests(TArray<FString>& OutB
 		if (Asset.GetClass() == nullptr)
 		{
 			// a nullptr class is bad !
-			UE_LOG(LogAutomationEditorCommon, Warning, TEXT("GetClass for %s (%s) returned nullptr. Asset ignored"), *Asset.AssetName.ToString(), *Asset.GetObjectPathString());
+			UE_LOGF(LogAutomationEditorCommon, Warning, "GetClass for %ls (%ls) returned nullptr. Asset ignored", *Asset.AssetName.ToString(), *Asset.GetObjectPathString());
 		}
 		else 
 		{
@@ -825,14 +825,14 @@ bool FOpenEditorForAssetCommand::Update()
 		//This checks to see if the asset sub editor is loaded.
 		if ( GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(Object, true) != NULL )
 		{
-			UE_LOG(LogEditorAutomationTests, Log, TEXT("Verified asset editor for: %s."), *AssetName);
-			UE_LOG(LogEditorAutomationTests, Display, TEXT("The editor successfully loaded for: %s."), *AssetName);
+			UE_LOGF(LogEditorAutomationTests, Log, "Verified asset editor for: %ls.", *AssetName);
+			UE_LOGF(LogEditorAutomationTests, Display, "The editor successfully loaded for: %ls.", *AssetName);
 			return true;
 		}
 	}
 	else
 	{
-		UE_LOG(LogEditorAutomationTests, Error, TEXT("Failed to find object: %s."), *AssetName);
+		UE_LOGF(LogEditorAutomationTests, Error, "Failed to find object: %ls.", *AssetName);
 	}
 	return true;
 }
@@ -847,12 +847,12 @@ bool FCloseAllAssetEditorsCommand::Update()
 	//Get all assets currently being tracked with open editors and make sure they are not still opened.
 	if ( GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->GetAllEditedAssets().Num() >= 1 )
 	{
-		UE_LOG(LogEditorAutomationTests, Warning, TEXT("Not all of the editors were closed."));
+		UE_LOGF(LogEditorAutomationTests, Warning, "Not all of the editors were closed.");
 		return true;
 	}
 
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("Verified asset editors were closed"));
-	UE_LOG(LogEditorAutomationTests, Display, TEXT("The asset editors closed successfully"));
+	UE_LOGF(LogEditorAutomationTests, Log, "Verified asset editors were closed");
+	UE_LOGF(LogEditorAutomationTests, Display, "The asset editors closed successfully");
 	return true;
 }
 
@@ -910,12 +910,12 @@ bool FEditorLoadMap::Update()
 	const IMainFrameModule& MainFrameModule = FModuleManager::GetModuleChecked< IMainFrameModule >("MainFrame");
 	FString LoadedMapName = MainFrameModule.GetLoadedLevelName();
 
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("%s has been loaded."), *ShortMapName);
+	UE_LOGF(LogEditorAutomationTests, Log, "%ls has been loaded.", *ShortMapName);
 
 	//Log out to a text file the time it takes to load the map.
 	FAutomationEditorCommonUtils::WriteToTextFile(TEXT("Performance"), LoadedMapName, TEXT("RAWMapLoadTime.txt"), MapLoadTime, TEXT(","));
 
-	UE_LOG(LogEditorAutomationTests, Display, TEXT("%s took %.3f to load."), *LoadedMapName, MapLoadTime);
+	UE_LOGF(LogEditorAutomationTests, Display, "%ls took %.3f to load.", *LoadedMapName, MapLoadTime);
 
 	return true;
 }
@@ -942,12 +942,12 @@ bool FWaitForShadersToFinishCompiling::Update()
 
 			if (ShadersCompiling)
 			{
-				UE_LOG(LogEditorAutomationTests, Log, TEXT("Waiting for %i shaders to finish."), GShaderCompilingManager->GetNumRemainingJobs() + GShaderCompilingManager->GetNumPendingJobs());
+				UE_LOGF(LogEditorAutomationTests, Log, "Waiting for %i shaders to finish.", GShaderCompilingManager->GetNumRemainingJobs() + GShaderCompilingManager->GetNumPendingJobs());
 			}
 
 			if (TexturesCompiling)
 			{
-				UE_LOG(LogEditorAutomationTests, Log, TEXT("Waiting for %i texures to finish."), FTextureCompilingManager::Get().GetNumRemainingTextures());
+				UE_LOGF(LogEditorAutomationTests, Log, "Waiting for %i texures to finish.", FTextureCompilingManager::Get().GetNumRemainingTextures());
 			}
 		}
 
@@ -969,7 +969,7 @@ bool FWaitForShadersToFinishCompiling::Update()
 
 	// may not be necessary, but just double-check everything is finished and ready
 	GShaderCompilingManager->FinishAllCompilation();
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("Done waiting for shaders to finish."));
+	UE_LOGF(LogEditorAutomationTests, Log, "Done waiting for shaders to finish.");
 	return true;
 }
 
@@ -980,7 +980,7 @@ bool FChangeViewportToFirstAvailableBookmarkCommand::Update()
 {
 	uint32 ViewportIndex = 0;
 
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("Attempting to change the editor viewports view to the first set bookmark."));
+	UE_LOGF(LogEditorAutomationTests, Log, "Attempting to change the editor viewports view to the first set bookmark.");
 
 	//Move the perspective viewport view to show the test.
 	for (FLevelEditorViewportClient* ViewportClient : GEditor->GetLevelViewportClients())
@@ -990,7 +990,7 @@ bool FChangeViewportToFirstAvailableBookmarkCommand::Update()
 		{
 			if (IBookmarkTypeTools::Get().CheckBookmark(ViewportIndex, ViewportClient) )
 			{
-				UE_LOG(LogEditorAutomationTests, VeryVerbose, TEXT("Changing a viewport view to the set bookmark %i"), ViewportIndex);
+				UE_LOGF(LogEditorAutomationTests, VeryVerbose, "Changing a viewport view to the set bookmark %i", ViewportIndex);
 				IBookmarkTypeTools::Get().JumpToBookmark(ViewportIndex, TSharedPtr<struct FBookmarkBaseJumpToSettings>(), ViewportClient);
 				break;
 			}
@@ -1011,7 +1011,7 @@ bool FAddStaticMeshCommand::Update()
 	StaticMesh->TeleportTo(FVector(0.0f, 0.0f, 0.0f), FRotator(0, 0, 0));
 	StaticMesh->SetActorRelativeScale3D(FVector(1.0f, 1.0f, 1.0f));
 
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("Static Mesh cube has been added to 0, 0, 0."))
+	UE_LOGF(LogEditorAutomationTests, Log, "Static Mesh cube has been added to 0, 0, 0.")
 
 		return true;
 }
@@ -1024,13 +1024,13 @@ bool FBuildLightingCommand::Update()
 	//If we are running with -NullRHI then we have to skip this step.
 	if ( GUsingNullRHI )
 	{
-		UE_LOG(LogEditorAutomationTests, Log, TEXT("SKIPPED Build Lighting Step.  You're currently running with -NullRHI."));
+		UE_LOGF(LogEditorAutomationTests, Log, "SKIPPED Build Lighting Step.  You're currently running with -NullRHI.");
 		return true;
 	}
 
 	if ( GUnrealEd->WarnIfLightingBuildIsCurrentlyRunning() )
 	{
-		UE_LOG(LogEditorAutomationTests, Warning, TEXT("Lighting is already being built."));
+		UE_LOGF(LogEditorAutomationTests, Warning, "Lighting is already being built.");
 		return true;
 	}
 
@@ -1051,7 +1051,7 @@ bool FBuildLightingCommand::Update()
 	QualityLevel = FMath::Clamp<int32>(QualityLevel, Quality_Preview, Quality_Production);
 	LightingBuildOptions.QualityLevel = Quality_Production;
 
-	UE_LOG(LogEditorAutomationTests, Log, TEXT("Building lighting in Production Quality."));
+	UE_LOGF(LogEditorAutomationTests, Log, "Building lighting in Production Quality.");
 	GUnrealEd->BuildLighting(LightingBuildOptions);
 
 	return true;
@@ -1096,14 +1096,14 @@ bool FWaitToFinishCookByTheBookCommand::Update()
 	{
 		if ( GUnrealEd->IsCookByTheBookInEditorFinished() )
 		{
-			UE_LOG(LogEditorAutomationTests, Log, TEXT("The cook by the book operation has finished."));
+			UE_LOGF(LogEditorAutomationTests, Log, "The cook by the book operation has finished.");
 		}
 		return true;
 	}
 	else if ( ( FPlatformTime::Seconds() - StartTime ) == COOK_TIMEOUT )
 	{
 		GUnrealEd->CancelCookByTheBookInEditor();
-		UE_LOG(LogEditorAutomationTests, Error, TEXT("It has been an hour or more since the cook has started."));
+		UE_LOGF(LogEditorAutomationTests, Error, "It has been an hour or more since the cook has started.");
 		return false;
 	}
 	return false;
@@ -1123,12 +1123,12 @@ bool FWaitToFinishBuildDeployCommand::Update()
 {
 	if (GEditor->LauncherWorker->GetStatus() == ELauncherWorkerStatus::Completed)
 	{
-		UE_LOG(LogEditorAutomationTests, Log, TEXT("The build game and deploy operation has finished."));
+		UE_LOGF(LogEditorAutomationTests, Log, "The build game and deploy operation has finished.");
 		return true;
 	}
 	else if (GEditor->LauncherWorker->GetStatus() == ELauncherWorkerStatus::Canceled || GEditor->LauncherWorker->GetStatus() == ELauncherWorkerStatus::Canceling)
 	{
-		UE_LOG(LogEditorAutomationTests, Warning, TEXT("The build was canceled."));
+		UE_LOGF(LogEditorAutomationTests, Warning, "The build was canceled.");
 		return true;
 	}
 	return false;
@@ -1400,7 +1400,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProjectMapsPIETest, "Project.Maps.PIE", EAutom
 	{
 		ParsedMapName.ParseIntoArray(PIEMaps, TEXT("+"), true);
 
-		UE_LOG(LogEditorAutomationTests, Display, TEXT("Found Maps %s on command line. PIE Test will use these maps"), *ParsedMapName);
+		UE_LOGF(LogEditorAutomationTests, Display, "Found Maps %ls on command line. PIE Test will use these maps", *ParsedMapName);
 	}
 	else if (FParse::Token(ParsedCmdLine, ParsedMapName, false) && ParsedMapName.StartsWith(TEXT("-")) == false)
 	{
@@ -1414,7 +1414,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProjectMapsPIETest, "Project.Maps.PIE", EAutom
 		{
 			PIEMaps.Add(InitialMapName);
 			FirstMapAlreadyLoaded = true;
-			UE_LOG(LogEditorAutomationTests, Display, TEXT("Found Map %s on command line. PIE Test will be restricted to this map"), *InitialMapName);
+			UE_LOGF(LogEditorAutomationTests, Display, "Found Map %ls on command line. PIE Test will be restricted to this map", *InitialMapName);
 		}
 	}
 
@@ -1432,7 +1432,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProjectMapsPIETest, "Project.Maps.PIE", EAutom
 		else
 		{
 			// Else pick the editor startup and game startup maps (if they are different).
-			UE_LOG(LogEditorAutomationTests, Display, TEXT("No MapsToPIE or MapsToTest specified in DefaultEngine.ini [/Script/Engine.AutomationTestSettings]. Using GameStartup or EditorStartup Map"));
+			UE_LOGF(LogEditorAutomationTests, Display, "No MapsToPIE or MapsToTest specified in DefaultEngine.ini [/Script/Engine.AutomationTestSettings]. Using GameStartup or EditorStartup Map");
 
 			UGameMapsSettings const* MapSettings = GetDefault<UGameMapsSettings>();
 
@@ -1451,7 +1451,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProjectMapsPIETest, "Project.Maps.PIE", EAutom
 	// Uh-oh
 	if (PIEMaps.Num() == 0)
 	{
-		UE_LOG(LogEditorAutomationTests, Fatal, TEXT("No automation or default maps are configured for PIE!"));
+		UE_LOGF(LogEditorAutomationTests, Fatal, "No automation or default maps are configured for PIE!");
 	}
 
 	// Don't want these settings affecting metrics
@@ -1475,11 +1475,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProjectMapsPIETest, "Project.Maps.PIE", EAutom
 
 		if (!FPackageName::SearchForPackageOnDisk(Map, NULL, &MapPackageName))
 		{
-			UE_LOG(LogEditorAutomationTests, Error, TEXT("Couldn't resolve map for PIE test from %s to valid package name!"), *MapPackageName);
+			UE_LOGF(LogEditorAutomationTests, Error, "Couldn't resolve map for PIE test from %ls to valid package name!", *MapPackageName);
 			continue;
 		}
 
-		UE_LOG(LogEditorAutomationTests, Display, TEXT("Queueing Map %s for PIE Automation"), *MapPackageName);
+		UE_LOGF(LogEditorAutomationTests, Display, "Queueing Map %ls for PIE Automation", *MapPackageName);
 		
 		AddCommand(new FEditorAutomationLogCommand(FString::Printf(TEXT("LoadMap-Begin: %s"), *MapPackageName)));
 		if (!FirstMapAlreadyLoaded)

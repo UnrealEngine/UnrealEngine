@@ -73,7 +73,7 @@ namespace Chaos
 			// Holding either a read lock or a write lock enables reading, so if both are zero we emit an error
 			if(GThreadLockCheckData.ReadDepth == 0 && GThreadLockCheckData.WriteDepth == 0)
 			{
-				UE_LOG(LogChaos, Error, TEXT("Thread %u called %s without taking a read lock. Wrap the function call in a scene read lock to safely read data."), FPlatformTLS::GetCurrentThreadId(), Context);
+				UE_LOGF(LogChaos, Error, "Thread %u called %ls without taking a read lock. Wrap the function call in a scene read lock to safely read data.", FPlatformTLS::GetCurrentThreadId(), Context);
 				CHAOS_ENSURE(false);
 			}
 		}
@@ -83,7 +83,7 @@ namespace Chaos
 			// Must have at least one write scope to pass the assumption
 			if(GThreadLockCheckData.WriteDepth == 0)
 			{
-				UE_LOG(LogChaos, Error, TEXT("Thread %u called %s without taking a write lock. Wrap the function call in a scene write lock to safely write data."), FPlatformTLS::GetCurrentThreadId(), Context);
+				UE_LOGF(LogChaos, Error, "Thread %u called %ls without taking a write lock. Wrap the function call in a scene write lock to safely write data.", FPlatformTLS::GetCurrentThreadId(), Context);
 				CHAOS_ENSURE(false);
 			}
 		}

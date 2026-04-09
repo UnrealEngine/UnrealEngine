@@ -347,7 +347,7 @@ int32 UAnimMontage::AddAnimCompositeSection(FName InSectionName, float StartTime
 	// we already have that name
 	if ( GetSectionIndex(InSectionName)!=INDEX_NONE )
 	{
-		UE_LOG(LogAnimMontage, Warning, TEXT("AnimCompositeSection : %s(%s) already exists. Choose different name."), 
+		UE_LOGF(LogAnimMontage, Warning, "AnimCompositeSection : %ls(%ls) already exists. Choose different name.", 
 			*NewSection.SectionName.ToString(), *InSectionName.ToString());
 		return INDEX_NONE;
 	}
@@ -511,7 +511,7 @@ void UAnimMontage::PostLoad()
 #if WITH_EDITOR
 					if (!AnimReference->GetEnableRootMotionSettingFromMontage())
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("[Montage %s] has RootMotionEnabled, but [AnimationSequence %s] has not been saved after setting the flag. Please open the Montage and the AnimationSequence and save the AnimationSequence as this will generate non determistic cooks."), *GetFullName(), *AnimReference->GetFullName());
+						UE_LOGF(LogAnimation, Warning, "[Montage %ls] has RootMotionEnabled, but [AnimationSequence %ls] has not been saved after setting the flag. Please open the Montage and the AnimationSequence and save the AnimationSequence as this will generate non determistic cooks.", *GetFullName(), *AnimReference->GetFullName());
 					}
 #endif // WITH_EDITOR
 					AnimReference->EnableRootMotionSettingFromMontage(true, RootMotionRootLock);
@@ -960,7 +960,7 @@ FTransform UAnimMontage::ExtractRootMotionFromTrackRange(float StartTrackPositio
 
 	}
 
-	UE_LOG(LogRootMotion, Log,  TEXT("\tUAnimMontage::ExtractRootMotionForTrackRange RootMotionTransform: Translation: %s, Rotation: %s")
+	UE_LOGF(LogRootMotion, Log,  "\tUAnimMontage::ExtractRootMotionForTrackRange RootMotionTransform: Translation: %ls, Rotation: %ls"
 		, *RootMotion.GetRootMotionTransform().GetTranslation().ToCompactString()
 		, *RootMotion.GetRootMotionTransform().GetRotation().Rotator().ToCompactString()
 		);
@@ -1005,7 +1005,7 @@ bool UAnimMontage::HasValidSlotSetup() const
 				}
 				else
 				{
-					UE_LOG(LogAnimMontage, Warning, TEXT("Montage '%s' not properly setup. Slot named '%s' is already used in this Montage. All slots must be unique"),
+					UE_LOGF(LogAnimMontage, Warning, "Montage '%ls' not properly setup. Slot named '%ls' is already used in this Montage. All slots must be unique",
 						*GetFullName(), *CurrentSlotName.ToString());
 					return false;
 				}
@@ -1015,7 +1015,7 @@ bool UAnimMontage::HasValidSlotSetup() const
 				bool bDifferentGroupName = (CurrentSlotGroupName != MontageGroupName);
 				if (bDifferentGroupName)
 				{
-					UE_LOG(LogAnimMontage, Warning, TEXT("Montage '%s' not properly setup. Slot's group '%s' is different than the Montage's group '%s'. All slots must belong to the same group."),
+					UE_LOGF(LogAnimMontage, Warning, "Montage '%ls' not properly setup. Slot's group '%ls' is different than the Montage's group '%ls'. All slots must belong to the same group.",
 						*GetFullName(), *CurrentSlotGroupName.ToString(), *MontageGroupName.ToString());
 					return false;
 				}
@@ -1318,7 +1318,7 @@ void UAnimMontage::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotify
 				}
 #endif
 
-				UE_LOG(LogAnimMarkerSync, Log, TEXT("Montage Leading SyncGroup: %s(%s) Start [%s], End [%s]"), *GetNameSafe(this), *SyncGroup.ToString(), *MarkerTickContext.GetMarkerSyncStartPosition().ToString(), *MarkerTickContext.GetMarkerSyncEndPosition().ToString());
+				UE_LOGF(LogAnimMarkerSync, Log, "Montage Leading SyncGroup: %ls(%ls) Start [%ls], End [%ls]", *GetNameSafe(this), *SyncGroup.ToString(), *MarkerTickContext.GetMarkerSyncStartPosition().ToString(), *MarkerTickContext.GetMarkerSyncEndPosition().ToString());
 			}
 		}
 		
@@ -1375,7 +1375,7 @@ void UAnimMontage::CollectMarkers()
 		}
 		else
 		{
-			UE_LOG(LogAnimMontage, Warning, TEXT("Montage's sync slot track index is invalid. Make sure to use a valid slot track index, otherwise this Montage will use old sync markers or not use marker-based syncing at all."))
+			UE_LOGF(LogAnimMontage, Warning, "Montage's sync slot track index is invalid. Make sure to use a valid slot track index, otherwise this Montage will use old sync markers or not use marker-based syncing at all.")
 		}
 	}
 }
@@ -1553,7 +1553,7 @@ void FAnimMontageInstance::Stop(const FMontageBlendSettings& InBlendOutSettings,
 {
 	if (Montage)
 	{
-		UE_LOG(LogAnimMontage, Verbose, TEXT("Montage.Stop Before: AnimMontage: %s,  (DesiredWeight:%0.2f, Weight:%0.2f)"),
+		UE_LOGF(LogAnimMontage, Verbose, "Montage.Stop Before: AnimMontage: %ls,  (DesiredWeight:%0.2f, Weight:%0.2f)",
 			*Montage->GetName(), GetDesiredWeight(), GetWeight());
 	}
 
@@ -1649,7 +1649,7 @@ void FAnimMontageInstance::Stop(const FMontageBlendSettings& InBlendOutSettings,
 
 	if (Montage != nullptr)
 	{
-		UE_LOG(LogAnimMontage, Verbose, TEXT("Montage.Stop After: AnimMontage: %s,  (DesiredWeight:%0.2f, Weight:%0.2f)"),
+		UE_LOGF(LogAnimMontage, Verbose, "Montage.Stop After: AnimMontage: %ls,  (DesiredWeight:%0.2f, Weight:%0.2f)",
 			*Montage->GetName(), GetDesiredWeight(), GetWeight());
 	}
 }
@@ -1799,7 +1799,7 @@ void FAnimMontageInstance::Terminate()
 	ActiveBlendProfile = nullptr;
 	Montage = nullptr;
 
-	UE_LOG(LogAnimMontage, Verbose, TEXT("Terminating: AnimMontage: %s"), *GetNameSafe(OldMontage));
+	UE_LOGF(LogAnimMontage, Verbose, "Terminating: AnimMontage: %ls", *GetNameSafe(OldMontage));
 }
 
 bool FAnimMontageInstance::JumpToSectionName(FName const & SectionName, bool bEndOfSection)
@@ -1820,7 +1820,7 @@ bool FAnimMontageInstance::JumpToSectionName(FName const & SectionName, bool bEn
 		return true;
 	}
 
-	UE_LOG(LogAnimMontage, Warning, TEXT("JumpToSectionName %s bEndOfSection: %d failed for Montage %s"),
+	UE_LOGF(LogAnimMontage, Warning, "JumpToSectionName %ls bEndOfSection: %d failed for Montage %ls",
 		*SectionName.ToString(), bEndOfSection, *GetNameSafe(Montage));
 	return false;
 }
@@ -1858,7 +1858,7 @@ bool FAnimMontageInstance::SetNextSectionID(int32 const & SectionID, int32 const
 		return true;
 	}
 
-	UE_LOG(LogAnimMontage, Warning, TEXT("SetNextSectionName %s to %s failed for Montage %s"),
+	UE_LOGF(LogAnimMontage, Warning, "SetNextSectionName %ls to %ls failed for Montage %ls",
 		*GetSectionNameFromID(SectionID).ToString(), *GetSectionNameFromID(NewNextSectionID).ToString(), *GetNameSafe(Montage));
 
 	return false;
@@ -1868,7 +1868,7 @@ void FAnimMontageInstance::OnMontagePositionChanged(FName const & ToSectionName)
 {
 	if (bPlaying && IsStopped())
 	{
-		UE_LOG(LogAnimMontage, Warning, TEXT("Changing section on Montage (%s) to '%s' during blend out. This can cause incorrect visuals!"),
+		UE_LOGF(LogAnimMontage, Warning, "Changing section on Montage (%ls) to '%ls' during blend out. This can cause incorrect visuals!",
 			*GetNameSafe(Montage), *ToSectionName.ToString());
 
 		Play(PlayRate);
@@ -2051,9 +2051,9 @@ void FAnimMontageInstance::UpdateWeight(float DeltaTime)
 		// from any point between now and last tick
 		NotifyWeight = FMath::Max(PreviousWeight, Blend.GetBlendedValue());
 
-		UE_LOG(LogAnimMontage, Verbose, TEXT("UpdateWeight: AnimMontage: %s,  (DesiredWeight:%0.2f, Weight:%0.2f, PreviousWeight: %0.2f)"),
+		UE_LOGF(LogAnimMontage, Verbose, "UpdateWeight: AnimMontage: %ls,  (DesiredWeight:%0.2f, Weight:%0.2f, PreviousWeight: %0.2f)",
 			*Montage->GetName(), GetDesiredWeight(), GetWeight(), PreviousWeight);
-		UE_LOG(LogAnimMontage, Verbose, TEXT("Blending Info: BlendOption : %d, AlphaLerp : %0.2f, BlendTime: %0.2f"),
+		UE_LOGF(LogAnimMontage, Verbose, "Blending Info: BlendOption : %d, AlphaLerp : %0.2f, BlendTime: %0.2f",
 			(int32)Blend.GetBlendOption(), Blend.GetAlpha(), Blend.GetBlendTime());
 	}
 }
@@ -2635,7 +2635,7 @@ void FAnimMontageInstance::Advance(float DeltaTime, struct FRootMotionMovementPa
 							OutRootMotionParams->Accumulate(RootMotion);
 						}
 
-						UE_LOG(LogRootMotion, Log, TEXT("\tFAnimMontageInstance::Advance ExtractedRootMotion: %s, AccumulatedRootMotion: %s, bBlendRootMotion: %d")
+						UE_LOGF(LogRootMotion, Log, "\tFAnimMontageInstance::Advance ExtractedRootMotion: %ls, AccumulatedRootMotion: %ls, bBlendRootMotion: %d"
 							, *RootMotion.GetTranslation().ToCompactString()
 							, *OutRootMotionParams->GetRootMotionTransform().GetTranslation().ToCompactString()
 							, bBlendRootMotion
@@ -3057,7 +3057,7 @@ UAnimMontage* FAnimMontageInstance::SetSequencerMontagePosition(FName SlotName, 
 	}
 	else
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Invalid animation configuration when attempting to set animation possition with : %s"), *InAnimSequence->GetName());
+		UE_LOGF(LogSkeletalMesh, Warning, "Invalid animation configuration when attempting to set animation possition with : %ls", *InAnimSequence->GetName());
 	}
 
 	return nullptr;
@@ -3157,21 +3157,21 @@ UAnimMontage* UAnimMontage::CreateSlotAnimationAsDynamicMontage_WithBlendSetting
 	if (!bValidAsset)
 	{
 		// user warning
-		UE_LOG(LogAnimMontage, Warning, TEXT("PlaySlotAnimationAsDynamicMontage: Invalid input asset(%s). If Montage, please use Montage_Play"), *GetNameSafe(Asset));
+		UE_LOGF(LogAnimMontage, Warning, "PlaySlotAnimationAsDynamicMontage: Invalid input asset(%ls). If Montage, please use Montage_Play", *GetNameSafe(Asset));
 		return nullptr;
 	}
 
 	if (SlotNodeName == NAME_None)
 	{
 		// user warning
-		UE_LOG(LogAnimMontage, Warning, TEXT("SlotNode Name is required. Make sure to add Slot Node in your anim graph and name it."));
+		UE_LOGF(LogAnimMontage, Warning, "SlotNode Name is required. Make sure to add Slot Node in your anim graph and name it.");
 		return nullptr;
 	}
 
 	USkeleton* AssetSkeleton = Asset->GetSkeleton();
 	if (!Asset->CanBeUsedInComposition())
 	{
-		UE_LOG(LogAnimMontage, Warning, TEXT("This animation isn't supported to play as montage"));
+		UE_LOGF(LogAnimMontage, Warning, "This animation isn't supported to play as montage");
 		return nullptr;
 	}
 
@@ -3295,7 +3295,7 @@ void UAnimMontage::UpdateCommonTargetFrameRate()
 
 							if (UE::Anim::CVarOutputMontageFrameRateWarning.GetValueOnAnyThread() == true)
 							{
-								UE_LOG(LogAnimation, Warning, TEXT("Frame rate of animation %s (%s) is incompatible with other animations in Animation Montage %s - underlying frame-rate will be set to %s:%s"), *Base->GetName(), *BaseFrameRate.ToPrettyText().ToString(), *GetName(), *Super::GetSamplingFrameRate().ToPrettyText().ToString(), *AssetString);
+								UE_LOGF(LogAnimation, Warning, "Frame rate of animation %ls (%ls) is incompatible with other animations in Animation Montage %ls - underlying frame-rate will be set to %ls:%ls", *Base->GetName(), *BaseFrameRate.ToPrettyText().ToString(), *GetName(), *Super::GetSamplingFrameRate().ToPrettyText().ToString(), *AssetString);
 							}
 						
 							bValidFrameRate = false;
@@ -3304,7 +3304,7 @@ void UAnimMontage::UpdateCommonTargetFrameRate()
 					}
 					else
 					{
-						UE_LOG(LogAnimMontage, Warning, TEXT("Invalid frame rate %s for %s in %s"), *BaseFrameRate.ToPrettyText().ToString(), *Base->GetName(), *GetName());
+						UE_LOGF(LogAnimMontage, Warning, "Invalid frame rate %ls for %ls in %ls", *BaseFrameRate.ToPrettyText().ToString(), *Base->GetName(), *GetName());
 					}
 				}			
 			}	

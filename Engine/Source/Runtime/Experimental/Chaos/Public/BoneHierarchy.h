@@ -299,9 +299,9 @@ protected:
 		}
 		check(Roots.Num() != 0);
 		check(NumTransforms == ImplicitGroups.Num());
-		UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
-			TEXT("USkeletalMeshPhysicsProxy::InitHierarchy() - this: %p - "
-				"Implicit groups: %d, num transforms: %d, num roots: %d"),
+		UE_LOGF(USkeletalMeshSimulationComponentLogging, Log,
+			"USkeletalMeshPhysicsProxy::InitHierarchy() - this: %p - "
+				"Implicit groups: %d, num transforms: %d, num roots: %d",
 			this,
 			ImplicitGroups.Num(),
 			NumTransforms,

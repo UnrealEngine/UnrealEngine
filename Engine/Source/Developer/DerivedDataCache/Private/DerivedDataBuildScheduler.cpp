@@ -80,13 +80,13 @@ void FBuildSchedulerTypeQueue::AddQueueNoLock(IBuildSchedulerTypeQueue* Queue)
 	const uint32 TypeNameHash = GetTypeHash(TypeName);
 	if (TypeName.IsEmpty())
 	{
-		UE_LOG(LogDerivedDataBuild, Error,
-			TEXT("An empty type name is not allowed in a build scheduler type queue."));
+		UE_LOGF(LogDerivedDataBuild, Error,
+			"An empty type name is not allowed in a build scheduler type queue.");
 	}
 	else if (Queues.FindByHash(TypeNameHash, TypeName))
 	{
-		UE_LOG(LogDerivedDataBuild, Error,
-			TEXT("More than one build scheduler type queue has been registered with the type name %s."),
+		UE_LOGF(LogDerivedDataBuild, Error,
+			"More than one build scheduler type queue has been registered with the type name %ls.",
 			*WriteToString<64>(TypeName));
 	}
 	else
@@ -179,7 +179,7 @@ void FBuildSchedulerMemoryQueue::AddQueueNoLock(IBuildSchedulerMemoryQueue* Queu
 {
 	if (GlobalQueue)
 	{
-		UE_LOG(LogDerivedDataBuild, Error, TEXT("More than one build scheduler memory queue has been registered."));
+		UE_LOGF(LogDerivedDataBuild, Error, "More than one build scheduler memory queue has been registered.");
 	}
 	else
 	{

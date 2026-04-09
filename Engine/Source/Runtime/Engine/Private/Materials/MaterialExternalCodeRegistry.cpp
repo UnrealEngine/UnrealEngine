@@ -93,7 +93,7 @@ void UMaterialExternalCodeCollection::PostInitProperties()
 
 		if (InvalidPropertiesList.Len() > 0)
 		{
-			UE_LOG(LogMaterial, Error, TEXT("External HLSL code declaration '%s' is invalid: %s"), *ExternalCode.Name.ToString(), *InvalidPropertiesList);
+			UE_LOGF(LogMaterial, Error, "External HLSL code declaration '%ls' is invalid: %ls", *ExternalCode.Name.ToString(), *InvalidPropertiesList);
 		}
 	}
 }
@@ -124,7 +124,7 @@ void MaterialExternalCodeRegistry::BuildMapToExternalDeclarations()
 		{
 			if (ExternalCodeDeclarationMap.Contains(InExternalCode.Name))
 			{
-				UE_LOG(LogMaterial, Fatal, TEXT("External HLSL code declarations for materials must not be overloaded, but '%s' is defined more than once"), *InExternalCode.Name.ToString());
+				UE_LOGF(LogMaterial, Fatal, "External HLSL code declarations for materials must not be overloaded, but '%ls' is defined more than once", *InExternalCode.Name.ToString());
 			}
 			ExternalCodeDeclarationMap.Add(InExternalCode.Name) = &InExternalCode;
 		}

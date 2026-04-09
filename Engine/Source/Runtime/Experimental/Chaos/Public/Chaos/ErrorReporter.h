@@ -29,11 +29,11 @@ public:
 	{
 		if(Prefix != "")
 		{
-			UE_LOG(LogChaos, Log, TEXT("ErrorReporter (%s): %s"), *Prefix, ErrorMsg);
+			UE_LOGF(LogChaos, Log, "ErrorReporter (%ls): %ls", *Prefix, ErrorMsg);
 		}
 		else
 		{
-			UE_LOG(LogChaos, Log, TEXT("ErrorReporter: %s"), ErrorMsg);
+			UE_LOGF(LogChaos, Log, "ErrorReporter: %ls", ErrorMsg);
 		}
 	}
 
@@ -41,11 +41,11 @@ public:
 	{
 		if (Prefix != "")
 		{
-			UE_LOG(LogChaos, Warning, TEXT("ErrorReporter (%s): %s"), *Prefix, ErrorMsg);
+			UE_LOGF(LogChaos, Warning, "ErrorReporter (%ls): %ls", *Prefix, ErrorMsg);
 		}
 		else
 		{
-			UE_LOG(LogChaos, Warning, TEXT("ErrorReporter: %s"), ErrorMsg);
+			UE_LOGF(LogChaos, Warning, "ErrorReporter: %ls", ErrorMsg);
 		}
 	}
 

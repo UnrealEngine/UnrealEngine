@@ -398,7 +398,7 @@ void UWidgetTree::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		// the design, so adding a check to see if that proves not to be the case.
 		if (InChildWidget->GetOuter() != this)
 		{
-			UE_LOG(LogUMG, Warning, TEXT("WidgetTree(%s) Contains Foreign Child (%s)"), *GetPathName(), *InChildWidget->GetPathName());
+			UE_LOGF(LogUMG, Warning, "WidgetTree(%ls) Contains Foreign Child (%ls)", *GetPathName(), *InChildWidget->GetPathName());
 		}
 	});
 #endif

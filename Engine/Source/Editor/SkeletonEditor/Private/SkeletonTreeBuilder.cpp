@@ -208,7 +208,7 @@ void FSkeletonTreeBuilder::AddBones(FSkeletonTreeBuilderOutput& Output)
 	TSharedPtr<IEditableSkeleton> EditableSkeleton = EditableSkeletonPtr.Pin();
 	if (!EditableSkeleton || !EditableSkeleton->IsSkeletonValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton tree builder - skeleton is invalid"));
+		UE_LOGF(LogAnimation, Warning, "Skeleton tree builder - skeleton is invalid");
 		return;
 	}
 
@@ -304,7 +304,7 @@ void FSkeletonTreeBuilder::AddSockets(FSkeletonTreeBuilderOutput& Output)
 	TSharedPtr<IEditableSkeleton> EditableSkeleton = EditableSkeletonPtr.Pin();
 	if (!EditableSkeleton || !EditableSkeleton->IsSkeletonValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton tree builder - skeleton is invalid"));
+		UE_LOGF(LogAnimation, Warning, "Skeleton tree builder - skeleton is invalid");
 		return;
 	}
 	const USkeleton& Skeleton = EditableSkeleton->GetSkeleton();
@@ -328,7 +328,7 @@ void FSkeletonTreeBuilder::AddAttachedAssets(FSkeletonTreeBuilderOutput& Output)
 	TSharedPtr<IEditableSkeleton> EditableSkeleton = EditableSkeletonPtr.Pin();
 	if (!EditableSkeleton || !EditableSkeleton->IsSkeletonValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton tree builder - skeleton is invalid"));
+		UE_LOGF(LogAnimation, Warning, "Skeleton tree builder - skeleton is invalid");
 		return;
 	}
 
@@ -353,7 +353,7 @@ void FSkeletonTreeBuilder::AddSocketsFromData(const TArray< USkeletalMeshSocket*
 	TSharedPtr<IEditableSkeleton> EditableSkeleton = EditableSkeletonPtr.Pin();
 	if (!EditableSkeleton || !EditableSkeleton->IsSkeletonValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton tree builder - skeleton is invalid"));
+		UE_LOGF(LogAnimation, Warning, "Skeleton tree builder - skeleton is invalid");
 		return;
 	}
 
@@ -400,7 +400,7 @@ void FSkeletonTreeBuilder::AddVirtualBones(FSkeletonTreeBuilderOutput& Output)
 	TSharedPtr<IEditableSkeleton> EditableSkeleton = EditableSkeletonPtr.Pin();
 	if (!EditableSkeleton || !EditableSkeleton->IsSkeletonValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton tree builder - skeleton is invalid"));
+		UE_LOGF(LogAnimation, Warning, "Skeleton tree builder - skeleton is invalid");
 		return;
 	}
 

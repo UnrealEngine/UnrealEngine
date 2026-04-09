@@ -16,13 +16,13 @@ FLinuxCursor::FLinuxCursor()
 	if (!FApp::CanEverRender())
 	{
 		// assume that non-rendering application will be fine with token cursor
-		UE_LOG(LogInit, Log, TEXT("Not creating cursor resources due to headless application."));
+		UE_LOGF(LogInit, Log, "Not creating cursor resources due to headless application.");
 		return;
 	}
 
 	if (!FLinuxPlatformApplicationMisc::InitSDL()) //	will not initialize more than once
 	{
-		UE_LOG(LogInit, Fatal, TEXT("FLinuxCursor::FLinuxCursor() : InitSDL() failed, cannot construct cursor."));
+		UE_LOGF(LogInit, Fatal, "FLinuxCursor::FLinuxCursor() : InitSDL() failed, cannot construct cursor.");
 		// unreachable
 		return;
 	}

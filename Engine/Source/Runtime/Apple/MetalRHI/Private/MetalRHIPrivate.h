@@ -146,7 +146,7 @@ FORCEINLINE bool IsMetalBindlessEnabled()
 // Access the underlying surface object from any kind of texture
 FMetalSurface* GetMetalSurfaceFromRHITexture(FRHITexture* Texture);
 
-#define NOT_SUPPORTED(Func) UE_LOG(LogMetal, Fatal, TEXT("'%s' is not supported"), TEXT(Func));
+#define NOT_SUPPORTED(Func) UE_LOGF(LogMetal, Fatal, "'%ls' is not supported", TEXT(Func));
 
 FORCEINLINE bool MetalIsSafeToUseRHIThreadResources()
 {

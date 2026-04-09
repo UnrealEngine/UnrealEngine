@@ -212,7 +212,7 @@ int32 UStabilizeLocalizationKeysCommandlet::Main(const FString& Params)
 		FText SCCErrorStr;
 		if (!SourceControlInfo->IsReady(SCCErrorStr))
 		{
-			UE_LOG(LogStabilizeLocalizationKeys, Error, TEXT("Revision Control error: %s"), *SCCErrorStr.ToString());
+			UE_LOGF(LogStabilizeLocalizationKeys, Error, "Revision Control error: %ls", *SCCErrorStr.ToString());
 			return -1;
 		}
 	}
@@ -234,14 +234,14 @@ int32 UStabilizeLocalizationKeysCommandlet::Main(const FString& Params)
 		const bool bIsPluginPath = !bIsEnginePath && !bIsGamePath;
 		if ((bIsEnginePath && !bIncludeEngineContent) || (bIsGamePath && !bIncludeGameContent) || (bIsPluginPath && !bIncludePluginContent))
 		{
-			UE_LOG(LogStabilizeLocalizationKeys, Display, TEXT("Skipping path '%s' as it doesn't pass the filter."), *RootContentPath);
+			UE_LOGF(LogStabilizeLocalizationKeys, Display, "Skipping path '%ls' as it doesn't pass the filter.", *RootContentPath);
 			continue;
 		}
 
 		FString RootContentFilePath;
 		if (!FPackageName::TryConvertLongPackageNameToFilename(RootContentPath, RootContentFilePath))
 		{
-			UE_LOG(LogStabilizeLocalizationKeys, Display, TEXT("Skipping path '%s' as it failed to convert to a file path."), *RootContentPath);
+			UE_LOGF(LogStabilizeLocalizationKeys, Display, "Skipping path '%ls' as it failed to convert to a file path.", *RootContentPath);
 			continue;
 		}
 
@@ -278,12 +278,12 @@ int32 UStabilizeLocalizationKeysCommandlet::Main(const FString& Params)
 			for (; PackageIndex < PackageLimitForBatch; ++PackageIndex)
 			{
 				const FString& PackageFilename = UnstablePackages[PackageIndex];
-				UE_LOG(LogStabilizeLocalizationKeys, Display, TEXT("Loading package %d of %d: '%s'."), PackageIndex + 1, NumPackages, *PackageFilename);
+				UE_LOGF(LogStabilizeLocalizationKeys, Display, "Loading package %d of %d: '%ls'.", PackageIndex + 1, NumPackages, *PackageFilename);
 
 				UPackage* Package = LoadPackage(nullptr, *PackageFilename, LOAD_NoWarn | LOAD_Quiet);
 				if (!Package)
 				{
-					UE_LOG(LogStabilizeLocalizationKeys, Error, TEXT("Failed to load package from: '%s'."), *PackageFilename);
+					UE_LOGF(LogStabilizeLocalizationKeys, Error, "Failed to load package from: '%ls'.", *PackageFilename);
 				}
 				else if (Package->RequiresLocalizationGather())
 				{
@@ -293,7 +293,7 @@ int32 UStabilizeLocalizationKeysCommandlet::Main(const FString& Params)
 
 					if (PackageTextKeyMap.Num() > 0)
 					{
-						UE_LOG(LogStabilizeLocalizationKeys, Display, TEXT("\t%d texts stabilized in: '%s'."), PackageTextKeyMap.Num(), *PackageFilename);
+						UE_LOGF(LogStabilizeLocalizationKeys, Display, "\t%d texts stabilized in: '%ls'.", PackageTextKeyMap.Num(), *PackageFilename);
 
 						for (const auto& IdPair : PackageTextKeyMap)
 						{
@@ -396,7 +396,7 @@ int32 UStabilizeLocalizationKeysCommandlet::Main(const FString& Params)
 
 				if (!bDidWriteArchive)
 				{
-					UE_LOG(LogStabilizeLocalizationKeys, Error, TEXT("Failed to write archive to %s."), *LocArchive.Filename);
+					UE_LOGF(LogStabilizeLocalizationKeys, Error, "Failed to write archive to %ls.", *LocArchive.Filename);
 					return false;
 				}
 			}
@@ -410,7 +410,7 @@ int32 UStabilizeLocalizationKeysCommandlet::Main(const FString& Params)
 
 int32 UStabilizeLocalizationKeysCommandlet::Main(const FString& Params)
 {
-	UE_LOG(LogStabilizeLocalizationKeys, Fatal, TEXT("UStabilizeLocalizationKeysCommandlet requires a build with USE_STABLE_LOCALIZATION_KEYS enabled!"));
+	UE_LOGF(LogStabilizeLocalizationKeys, Fatal, "UStabilizeLocalizationKeysCommandlet requires a build with USE_STABLE_LOCALIZATION_KEYS enabled!");
 	return 0;
 }
 

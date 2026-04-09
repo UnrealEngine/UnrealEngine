@@ -65,7 +65,7 @@ void APartitionActor::SetGridSize(uint32 InGridSize)
 {
 	if (InGridSize == 0)
 	{
-		UE_LOG(LogPartitionActor, Error, TEXT("APartitionActor::SetGridSize() called for actor %s with grid size == 0. Grid size must be greater than zero."), *GetName());
+		UE_LOGF(LogPartitionActor, Error, "APartitionActor::SetGridSize() called for actor %ls with grid size == 0. Grid size must be greater than zero.", *GetName());
 		InGridSize = 1;
 	}
 	GridSize = InGridSize;

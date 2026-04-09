@@ -38,7 +38,7 @@ namespace OnnxModelInspectorHelper
 				ReleaseExternalDataDescriptor == nullptr ||
 				GetNextExternalDataPath == nullptr)
 			{
-				UE_LOG(LogNNE, Warning, TEXT("Could not find required function pointers in NNEEditorOnnxTools shared library."));
+				UE_LOGF(LogNNE, Warning, "Could not find required function pointers in NNEEditorOnnxTools shared library.");
 			}
 		}
 

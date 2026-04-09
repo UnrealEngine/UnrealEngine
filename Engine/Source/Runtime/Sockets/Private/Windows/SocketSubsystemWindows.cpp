@@ -82,7 +82,7 @@ FSocket* FSocketSubsystemWindows::CreateSocket(const FName& SocketType, const FS
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Failed to create socket %s [%s]"), *SocketType.ToString(), *SocketDescription);
+		UE_LOGF(LogSockets, Warning, "Failed to create socket %ls [%ls]", *SocketType.ToString(), *SocketDescription);
 	}
 
 	return NewSocket;
@@ -104,7 +104,7 @@ bool FSocketSubsystemWindows::Init(FString& Error)
 		if (Code == 0)
 		{
 			bSuccess = true;
-			UE_LOG(LogInit, Log, TEXT("%s: version %i.%i (%i.%i), MaxSocks=%i, MaxUdp=%i"),
+			UE_LOGF(LogInit, Log, "%ls: version %i.%i (%i.%i), MaxSocks=%i, MaxUdp=%i",
 				GetSocketAPIName(),
 				WSAData.wVersion >> 8, WSAData.wVersion & 0xFF,
 				WSAData.wHighVersion >> 8, WSAData.wHighVersion & 0xFF,
@@ -173,7 +173,7 @@ bool FSocketSubsystemWindows::GetLocalAdapterAddresses(TArray<TSharedPtr<FIntern
 					TSharedRef<FInternetAddrBSD> NewAddress = MakeShareable(new FInternetAddrBSD(this));
 					NewAddress->SetIp(*RawAddress);
 					NewAddress->SetScopeId((RawAddress->ss_family == AF_INET) ? ntohl(AdapterAddress->IfIndex) : ntohl(AdapterAddress->Ipv6IfIndex));
-					UE_LOG(LogSockets, Verbose, TEXT("Adapter address added: %s"), *NewAddress->ToString(false));
+					UE_LOGF(LogSockets, Verbose, "Adapter address added: %ls", *NewAddress->ToString(false));
 					OutAddresses.Add(NewAddress);
 				}
 			}
@@ -251,7 +251,7 @@ ESocketErrors FSocketSubsystemWindows::TranslateErrorCode(int32 Code)
 		// case : return SE_UDP_ERR_PORT_UNREACH; //@TODO Find it's replacement
 	}
 
-	UE_LOG(LogSockets, Warning, TEXT("Unhandled socket error! Error Code: %d"), Code);
+	UE_LOGF(LogSockets, Warning, "Unhandled socket error! Error Code: %d", Code);
 	check(0);
 
 	return SE_NO_ERROR;

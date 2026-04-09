@@ -2782,7 +2782,7 @@ UUserWidget* UUserWidget::CreateInstanceInternal(UObject* Outer, TSubclassOf<UUs
 #else
 	if (!UserWidgetClass)
 	{
-		UE_LOG(LogUMG, Error, TEXT("CreateWidget called with a null class."));
+		UE_LOGF(LogUMG, Error, "CreateWidget called with a null class.");
 		return nullptr;
 	}
 #endif

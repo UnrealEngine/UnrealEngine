@@ -119,8 +119,7 @@ void FEditorBuildInputResolver::ResolveInputMeta(const FBuildDefinition& Definit
 	EStatus OtherStatus = EStatus::Ok;
 	Definition.IterateInputBuilds([&OtherStatus, &Definition](FUtf8StringView Key, const FBuildValueKey& ValueKey)
 		{
-			UE_LOG(LogCore, Error, TEXT("FEditorBuildInputResolver: Resolving input builds is not yet implemented. ")
-				TEXT("Failed to resolve input build '%s' for build of '%s' by %s."),
+			UE_LOGF(LogCore, Error, "FEditorBuildInputResolver: Resolving input builds is not yet implemented. " "Failed to resolve input build '%ls' for build of '%ls' by %ls.",
 				*WriteToString<32>(Key), *Definition.GetName(), *WriteToString<32>(Definition.GetFunction()));
 			OtherStatus = EStatus::Error;
 		});
@@ -134,16 +133,14 @@ void FEditorBuildInputResolver::ResolveInputMeta(const FBuildDefinition& Definit
 
 	Definition.IterateInputFiles([&OtherStatus, &Definition](FUtf8StringView Key, FUtf8StringView Path)
 		{
-			UE_LOG(LogCore, Error, TEXT("FEditorBuildInputResolver: Resolving input files is not yet implemented. ")
-				TEXT("Failed to resolve input file '%s' for build of '%s' by %s."),
+			UE_LOGF(LogCore, Error, "FEditorBuildInputResolver: Resolving input files is not yet implemented. " "Failed to resolve input file '%ls' for build of '%ls' by %ls.",
 				*WriteToString<32>(Key), *Definition.GetName(), *WriteToString<32>(Definition.GetFunction()));
 			OtherStatus = EStatus::Error;
 		});
 
 	Definition.IterateInputHashes([&OtherStatus, &Definition](FUtf8StringView Key, const FIoHash& RawHash)
 		{
-			UE_LOG(LogCore, Error, TEXT("FEditorBuildInputResolver: resolving input hashes is not yet implemented. ")
-				TEXT("Failed to resolve input hash '%s' for build of '%s' by %s."),
+			UE_LOGF(LogCore, Error, "FEditorBuildInputResolver: resolving input hashes is not yet implemented. " "Failed to resolve input hash '%ls' for build of '%ls' by %ls.",
 				*WriteToString<32>(Key), *Definition.GetName(), *WriteToString<32>(Definition.GetFunction()));
 			OtherStatus = EStatus::Error;
 		});
@@ -158,8 +155,7 @@ void FEditorBuildInputResolver::ResolveInputData(const FBuildDefinition& Definit
 	EStatus OtherStatus = EStatus::Ok;
 	Definition.IterateInputBuilds([&OtherStatus, &Definition](FUtf8StringView Key, const FBuildValueKey& PayloadKey)
 		{
-			UE_LOG(LogCore, Error, TEXT("FEditorBuildInputResolver: Resolving input builds is not yet implemented. ")
-				TEXT("Failed to resolve input build '%s' for build of '%s' by %s."),
+			UE_LOGF(LogCore, Error, "FEditorBuildInputResolver: Resolving input builds is not yet implemented. " "Failed to resolve input build '%ls' for build of '%ls' by %ls.",
 				*WriteToString<32>(Key), *Definition.GetName(), *WriteToString<32>(Definition.GetFunction()));
 			OtherStatus = EStatus::Error;
 		});
@@ -176,16 +172,14 @@ void FEditorBuildInputResolver::ResolveInputData(const FBuildDefinition& Definit
 
 	Definition.IterateInputFiles([&OtherStatus, &Definition](FUtf8StringView Key, FUtf8StringView Path)
 		{
-			UE_LOG(LogCore, Error, TEXT("FEditorBuildInputResolver: Resolving input files is not yet implemented. ")
-				TEXT("Failed to resolve input build '%s' for build of '%s' by %s."),
+			UE_LOGF(LogCore, Error, "FEditorBuildInputResolver: Resolving input files is not yet implemented. " "Failed to resolve input build '%ls' for build of '%ls' by %ls.",
 				*WriteToString<32>(Key), *Definition.GetName(), *WriteToString<32>(Definition.GetFunction()));
 			OtherStatus = EStatus::Error;
 		});
 
 	Definition.IterateInputHashes([&OtherStatus, &Definition](FUtf8StringView Key, const FIoHash& RawHash)
 		{
-			UE_LOG(LogCore, Error, TEXT("FEditorBuildInputResolver: Resolving input hashes is not yet implemented. ")
-				TEXT("Failed to resolve input build '%s' for build of '%s' by %s."),
+			UE_LOGF(LogCore, Error, "FEditorBuildInputResolver: Resolving input hashes is not yet implemented. " "Failed to resolve input build '%ls' for build of '%ls' by %ls.",
 				*WriteToString<32>(Key), *Definition.GetName(), *WriteToString<32>(Definition.GetFunction()));
 			OtherStatus = EStatus::Error;
 		});
@@ -197,8 +191,7 @@ void FEditorBuildInputResolver::ResolveInputData(const FBuildDefinition& Definit
 void FEditorBuildInputResolver::ResolveInputData(const FBuildAction& Action, IRequestOwner& Owner,
 	FOnBuildInputDataResolved&& OnResolved, FBuildInputFilter&& Filter)
 {
-	UE_LOG(LogCore, Error, TEXT("FEditorBuildInputResolver does not implement ResolveInputData from FBuildAction. ")
-		TEXT("Failed to resolve input data for build of '%s' by %s."),
+	UE_LOGF(LogCore, Error, "FEditorBuildInputResolver does not implement ResolveInputData from FBuildAction. " "Failed to resolve input data for build of '%ls' by %ls.",
 		*Action.GetName(), *WriteToString<32>(Action.GetFunction()));
 	OnResolved({{}, EStatus::Error});
 }
@@ -351,14 +344,14 @@ void FResolveInputDataRequest::AssignBulkPayload(FBuildInputDataByKey& OutPayloa
 template<>
 void FResolveInputMetaRequest::LogBulkDataError(FUtf8StringView Key)
 {
-	UE_LOG(LogCore, Error, TEXT("Failed to resolve metadata for bulk data input '%s' for build of '%s' by %s."),
+	UE_LOGF(LogCore, Error, "Failed to resolve metadata for bulk data input '%ls' for build of '%ls' by %ls.",
 		*WriteToString<32>(Key), *Definition.GetName(), *WriteToString<32>(Definition.GetFunction()));
 }
 
 template<>
 void FResolveInputDataRequest::LogBulkDataError(FUtf8StringView Key)
 {
-	UE_LOG(LogCore, Error, TEXT("Failed to resolve data for bulk data input '%s' for build of '%s' by %s."),
+	UE_LOGF(LogCore, Error, "Failed to resolve data for bulk data input '%ls' for build of '%ls' by %ls.",
 		*WriteToString<32>(Key), *Definition.GetName(), *WriteToString<32>(Definition.GetFunction()));
 }
 

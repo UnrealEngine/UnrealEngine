@@ -62,7 +62,7 @@ FIOSAudioSoundBuffer::~FIOSAudioSoundBuffer(void)
 {
 	if (bAllocationInPermanentPool)
 	{
-		UE_LOG(LogIOSAudio, Fatal, TEXT("Can't free resource '%s' as it was allocated in permanent pool."), *ResourceName);
+		UE_LOGF(LogIOSAudio, Fatal, "Can't free resource '%ls' as it was allocated in permanent pool.", *ResourceName);
 	}
 	
 	if(SampleData != nullptr)
@@ -184,7 +184,7 @@ FIOSAudioSoundBuffer* FIOSAudioSoundBuffer::Init(FIOSAudioDevice* IOSAudioDevice
 		case DTYPE_Invalid:
 		default:
 			// Invalid will be set if the wave cannot be played
-			UE_LOG( LogIOSAudio, Warning, TEXT("Init Buffer on unsupported sound type name = %s type = %d"), *InWave->GetName(), int32(InWave->DecompressionType));
+			UE_LOGF( LogIOSAudio, Warning, "Init Buffer on unsupported sound type name = %ls type = %d", *InWave->GetName(), int32(InWave->DecompressionType));
 			break;
 	}
 

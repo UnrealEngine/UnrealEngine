@@ -40,14 +40,14 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("CompileShadersTestBed"));
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("This commandlet compiles global and default material shaders.  Used to profile and test shader compilation."));
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT(" Optional: -collection=<name>                (You can also specify a collection of assets to narrow down the results e.g. if you maintain a collection that represents the actually used in-game assets)."));
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT(" Optional: -materials=<path1>+<path2>        (You can also specify a list of material asset paths separated by a '+' to narrow down the results.)"));
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT(" Optional: -all                              (You can specify -all to compile all global/default shaders as well as shaders for all materials/material instances found in a project.)"))
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT(" Optional: -ExcludeGlobalShaders             (Skip the compilation of global shaders.)"))
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT(" Optional: -ExcludeDefaultMaterials          (Skip the compilation of default material shaders.)"))
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT(" Optional: -ExcludeMaterials                 (Skip the compilation of non default material shaders.)"))
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "CompileShadersTestBed");
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "This commandlet compiles global and default material shaders.  Used to profile and test shader compilation.");
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -collection=<name>                (You can also specify a collection of assets to narrow down the results e.g. if you maintain a collection that represents the actually used in-game assets).");
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -materials=<path1>+<path2>        (You can also specify a list of material asset paths separated by a '+' to narrow down the results.)");
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -all                              (You can specify -all to compile all global/default shaders as well as shaders for all materials/material instances found in a project.)")
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -ExcludeGlobalShaders             (Skip the compilation of global shaders.)")
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -ExcludeDefaultMaterials          (Skip the compilation of default material shaders.)")
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, " Optional: -ExcludeMaterials                 (Skip the compilation of non default material shaders.)")
 		return 0;
 	}
 
@@ -65,7 +65,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 		Filter.ClassPaths.Add(UMaterial::StaticClass()->GetClassPathName());
 		Filter.ClassPaths.Add(UMaterialInstance::StaticClass()->GetClassPathName());
 		AssetRegistry.GetAssets(Filter, MaterialList);
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Found %d materials/material instances in project."), MaterialList.Num());
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Found %d materials/material instances in project.", MaterialList.Num());
 	}
 	else // otherwise parse -collection and -materials arguments
 	{
@@ -91,7 +91,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 				}
 
 				AssetRegistry.GetAssets(Filter, MaterialList);
-				UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Found %d materials/material instances from collection %s."), MaterialList.Num(), *Collection);
+				UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Found %d materials/material instances from collection %ls.", MaterialList.Num(), *Collection);
 			}
 		}
 		// Process -materials= switches separated by a '+'
@@ -118,10 +118,10 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 			}
 
 			AssetRegistry.GetAssets(Filter, MaterialList);
-			UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Found %d/%d requested materials/material instances."), MaterialList.Num() - MaterialsNumBefore, Filter.SoftObjectPaths.Num());
+			UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Found %d/%d requested materials/material instances.", MaterialList.Num() - MaterialsNumBefore, Filter.SoftObjectPaths.Num());
 			if ((MaterialList.Num() - MaterialsNumBefore) != CmdLineMaterialEntries.Num())
 			{
-				UE_LOG(LogCompileShadersTestBedCommandlet, Error, TEXT("Some materials/material instances were not found."));
+				UE_LOGF(LogCompileShadersTestBedCommandlet, Error, "Some materials/material instances were not found.");
 			}
 		}
 	}
@@ -132,18 +132,18 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 	const TArray<ITargetPlatform*>& Platforms = TPM->GetActiveTargetPlatforms();
 
-	UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Begin Compiling Shaders"));
+	UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Begin Compiling Shaders");
 
 	for (ITargetPlatform* Platform : Platforms)
 	{
-		UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Compiling shaders for %s..."), *Platform->PlatformName());
+		UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Compiling shaders for %ls...", *Platform->PlatformName());
 
 		// Compile default materials
 		if (!Switches.Contains(TEXT("ExcludeDefaultMaterials")))
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DefaultMaterials);
 
-			UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Compile default materials"));
+			UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Compile default materials");
 
 			for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
 			{
@@ -177,7 +177,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 					}
 					ShaderFormatListString.Append(*ShaderFormat.ToString());
 				}
-				UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Compile global shaders for %s"), *ShaderFormatListString);
+				UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Compile global shaders for %ls", *ShaderFormatListString);
 
 				for (int32 FormatIndex = 0; FormatIndex < DesiredShaderFormats.Num(); FormatIndex++)
 				{
@@ -189,7 +189,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 			}
 			else
 			{
-				UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("No target shader formats available to compile global shaders"));
+				UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "No target shader formats available to compile global shaders");
 			}
 		}
 
@@ -203,13 +203,13 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 			// Sort the material lists by name so the order is stable.
 			Algo::SortBy(MaterialList, [](const FAssetData& AssetData) { return AssetData.GetSoftObjectPath(); }, [](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.LexicalLess(B); });
 
-			UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Begin Cache For Cooked PlatformData"));
+			UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Begin Cache For Cooked PlatformData");
 
 			for (const FAssetData& AssetData : MaterialList)
 			{
 				if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(AssetData.GetAsset()))
 				{
-					UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("BeginCache for %s"), *MaterialInterface->GetFullName());
+					UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "BeginCache for %ls", *MaterialInterface->GetFullName());
 					MaterialInterface->BeginCacheForCookedPlatformData(Platform);
 					// need to call this once for all objects before any calls to ProcessAsyncResults as otherwise we'll potentially upload
 					// incremental/incomplete shadermaps to DDC (as this function actually triggers compilation, some compiles for a particular
@@ -231,7 +231,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SubmitJobs);
 
-			UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Submit Jobs"));
+			UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Submit Jobs");
 
 			while (MaterialsToCompile.Num())
 			{
@@ -241,8 +241,8 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 					if (MaterialInterface->IsCachedCookedPlatformDataLoaded(Platform))
 					{
 						It.RemoveCurrent();
-						UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Finished cache for %s."), *MaterialInterface->GetFullName());
-						UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Materials remaining: %d"), MaterialsToCompile.Num());
+						UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Finished cache for %ls.", *MaterialInterface->GetFullName());
+						UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Materials remaining: %d", MaterialsToCompile.Num());
 					}
 
 					GShaderCompilingManager->ProcessAsyncResults(bLimitExecutationTime, false /* bBlockOnGlobalShaderCompilation */);
@@ -252,7 +252,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 						const int32 CurrentOutstandingJobs = GShaderCompilingManager->GetNumOutstandingJobs();
 						if (CurrentOutstandingJobs != PreviousOutstandingJobs)
 						{
-							UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Outstanding Jobs: %d"), CurrentOutstandingJobs);
+							UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Outstanding Jobs: %d", CurrentOutstandingJobs);
 							PreviousOutstandingJobs = CurrentOutstandingJobs;
 						}
 
@@ -274,7 +274,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ProcessShaderCompileResults);
 
-			UE_LOG(LogCompileShadersTestBedCommandlet, Log, TEXT("ProcessAsyncResults"));
+			UE_LOGF(LogCompileShadersTestBedCommandlet, Log, "ProcessAsyncResults");
 
 			while (GShaderCompilingManager->IsCompiling())
 			{
@@ -285,7 +285,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 					const int32 CurrentOutstandingJobs = GShaderCompilingManager->GetNumOutstandingJobs();
 					if (CurrentOutstandingJobs != PreviousOutstandingJobs)
 					{
-						UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Outstanding Jobs: %d"), CurrentOutstandingJobs);
+						UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Outstanding Jobs: %d", CurrentOutstandingJobs);
 						PreviousOutstandingJobs = CurrentOutstandingJobs;
 					}
 
@@ -306,7 +306,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ClearCachedCookedPlatformData);
 
-			UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Clear Cached Cooked Platform Data"));
+			UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "Clear Cached Cooked Platform Data");
 
 			for (const FAssetData& AssetData : MaterialList)
 			{
@@ -318,7 +318,7 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 		}
 	}
 
-	UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("End compiling shaders"));
+	UE_LOGF(LogCompileShadersTestBedCommandlet, Display, "End compiling shaders");
 
 	GShaderCompilingManager->PrintStats();
 

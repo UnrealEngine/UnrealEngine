@@ -785,7 +785,7 @@ namespace Chaos
 					// However the API combination of SetMaterial() and GetMaterialData() requires
 					// we be able to upgrade from a single material to multi-material shape.
 					// We should try to remove this if possible.
-					UE_LOG(LogChaos, Warning, TEXT("Perf/memory warning: request for Material Array on single-material ShapeInstance"));
+					UE_LOGF(LogChaos, Warning, "Perf/memory warning: request for Material Array on single-material ShapeInstance");
 
 					Material.MaterialData->Materials.Add(ExistingMaterial);
 				}

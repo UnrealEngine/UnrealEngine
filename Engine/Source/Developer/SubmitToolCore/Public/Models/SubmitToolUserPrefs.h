@@ -73,7 +73,7 @@ struct FSubmitToolUserPrefs
 	{
 		if(Instance == nullptr)
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("SubmitToolUserPrefs is not valid"));
+			UE_LOGF(LogSubmitTool, Error, "SubmitToolUserPrefs is not valid");
 		}
 
 		return Instance;

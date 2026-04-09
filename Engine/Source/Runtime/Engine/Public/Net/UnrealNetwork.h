@@ -222,7 +222,7 @@ inline FProperty* GetReplicatedProperty(const UClass* CallingClass, const UClass
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (!(TheProperty->PropertyFlags & CPF_Net))
 	{
-		UE_LOG(LogNet, Fatal,TEXT("Attempt to replicate property '%s' that was not tagged to replicate! Please use 'Replicated' or 'ReplicatedUsing' keyword in the UPROPERTY() declaration."), *TheProperty->GetFullName());
+		UE_LOGF(LogNet, Fatal,"Attempt to replicate property '%ls' that was not tagged to replicate! Please use 'Replicated' or 'ReplicatedUsing' keyword in the UPROPERTY() declaration.", *TheProperty->GetFullName());
 	}
 #endif
 	return TheProperty;

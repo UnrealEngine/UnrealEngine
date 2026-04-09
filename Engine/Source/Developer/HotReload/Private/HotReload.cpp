@@ -78,7 +78,7 @@ namespace EThreeStateBool
 		case EThreeStateBool::True:
 			return true;
 		default:
-			UE_LOG(LogHotReload, Fatal, TEXT("Can't convert EThreeStateBool to bool value because it's Unknown"));			
+			UE_LOGF(LogHotReload, Fatal, "Can't convert EThreeStateBool to bool value because it's Unknown");			
 			break;
 		}
 		return false;
@@ -647,12 +647,12 @@ bool FHotReloadModule::RecompileModule(const FName InModuleName, FOutputDevice &
 	ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
 	if (LiveCoding != nullptr && LiveCoding->IsEnabledForSession())
 	{
-		UE_LOG(LogHotReload, Error, TEXT("Unable to hot-reload modules while Live Coding is enabled."));
+		UE_LOGF(LogHotReload, Error, "Unable to hot-reload modules while Live Coding is enabled.");
 		return false;
 	}
 #endif
 
-	UE_LOG(LogHotReload, Log, TEXT("Recompiling module %s..."), *InModuleName.ToString());
+	UE_LOGF(LogHotReload, Log, "Recompiling module %ls...", *InModuleName.ToString());
 
 	// This is an internal request for hot-reload (not from IDE)
 	TGuardValue<bool> GuardHotReloadingFromEditorFlag(bIsHotReloadingFromEditor, true);
@@ -1142,7 +1142,7 @@ void FHotReloadModule::OnHotReloadBinariesChanged(const TArray<FFileChangeData>&
 
 			// Add to queue. We do not hot-reload here as there may potentially be other modules being compiled.
 			DetectedNewModules.Emplace(NameFilename.Key, Change.Filename);
-			UE_LOG(LogHotReload, Log, TEXT("New module detected: %s"), *Filename);
+			UE_LOGF(LogHotReload, Log, "New module detected: %ls", *Filename);
 		}
 	}
 }
@@ -1291,7 +1291,7 @@ bool FHotReloadModule::Tick(float DeltaTime)
 	}
 	else
 	{
-		UE_LOG(LogHotReload, Verbose, TEXT("Detected %d reloaded modules but UnrealBuildTool is still running"), DetectedNewModules.Num());
+		UE_LOGF(LogHotReload, Verbose, "Detected %d reloaded modules but UnrealBuildTool is still running", DetectedNewModules.Num());
 	}
 
 	return true;
@@ -1318,7 +1318,7 @@ void FHotReloadModule::DoHotReloadFromIDE(const TMap<FName, FString>& NewModules
 			return;
 		}
 
-		UE_LOG(LogHotReload, Log, TEXT("Starting Hot-Reload from IDE"));
+		UE_LOGF(LogHotReload, Log, "Starting Hot-Reload from IDE");
 
 		HotReloadStartTime = FPlatformTime::Seconds();
 

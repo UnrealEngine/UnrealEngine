@@ -140,7 +140,7 @@ FTileDataTexture::FTileDataTexture(const FIntVector3& InResolutionInTiles, EPixe
 		ResolutionInTiles = LargestPossibleResolutionInTiles;
 		PhysicalTilesCapacity = LargestPossiblePhysicalTilesCapacity;
 
-		UE_LOG(LogSparseVolumeTextureStreamingManager, Warning, TEXT("Requested SparseVolumeTexture tile data texture resolution (in tiles) (%i, %i, %i) exceeds the resource size limit. Using the maximum value of (%i, %i. %i) instead."),
+		UE_LOGF(LogSparseVolumeTextureStreamingManager, Warning, "Requested SparseVolumeTexture tile data texture resolution (in tiles) (%i, %i, %i) exceeds the resource size limit. Using the maximum value of (%i, %i. %i) instead.",
 			InResolutionInTiles.X, InResolutionInTiles.Y, InResolutionInTiles.Z,
 			LargestPossibleResolutionInTiles.X, LargestPossibleResolutionInTiles.Y, LargestPossibleResolutionInTiles.Z);
 	}

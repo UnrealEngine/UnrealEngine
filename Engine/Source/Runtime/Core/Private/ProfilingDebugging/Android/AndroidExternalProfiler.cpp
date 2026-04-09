@@ -28,7 +28,7 @@ namespace PerfettoExternalProfiler
 				{
 					const FString FilenameOnly = FPaths::GetCleanFilename(Results.FilePath);
 					const FString DestPath = FPaths::ProfilingDir() / FilenameOnly;
-					UE_CLOG(!Results.Error.IsEmpty(), LogProfilingDebugging, Warning, TEXT("Profile %s completed with log: %s"), *Results.ProfileName, *Results.Error);
+					UE_CLOGF(!Results.Error.IsEmpty(), LogProfilingDebugging, Warning, "Profile %ls completed with log: %ls", *Results.ProfileName, *Results.Error);
 					IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 					// move the file to public path so adb can get to it.
 					bool bFileMoved = PlatformFile.MoveFile(*DestPath, *Results.FilePath);
@@ -41,11 +41,11 @@ namespace PerfettoExternalProfiler
 					IAndroidPlatformFile& AndroidPlatformFile = IAndroidPlatformFile::GetPlatformPhysical();
 
 					const FString DestAbsolutePath = AndroidPlatformFile.FileRootPath(*DestPath);
-					UE_LOG(LogProfilingDebugging, Log, TEXT("Profile %s complete, retrieve via 'adb pull %s'"), *Results.ProfileName, *DestAbsolutePath);
+					UE_LOGF(LogProfilingDebugging, Log, "Profile %ls complete, retrieve via 'adb pull %ls'", *Results.ProfileName, *DestAbsolutePath);
 				}
 				else
 				{
-					UE_LOG(LogProfilingDebugging, Error, TEXT("Profile %s failed: %s"), *Results.ProfileName, *Results.Error);
+					UE_LOGF(LogProfilingDebugging, Error, "Profile %ls failed: %ls", *Results.ProfileName, *Results.Error);
 				}
 			});
 		return ActiveProfileName;

@@ -139,7 +139,7 @@ namespace ChaosTest {
 			auto finish = std::chrono::high_resolution_clock::now();
 			std::chrono::duration<double> elapsed = finish - start;
 
-			//UE_LOG(LogChaos, Log, TEXT("[%d/%d] PerfTests_Sim (RealSize = %d)- Elapsed Time = %fs"), Sample, NumSamples, sizeof(FReal), elapsed.count());
+			//UE_LOGF(LogChaos, Log, "[%d/%d] PerfTests_Sim (RealSize = %d)- Elapsed Time = %fs", Sample, NumSamples, sizeof(FReal), elapsed.count());
 
 			TotalTime += elapsed.count();
 
@@ -148,7 +148,7 @@ namespace ChaosTest {
 		}
 
 		const double AvgTime = TotalTime / (double)NumSamples;
-		UE_LOG(LogChaos, Log, TEXT("[SUMMARY] PerfTests_Sim (RealSize = %d) - Min Time = %fs | Avg Time = %fs | Max Time = %fs"), sizeof(FReal), MinTime, AvgTime, MaxTime);
+		UE_LOGF(LogChaos, Log, "[SUMMARY] PerfTests_Sim (RealSize = %d) - Min Time = %fs | Avg Time = %fs | Max Time = %fs", sizeof(FReal), MinTime, AvgTime, MaxTime);
 	}
 }
 

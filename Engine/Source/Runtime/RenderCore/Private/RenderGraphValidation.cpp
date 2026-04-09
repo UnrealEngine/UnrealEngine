@@ -1069,7 +1069,7 @@ void FRDGBarrierValidation::ValidateBarrierBatchBegin(const FRDGPass* Pass, cons
 		if (!bFoundFirst)
 		{
 			bFoundFirst = true;
-			UE_LOG(LogRDG, Display, TEXT("[%s(Index: %d, Pipeline: %s): Batch: (%p) %s] (Begin):"), Pass->GetName(), Pass->GetHandle().GetIndex(), *GetRHIPipelineName(Pass->GetPipeline()), &Batch, Batch.DebugName);
+			UE_LOGF(LogRDG, Display, "[%ls(Index: %d, Pipeline: %ls): Batch: (%p) %ls] (Begin):", Pass->GetName(), Pass->GetHandle().GetIndex(), *GetRHIPipelineName(Pass->GetPipeline()), &Batch, Batch.DebugName);
 		}
 	};
 
@@ -1083,7 +1083,7 @@ void FRDGBarrierValidation::ValidateBarrierBatchBegin(const FRDGPass* Pass, cons
 			if (IsDebugAllowedForResource(Resource->Name))
 			{
 				LogHeader();
-				UE_LOG(LogRDG, Display, TEXT("\tRDG(%p) RHI(%p) %s - Acquire"), Resource, Resource->GetRHIUnchecked(), Resource->Name);
+				UE_LOGF(LogRDG, Display, "\tRDG(%p) RHI(%p) %ls - Acquire", Resource, Resource->GetRHIUnchecked(), Resource->Name);
 			}
 		}
 	}
@@ -1101,14 +1101,14 @@ void FRDGBarrierValidation::ValidateBarrierBatchBegin(const FRDGPass* Pass, cons
 		if (Transitions.Num())
 		{
 			LogHeader();
-			UE_LOG(LogRDG, Display, TEXT("\tRDG(%p) RHI(%p) %s:"), Texture, Texture->GetRHIUnchecked(), Texture->Name);
+			UE_LOGF(LogRDG, Display, "\tRDG(%p) RHI(%p) %ls:", Texture, Texture->GetRHIUnchecked(), Texture->Name);
 		}
 
 		const FRDGTextureSubresourceLayout SubresourceLayout = Texture->GetSubresourceLayout();
 
 		for (const FRDGTransitionInfo& Transition : Transitions)
 		{
-			UE_LOG(LogRDG, Display, TEXT("\t\tMip(%d), Array(%d), Slice(%d): [%s, %s] -> [%s, %s]"),
+			UE_LOGF(LogRDG, Display, "\t\tMip(%d), Array(%d), Slice(%d): [%ls, %ls] -> [%ls, %ls]",
 				Transition.Texture.MipIndex, Transition.Texture.ArraySlice, Transition.Texture.PlaneSlice,
 				*GetRHIAccessName((ERHIAccess)Transition.AccessBefore),
 				*GetRHIPipelineName(Batch.PipelinesToBegin),
@@ -1129,7 +1129,7 @@ void FRDGBarrierValidation::ValidateBarrierBatchBegin(const FRDGPass* Pass, cons
 
 		LogHeader();
 
-		UE_LOG(LogRDG, Display, TEXT("\tRDG(%p) RHI(%p) %s: [%s, %s] -> [%s, %s]"),
+		UE_LOGF(LogRDG, Display, "\tRDG(%p) RHI(%p) %ls: [%ls, %ls] -> [%ls, %ls]",
 			Buffer,
 			Buffer->GetRHIUnchecked(),
 			Buffer->Name,
@@ -1179,7 +1179,7 @@ void FRDGBarrierValidation::ValidateBarrierBatchEnd(const FRDGPass* Pass, const 
 			if (!bFoundFirst)
 			{
 				bFoundFirst = true;
-				UE_LOG(LogRDG, Display, TEXT("[%s(Index: %d, Pipeline: %s) Batch: (%p) %s] (End):"), Pass->GetName(), Pass->GetHandle().GetIndex(), *GetRHIPipelineName(Pass->GetPipeline()), Dependent, Dependent->DebugName);
+				UE_LOGF(LogRDG, Display, "[%ls(Index: %d, Pipeline: %ls) Batch: (%p) %ls] (End):", Pass->GetName(), Pass->GetHandle().GetIndex(), *GetRHIPipelineName(Pass->GetPipeline()), Dependent, Dependent->DebugName);
 			}
 		};
 
@@ -1188,7 +1188,7 @@ void FRDGBarrierValidation::ValidateBarrierBatchEnd(const FRDGPass* Pass, const 
 			if (IsDebugAllowedForResource(Texture->Name))
 			{
 				LogHeader();
-				UE_LOG(LogRDG, Display, TEXT("\tRDG(%p) RHI(%p) %s - End:"), Texture, Texture->GetRHIUnchecked(), Texture->Name);
+				UE_LOGF(LogRDG, Display, "\tRDG(%p) RHI(%p) %ls - End:", Texture, Texture->GetRHIUnchecked(), Texture->Name);
 			}
 		}
 
@@ -1197,7 +1197,7 @@ void FRDGBarrierValidation::ValidateBarrierBatchEnd(const FRDGPass* Pass, const 
 			if (IsDebugAllowedForResource(Buffer->Name))
 			{
 				LogHeader();
-				UE_LOG(LogRDG, Display, TEXT("\tRDG(%p) RHI(%p) %s - End"), Buffer, Buffer->GetRHIUnchecked(), Buffer->Name);
+				UE_LOGF(LogRDG, Display, "\tRDG(%p) RHI(%p) %ls - End", Buffer, Buffer->GetRHIUnchecked(), Buffer->Name);
 			}
 		}
 

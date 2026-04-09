@@ -171,7 +171,7 @@ void FLocalizationServiceModule::SetProvider( const FName& InName )
 		}
 	}
 
-	UE_LOG(LogLocalizationService, Fatal, TEXT("Tried to set unknown translation service provider: %s"), *InName.ToString());
+	UE_LOGF(LogLocalizationService, Fatal, "Tried to set unknown translation service provider: %ls", *InName.ToString());
 }
 
 void FLocalizationServiceModule::ClearCurrentLocalizationServiceProvider()

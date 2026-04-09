@@ -77,7 +77,7 @@ UParticleEmitter::UParticleEmitter(const FObjectInitializer& ObjectInitializer)
 
 FParticleEmitterInstance* UParticleEmitter::CreateInstance(IParticleEmitterInstanceOwner& InComponent)
 {
-	UE_LOG(LogParticles, Fatal,TEXT("UParticleEmitter::CreateInstance is pure virtual")); 
+	UE_LOGF(LogParticles, Fatal,"UParticleEmitter::CreateInstance is pure virtual"); 
 	return NULL; 
 }
 
@@ -180,7 +180,7 @@ int32 ParticleEmitterHelper_FixupModuleLODErrors( int32 LODIndex, int32 ModuleIn
 				{
 					if (ModuleIndex >= CheckLODLevel->Modules.Num())
 					{
-						UE_LOG(LogParticles, Warning, TEXT("\t\tMismatched module count at %2d in %s"), LODIndex, *(Emitter->GetPathName()));
+						UE_LOGF(LogParticles, Warning, "\t\tMismatched module count at %2d in %ls", LODIndex, *(Emitter->GetPathName()));
 						Result = -1;
 					}
 					else
@@ -254,7 +254,7 @@ void UParticleEmitter::PostLoad()
 				UParticleSystem* PSys = Cast<UParticleSystem>(GetOuter());
 				if (PSys)
 				{
-					UE_LOG(LogParticles, Warning, TEXT("LODLevel %d was not converted to spawn module - forcing: %s"), 
+					UE_LOGF(LogParticles, Warning, "LODLevel %d was not converted to spawn module - forcing: %ls", 
 						LODLevel->Level, *(PSys->GetPathName()));
 				}
 				LODLevel->ConvertToSpawnModule();
@@ -294,15 +294,15 @@ void UParticleEmitter::PostLoad()
 					check(OuterObj);
 					if (OuterObj != EmitterOuter)
 					{
-						UE_LOG(LogParticles, Warning, TEXT("UParticleModule %s has an incorrect outer on %s... run FixupEmitters on package %s (%s)"),
+						UE_LOGF(LogParticles, Warning, "UParticleModule %ls has an incorrect outer on %ls... run FixupEmitters on package %ls (%ls)",
 							*(Module->GetPathName()), 
 							*(EmitterOuter->GetPathName()),
 							*(OuterObj->GetOutermost()->GetPathName()),
 							*(GetOutermost()->GetPathName()));
-						UE_LOG(LogParticles, Warning, TEXT("\tModule Outer..............%s"), *(OuterObj->GetPathName()));
-						UE_LOG(LogParticles, Warning, TEXT("\tModule Outermost..........%s"), *(Module->GetOutermost()->GetPathName()));
-						UE_LOG(LogParticles, Warning, TEXT("\tEmitter Outer.............%s"), *(EmitterOuter->GetPathName()));
-						UE_LOG(LogParticles, Warning, TEXT("\tEmitter Outermost.........%s"), *(GetOutermost()->GetPathName()));
+						UE_LOGF(LogParticles, Warning, "\tModule Outer..............%ls", *(OuterObj->GetPathName()));
+						UE_LOGF(LogParticles, Warning, "\tModule Outermost..........%ls", *(Module->GetOutermost()->GetPathName()));
+						UE_LOGF(LogParticles, Warning, "\tEmitter Outer.............%ls", *(EmitterOuter->GetPathName()));
+						UE_LOGF(LogParticles, Warning, "\tEmitter Outermost.........%ls", *(GetOutermost()->GetPathName()));
 						bWarned = true;
 					}
 				}
@@ -320,15 +320,15 @@ void UParticleEmitter::PostLoad()
 							check(OuterObj);
 							if (OuterObj != EmitterOuter)
 							{
-								UE_LOG(LogParticles, Warning, TEXT("UParticleModule %s has an incorrect outer on %s... run FixupEmitters on package %s (%s)"),
+								UE_LOGF(LogParticles, Warning, "UParticleModule %ls has an incorrect outer on %ls... run FixupEmitters on package %ls (%ls)",
 									*(Module->GetPathName()), 
 									*(EmitterOuter->GetPathName()),
 									*(OuterObj->GetOutermost()->GetPathName()),
 									*(GetOutermost()->GetPathName()));
-								UE_LOG(LogParticles, Warning, TEXT("\tModule Outer..............%s"), *(OuterObj->GetPathName()));
-								UE_LOG(LogParticles, Warning, TEXT("\tModule Outermost..........%s"), *(Module->GetOutermost()->GetPathName()));
-								UE_LOG(LogParticles, Warning, TEXT("\tEmitter Outer.............%s"), *(EmitterOuter->GetPathName()));
-								UE_LOG(LogParticles, Warning, TEXT("\tEmitter Outermost.........%s"), *(GetOutermost()->GetPathName()));
+								UE_LOGF(LogParticles, Warning, "\tModule Outer..............%ls", *(OuterObj->GetPathName()));
+								UE_LOGF(LogParticles, Warning, "\tModule Outermost..........%ls", *(Module->GetOutermost()->GetPathName()));
+								UE_LOGF(LogParticles, Warning, "\tEmitter Outer.............%ls", *(EmitterOuter->GetPathName()));
+								UE_LOGF(LogParticles, Warning, "\tEmitter Outermost.........%ls", *(GetOutermost()->GetPathName()));
 								bWarned = true;
 							}
 						}
@@ -456,7 +456,7 @@ void UParticleEmitter::SetLODCount(int32 LODCount)
 
 void UParticleEmitter::AddEmitterCurvesToEditor(UInterpCurveEdSetup* EdSetup)
 {
-	UE_LOG(LogParticles, Log, TEXT("UParticleEmitter::AddEmitterCurvesToEditor> Should no longer be called..."));
+	UE_LOGF(LogParticles, Log, "UParticleEmitter::AddEmitterCurvesToEditor> Should no longer be called...");
 	return;
 }
 
@@ -622,7 +622,7 @@ int32 UParticleEmitter::CreateLODLevel(int32 LODLevel, bool bGenerateModuleData)
 		// Generate from the higher LOD level
 		if (CreatedLODLevel->GenerateFromLODLevel(NextHighestLODLevel, 100.0, bGenerateModuleData) == false)
 		{
-			UE_LOG(LogParticles, Warning, TEXT("Failed to generate LOD level %d from level %d"), LODLevel, NextHighestLODLevel->Level);
+			UE_LOGF(LogParticles, Warning, "Failed to generate LOD level %d from level %d", LODLevel, NextHighestLODLevel->Level);
 		}
 	}
 	else
@@ -795,7 +795,7 @@ bool UParticleEmitter::AutogenerateLowestLODLevel(bool bDuplicateHighest)
 
 		if (LODLevel->GenerateFromLODLevel(SourceLODLevel, Percentage) == false)
 		{
-			UE_LOG(LogParticles, Warning, TEXT("Failed to generate LOD level %d from LOD level 0"), 1);
+			UE_LOGF(LogParticles, Warning, "Failed to generate LOD level %d from LOD level 0", 1);
 			return false;
 		}
 
@@ -844,7 +844,7 @@ bool UParticleEmitter::CalculateMaxActiveParticleCount()
 					// Check for a ridiculous difference in counts...
 					if ((CurrMaxAPC > 0) && (LODMaxAPC / CurrMaxAPC) > 2)
 					{
-						//UE_LOG(LogParticles, Log, TEXT("MaxActiveParticleCount Discrepancy?\n\tLOD %2d, Emitter %16s"), LODIndex, *GetName());
+						//UE_LOGF(LogParticles, Log, "MaxActiveParticleCount Discrepancy?\n\tLOD %2d, Emitter %16ls", LODIndex, *GetName());
 					}
 				}
 				CurrMaxAPC = LODMaxAPC;
@@ -857,7 +857,7 @@ bool UParticleEmitter::CalculateMaxActiveParticleCount()
 	{
 		//@todo. Added an option to the emitter to disable this warning - for 
 		// the RARE cases where it is really required to render that many.
-		UE_LOG(LogParticles, Warning, TEXT("MaxCount = %4d for Emitter %s (%s)"),
+		UE_LOGF(LogParticles, Warning, "MaxCount = %4d for Emitter %ls (%ls)",
 			CurrMaxAPC, *(GetName()), GetOuter() ? *(GetOuter()->GetPathName()) : TEXT("????"));
 	}
 #endif

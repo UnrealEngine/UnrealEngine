@@ -32,16 +32,16 @@ FInterchangeWorkerImpl::FInterchangeWorkerImpl(int32 InServerPID, int32 InServer
 
 bool FInterchangeWorkerImpl::Run(const FString& WorkerVersionError)
 {
-	UE_LOG(LogInterchangeWorker, Verbose, TEXT("connect to %d..."), ServerPort);
+	UE_LOGF(LogInterchangeWorker, Verbose, "connect to %d...", ServerPort);
 	bool bConnected = NetworkInterface.Connect(TEXT("Interchange Worker"), ServerPort, Config::ConnectTimeout_s);
-	UE_LOG(LogInterchangeWorker, Verbose, TEXT("connected to %d %s"), ServerPort, bConnected ? TEXT("OK") : TEXT("FAIL"));
+	UE_LOGF(LogInterchangeWorker, Verbose, "connected to %d %ls", ServerPort, bConnected ? TEXT("OK") : TEXT("FAIL"));
 	if (bConnected)
 	{
 		CommandIO.SetNetworkInterface(&NetworkInterface);
 	}
 	else
 	{
-		UE_LOG(LogInterchangeWorker, Error, TEXT("Server connection failure. exit"));
+		UE_LOGF(LogInterchangeWorker, Error, "Server connection failure. exit");
 		return false;
 	}
 
@@ -63,7 +63,7 @@ bool FInterchangeWorkerImpl::Run(const FString& WorkerVersionError)
 			{
 				if(Command->GetType() == ECommandId::Terminate)
 				{
-					UE_LOG(LogInterchangeWorker, Verbose, TEXT("Terminate command received. Exiting."));
+					UE_LOGF(LogInterchangeWorker, Verbose, "Terminate command received. Exiting.");
 					break;
 				}
 			}
@@ -110,7 +110,7 @@ bool FInterchangeWorkerImpl::Run(const FString& WorkerVersionError)
 					break;
 
 				case ECommandId::Terminate:
-					UE_LOG(LogInterchangeWorker, Verbose, TEXT("Terminate command received. Exiting."));
+					UE_LOGF(LogInterchangeWorker, Verbose, "Terminate command received. Exiting.");
 					bIsRunning = false;
 					break;
 
@@ -124,7 +124,7 @@ bool FInterchangeWorkerImpl::Run(const FString& WorkerVersionError)
 			if (bIsRunning)
 			{
 				bIsRunning = ServerPID == 0 ? true : FPlatformProcess::IsApplicationRunning(ServerPID);
-				UE_CLOG(!bIsRunning, LogInterchangeWorker, Error, TEXT("Worker failure: server lost"));
+				UE_CLOGF(!bIsRunning, LogInterchangeWorker, Error, "Worker failure: server lost");
 			}
 		}
 		
@@ -153,7 +153,7 @@ bool FInterchangeWorkerImpl::Run(const FString& WorkerVersionError)
 		ActiveThreadPair.Value.Get();
 	}
 
-	UE_CLOG(!bIsRunning, LogInterchangeWorker, Verbose, TEXT("Worker loop exit..."));
+	UE_CLOGF(!bIsRunning, LogInterchangeWorker, Verbose, "Worker loop exit...");
 	CommandIO.Disconnect(0);
 	return true;
 }
@@ -176,7 +176,7 @@ void FInterchangeWorkerImpl::ProcessCommand(const FBackPingCommand& BackPingComm
 	if (PingStartCycle)
 	{
 		double ElapsedTime_s = FGenericPlatformTime::ToSeconds(FPlatformTime::Cycles64() - PingStartCycle);
-		UE_LOG(LogInterchangeWorker, Verbose, TEXT("Ping %f s"), ElapsedTime_s);
+		UE_LOGF(LogInterchangeWorker, Verbose, "Ping %f s", ElapsedTime_s);
 	}
 	PingStartCycle = 0;
 }
@@ -203,19 +203,19 @@ void FInterchangeWorkerImpl::ProcessCommand(const TSharedPtr<UE::Interchange::IC
 {
 	if (!Command.IsValid())
 	{
-		UE_LOG(LogInterchangeWorker, Error, TEXT("Process command error: The run task command is invalid"));
+		UE_LOGF(LogInterchangeWorker, Error, "Process command error: The run task command is invalid");
 		return;
 	}
 	FRunTaskCommand* RunTaskCommandPtr = StaticCast<FRunTaskCommand*>(Command.Get());
 	if (!RunTaskCommandPtr)
 	{
-		UE_LOG(LogInterchangeWorker, Error, TEXT("Process command error: The run task command is invalid"));
+		UE_LOGF(LogInterchangeWorker, Error, "Process command error: The run task command is invalid");
 		return;
 	}
 	const FRunTaskCommand& RunTaskCommand = *RunTaskCommandPtr;
 
 	const FString& JsonToProcess = RunTaskCommand.JsonDescription;
-	UE_LOG(LogInterchangeWorker, Verbose, TEXT("Process %s"), *JsonToProcess);
+	UE_LOGF(LogInterchangeWorker, Verbose, "Process %ls", *JsonToProcess);
 
 	ETaskState ProcessResult = ETaskState::Unknown;
 	//Process the json and run the task
@@ -276,14 +276,14 @@ void FInterchangeWorkerImpl::ProcessCommand(const TSharedPtr<UE::Interchange::IC
 		CompletedTask.JSonResult = JSonResult;
 	}
 
-	UE_LOG(LogInterchangeWorker, Verbose, TEXT("CompletedTask.Result : %d\n %s"), (int32)ProcessResult , *CompletedTask.JSonResult);
+	UE_LOGF(LogInterchangeWorker, Verbose, "CompletedTask.Result : %d\n %ls", (int32)ProcessResult , *CompletedTask.JSonResult);
 	int32 Index = 0;
 	for (const FString& Message : CompletedTask.JSonMessages)
 	{
-		UE_LOG(LogInterchangeWorker, Verbose, TEXT("CompletedTask.Message #%d : %s"), ++Index, *Message);
+		UE_LOGF(LogInterchangeWorker, Verbose, "CompletedTask.Message #%d : %ls", ++Index, *Message);
 	}
 	CommandIO.SendCommand(CompletedTask, Config::SendCommandTimeout_s);
-	UE_LOG(LogInterchangeWorker, Verbose, TEXT("End of Process %s"), *JsonToProcess);
+	UE_LOGF(LogInterchangeWorker, Verbose, "End of Process %ls", *JsonToProcess);
 	
 	//Notify the main thread we are done with this thread
 	{
@@ -296,7 +296,7 @@ ETaskState FInterchangeWorkerImpl::LoadFbxFile(const FJsonFBXLoadSourceCmd& Load
 {
 	ETaskState ResultState = ETaskState::Unknown;
 	FString SourceFilename = LoadSourceCommand.GetSourceFilename();
-	UE_LOG(LogInterchangeWorker, Verbose, TEXT("LoadFbxFile : %s"), *SourceFilename);
+	UE_LOGF(LogInterchangeWorker, Verbose, "LoadFbxFile : %ls", *SourceFilename);
 	FbxParser.Reset();
 	FbxParser.SetConvertSettings(LoadSourceCommand.GetDoesConvertScene(), LoadSourceCommand.GetDoesForceFrontXAxis(), LoadSourceCommand.GetDoesConvertSceneUnit(), LoadSourceCommand.GetDoesKeepFbxNamespace(), LoadSourceCommand.GetDoesUseFbxClustersForBindPoseMatrices());
 	FbxParser.LoadFbxFile(SourceFilename, ResultFolder);
@@ -304,7 +304,7 @@ ETaskState FInterchangeWorkerImpl::LoadFbxFile(const FJsonFBXLoadSourceCmd& Load
 	ResultParser.SetResultFilename(FbxParser.GetResultFilepath());
 	OutJSonMessages = FbxParser.GetJsonLoadMessages();
 	OutJSonResult = ResultParser.ToJson();
-	UE_LOG(LogInterchangeWorker, Verbose, TEXT("ResultParser : %s"), *OutJSonResult);
+	UE_LOGF(LogInterchangeWorker, Verbose, "ResultParser : %ls", *OutJSonResult);
 	ResultState = ETaskState::ProcessOk;
 	return ResultState;
 }

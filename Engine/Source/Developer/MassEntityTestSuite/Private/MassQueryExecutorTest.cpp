@@ -862,17 +862,17 @@ namespace FMassQueryExecutorTest
 				const double PercentDiff = ((Test.NormalizedTime - Baseline.NormalizedTime) / Baseline.NormalizedTime) * 100.0;
 				if (PercentDiff > 0.0)
 				{
-					UE_LOG(LogMassPerfTest, Log, TEXT("%s: %.4fns/Entity (-%.4f%%)."), Test.Name, Test.NormalizedTime, PercentDiff);
+					UE_LOGF(LogMassPerfTest, Log, "%ls: %.4fns/Entity (-%.4f%%).", Test.Name, Test.NormalizedTime, PercentDiff);
 				}
 				else if (PercentDiff <= 0.0)
 				{
-					UE_LOG(LogMassPerfTest, Log, TEXT("%s: %.4fns/Entity (+%.4f%%)."), Test.Name, Test.NormalizedTime, FMath::Abs(PercentDiff));
+					UE_LOGF(LogMassPerfTest, Log, "%ls: %.4fns/Entity (+%.4f%%).", Test.Name, Test.NormalizedTime, FMath::Abs(PercentDiff));
 				}
 			};
 
 			auto LogTime = [&](TestReturn& Test)
 			{
-				UE_LOG(LogMassPerfTest, Log, TEXT("%s,%.8f"), Test.Name, Test.NormalizedTime);
+				UE_LOGF(LogMassPerfTest, Log, "%ls,%.8f", Test.Name, Test.NormalizedTime);
 			};
 
 			auto SortPredicate = [](const TestReturn& A, const TestReturn& B)
@@ -882,7 +882,7 @@ namespace FMassQueryExecutorTest
 
 			auto RunBattery = [&](uint32 EntityCount, uint32 RunCount)
 			{
-				UE_LOG(LogMassPerfTest, Log, TEXT("\n%d entities:"), EntityCount);
+				UE_LOGF(LogMassPerfTest, Log, "\n%d entities:", EntityCount);
 				CreateEntities(EntityCount);
 				Processors.Reset();
 				Processors.Add(Processor_Setup);

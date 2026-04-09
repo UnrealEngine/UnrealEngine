@@ -187,14 +187,14 @@ UObject::UObject(FVTableHelper& Helper)
 
 void UObject::EnsureNotRetrievingVTablePtr() const
 {
-	UE_CLOG(GIsRetrievingVTablePtr, LogCore, Fatal, TEXT("We are currently retrieving VTable ptr. Please use FVTableHelper constructor instead."));
+	UE_CLOGF(GIsRetrievingVTablePtr, LogCore, Fatal, "We are currently retrieving VTable ptr. Please use FVTableHelper constructor instead.");
 }
 
 UObject* UObject::CreateDefaultSubobject(FName SubobjectFName, UClass* ReturnType, UClass* ClassToCreateByDefault, bool bIsRequired, bool bIsTransient)
 {
 	FObjectInitializer* CurrentInitializer = FUObjectThreadContext::Get().TopInitializer();
-	UE_CLOG(!CurrentInitializer, LogObj, Fatal, TEXT("No object initializer found during construction."));
-	UE_CLOG(CurrentInitializer->Obj != this, LogObj, Fatal, TEXT("Using incorrect object initializer."));
+	UE_CLOGF(!CurrentInitializer, LogObj, Fatal, "No object initializer found during construction.");
+	UE_CLOGF(CurrentInitializer->Obj != this, LogObj, Fatal, "Using incorrect object initializer.");
 	return CurrentInitializer->CreateDefaultSubobject(this, SubobjectFName, ReturnType, ClassToCreateByDefault, bIsRequired, bIsTransient);
 }
 
@@ -269,7 +269,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 					return false;
 				}
 
-				UE_LOG(LogObj, Fatal, TEXT("Cannot rename %s into Outer %s as it is not of type %s"),
+				UE_LOGF(LogObj, Fatal, "Cannot rename %ls into Outer %ls as it is not of type %ls",
 					*GetFullName(),
 					*NewOuter->GetFullName(),
 					*GetClass()->ClassWithin->GetName());
@@ -300,11 +300,8 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 						TEXT("If this object is no longer valid / is being discarded, call FLinkerLoad::InvalidateExport(ObjectToRename) ")
 						TEXT("before calling Rename, otherwise ensure this object has been postloaded by waiting for the target package's load to complete, or explicitly calling ConditionalPostload(ObjectToRename).");
 
-					UE_LOG(LogObj, Error,
-						TEXT("Rename is moving object '%s' to a new package (%s) or a new linker while the object is still being loaded (it hasn't been %s yet). ")
-						TEXT("%s ")
-						TEXT("Renaming a partially loaded object without first calling FLinkerLoad::InvalidateExport(ObjectToRename) ")
-						TEXT("will result in a partially loaded package likely leading to crashes and/or corrupt data."),
+					UE_LOGF(LogObj, Error,
+						"Rename is moving object '%ls' to a new package (%ls) or a new linker while the object is still being loaded (it hasn't been %ls yet). " "%ls " "Renaming a partially loaded object without first calling FLinkerLoad::InvalidateExport(ObjectToRename) " "will result in a partially loaded package likely leading to crashes and/or corrupt data.",
 						*GetFullName(),
 						*NewOuter->GetPackage()->GetFullName(),
 						(HasAnyFlags(RF_NeedLoad) ? TEXT("serialized") : TEXT("postloaded")),
@@ -378,7 +375,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 			}
 			else
 			{
-				UE_LOG(LogObj, Fatal,TEXT("Renaming an object (%s) on top of an existing object (%s) is not allowed"), *GetFullName(), *ExistingObject->GetFullName());
+				UE_LOGF(LogObj, Fatal,"Renaming an object (%ls) on top of an existing object (%ls) is not allowed", *GetFullName(), *ExistingObject->GetFullName());
 			}
 		}
 	}
@@ -442,7 +439,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 			NewName = FName(InName);
 		}
 
-		//UE_LOG(LogObj, Log,  TEXT("Renaming %s to %s"), *OldName.ToString(), *NewName.ToString() );
+		//UE_LOGF(LogObj, Log,  "Renaming %ls to %ls", *OldName.ToString(), *NewName.ToString() );
 
 		OldOuter = GetOuter();
 
@@ -969,7 +966,7 @@ struct FClassExclusionData
 		{
 			if(ExcludedPackageShortNames.Num() && ExcludedPackageShortNames.Contains(ModuleShortNameFromClass(InClass)))
 			{
-				UE_LOG(LogObj, Display, TEXT("Class %s is excluded because its module is excluded in the current platform"), *OriginalClassName.ToString());
+				UE_LOGF(LogObj, Display, "Class %ls is excluded because its module is excluded in the current platform", *OriginalClassName.ToString());
 				CachedExcludeList.Add(OriginalClassName);
 				return true;
 			}
@@ -1113,8 +1110,8 @@ void UObject::BeginDestroy()
 	// Sanity assertion to ensure ConditionalBeginDestroy is the only code calling us.
 	if( !HasAnyFlags(RF_BeginDestroyed) )
 	{
-		UE_LOG(LogObj, Fatal,
-			TEXT("Trying to call UObject::BeginDestroy from outside of UObject::ConditionalBeginDestroy on object %s. Please fix up the calling code."),
+		UE_LOGF(LogObj, Fatal,
+			"Trying to call UObject::BeginDestroy from outside of UObject::ConditionalBeginDestroy on object %ls. Please fix up the calling code.",
 			*GetName()
 			);
 	}
@@ -1157,8 +1154,8 @@ void UObject::FinishDestroy()
 {
 	if( !HasAnyFlags(RF_FinishDestroyed) )
 	{
-		UE_LOG(LogObj, Fatal,
-			TEXT("Trying to call UObject::FinishDestroy from outside of UObject::ConditionalFinishDestroy on object %s. Please fix up the calling code."),
+		UE_LOGF(LogObj, Fatal,
+			"Trying to call UObject::FinishDestroy from outside of UObject::ConditionalFinishDestroy on object %ls. Please fix up the calling code.",
 			*GetName()
 			);
 	}
@@ -1336,14 +1333,14 @@ bool UObject::ConditionalBeginDestroy()
 		TotalTime += ThisTime;
 		if ((++TotalCnt) % 1000 == 0)
 		{
-			UE_LOG(LogObj, Log, TEXT("ConditionalBeginDestroy %d cnt %fus"), TotalCnt, 1000.0f * 1000.0f * TotalTime / float(TotalCnt));
+			UE_LOGF(LogObj, Log, "ConditionalBeginDestroy %d cnt %fus", TotalCnt, 1000.0f * 1000.0f * TotalTime / float(TotalCnt));
 
 			MyProfile.ValueSort(TLess<FTimeCnt>());
 
 			int32 NumPrint = 0;
 			for (auto& Item : MyProfile)
 			{
-				UE_LOG(LogObj, Log, TEXT("    %6d cnt %6.2fus per   %6.2fms total  %s"), Item.Value.Count, 1000.0f * 1000.0f * Item.Value.TotalTime / float(Item.Value.Count), 1000.0f * Item.Value.TotalTime, *Item.Key.ToString());
+				UE_LOGF(LogObj, Log, "    %6d cnt %6.2fus per   %6.2fms total  %ls", Item.Value.Count, 1000.0f * 1000.0f * Item.Value.TotalTime / float(Item.Value.Count), 1000.0f * Item.Value.TotalTime, *Item.Key.ToString());
 				if (NumPrint++ > 30)
 				{
 					break;
@@ -1357,7 +1354,7 @@ bool UObject::ConditionalBeginDestroy()
 		if( DebugBeginDestroyed.Contains(this) )
 		{
 			// class might override BeginDestroy without calling Super::BeginDestroy();
-			UE_LOG(LogObj, Fatal, TEXT("%s failed to route BeginDestroy"), *GetFullName() );
+			UE_LOGF(LogObj, Fatal, "%ls failed to route BeginDestroy", *GetFullName() );
 		}
 #endif
 		return true;
@@ -1389,7 +1386,7 @@ bool UObject::ConditionalFinishDestroy()
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if( DebugFinishDestroyed.Contains(this) )
 		{
-			UE_LOG(LogObj, Fatal, TEXT("%s failed to route FinishDestroy"), *GetFullName() );
+			UE_LOGF(LogObj, Fatal, "%ls failed to route FinishDestroy", *GetFullName() );
 		}
 #endif
 		return true;
@@ -1467,7 +1464,7 @@ void UObject::ConditionalPostLoad()
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (ThreadContext.DebugPostLoad.Contains(this))
 		{
-			UE_LOG(LogObj, Fatal, TEXT("%s failed to route PostLoad.  Please call Super::PostLoad() in your <className>::PostLoad() function."), *GetFullName());
+			UE_LOGF(LogObj, Fatal, "%ls failed to route PostLoad.  Please call Super::PostLoad() in your <className>::PostLoad() function.", *GetFullName());
 		}
 #endif
 	}
@@ -1620,7 +1617,7 @@ void UObject::PreSave(FObjectPreSaveContext SaveContext)
 		if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && GetOuter() != nullptr && !GetOuter()->IsA(ObjClass->ClassWithin))
 		{
 			const FString ErrorMsg = FString::Printf(TEXT("Object %s with ClassWithin of %s is being saved in invalid Outer of class %s!"), *GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage), *ObjClass->ClassWithin->GetPathName(), *GetOuter()->GetClass()->GetPathName());
-			UE_LOG(LogUObjectGlobals, Error, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogUObjectGlobals, Error, "%ls", *ErrorMsg);
 			ensureMsgf(false, TEXT("%s"), *ErrorMsg);
 		}
 	}
@@ -2234,7 +2231,7 @@ protected:
 	{ \
 		Result = false; \
 		UE_DEBUG_BREAK(); \
-		UE_LOG(LogObj, Error, TEXT("CompCheck %s failed."), TEXT(#Pred)); \
+		UE_LOGF(LogObj, Error, "CompCheck %ls failed.", TEXT(#Pred)); \
 	}
 
 bool UObject::CanCheckDefaultSubObjects(bool bForceCheck, bool& bResult) const
@@ -2284,7 +2281,7 @@ bool UObject::CheckDefaultSubobjectsInternal() const
 		for (int32 Index = 0; Index < OtherReferencedSubobjects.Num(); ++Index)
 		{
 			const UObject* TestObject = OtherReferencedSubobjects[Index];
-			UE_LOG(LogObj, Error, TEXT("%s has a reference to default subobject (%s) of %s."), *GetFullName(), *TestObject->GetFullName(), *TestObject->GetOuter()->GetFullName());
+			UE_LOGF(LogObj, Error, "%ls has a reference to default subobject (%ls) of %ls.", *GetFullName(), *TestObject->GetFullName(), *TestObject->GetOuter()->GetFullName());
 		}
 		CompCheck(OtherReferencedSubobjects.Num() == 0);
 	}
@@ -2898,7 +2895,7 @@ void CheckMissingSection(const FString& SectionName, const FString& IniFilename)
 				Sec = GConfig->GetSection(*ShortSectionName, false, *IniFilename);
 				if (Sec != nullptr)
 				{
-					UE_LOG(LogObj, Fatal, TEXT("Short class section names (%s) are not supported, please use long name: %s"), *ShortSectionName, *SectionName);
+					UE_LOGF(LogObj, Fatal, "Short class section names (%ls) are not supported, please use long name: %ls", *ShortSectionName, *SectionName);
 				}
 			}
 			Bucket.Sections.AddByHash(SectionNameHash, SectionName);
@@ -2945,12 +2942,12 @@ public:
 		{
 			if (LoadParams.PropertyToLoad == nullptr)
 			{
-				UE_LOG(LogConfig, VeryVerbose, TEXT("(%s) '%s' loading configuration from %s"),
+				UE_LOGF(LogConfig, VeryVerbose, "(%ls) '%ls' loading configuration from %ls",
 					*ConfigClass->GetName(), *ActiveObject->GetName(), *Filename);
 			}
 			else
 			{
-				UE_LOG(LogConfig, VeryVerbose, TEXT("(%s) '%s' loading configuration for property %s from %s"),
+				UE_LOGF(LogConfig, VeryVerbose, "(%ls) '%ls' loading configuration for property %ls from %ls",
 					*ConfigClass->GetName(), *ActiveObject->GetName(), *LoadParams.PropertyToLoad->GetName(), *Filename);
 			}
 
@@ -3053,7 +3050,7 @@ public:
 		}
 #endif
 
-		UE_LOG(LogConfig, VeryVerbose, TEXT("   Loading value for %s from [%s]"), *Key, *ClassSection);
+		UE_LOGF(LogConfig, VeryVerbose, "   Loading value for %ls from [%ls]", *Key, *ClassSection);
 
 		// if we didn't find a section, no need to process this property - 
 		// @todo: can we actually return false? some code may want to empty the property then skip if no Section was found
@@ -3240,7 +3237,7 @@ public:
 					if (Property->ImportText_Direct(*Value, Property->ContainerPtrToValuePtr<uint8>(ActiveObject, i), ActiveObject, PortFlags) == nullptr)
 					{
 						// this should be an error as the properties from the .ini / .int file are not correctly being read in and probably are affecting things in subtle ways
-						UE_LOG(LogObj, Error, TEXT("LoadConfig (%s): import failed for %s in: %s"), *ActiveObject->GetPathName(), *Property->GetName(), *Value);
+						UE_LOGF(LogObj, Error, "LoadConfig (%ls): import failed for %ls in: %ls", *ActiveObject->GetPathName(), *Property->GetName(), *Value);
 					}
 				}
 			}
@@ -3516,11 +3513,11 @@ private:
 			FString ErrorMessage = FString::Printf(TEXT("Attempting to load config data for %s before the Class has been constructed/registered/linked (likely during module loading or early startup). This will result in the load silently failing and should be fixed."), *ActiveObject->GetName());
 			if (GPrematureConfigLoadErrorLevel == 0)
 			{
-				UE_LOG(LogObj, Display, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogObj, Display, "%ls", *ErrorMessage);
 			}
 			else if (GPrematureConfigLoadErrorLevel == 1)
 			{
-				UE_LOG(LogObj, Warning, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogObj, Warning, "%ls", *ErrorMessage);
 			}
 			else if (GPrematureConfigLoadErrorLevel == 2)
 			{
@@ -4041,7 +4038,7 @@ bool UObject::TryUpdateDefaultConfigFile(const FString& SpecificFileLocation, bo
 
 	if (bWarnIfFail)
 	{
-		UE_LOG(LogObj, Warning, TEXT("Ini File '%s' is read-only and cannot be written to"), *ConfigFile);
+		UE_LOGF(LogObj, Warning, "Ini File '%ls' is read-only and cannot be written to", *ConfigFile);
 	}
 
 	return false;
@@ -4130,7 +4127,7 @@ void UObject::UpdateSinglePropertyInConfigFile(const FProperty* InProperty, cons
 	}
 	else
 	{
-		UE_LOG(LogObj, Warning, TEXT("UObject::UpdateSinglePropertyInConfigFile does not support this property type."));
+		UE_LOGF(LogObj, Warning, "UObject::UpdateSinglePropertyInConfigFile does not support this property type.");
 		return;
 	}
 }
@@ -4201,7 +4198,7 @@ static void StaticShutdownAfterError()
 			return;
 		}
 		bShutdown = true;
-		UE_LOG(LogExit, Log, TEXT("Executing StaticShutdownAfterError") );
+		UE_LOGF(LogExit, Log, "Executing StaticShutdownAfterError" );
 
 		for( FThreadSafeObjectIterator It; It; ++It )
 		{
@@ -5284,14 +5281,14 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 				{
 					NumTransactional++;
 				}
-				UE_LOG(LogObj, Log, TEXT("%1d %s"),(int32)It->HasAnyFlags(RF_Transactional),*It->GetFullName());
+				UE_LOGF(LogObj, Log, "%1d %ls",(int32)It->HasAnyFlags(RF_Transactional),*It->GetFullName());
 			}
-			UE_LOG(LogObj, Log, TEXT("%d/%d"),NumTransactional,Num);
+			UE_LOGF(LogObj, Log, "%d/%d",NumTransactional,Num);
 			return true;
 		}
 		else if( FParse::Command(&Str,TEXT("MARK")) )
 		{
-			UE_LOG(LogObj, Log,  TEXT("Marking objects") );
+			UE_LOGF(LogObj, Log,  "Marking objects" );
 			for( FThreadSafeObjectIterator It; It; ++It )
 			{
 				DebugMarkAnnotation.Set(*It);
@@ -5300,19 +5297,19 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 		}
 		else if( FParse::Command(&Str,TEXT("MARKCHECK")) )
 		{
-			UE_LOG(LogObj, Log,  TEXT("Unmarked (new) objects:") );
+			UE_LOGF(LogObj, Log,  "Unmarked (new) objects:" );
 			for( FThreadSafeObjectIterator It; It; ++It )
 			{
 				if(!DebugMarkAnnotation.Get(*It))
 				{
-					UE_LOG(LogObj, Log,  TEXT("%s"), *It->GetFullName() );
+					UE_LOGF(LogObj, Log,  "%ls", *It->GetFullName() );
 				}
 			}
 			return true;
 		}
 		else if( FParse::Command(&Str,TEXT("INVMARK")) )
 		{
-			UE_LOG(LogObj, Log,  TEXT("InvMarking existing objects") );
+			UE_LOGF(LogObj, Log,  "InvMarking existing objects" );
 			DebugInvMarkWeakPtrs.Empty();
 			DebugInvMarkNames.Empty();
 			for( FThreadSafeObjectIterator It; It; ++It )
@@ -5324,7 +5321,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 		}
 		else if( FParse::Command(&Str,TEXT("INVMARKCHECK")) )
 		{
-			UE_LOG(LogObj, Log,  TEXT("Objects that were deleted:") );
+			UE_LOGF(LogObj, Log,  "Objects that were deleted:" );
 			for (int32 Old = 0; Old < DebugInvMarkNames.Num(); Old++)
 			{
 				UObject *Object = DebugInvMarkWeakPtrs[Old].Get();
@@ -5339,14 +5336,14 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 				{
 					check(DebugInvMarkWeakPtrs[Old].IsStale());
 					check(!DebugInvMarkWeakPtrs[Old].IsValid());
-					UE_LOG(LogObj, Log,  TEXT("%s"), *DebugInvMarkNames[Old]);
+					UE_LOGF(LogObj, Log,  "%ls", *DebugInvMarkNames[Old]);
 				}
 			}
 			return true;
 		}
 		else if( FParse::Command(&Str,TEXT("SPIKEMARK")) )
 		{
-			UE_LOG(LogObj, Log,  TEXT("Spikemarking objects") );
+			UE_LOGF(LogObj, Log,  "Spikemarking objects" );
 			
 			FlushAsyncLoading();
 
@@ -5359,10 +5356,10 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 		}
 		else if( FParse::Command(&Str,TEXT("SPIKEMARKCHECK")) )
 		{
-			UE_LOG(LogObj, Log,  TEXT("Spikemarked (created and then destroyed) objects:") );
+			UE_LOGF(LogObj, Log,  "Spikemarked (created and then destroyed) objects:" );
 			for( const FString& Name : DebugSpikeMarkNames )
 			{
-				UE_LOG(LogObj, Log,  TEXT("  %s"), *Name );
+				UE_LOGF(LogObj, Log,  "  %ls", *Name );
 			}
 			return true;
 		}
@@ -5382,7 +5379,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 					{
 						if ( !!(SearchModeFlags&EReferenceChainSearchMode::Longest) )
 						{
-							UE_LOG(LogObj, Log, TEXT("Specifing 'shortest' AND 'longest' is invalid. Ignoring this occurence of 'shortest'."));
+							UE_LOGF(LogObj, Log, "Specifing 'shortest' AND 'longest' is invalid. Ignoring this occurence of 'shortest'.");
 						}
 						SearchModeFlags |= EReferenceChainSearchMode::Shortest;
 					}
@@ -5390,7 +5387,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 					{
 						if ( !!(SearchModeFlags&EReferenceChainSearchMode::Shortest) )
 						{
-							UE_LOG(LogObj, Log, TEXT("Specifing 'shortest' AND 'longest' is invalid. Ignoring this occurence of 'longest'."));
+							UE_LOGF(LogObj, Log, "Specifing 'shortest' AND 'longest' is invalid. Ignoring this occurence of 'longest'.");
 						}
 						SearchModeFlags |= EReferenceChainSearchMode::Longest;
 					}
@@ -5426,13 +5423,13 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 							int32 MaxHistoryLevel = FGCHistory::Get().GetHistorySize();
 							if (FMath::Abs(HistoryLevel) > MaxHistoryLevel)
 							{
-								UE_LOG(LogObj, Log, TEXT("GC History level %d will be clamped to the current max %d"), HistoryLevel, MaxHistoryLevel);
+								UE_LOGF(LogObj, Log, "GC History level %d will be clamped to the current max %d", HistoryLevel, MaxHistoryLevel);
 								HistoryLevel = MaxHistoryLevel;
 							}
 						}
 						else if (HistoryLevel != 0)
 						{
-							UE_LOG(LogObj, Log, TEXT("GC History is not currently enabled. Use 'gc.HistorySize 1' console command to enable it."));
+							UE_LOGF(LogObj, Log, "GC History is not currently enabled. Use 'gc.HistorySize 1' console command to enable it.");
 							HistoryLevel = 0;
 						}
 					}
@@ -5454,14 +5451,14 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 					}
 					else
 					{
-						UE_LOG(LogObj, Log, TEXT("There's not been that many (%d) GC runs to be able to search for object refs in GC history."), (HistoryLevel + 1));
+						UE_LOGF(LogObj, Log, "There's not been that many (%d) GC runs to be able to search for object refs in GC history.", (HistoryLevel + 1));
 					}
 				}
 #endif // ENABLE_GC_HISTORY
 			}
 			else
 			{
-				UE_LOG(LogObj, Log, TEXT("Couldn't find object."));
+				UE_LOGF(LogObj, Log, "Couldn't find object.");
 			}
 			return true;
 		}
@@ -5627,7 +5624,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 				}
 			}
 			else
-				UE_LOG(LogObj, Log, TEXT("Package wasn't found."));
+				UE_LOGF(LogObj, Log, "Package wasn't found.");
 			return true;
 		}
 		else if( FParse::Command(&Str,TEXT("BULK")) )
@@ -5710,11 +5707,11 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 				
 				if( bShouldListAsCSV )
 				{
-					UE_LOG(LogObj, Log, TEXT(",Class,Object"));
+					UE_LOGF(LogObj, Log, ",Class,Object");
 				}
 				else
 				{
-					UE_LOG(LogObj, Log, TEXT("Dumping references for %s"),*Class->GetFullName());
+					UE_LOGF(LogObj, Log, "Dumping references for %ls",*Class->GetFullName());
 				}
 
 				// Iterate over references and dump them to log. Either in CSV format or sorted by class.
@@ -5730,11 +5727,11 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 					{
 						if( bShouldListAsCSV )
 						{
-							UE_LOG(LogObj, Log, TEXT(",%s,%s"),*ObjectReference->GetClass()->GetPathName(),*ObjectReference->GetPathName());
+							UE_LOGF(LogObj, Log, ",%ls,%ls",*ObjectReference->GetClass()->GetPathName(),*ObjectReference->GetPathName());
 						}
 						else
 						{
-							UE_LOG(LogObj, Log, TEXT("   %s"),*ObjectReference->GetFullName());
+							UE_LOGF(LogObj, Log, "   %ls",*ObjectReference->GetFullName());
 						}
 					}
 				}
@@ -5936,7 +5933,7 @@ void StaticUObjectInit()
 
 	UE::RemoteObject::Private::InitRemoteObjects();
 
-	UE_LOG(LogInit, Log, TEXT("Object subsystem initialized") );
+	UE_LOGF(LogInit, Log, "Object subsystem initialized" );
 }
 
 // Internal cleanup functions
@@ -5976,7 +5973,7 @@ void StaticExit()
 	CleanupCachedArchetypes();
 	UE::RemoteObject::Private::ShutdownRemoteObjects();
 
-	UE_LOG(LogExit, Log, TEXT("Object subsystem successfully closed.") );
+	UE_LOGF(LogExit, Log, "Object subsystem successfully closed." );
 }
 
 
@@ -6017,7 +6014,7 @@ volatile const UObject** GUObjectAbortNullPointer = nullptr;
 void UObject::AbortInsideMemberFunction() const
 {
 	//put a trace of this in the log to help diagnostics at a glance.
-	UE_LOG(LogObj, Warning, TEXT("UObject::AbortInsideMemberFunction called on object %s."), *GetFullName());
+	UE_LOGF(LogObj, Warning, "UObject::AbortInsideMemberFunction called on object %ls.", *GetFullName());
 
 	if (GLog)
 	{

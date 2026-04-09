@@ -524,7 +524,7 @@ public:
 				if (Task->LandscapeComponent != nullptr)
 				{
 					// Task not completed after 100 updates. We are probably leaking tasks!
-					UE_LOG(LogLandscape, Warning, TEXT("Leaking landscape physical material tasks."))
+					UE_LOGF(LogLandscape, Warning, "Leaking landscape physical material tasks.")
 				}
 				else
 				{

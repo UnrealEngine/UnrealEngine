@@ -56,7 +56,7 @@ void UToolMenuContextExtensions::DebugLogContextObjectClasses(const FToolMenuCon
 	const FString ContextObjectClasses = FString::JoinBy(Context.ContextObjects, TEXT(", "), [](const UObject* ContextObject) { 
 		return ContextObject ? ContextObject->GetClass()->GetPathName() : TEXT("Null");
 	});
-	UE_LOG(LogSlate, Warning, TEXT("DebugLogContextObjectClasses: %s"), *ContextObjectClasses);
+	UE_LOGF(LogSlate, Warning, "DebugLogContextObjectClasses: %ls", *ContextObjectClasses);
 }
 
 void UToolMenuEntryExtensions::SetLabel(UPARAM(ref) FToolMenuEntry& Target, const FText& Label)

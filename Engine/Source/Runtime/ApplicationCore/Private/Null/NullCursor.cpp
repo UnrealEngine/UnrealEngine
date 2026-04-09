@@ -11,7 +11,7 @@ FNullCursor::FNullCursor()
 	if (!FApp::CanEverRender())
 	{
 		// assume that non-rendering application will be fine with token cursor
-		UE_LOG(LogInit, Log, TEXT("Not creating cursor resources due to headless application."));
+		UE_LOGF(LogInit, Log, "Not creating cursor resources due to headless application.");
 		return;
 	}
 }

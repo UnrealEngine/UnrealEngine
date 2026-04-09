@@ -50,7 +50,7 @@ namespace FCompressionUtil
 				Compressor = NAME_LZ4;
 				break;
 			default:		
-				UE_LOG(LogSerialization, Error, TEXT("SerializeCompressorName Unknown index:%d"),CompressorNum );
+				UE_LOGF(LogSerialization, Error, "SerializeCompressorName Unknown index:%d",CompressorNum );
 				
 				Compressor = NAME_None;
 				break;
@@ -137,7 +137,7 @@ namespace FCompressionUtil
 			TArray<FString> Results = HexDumpLines(Bytes, BytesNum, OffsetStart, OffsetEnd, BytesPerLine);
 			for (const FString& Result : Results)
 			{
-				UE_LOG(LogCore, Display, TEXT("%s"), *Result);
+				UE_LOGF(LogCore, Display, "%ls", *Result);
 			}
 		}
 	}

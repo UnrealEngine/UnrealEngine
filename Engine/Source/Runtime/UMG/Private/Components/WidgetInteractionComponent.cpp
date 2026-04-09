@@ -187,7 +187,7 @@ UWidgetInteractionComponent::FWidgetTraceResult UWidgetInteractionComponent::Per
 			APlayerController* PlayerController = World ? World->GetFirstPlayerController():nullptr;
 			if (!PlayerController)
 			{
-				UE_LOG(LogUMG, Warning, TEXT("Widget Interaction Component cannot perform trace without a valid PlayerController."));
+				UE_LOGF(LogUMG, Warning, "Widget Interaction Component cannot perform trace without a valid PlayerController.");
 				return FWidgetTraceResult();
 			}
 			ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer();

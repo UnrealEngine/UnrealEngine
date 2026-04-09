@@ -29,17 +29,17 @@ bool FDatasmithFacadeDirectLink::Init(bool bUseDatasmithExporterUI, const TCHAR*
 	// #ue_directlink_cleanup it's not our role to init/deinit exporter manager here. See also Shutdown()
 	if (!FDatasmithExporterManager::Initialize(Options))
 	{
-		UE_LOG(LogDatasmithFacade, Error, TEXT("Fail to initialize FDatasmithExporterManager"));
+		UE_LOGF(LogDatasmithFacade, Error, "Fail to initialize FDatasmithExporterManager");
 		return false;
 	}
 
 	if (int32 ErrorCode = FDatasmithDirectLink::ValidateCommunicationSetup())
 	{
-		UE_LOG(LogDatasmithFacade, Error, TEXT("Communication setup issue: ErrorCode=%d"), ErrorCode);
+		UE_LOGF(LogDatasmithFacade, Error, "Communication setup issue: ErrorCode=%d", ErrorCode);
 		return false;
 	}
 
-	UE_LOG(LogDatasmithFacade, Display, TEXT("FDatasmithFacadeDirectLink Init OK"));
+	UE_LOGF(LogDatasmithFacade, Display, "FDatasmithFacadeDirectLink Init OK");
 	return true;
 }
 

@@ -136,7 +136,7 @@ void RecacheMaterialInstanceUniformExpressions(const UMaterialInterface* ParentM
 {
 	if (GIsEditor && FApp::CanEverRender())
 	{
-		UE_LOG(LogMaterial,Verbose,TEXT("Recaching MI Uniform Expressions for parent %s"), *ParentMaterial->GetFullName());
+		UE_LOGF(LogMaterial,Verbose,"Recaching MI Uniform Expressions for parent %ls", *ParentMaterial->GetFullName());
 		TArray<FMICReentranceGuard> ReentranceGuards;
 		for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
@@ -145,7 +145,7 @@ void RecacheMaterialInstanceUniformExpressions(const UMaterialInterface* ParentM
 			{
 				if (MaterialInstance->Parent == ParentMaterial)
 				{
-					UE_LOG(LogMaterial,Verbose,TEXT("--> %s"), *MaterialInstance->GetFullName());
+					UE_LOGF(LogMaterial,Verbose,"--> %ls", *MaterialInstance->GetFullName());
 					CacheMaterialInstanceUniformExpressions(*It, bRecreateUniformBuffer);
 					break;
 				}
@@ -1535,45 +1535,45 @@ void UMaterialInstance::ValidateTextureOverrides(EShaderPlatform InShaderPlatfor
 				case EMaterialTextureParameterType::Standard2D:
 					if (!(TextureType & (MCT_Texture2D | MCT_TextureExternal | MCT_TextureVirtual)))
 					{
-						UE_LOG(LogMaterial, Error, TEXT("MaterialInstance \"%s\" parameter '%s' assigned texture \"%s\" has invalid type, required 2D texture"), *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
+						UE_LOGF(LogMaterial, Error, "MaterialInstance \"%ls\" parameter '%ls' assigned texture \"%ls\" has invalid type, required 2D texture", *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
 					}
 					else if (bShouldValidateVTUsage && (TextureType & MCT_TextureVirtual))
 					{
-						UE_LOG(LogMaterial, Error, TEXT("MaterialInstance \"%s\" parameter '%s' assigned texture \"%s\" requires non-virtual texture"), *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
+						UE_LOGF(LogMaterial, Error, "MaterialInstance \"%ls\" parameter '%ls' assigned texture \"%ls\" requires non-virtual texture", *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
 					}
 					break;
 				case EMaterialTextureParameterType::Cube:
 					if (!(TextureType & MCT_TextureCube))
 					{
-						UE_LOG(LogMaterial, Error, TEXT("MaterialInstance \"%s\" parameter '%s' assigned texture \"%s\" has invalid type, required Cube texture"), *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
+						UE_LOGF(LogMaterial, Error, "MaterialInstance \"%ls\" parameter '%ls' assigned texture \"%ls\" has invalid type, required Cube texture", *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
 					}
 					break;
 				case EMaterialTextureParameterType::Array2D:
 					if (!(TextureType & MCT_Texture2DArray))
 					{
-						UE_LOG(LogMaterial, Error, TEXT("MaterialInstance \"%s\" parameter '%s' assigned texture \"%s\" has invalid type, required texture array"), *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
+						UE_LOGF(LogMaterial, Error, "MaterialInstance \"%ls\" parameter '%ls' assigned texture \"%ls\" has invalid type, required texture array", *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
 					}
 					break;
 				case EMaterialTextureParameterType::ArrayCube:
 					if (!(TextureType & MCT_TextureCubeArray))
 					{
-						UE_LOG(LogMaterial, Error, TEXT("MaterialInstance \"%s\" parameter '%s' assigned texture \"%s\" has invalid type, required texture cube array"), *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
+						UE_LOGF(LogMaterial, Error, "MaterialInstance \"%ls\" parameter '%ls' assigned texture \"%ls\" has invalid type, required texture cube array", *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
 					}
 					break;
 				case EMaterialTextureParameterType::Volume:
 					if (!(TextureType & MCT_VolumeTexture))
 					{
-						UE_LOG(LogMaterial, Error, TEXT("MaterialInstance \"%s\" parameter '%s' assigned texture \"%s\" has invalid type, required Volume texture"), *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
+						UE_LOGF(LogMaterial, Error, "MaterialInstance \"%ls\" parameter '%ls' assigned texture \"%ls\" has invalid type, required Volume texture", *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
 					}
 					break;
 				case EMaterialTextureParameterType::Virtual:
 					if (!(TextureType & (MCT_Texture2D | MCT_TextureExternal | MCT_TextureVirtual)))
 					{
-						UE_LOG(LogMaterial, Error, TEXT("MaterialInstance \"%s\" parameter '%s' assigned texture \"%s\" has invalid type, required 2D texture"), *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
+						UE_LOGF(LogMaterial, Error, "MaterialInstance \"%ls\" parameter '%ls' assigned texture \"%ls\" has invalid type, required 2D texture", *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
 					}
 					else if (bShouldValidateVTUsage && !(TextureType & MCT_TextureVirtual))
 					{
-						UE_LOG(LogMaterial, Error, TEXT("MaterialInstance \"%s\" parameter '%s' assigned texture \"%s\" requires virtual texture"), *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
+						UE_LOGF(LogMaterial, Error, "MaterialInstance \"%ls\" parameter '%ls' assigned texture \"%ls\" requires virtual texture", *MaterialName, *TextureInfo.GetParameterName().ToString(), *Texture->GetName());
 					}
 					break;
 				default:
@@ -1775,7 +1775,7 @@ bool UMaterialInstance::SetMaterialUsage(EMaterialUsage Usage)
 			//Do not warn the user during automation testing
 			if (!GIsAutomationTesting)
 			{
-				UE_LOG(LogMaterial, Display, TEXT("Material %s needed to set usage flag %s"), *GetPathName(), *GetUsageName(Usage));
+				UE_LOGF(LogMaterial, Display, "Material %ls needed to set usage flag %ls", *GetPathName(), *GetUsageName(Usage));
 			}
 
 			// Open a material update context so this material can be modified safely.
@@ -1807,11 +1807,11 @@ bool UMaterialInstance::SetMaterialUsage(EMaterialUsage Usage)
 			const uint32 UsageFlagBit = (1u << Usage);
 			if ((UsageFlagWarnings & UsageFlagBit) == 0)
 			{
-				UE_LOG(LogMaterial, Warning, TEXT("Material %s missing usage flag %s! Default Material will be used in game."), *GetPathName(), *GetUsageName(Usage));
+				UE_LOGF(LogMaterial, Warning, "Material %ls missing usage flag %ls! Default Material will be used in game.", *GetPathName(), *GetUsageName(Usage));
 
 				if (Material->bAutomaticallySetUsageInEditor)
 				{
-					UE_LOG(LogMaterial, Warning, TEXT("     The material instance will recompile every editor launch until resaved."));
+					UE_LOGF(LogMaterial, Warning, "     The material instance will recompile every editor launch until resaved.");
 				}
 
 				UsageFlagWarnings |= UsageFlagBit;
@@ -3136,12 +3136,12 @@ bool UMaterialInstance::IsCachedCookedPlatformDataLoaded( const ITargetPlatform*
 	{
 		TStringBuilder<2048> CookStateInfo;
 		AppendCompileStateDebugInfo(CookStateInfo);
-		UE_LOG(LogMaterial, VeryVerbose, TEXT("MaterialInstance [%s] Cook State:"), *GetName());
+		UE_LOGF(LogMaterial, VeryVerbose, "MaterialInstance [%ls] Cook State:", *GetName());
 
 		UE::String::ParseTokens(CookStateInfo.ToView(), TEXT('\n'),
 			[](FStringView Line)
 			{
-				UE_LOG(LogMaterial, VeryVerbose, TEXT("%.*s"), Line.Len(), Line.GetData());
+				UE_LOGF(LogMaterial, VeryVerbose, "%.*ls", Line.Len(), Line.GetData());
 			}, UE::String::EParseTokensOptions::SkipEmpty);
 	}
 
@@ -3765,8 +3765,8 @@ bool UMaterialInstance::IsStaticPermutationAllowedForCandidateParent(UMaterialIn
 	UMaterialInstance* ParentAsInstance = Cast<UMaterialInstance>(CandidateParent);
 	if (ParentAsInstance && !IsStaticPermutationAllowedForCandidateParent(ParentAsInstance->Parent))
 	{
-		UE_LOG(LogMaterial, Warning,
-			   TEXT("MaterialInstance '%s' cannot allow static parameter permutations because its parent '%s' ultimately derives from a restricted material."),
+		UE_LOGF(LogMaterial, Warning,
+			   "MaterialInstance '%ls' cannot allow static parameter permutations because its parent '%ls' ultimately derives from a restricted material.",
 			   *this->GetName(),
 			   *CandidateParent->GetName());
 	}
@@ -3809,7 +3809,7 @@ void UMaterialInstance::ValidateStaticPermutationAllowed()
 	if (bHasStaticPermutationResource && bDisallowStaticParameterPermutations)
 	{
 		// We don't allow Material Instances to parent to cooked materials.
-		UE_LOG(LogMaterial, Warning, TEXT("Material instance '%s' with cooked non-user non-base parent material '%s' is not allowed to create new shader permutations. Setting parent to null."), *GetName(), *PrevParent->GetName());
+		UE_LOGF(LogMaterial, Warning, "Material instance '%ls' with cooked non-user non-base parent material '%ls' is not allowed to create new shader permutations. Setting parent to null.", *GetName(), *PrevParent->GetName());
 
 		SetParentInternal(nullptr, true);
 		bDisallowStaticParameterPermutations = false;
@@ -3942,7 +3942,7 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 
 		if (ParentAsMaterialInstance != nullptr && ParentAsMaterialInstance->IsChildOf(this))
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("%s is not a valid parent for %s as it is already a child of this material instance."),
+			UE_LOGF(LogMaterial, Warning, "%ls is not a valid parent for %ls as it is already a child of this material instance.",
 				   *NewParent->GetFullName(),
 				   *GetFullName());
 		}
@@ -3950,7 +3950,7 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 				 !NewParent->IsA(UMaterial::StaticClass()) &&
 				 !NewParent->IsA(UMaterialInstanceConstant::StaticClass()))
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("%s is not a valid parent for %s. Only Materials and MaterialInstanceConstants are valid parents for a material instance. Outer is %s"),
+			UE_LOGF(LogMaterial, Warning, "%ls is not a valid parent for %ls. Only Materials and MaterialInstanceConstants are valid parents for a material instance. Outer is %ls",
 				*NewParent->GetFullName(),
 				*GetFullName(),
 				*GetNameSafe(GetOuter()));
@@ -5729,7 +5729,7 @@ static void FindRedundantMICS(const TArray<FString>& Args)
 			}
 		}
 	}
-	UE_LOG(LogConsoleResponse, Display, TEXT("----------------------------- %d UMaterialInstance's %d redundant "), MICs.Num(), NumRedundant);
+	UE_LOGF(LogConsoleResponse, Display, "----------------------------- %d UMaterialInstance's %d redundant ", MICs.Num(), NumRedundant);
 }
 
 static FAutoConsoleCommand FindRedundantMICSCmd(
@@ -5763,7 +5763,7 @@ void UMaterialInstance::DumpDebugInfo(FOutputDevice& OutputDevice) const
 		}
 		else
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("    This MIC does not have static permulations, and is therefore is just a version of the parent."));
+			UE_LOGF(LogConsoleResponse, Display, "    This MIC does not have static permulations, and is therefore is just a version of the parent.");
 		}
 	}
 }

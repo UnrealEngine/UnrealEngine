@@ -356,7 +356,7 @@ void ULevelInstanceSubsystem::UpdateStreamingStateInternal()
 		}
 #if WITH_EDITOR
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogLevelInstance, Log, TEXT("Loaded %s levels in %s seconds"), *FText::AsNumber(LevelInstancesToLoadOrUpdateCopy.Num()).ToString(), *FText::AsNumber(ElapsedTime).ToString());
+		UE_LOGF(LogLevelInstance, Log, "Loaded %ls levels in %ls seconds", *FText::AsNumber(LevelInstancesToLoadOrUpdateCopy.Num()).ToString(), *FText::AsNumber(ElapsedTime).ToString());
 #endif
 	}
 
@@ -1219,7 +1219,7 @@ bool ULevelInstanceSubsystem::MoveActorsToLevel(const TArray<AActor*>& ActorsToR
 	const bool bMoveAllOrFail = true;
 	if (!EditorLevelUtils::MoveActorsToLevel(ActorsToRemove, DestinationLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, OutActors))
 	{
-		UE_LOG(LogLevelInstance, Warning, TEXT("Failed to move actors out of Level Instance because not all actors could be moved"));
+		UE_LOGF(LogLevelInstance, Warning, "Failed to move actors out of Level Instance because not all actors could be moved");
 		return false;
 	}
 
@@ -1345,7 +1345,7 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 	FText Reason;
 	if (!CanCreateLevelInstanceFrom(ActorsToMove, &Reason))
 	{
-		UE_LOG(LogLevelInstance, Warning, TEXT("Failed to create Level Instance : %s"), *Reason.ToString());
+		UE_LOGF(LogLevelInstance, Warning, "Failed to create Level Instance : %ls", *Reason.ToString());
 		return nullptr;
 	}
 
@@ -1453,7 +1453,7 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 
 	if (!LevelStreaming)
 	{
-		UE_LOG(LogLevelInstance, Warning, TEXT("Failed to create new Level"));
+		UE_LOGF(LogLevelInstance, Warning, "Failed to create new Level");
 		return nullptr;
 	}
 		
@@ -1534,7 +1534,7 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 
 		if (!NewLevelInstanceActor)
 		{
-			UE_LOG(LogLevelInstance, Warning, TEXT("Failed to create packed level blueprint. Creating non blueprint packed level instance instead."));
+			UE_LOGF(LogLevelInstance, Warning, "Failed to create packed level blueprint. Creating non blueprint packed level instance instead.");
 			NewLevelInstanceActor = GetWorld()->SpawnActor<APackedLevelActor>(APackedLevelActor::StaticClass(), SpawnParams);
 		}
 	}
@@ -1673,7 +1673,7 @@ bool ULevelInstanceSubsystem::BreakLevelInstance(ILevelInstanceInterface* LevelI
 	bool bStatus = MovedActors.Num() > 0;
 
 	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-	UE_LOG(LogLevelInstance, Log, TEXT("Break took %s seconds (%s actors)"), *FText::AsNumber(ElapsedTime).ToString(), *FText::AsNumber(MovedActors.Num()).ToString());
+	UE_LOGF(LogLevelInstance, Log, "Break took %ls seconds (%ls actors)", *FText::AsNumber(ElapsedTime).ToString(), *FText::AsNumber(MovedActors.Num()).ToString());
 	
 	if (OutMovedActors)
 	{
@@ -1704,7 +1704,7 @@ void ULevelInstanceSubsystem::BreakLevelInstance_Impl(ILevelInstanceInterface* L
 		// Cannot break a level instance which has a level script
 		if (LevelInstanceHasLevelScriptBlueprint(LevelInstance))
 		{
-			UE_LOG(LogLevelInstance, Warning, TEXT("Failed to completely break Level Instance because some children have Level Scripts."));
+			UE_LOGF(LogLevelInstance, Warning, "Failed to completely break Level Instance because some children have Level Scripts.");
 
 			if (LevelInstanceActor->IsA<APackedLevelActor>())
 			{
@@ -1784,7 +1784,7 @@ void ULevelInstanceSubsystem::BreakLevelInstance_Impl(ILevelInstanceInterface* L
 		TArray<AActor*> ActorsMovedThisStage;
 		if (!EditorLevelUtils::CopyActorsToLevel(ActorsToMove.Array(), DestinationLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, &ActorsMovedThisStage))
 		{
-			UE_LOG(LogLevelInstance, Warning, TEXT("Failed to break Level Instance because not all actors could be moved"));
+			UE_LOGF(LogLevelInstance, Warning, "Failed to break Level Instance because not all actors could be moved");
 			return;
 		}
 
@@ -1931,7 +1931,7 @@ ULevelInstanceSubsystem::FLevelsToRemoveScope::~FLevelsToRemoveScope()
 		check(LevelInstanceSubsystem);
 		LevelInstanceSubsystem->RemoveLevelsFromWorld(Levels, bResetTrans);
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogLevelInstance, Log, TEXT("Unloaded %s levels in %s seconds"), *FText::AsNumber(Levels.Num()).ToString(), *FText::AsNumber(ElapsedTime).ToString());
+		UE_LOGF(LogLevelInstance, Log, "Unloaded %ls levels in %ls seconds", *FText::AsNumber(Levels.Num()).ToString(), *FText::AsNumber(ElapsedTime).ToString());
 	}
 }
 

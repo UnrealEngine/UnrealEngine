@@ -988,7 +988,7 @@ void FEmbreeAggregateMesh::PrepareForRaytracing()
 #endif // USE_EMBREE_MAJOR_VERSION >= 3
 
 	const float Buildtime = FPlatformTime::Seconds() - StartTime;
-	UE_LOG(LogLightmass, Log, TEXT("Embree Build %.1fs"), Buildtime);
+	UE_LOGF(LogLightmass, Log, "Embree Build %.1fs", Buildtime);
 }
 
 void FEmbreeAggregateMesh::DumpStats() const 
@@ -1004,21 +1004,21 @@ void FEmbreeAggregateMesh::DumpStats() const
 		LightmapUV += Geo->LightmapUVs.GetAllocatedSize();
 	}
 
-	UE_LOG(LogLightmass, Log, TEXT("\n"));
-	UE_LOG(LogLightmass, Log, TEXT("Collision Mesh Overview:"));
+	UE_LOGF(LogLightmass, Log, "\n");
+	UE_LOGF(LogLightmass, Log, "Collision Mesh Overview:");
 	if (Scene.GeneralSettings.bUseEmbreeInstancing)
 	{
-		UE_LOG(LogLightmass, Log, TEXT("Num Triangles         : %d (Instanced to %d)"), TotalNumTriangles, TotalNumTriangles + TotalNumTrianglesInstanced);
+		UE_LOGF(LogLightmass, Log, "Num Triangles         : %d (Instanced to %d)", TotalNumTriangles, TotalNumTriangles + TotalNumTrianglesInstanced);
 	}
 	else
 	{
-		UE_LOG(LogLightmass, Log, TEXT("Num Triangles         : %d"), TotalNumTriangles);
+		UE_LOGF(LogLightmass, Log, "Num Triangles         : %d", TotalNumTriangles);
 	}
-	UE_LOG(LogLightmass, Log, TEXT("MeshInfos             : %7.1fMb"), MeshInfoSize / 1048576.0f);
-	UE_LOG(LogLightmass, Log, TEXT("UVs                   : %7.1fMb"), UVSize / 1048576.0f);
-	UE_LOG(LogLightmass, Log, TEXT("LightmapUVs           : %7.1fMb"), LightmapUV / 1048576.0f);
-	UE_LOG(LogLightmass, Log, TEXT("Embree Used Memory    : %7.1fMb"), GEmbreeAllocatedSpace / 1048576.0f);
-	UE_LOG(LogLightmass, Log, TEXT("\n"));
+	UE_LOGF(LogLightmass, Log, "MeshInfos             : %7.1fMb", MeshInfoSize / 1048576.0f);
+	UE_LOGF(LogLightmass, Log, "UVs                   : %7.1fMb", UVSize / 1048576.0f);
+	UE_LOGF(LogLightmass, Log, "LightmapUVs           : %7.1fMb", LightmapUV / 1048576.0f);
+	UE_LOGF(LogLightmass, Log, "Embree Used Memory    : %7.1fMb", GEmbreeAllocatedSpace / 1048576.0f);
+	UE_LOGF(LogLightmass, Log, "\n");
 }
 
 bool FEmbreeAggregateMesh::IntersectLightRay(
@@ -1232,17 +1232,17 @@ void FEmbreeVerifyAggregateMesh::DumpCheckStats() const
 	DefaultAggregate.DumpCheckStats();
 	EmbreeAggregate.DumpCheckStats();
 
-	UE_LOG(LogLightmass, Display, TEXT("\n\n"));
-	UE_LOG(LogLightmass, Display, TEXT("============================================================"));
+	UE_LOGF(LogLightmass, Display, "\n\n");
+	UE_LOGF(LogLightmass, Display, "============================================================");
 
 	float r = TransmissionMismatchCount > 0 ? (TransmissionMismatchCount / (float)(TransmissionEqualCount + TransmissionMismatchCount)) : 0;
-	UE_LOG(LogLightmass, Log, TEXT("Embree transmission divergence : %d / %d [%.7f]"), TransmissionMismatchCount, TransmissionEqualCount + TransmissionMismatchCount, r);
+	UE_LOGF(LogLightmass, Log, "Embree transmission divergence : %d / %d [%.7f]", TransmissionMismatchCount, TransmissionEqualCount + TransmissionMismatchCount, r);
 
 	r = CheckMismatchCount > 0 ? (CheckMismatchCount / (float)(CheckEqualCount + CheckMismatchCount)) : 0;
-	UE_LOG(LogLightmass, Log, TEXT("Embree check divergence : %d / %d [%.7f]"), CheckMismatchCount, CheckEqualCount + CheckMismatchCount, r);
+	UE_LOGF(LogLightmass, Log, "Embree check divergence : %d / %d [%.7f]", CheckMismatchCount, CheckEqualCount + CheckMismatchCount, r);
 
-	UE_LOG(LogLightmass, Display, TEXT("============================================================"));
-	UE_LOG(LogLightmass, Display, TEXT("\n\n"));
+	UE_LOGF(LogLightmass, Display, "============================================================");
+	UE_LOGF(LogLightmass, Display, "\n\n");
 }
 
 bool FEmbreeVerifyAggregateMesh::VerifyTransmissions(const FLightRayIntersection& EmbreeIntersection, const FLightRayIntersection& ClosestIntersection)

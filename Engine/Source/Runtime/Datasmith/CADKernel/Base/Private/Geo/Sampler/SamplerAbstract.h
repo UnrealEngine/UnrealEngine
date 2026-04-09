@@ -502,8 +502,8 @@ public:
 		double ParamMed = ErrorSum[1] / EvaluationCount;
 		double ParamStandartDeviation = sqrt(SquareErrorSum[1] / EvaluationCount - FMath::Square(ParamMed));
 
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Chord Desired Med Sd Min Max %f %f %f %f %f"), MaxError, ChordMed, ChordStandartDeviation, MinError[0], MaxError[0]);
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Param Desired Med Sd Min Max %f %f %f %f %f"), MaxError, ParamMed, ParamStandartDeviation, MinError[1], MaxError[1]);
+		UE_LOGF(LogCADKernelBase, Verbose, "Chord Desired Med Sd Min Max %f %f %f %f %f", MaxError, ChordMed, ChordStandartDeviation, MinError[0], MaxError[0]);
+		UE_LOGF(LogCADKernelBase, Verbose, "Param Desired Med Sd Min Max %f %f %f %f %f", MaxError, ParamMed, ParamStandartDeviation, MinError[1], MaxError[1]);
 	}
 #endif
 };

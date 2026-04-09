@@ -95,7 +95,7 @@ void FEmbeddedCommunication::ForceTick(int ID, float MinTimeSlice, float MaxTime
 #if BUILD_EMBEDDED_APP
 	if (!HasMessagesInQueue())
 	{
-		UE_LOG(LogInit, Display, TEXT("###ForceTick %d: no messages"), ID);
+		UE_LOGF(LogInit, Display, "###ForceTick %d: no messages", ID);
 		return;
 	}
 
@@ -137,7 +137,7 @@ void FEmbeddedCommunication::ForceTick(int ID, float MinTimeSlice, float MaxTime
 	double Now = FPlatformTime::Seconds();
 	while (Now < EndMin || (HasMessagesInQueue() && Now < EndMax))
 	{
-		UE_LOG(LogInit, Display, TEXT("###ForceTick %d: processing messages..."), ID);
+		UE_LOGF(LogInit, Display, "###ForceTick %d: processing messages...", ID);
 		//We have to manually tick everything as we are looping the main thread here
 		FTSTicker::GetCoreTicker().Tick(Now - LastTime);
 		FThreadManager::Get().Tick();
@@ -150,7 +150,7 @@ void FEmbeddedCommunication::ForceTick(int ID, float MinTimeSlice, float MaxTime
 	}
 	if (FPlatformTime::Seconds() > EndMax)
 	{
-		UE_LOG(LogInit, Display, TEXT("  ###ForceTick %d timed out"), ID);
+		UE_LOGF(LogInit, Display, "  ###ForceTick %d timed out", ID);
 	}
 #endif
 }
@@ -413,10 +413,10 @@ bool FEmbeddedCommunication::TickGameThread(float DeltaTime)
 
 				if (SleepTimeSeconds > 0.0)
 				{
-					UE_LOG(LogInit, VeryVerbose, TEXT("FEmbeddedCommunication Sleeping GameThread for %s seconds..."), *FString::SanitizeFloat(SleepTimeSeconds));
+					UE_LOGF(LogInit, VeryVerbose, "FEmbeddedCommunication Sleeping GameThread for %ls seconds...", *FString::SanitizeFloat(SleepTimeSeconds));
 					const uint32 SleepTimeMilliseconds = 1000 * SleepTimeSeconds;
 					bWasTriggered = GSleepEvent->Wait(SleepTimeMilliseconds);
-					UE_LOG(LogInit, VeryVerbose, TEXT("FEmbeddedCommunication Woke up. Reason=[%s]"), bWasTriggered ? TEXT("Triggered") : TEXT("TimedOut"));
+					UE_LOGF(LogInit, VeryVerbose, "FEmbeddedCommunication Woke up. Reason=[%ls]", bWasTriggered ? TEXT("Triggered") : TEXT("TimedOut"));
 				}
 			} while (!bWasTriggered &&
 				FPlatformTime::Seconds() < SleepTickTimeSliceEnd);
@@ -424,10 +424,10 @@ bool FEmbeddedCommunication::TickGameThread(float DeltaTime)
 		else
 		{
 			// Sleep for 5 seconds or until triggered
-			UE_LOG(LogInit, VeryVerbose, TEXT("FEmbeddedCommunication Sleeping GameThread for %s seconds..."), *FString::SanitizeFloat(IdleSleepTimeSeconds));
+			UE_LOGF(LogInit, VeryVerbose, "FEmbeddedCommunication Sleeping GameThread for %ls seconds...", *FString::SanitizeFloat(IdleSleepTimeSeconds));
 			const uint32 IdleSleepTimeMilliseconds = 1000 * IdleSleepTimeSeconds;
 			bool bWasTriggered = GSleepEvent->Wait(IdleSleepTimeMilliseconds);
-			UE_LOG(LogInit, VeryVerbose, TEXT("FEmbeddedCommunication Woke up. Reason=[%s]"), bWasTriggered ? TEXT("Triggered") : TEXT("TimedOut"));
+			UE_LOGF(LogInit, VeryVerbose, "FEmbeddedCommunication Woke up. Reason=[%ls]", bWasTriggered ? TEXT("Triggered") : TEXT("TimedOut"));
 		}
  	}
 	if (GTickWithoutSleepCount > 0)

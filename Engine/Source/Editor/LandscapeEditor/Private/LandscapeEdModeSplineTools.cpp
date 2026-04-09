@@ -1218,7 +1218,7 @@ public:
 							{
 								if (SourceSplineActor->GetLandscapeGuid() != ClickedSplineActor->GetLandscapeGuid())
 								{
-									UE_LOG(LogLandscapeEdMode, Warning, TEXT("Can't merge LandscapeSplineActors belonging to different Landscapes"));
+									UE_LOGF(LogLandscapeEdMode, Warning, "Can't merge LandscapeSplineActors belonging to different Landscapes");
 									return true;
 								}
 

@@ -209,15 +209,15 @@ uint32 UE::FStallDetectorRunnable::Run()
 					{
 						FStallDetectorStats::TotalReportedCount.Increment();
 						const int NumStackFramesToIgnore = 0;
-						UE_LOG(LogStall, Log, TEXT("Stall detector '%s' exceeded budget of %fs, reporting..."), Stall.Name, Stall.BudgetSeconds);
+						UE_LOGF(LogStall, Log, "Stall detector '%ls' exceeded budget of %fs, reporting...", Stall.Name, Stall.BudgetSeconds);
 						double ReportSeconds = FPlatformTime::Seconds();
 						ReportStall(Stall.Name, Stall.ThreadId);
 						ReportSeconds = FPlatformTime::Seconds() - ReportSeconds;
-						UE_LOG(LogStall, Log, TEXT("Stall detector '%s' report submitted, and took %fs"), Stall.Name, ReportSeconds);
+						UE_LOGF(LogStall, Log, "Stall detector '%ls' report submitted, and took %fs", Stall.Name, ReportSeconds);
 					}
 					else if (ForceStallDetectedLog || Stall.ReportingMode != EStallDetectorReportingMode::Disabled)
 					{
-						UE_LOG(LogStall, Log, TEXT("Stall detector '%s' exceeded budget of %fs"), Stall.Name, Stall.BudgetSeconds);
+						UE_LOGF(LogStall, Log, "Stall detector '%ls' exceeded budget of %fs", Stall.Name, Stall.BudgetSeconds);
 					}
 				}
 
@@ -493,7 +493,7 @@ UE::FStallDetector::~FStallDetector()
 #endif
 			if (Stats.ReportingMode != EStallDetectorReportingMode::Disabled)
 			{
-				UE_LOG(LogStall, Log, TEXT("Stall detector '%s' complete in %fs (%fs overbudget)"), Stats.Name, Stats.BudgetSeconds + OverageSeconds, OverageSeconds);
+				UE_LOGF(LogStall, Log, "Stall detector '%ls' complete in %fs (%fs overbudget)", Stats.Name, Stats.BudgetSeconds + OverageSeconds, OverageSeconds);
 			}
 			Stats.OnStallCompleted(OverageSeconds);
 			StallCompleted.Broadcast(FStallCompletedParams{ ThreadId, Stats.Name, Stats.BudgetSeconds, OverageSeconds, UniqueID, bTriggered });
@@ -553,7 +553,7 @@ void UE::FStallDetector::CheckAndReset()
 #endif
 			if (Stats.ReportingMode != EStallDetectorReportingMode::Disabled)
 			{
-				UE_LOG(LogStall, Log, TEXT("Stall detector '%s' complete in %fs (%fs overbudget)"), Stats.Name, Stats.BudgetSeconds + OverageSeconds, OverageSeconds);
+				UE_LOGF(LogStall, Log, "Stall detector '%ls' complete in %fs (%fs overbudget)", Stats.Name, Stats.BudgetSeconds + OverageSeconds, OverageSeconds);
 			}
 			Stats.OnStallCompleted(OverageSeconds);
 			StallCompleted.Broadcast(FStallCompletedParams{ ThreadId, Stats.Name, Stats.BudgetSeconds, OverageSeconds, UniqueID, bTriggered });
@@ -618,7 +618,7 @@ void UE::FStallDetector::Startup()
 	check(InitCount >= 0);
 	if (++InitCount == 1)
 	{
-		UE_LOG(LogStall, Log, TEXT("Startup..."));
+		UE_LOGF(LogStall, Log, "Startup...");
 
 		check(FPlatformTime::GetSecondsPerCycle() > 0.0);
 
@@ -642,7 +642,7 @@ void UE::FStallDetector::Startup()
 			}
 		}
 
-		UE_LOG(LogStall, Log, TEXT("Startup complete."));
+		UE_LOGF(LogStall, Log, "Startup complete.");
 	}
 }
 
@@ -650,7 +650,7 @@ void UE::FStallDetector::Shutdown()
 {
 	if (--InitCount == 0)
 	{
-		UE_LOG(LogStall, Log, TEXT("Shutdown..."));
+		UE_LOGF(LogStall, Log, "Shutdown...");
 
 		StallDetector::Private::UnregisterSlowTaskHandlers();
 
@@ -660,7 +660,7 @@ void UE::FStallDetector::Shutdown()
 		delete StallDetectorRunnable;
 		StallDetectorRunnable = nullptr;
 
-		UE_LOG(LogStall, Log, TEXT("Shutdown complete."));
+		UE_LOGF(LogStall, Log, "Shutdown complete.");
 	}
 	check(InitCount >= 0);
 }

@@ -28,7 +28,7 @@ namespace Audio
 
 		if (!FFTAlgorithm.IsValid())
 		{
-			UE_LOG(LogSignalProcessing, Warning, TEXT("Failed to create FFT algorithm for FBlockCorrelator"));
+			UE_LOGF(LogSignalProcessing, Warning, "Failed to create FFT algorithm for FBlockCorrelator");
 
 			// Set these to default value to avoid having to do many if statements during calls to *Correlate(...)
 			NumValuesInFFTRealBuffer = NumValuesInBlock * 2;

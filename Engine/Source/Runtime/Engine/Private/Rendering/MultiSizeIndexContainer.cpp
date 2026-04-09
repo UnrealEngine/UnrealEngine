@@ -142,7 +142,7 @@ void FMultiSizeIndexContainer::CopyIndexBuffer(const TArray<uint32>& NewArray)
 #if WITH_EDITOR
 			if (DataTypeSize == sizeof(uint16) && NewArray[i] > MAX_uint16)
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Attempting to copy %u into a uint16 index buffer - this value will overflow to %u, use RebuildIndexBuffer to create a uint32 index buffer!"), NewArray[i], (uint16)NewArray[i]);
+				UE_LOGF(LogSkeletalMesh, Warning, "Attempting to copy %u into a uint16 index buffer - this value will overflow to %u, use RebuildIndexBuffer to create a uint32 index buffer!", NewArray[i], (uint16)NewArray[i]);
 			}
 #endif
 			IndexBuffer->AddItem(NewArray[i]);

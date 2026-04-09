@@ -193,7 +193,7 @@ bool FXmppMultiUserChatStrophe::HandlePresenceErrorStanza(const FStropheStanza& 
 		OutError.ErrorMessage = TEXT("Unknown error");
 	}
 
-	UE_LOG(LogXmpp, Warning, TEXT("MUC: Received error %s"), *OutError.ErrorMessage);
+	UE_LOGF(LogXmpp, Warning, "MUC: Received error %ls", *OutError.ErrorMessage);
 
 	if (!OutError.ErrorMessage.IsEmpty())
 	{
@@ -311,7 +311,7 @@ bool FXmppMultiUserChatStrophe::HandleGroupChatErrorStanza(const FStropheStanza&
 		ErrorMessage = TEXT("Unknown error");
 	}
 
-	UE_LOG(LogXmpp, Warning, TEXT("MUC: Received GroupChat error %s"), *ErrorMessage);
+	UE_LOGF(LogXmpp, Warning, "MUC: Received GroupChat error %ls", *ErrorMessage);
 
 	return true;
 }
@@ -372,7 +372,7 @@ bool FXmppMultiUserChatStrophe::HandleRoomConfigErrorStanza(const FStropheStanza
 
 bool FXmppMultiUserChatStrophe::CreateRoom(const FXmppRoomId& RoomId, const FString& Nickname, const FXmppRoomConfig& RoomConfig)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: CreateRoom=%s Nickname=%s"), *RoomId, *Nickname);
+	UE_LOGF(LogXmpp, Verbose, "MUC: CreateRoom=%ls Nickname=%ls", *RoomId, *Nickname);
 
 	bool bSuccess = false;
 	FString ErrorStr;
@@ -420,7 +420,7 @@ bool FXmppMultiUserChatStrophe::CreateRoom(const FXmppRoomId& RoomId, const FStr
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("MUC: CreateRoom failed. %s"), *ErrorStr);
+		UE_LOGF(LogXmpp, Warning, "MUC: CreateRoom failed. %ls", *ErrorStr);
 		OnXmppRoomCreateCompleteDelegate.Broadcast(ConnectionManager.AsShared(), bSuccess, RoomId, ErrorStr);
 	}
 
@@ -429,7 +429,7 @@ bool FXmppMultiUserChatStrophe::CreateRoom(const FXmppRoomId& RoomId, const FStr
 
 bool FXmppMultiUserChatStrophe::ConfigureRoom(const FXmppRoomId& RoomId, const FXmppRoomConfig& RoomConfig)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: ConfigureRoom RoomId=%s"), *RoomId);
+	UE_LOGF(LogXmpp, Verbose, "MUC: ConfigureRoom RoomId=%ls", *RoomId);
 
 	bool bSuccess = false;
 	FString ErrorStr;
@@ -466,7 +466,7 @@ bool FXmppMultiUserChatStrophe::ConfigureRoom(const FXmppRoomId& RoomId, const F
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("MUC: Failed to configure Room=%s Error=%s"), *RoomId, *ErrorStr);
+		UE_LOGF(LogXmpp, Warning, "MUC: Failed to configure Room=%ls Error=%ls", *RoomId, *ErrorStr);
 		OnXmppRoomConfiguredDelegate.Broadcast(ConnectionManager.AsShared(), bSuccess, RoomId, ErrorStr);
 	}
 
@@ -475,7 +475,7 @@ bool FXmppMultiUserChatStrophe::ConfigureRoom(const FXmppRoomId& RoomId, const F
 
 bool FXmppMultiUserChatStrophe::RefreshRoomInfo(const FXmppRoomId& RoomId)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: RefreshRoomInfo RoomId=%s"), *RoomId);
+	UE_LOGF(LogXmpp, Verbose, "MUC: RefreshRoomInfo RoomId=%ls", *RoomId);
 
 	// This just prints a bunch of info to the console in our libjingle module, so we're going to
 	// skip writing a bunch of code that doesn't do anything and just call our delegate instead
@@ -494,7 +494,7 @@ bool FXmppMultiUserChatStrophe::RefreshRoomInfo(const FXmppRoomId& RoomId)
 
 bool FXmppMultiUserChatStrophe::JoinPublicRoom(const FXmppRoomId& RoomId, const FString& Nickname)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: JoinPublicRoom RoomId=%s Nickname=%s"), *RoomId, *Nickname);
+	UE_LOGF(LogXmpp, Verbose, "MUC: JoinPublicRoom RoomId=%ls Nickname=%ls", *RoomId, *Nickname);
 
 	bool bSuccess = false;
 	FString ErrorStr;
@@ -539,7 +539,7 @@ bool FXmppMultiUserChatStrophe::JoinPublicRoom(const FXmppRoomId& RoomId, const 
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("MUC: JoinPublicRoom failed. %s"), *ErrorStr);
+		UE_LOGF(LogXmpp, Warning, "MUC: JoinPublicRoom failed. %ls", *ErrorStr);
 		OnXmppRoomJoinPublicCompleteDelegate.Broadcast(ConnectionManager.AsShared(), bSuccess, RoomId, ErrorStr);
 	}
 
@@ -548,7 +548,7 @@ bool FXmppMultiUserChatStrophe::JoinPublicRoom(const FXmppRoomId& RoomId, const 
 
 bool FXmppMultiUserChatStrophe::JoinPrivateRoom(const FXmppRoomId& RoomId, const FString& Nickname, const FString& Password)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: JoinPrivateRoom RoomId=%s Nickname=%s"), *RoomId, *Nickname);
+	UE_LOGF(LogXmpp, Verbose, "MUC: JoinPrivateRoom RoomId=%ls Nickname=%ls", *RoomId, *Nickname);
 
 	bool bSuccess = false;
 	FString ErrorStr;
@@ -593,7 +593,7 @@ bool FXmppMultiUserChatStrophe::JoinPrivateRoom(const FXmppRoomId& RoomId, const
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("MUC: JoinPrivateRoom failed. %s"), *ErrorStr);
+		UE_LOGF(LogXmpp, Warning, "MUC: JoinPrivateRoom failed. %ls", *ErrorStr);
 		// trigger delegates on error
 		OnXmppRoomJoinPrivateCompleteDelegate.Broadcast(ConnectionManager.AsShared(), bSuccess, RoomId, ErrorStr);
 	}
@@ -603,21 +603,21 @@ bool FXmppMultiUserChatStrophe::JoinPrivateRoom(const FXmppRoomId& RoomId, const
 
 bool FXmppMultiUserChatStrophe::RegisterMember(const FXmppRoomId& RoomId, const FString& Nickname)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: RegisterMember RoomId=%s Nickname=%s"), *RoomId, *Nickname);
+	UE_LOGF(LogXmpp, Verbose, "MUC: RegisterMember RoomId=%ls Nickname=%ls", *RoomId, *Nickname);
 	// No-op currently in libjingle version
 	return false;
 }
 
 bool FXmppMultiUserChatStrophe::UnregisterMember(const FXmppRoomId& RoomId, const FString& Nickname)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: UnregisterMember RoomId=%s Nickname=%s"), *RoomId, *Nickname);
+	UE_LOGF(LogXmpp, Verbose, "MUC: UnregisterMember RoomId=%ls Nickname=%ls", *RoomId, *Nickname);
 	// No-op currently in libjingle version
 	return false;
 }
 
 bool FXmppMultiUserChatStrophe::ExitRoom(const FXmppRoomId& RoomId)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: ExitRoom RoomId=%s"), *RoomId);
+	UE_LOGF(LogXmpp, Verbose, "MUC: ExitRoom RoomId=%ls", *RoomId);
 
 	bool bSuccess = false;
 	FString ErrorStr;
@@ -675,7 +675,7 @@ bool FXmppMultiUserChatStrophe::ExitRoom(const FXmppRoomId& RoomId)
 
 	if (!bSuccess || RoomPtr == nullptr)
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("MUC: Cannot leave room %s: %s"), *RoomId, *ErrorStr);
+		UE_LOGF(LogXmpp, Warning, "MUC: Cannot leave room %ls: %ls", *RoomId, *ErrorStr);
 		OnXmppRoomExitCompleteDelegate.Broadcast(ConnectionManager.AsShared(), bSuccess, RoomId, ErrorStr);
 	}
 
@@ -684,7 +684,7 @@ bool FXmppMultiUserChatStrophe::ExitRoom(const FXmppRoomId& RoomId)
 
 bool FXmppMultiUserChatStrophe::SendChat(const FXmppRoomId& RoomId, const FString& MsgBody, const FString& ChatInfo)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: SendChat RoomId=%s"), *RoomId);
+	UE_LOGF(LogXmpp, Verbose, "MUC: SendChat RoomId=%ls", *RoomId);
 
 	if (ConnectionManager.GetLoginStatus() != EXmppLoginStatus::LoggedIn)
 	{
@@ -786,14 +786,14 @@ void FXmppMultiUserChatStrophe::DumpMultiUserChatState() const
 		const FXmppRoomId& RoomId = Room.Key;
 		const FXmppRoomStrophe& XmppRoom = Room.Value;
 
-		UE_LOG(LogXmpp, Display, TEXT("RoomId: %s"), *RoomId);
-		UE_LOG(LogXmpp, Display, TEXT(" Owner: %s Subj: %s Priv: %d"), *XmppRoom.Info.OwnerId, *XmppRoom.Info.Subject, XmppRoom.Info.bIsPrivate);
-		UE_LOG(LogXmpp, Display, TEXT(" Status: %d"), (int32)XmppRoom.Status);
+		UE_LOGF(LogXmpp, Display, "RoomId: %ls", *RoomId);
+		UE_LOGF(LogXmpp, Display, " Owner: %ls Subj: %ls Priv: %d", *XmppRoom.Info.OwnerId, *XmppRoom.Info.Subject, XmppRoom.Info.bIsPrivate);
+		UE_LOGF(LogXmpp, Display, " Status: %d", (int32)XmppRoom.Status);
 
-		UE_LOG(LogXmpp, Display, TEXT(" Members: %d"), XmppRoom.Members.Num());
+		UE_LOGF(LogXmpp, Display, " Members: %d", XmppRoom.Members.Num());
 		for (const FXmppChatMemberRef& Member : XmppRoom.Members)
 		{
-			UE_LOG(LogXmpp, Display, TEXT("  %s"), *Member->ToDebugString());
+			UE_LOGF(LogXmpp, Display, "  %ls", *Member->ToDebugString());
 		}
 	}
 }
@@ -872,7 +872,7 @@ bool FXmppMultiUserChatStrophe::Tick(float DeltaTime)
 
 void FXmppMultiUserChatStrophe::OnReceiveMucPresence(FXmppMucPresence&& MemberPresence)
 {
-	UE_LOG(LogXmpp, VeryVerbose, TEXT("MUC: OnReceiveMucPresence: jid=%s nick=%s roomid=%s role=%s affiliation=%s"), *MemberPresence.UserJid.ToDebugString(), *MemberPresence.GetNickName(), *MemberPresence.GetRoomId(), *MemberPresence.Role, *MemberPresence.Affiliation);
+	UE_LOGF(LogXmpp, VeryVerbose, "MUC: OnReceiveMucPresence: jid=%ls nick=%ls roomid=%ls role=%ls affiliation=%ls", *MemberPresence.UserJid.ToDebugString(), *MemberPresence.GetNickName(), *MemberPresence.GetRoomId(), *MemberPresence.Role, *MemberPresence.Affiliation);
 
 	FXmppRoomStrophe* RoomPtr = Chatrooms.Find(MemberPresence.GetRoomId());
 	if (RoomPtr != nullptr)
@@ -928,7 +928,7 @@ void FXmppMultiUserChatStrophe::OnReceiveMucPresence(FXmppMucPresence&& MemberPr
 	}
 	else
 	{
-		UE_LOG(LogXmpp, VeryVerbose, TEXT("MUC: OnReceiveMucPresence Ignored presence from room we haven't joined: Room=%s Connjid=%s"), *MemberPresence.GetRoomId(), *ConnectionManager.GetUserJid().Id);
+		UE_LOGF(LogXmpp, VeryVerbose, "MUC: OnReceiveMucPresence Ignored presence from room we haven't joined: Room=%ls Connjid=%ls", *MemberPresence.GetRoomId(), *ConnectionManager.GetUserJid().Id);
 	}
 }
 
@@ -960,7 +960,7 @@ void FXmppMultiUserChatStrophe::OnReceiveMucPresenceError(FXmppStropheErrorPair&
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("MUC: OnReceiveMucPresenceError Received Error from room we haven't joined: Room=%s Connjid=%s Error=%s"), *PresenceError.RoomId, *ConnectionManager.GetUserJid().Id, *PresenceError.ErrorMessage);
+		UE_LOGF(LogXmpp, Warning, "MUC: OnReceiveMucPresenceError Received Error from room we haven't joined: Room=%ls Connjid=%ls Error=%ls", *PresenceError.RoomId, *ConnectionManager.GetUserJid().Id, *PresenceError.ErrorMessage);
 	}
 }
 
@@ -977,7 +977,7 @@ void FXmppMultiUserChatStrophe::OnReceiveGroupChatMessage(TUniquePtr<FXmppChatMe
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Log, TEXT("MUC: OnReceiveGroupChatMessage Ignored GroupChat from room we haven't joined: Room=%s Connjid=%s"), *GroupChatMessage->FromJid.Id, *ConnectionManager.GetUserJid().Id);
+		UE_LOGF(LogXmpp, Log, "MUC: OnReceiveGroupChatMessage Ignored GroupChat from room we haven't joined: Room=%ls Connjid=%ls", *GroupChatMessage->FromJid.Id, *ConnectionManager.GetUserJid().Id);
 	}
 }
 
@@ -991,7 +991,7 @@ void FXmppMultiUserChatStrophe::OnReceiveGroupChatSubject(FXmppStropheSubjectUpd
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Log, TEXT("MUC: OnReceiveGroupChatMessage Ignored Updated Room Subject from room we haven't joined: Room=%s Connjid=%s NewSubject=%s"), *SubjectUpdate.RoomId, *ConnectionManager.GetUserJid().Id, *SubjectUpdate.NewSubject);
+		UE_LOGF(LogXmpp, Log, "MUC: OnReceiveGroupChatMessage Ignored Updated Room Subject from room we haven't joined: Room=%ls Connjid=%ls NewSubject=%ls", *SubjectUpdate.RoomId, *ConnectionManager.GetUserJid().Id, *SubjectUpdate.NewSubject);
 	}}
 
 void FXmppMultiUserChatStrophe::OnReceiveRoomConfigError(FXmppStropheErrorPair&& RoomConfigError)
@@ -1015,16 +1015,16 @@ void FXmppMultiUserChatStrophe::OnReceiveRoomConfigError(FXmppStropheErrorPair&&
 				break;
 			}
 
-			UE_LOG(LogXmpp, Warning, TEXT("MUC: Failed to Configure Room Room=%s Error=%s"), *RoomConfigError.RoomId, *RoomConfigError.ErrorMessage);
+			UE_LOGF(LogXmpp, Warning, "MUC: Failed to Configure Room Room=%ls Error=%ls", *RoomConfigError.RoomId, *RoomConfigError.ErrorMessage);
 		}
 		else
 		{
-			UE_LOG(LogXmpp, Warning, TEXT("MUC: OnReceiveRoomConfigError Received Error from room we have no callback for: Room=%s Connjid=%s Error=%s"), *RoomConfigError.RoomId, *ConnectionManager.GetUserJid().Id, *RoomConfigError.ErrorMessage);
+			UE_LOGF(LogXmpp, Warning, "MUC: OnReceiveRoomConfigError Received Error from room we have no callback for: Room=%ls Connjid=%ls Error=%ls", *RoomConfigError.RoomId, *ConnectionManager.GetUserJid().Id, *RoomConfigError.ErrorMessage);
 		}
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("MUC: OnReceiveRoomConfigError Received Error from room we haven't joined: Room=%s Connjid=%s Error=%s"), *RoomConfigError.RoomId, *ConnectionManager.GetUserJid().Id, *RoomConfigError.ErrorMessage);
+		UE_LOGF(LogXmpp, Warning, "MUC: OnReceiveRoomConfigError Received Error from room we haven't joined: Room=%ls Connjid=%ls Error=%ls", *RoomConfigError.RoomId, *ConnectionManager.GetUserJid().Id, *RoomConfigError.ErrorMessage);
 	}
 }
 
@@ -1051,22 +1051,22 @@ void FXmppMultiUserChatStrophe::OnReceiveRoomConfigSuccess(FXmppRoomId&& RoomId)
 				}
 				else
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("OnReceiveRoomConfigSuccess: Room %s is not in the CreatePending state (%s)"), *RoomPtr->GetRoomId(), LexToString(RoomPtr->Status));
+					UE_LOGF(LogXmpp, Warning, "OnReceiveRoomConfigSuccess: Room %ls is not in the CreatePending state (%ls)", *RoomPtr->GetRoomId(), LexToString(RoomPtr->Status));
 				}
 				OnXmppRoomCreateCompleteDelegate.Broadcast(ConnectionManager.AsShared(), true, RoomPtr->GetRoomId(), FString());
 				break;
 			}
 
-			UE_LOG(LogXmpp, Verbose, TEXT("MUC: OnReceiveRoomConfigSuccess Received success for room %s"), *RoomId);
+			UE_LOGF(LogXmpp, Verbose, "MUC: OnReceiveRoomConfigSuccess Received success for room %ls", *RoomId);
 		}
 		else
 		{
-			UE_LOG(LogXmpp, Warning, TEXT("MUC: OnReceiveRoomConfigSuccess Received success from room with no callback Room=%s"), *RoomId);
+			UE_LOGF(LogXmpp, Warning, "MUC: OnReceiveRoomConfigSuccess Received success from room with no callback Room=%ls", *RoomId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("MUC: OnReceiveRoomConfigSuccess Received RoomConfig from room we haven't joined: Room=%s Connjid=%s"), *RoomId, *ConnectionManager.GetUserJid().Id);
+		UE_LOGF(LogXmpp, Warning, "MUC: OnReceiveRoomConfigSuccess Received RoomConfig from room we haven't joined: Room=%ls Connjid=%ls", *RoomId, *ConnectionManager.GetUserJid().Id);
 	}
 }
 
@@ -1079,7 +1079,7 @@ void FXmppMultiUserChatStrophe::OnReceieveRoomInfoUpdate(FXmppRoomId&& RoomId)
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("MUC: OnReceieveRoomInfoUpdate Received RoomInfoUpdate for room we haven't joined: Room=%s Connjid=%s"), *RoomId, *ConnectionManager.GetUserJid().Id);
+		UE_LOGF(LogXmpp, Warning, "MUC: OnReceieveRoomInfoUpdate Received RoomInfoUpdate for room we haven't joined: Room=%ls Connjid=%ls", *RoomId, *ConnectionManager.GetUserJid().Id);
 	}
 }
 
@@ -1198,7 +1198,7 @@ bool FXmppMultiUserChatStrophe::InternalConfigureRoom(const FXmppRoomStrophe& Ro
 
 void FXmppMultiUserChatStrophe::HandleCreateRoomComplete(FXmppRoomStrophe& Room, FXmppMucPresence&& MemberPresence)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: HandleCreateRoomComplete: Room: %s User: %s"), *Room.GetRoomId(), *MemberPresence.GetNickName());
+	UE_LOGF(LogXmpp, Verbose, "MUC: HandleCreateRoomComplete: Room: %ls User: %ls", *Room.GetRoomId(), *MemberPresence.GetNickName());
 
 	FXmppChatMemberRef ChatMember = MakeShareable(new FXmppChatMember(MemberPresence));
 
@@ -1235,7 +1235,7 @@ void FXmppMultiUserChatStrophe::HandleCreateRoomComplete(FXmppRoomStrophe& Room,
 
 void FXmppMultiUserChatStrophe::HandleJoinPrivateRoomComplete(FXmppRoomStrophe& Room, FXmppMucPresence&& MemberPresence)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: HandleJoinPrivateRoomComplete: Room: %s User: %s"), *Room.GetRoomId(), *MemberPresence.GetNickName());
+	UE_LOGF(LogXmpp, Verbose, "MUC: HandleJoinPrivateRoomComplete: Room: %ls User: %ls", *Room.GetRoomId(), *MemberPresence.GetNickName());
 
 	Room.Status = ERoomStatusStrophe::Joined;
 	Room.Members.Emplace(MakeShareable(new FXmppChatMember(MemberPresence)));
@@ -1244,7 +1244,7 @@ void FXmppMultiUserChatStrophe::HandleJoinPrivateRoomComplete(FXmppRoomStrophe& 
 
 void FXmppMultiUserChatStrophe::HandleJoinPublicRoomComplete(FXmppRoomStrophe& Room, FXmppMucPresence&& MemberPresence)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: HandleJoinPublicRoomComplete: Room: %s User: %s"), *Room.GetRoomId(), *MemberPresence.GetNickName());
+	UE_LOGF(LogXmpp, Verbose, "MUC: HandleJoinPublicRoomComplete: Room: %ls User: %ls", *Room.GetRoomId(), *MemberPresence.GetNickName());
 
 	Room.Status = ERoomStatusStrophe::Joined;
 	Room.Members.Emplace(MakeShareable(new FXmppChatMember(MemberPresence)));
@@ -1253,7 +1253,7 @@ void FXmppMultiUserChatStrophe::HandleJoinPublicRoomComplete(FXmppRoomStrophe& R
 
 void FXmppMultiUserChatStrophe::HandleExitRoomComplete(FXmppRoomStrophe& Room, FXmppMucPresence&& MemberPresence)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: HandleExitRoomComplete: Room: %s User: %s"), *Room.GetRoomId(), *MemberPresence.GetNickName());
+	UE_LOGF(LogXmpp, Verbose, "MUC: HandleExitRoomComplete: Room: %ls User: %ls", *Room.GetRoomId(), *MemberPresence.GetNickName());
 
 	if (Room.Status == ERoomStatusStrophe::CreatePending)
 	{
@@ -1263,7 +1263,7 @@ void FXmppMultiUserChatStrophe::HandleExitRoomComplete(FXmppRoomStrophe& Room, F
 	{
 		if (Room.Status != ERoomStatusStrophe::ExitPending)
 		{
-			UE_LOG(LogXmpp, Verbose, TEXT("MUC: Server initiated room exit complete; in state %s"), LexToString(Room.Status));
+			UE_LOGF(LogXmpp, Verbose, "MUC: Server initiated room exit complete; in state %ls", LexToString(Room.Status));
 		}
 		OnXmppRoomExitCompleteDelegate.Broadcast(ConnectionManager.AsShared(), true, Room.GetRoomId(), FString());
 	}
@@ -1274,7 +1274,7 @@ void FXmppMultiUserChatStrophe::HandleExitRoomComplete(FXmppRoomStrophe& Room, F
 
 void FXmppMultiUserChatStrophe::HandleRoomMemberJoined(FXmppRoomStrophe& Room, FXmppMucPresence&& MemberPresence)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: HandleRoomMemberJoined: Room: %s User: %s"), *Room.GetRoomId(), *MemberPresence.GetNickName());
+	UE_LOGF(LogXmpp, Verbose, "MUC: HandleRoomMemberJoined: Room: %ls User: %ls", *Room.GetRoomId(), *MemberPresence.GetNickName());
 
 	FXmppChatMemberRef NewMember = MakeShareable(new FXmppChatMember(MemberPresence));
 
@@ -1290,7 +1290,7 @@ void FXmppMultiUserChatStrophe::HandleRoomMemberJoined(FXmppRoomStrophe& Room, F
 
 void FXmppMultiUserChatStrophe::HandleRoomMemberChanged(FXmppRoomStrophe& Room, FXmppMucPresence&& MemberPresence)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: HandleRoomMemberChanged: Room: %s User: %s"), *Room.GetRoomId(), *MemberPresence.GetNickName());
+	UE_LOGF(LogXmpp, Verbose, "MUC: HandleRoomMemberChanged: Room: %ls User: %ls", *Room.GetRoomId(), *MemberPresence.GetNickName());
 
 	for (FXmppChatMemberRef& Member : Room.Members)
 	{
@@ -1309,7 +1309,7 @@ void FXmppMultiUserChatStrophe::HandleRoomMemberChanged(FXmppRoomStrophe& Room, 
 
 void FXmppMultiUserChatStrophe::HandleRoomMemberLeft(FXmppRoomStrophe& Room, FXmppMucPresence&& MemberPresence)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("MUC: HandleRoomMemberLeft: Room: %s User: %s"), *Room.GetRoomId(), *MemberPresence.GetNickName());
+	UE_LOGF(LogXmpp, Verbose, "MUC: HandleRoomMemberLeft: Room: %ls User: %ls", *Room.GetRoomId(), *MemberPresence.GetNickName());
 
 	const int32 RoomMemberCount = Room.Members.Num();
 	for (int32 Index = 0; Index < RoomMemberCount; ++Index)

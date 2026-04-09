@@ -61,8 +61,8 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		ArchiveSize = BaseArchive.TotalSize();
 		const int64 MinimumPackageSize = 32; // That should get us safely to Sum.TotalHeaderSize
 		bCanStartSerializing = ArchiveSize >= MinimumPackageSize;
-		UE_CLOG(!bCanStartSerializing, LogLinker, Warning,
-			TEXT("Failed to read package file summary, the file \"%s\" is too small (%lld bytes, expected at least %lld bytes)"),
+		UE_CLOGF(!bCanStartSerializing, LogLinker, Warning,
+			"Failed to read package file summary, the file \"%ls\" is too small (%lld bytes, expected at least %lld bytes)",
 			*BaseArchive.GetArchiveName(), ArchiveSize, MinimumPackageSize);
 	}
 
@@ -153,7 +153,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 					{
 						// The editor cannot safely load unversioned content so exit before we apply the current version
 						// to the summary. This will cause calls to ::IsFileVersionTooOld to return false
-						UE_LOG(LogLinker, Warning, TEXT("Failed to read package file summary, the file \"%s\" is unversioned and we cannot safely load unversioned files in the editor."), *BaseArchive.GetArchiveName());
+						UE_LOGF(LogLinker, Warning, "Failed to read package file summary, the file \"%ls\" is unversioned and we cannot safely load unversioned files in the editor.", *BaseArchive.GetArchiveName());
 						return;
 					}
 #endif
@@ -442,7 +442,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		Record << SA_VALUE(TEXT("CompressionFlags"), Sum.CompressionFlags);
 		if (!FCompression::VerifyCompressionFlagsValid(Sum.CompressionFlags))
 		{
-			UE_LOG(LogLinker, Warning, TEXT("Failed to read package file summary, the file \"%s\" has invalid compression flags (%d)."), *BaseArchive.GetArchiveName(), Sum.CompressionFlags);
+			UE_LOGF(LogLinker, Warning, "Failed to read package file summary, the file \"%ls\" has invalid compression flags (%d).", *BaseArchive.GetArchiveName(), Sum.CompressionFlags);
 			Sum.InvalidateFileVersion();
 			return;
 		}
@@ -453,7 +453,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FPackageFileSummary& Sum)
 		if (CompressedChunks.Num())
 		{
 			// this file has package level compression, we won't load it.
-			UE_LOG(LogLinker, Warning, TEXT("Failed to read package file summary, the file \"%s\" is has package level compression (and is probably cooked). These old files cannot be loaded in the editor."), *BaseArchive.GetArchiveName());
+			UE_LOGF(LogLinker, Warning, "Failed to read package file summary, the file \"%ls\" is has package level compression (and is probably cooked). These old files cannot be loaded in the editor.", *BaseArchive.GetArchiveName());
 			Sum.InvalidateFileVersion();
 			return; // we can't safely load more than this because we just changed the version to something it is not.
 		}

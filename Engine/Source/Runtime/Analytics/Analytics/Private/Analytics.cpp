@@ -26,17 +26,17 @@ TSharedPtr<IAnalyticsProvider> FAnalytics::CreateAnalyticsProvider( const FName&
 		IAnalyticsProviderModule* Module = FModuleManager::Get().LoadModulePtr<IAnalyticsProviderModule>(ProviderModuleName);
 		if (Module != NULL)
 		{
-			UE_LOG(LogAnalytics, Log, TEXT("Creating configured Analytics provider %s"), *ProviderModuleName.ToString());
+			UE_LOGF(LogAnalytics, Log, "Creating configured Analytics provider %ls", *ProviderModuleName.ToString());
 			return Module->CreateAnalyticsProvider(GetConfigValue);
 		}
 		else
 		{
-			UE_LOG(LogAnalytics, Warning, TEXT("Failed to find Analytics provider named %s."), *ProviderModuleName.ToString());
+			UE_LOGF(LogAnalytics, Warning, "Failed to find Analytics provider named %ls.", *ProviderModuleName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider called with a module name of None."));
+		UE_LOGF(LogAnalytics, Warning, "CreateAnalyticsProvider called with a module name of None.");
 	}
 	return NULL;
 }
@@ -51,7 +51,7 @@ FString FAnalytics::GetConfigValueFromIni( const FString& IniName, const FString
 	FString Result;
 	if (!GConfig->GetString(*SectionName, *KeyName, Result, IniName) && bIsRequired)
 	{
-		UE_LOG(LogAnalytics, Verbose, TEXT("Analytics missing Key %s from %s[%s]."), *KeyName, *IniName, *SectionName);
+		UE_LOGF(LogAnalytics, Verbose, "Analytics missing Key %ls from %ls[%ls].", *KeyName, *IniName, *SectionName);
 	}
 	return Result;
 }

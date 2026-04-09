@@ -268,7 +268,7 @@ void FOpenGLBase::ProcessExtensions( const FString& ExtensionsString )
 	auto CheckAndSetImageUnits = [](GLint& StageImageUnitsINOUT, GLint Limit, const TCHAR* Msg) 
 	{
 		const bool bUnsupported = StageImageUnitsINOUT < Limit;
-		UE_CLOG(bUnsupported, LogRHI, Error, TEXT("GL RHI requires a minimum %s texture unit count of %d, this device reports %d."), Msg, Limit, StageImageUnitsINOUT);
+		UE_CLOGF(bUnsupported, LogRHI, Error, "GL RHI requires a minimum %ls texture unit count of %d, this device reports %d.", Msg, Limit, StageImageUnitsINOUT);
 		check(!bUnsupported);
 		StageImageUnitsINOUT = Limit;
 	};

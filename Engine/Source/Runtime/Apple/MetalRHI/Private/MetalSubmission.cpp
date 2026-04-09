@@ -384,7 +384,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessSubmissionQueue()
 								
 								if(DebugLocation)
 								{
-									UE_LOG(LogMetal, Warning, TEXT("Shader Validation Log:\n functionName: %s\nencoder: %s\nline: %d\ncolumn: %d"), *NSStringToFString(DebugLocation->functionName()), *NSStringToFString(FunctionLog->encoderLabel()), DebugLocation->line(), DebugLocation->column());
+									UE_LOGF(LogMetal, Warning, "Shader Validation Log:\n functionName: %ls\nencoder: %ls\nline: %d\ncolumn: %d", *NSStringToFString(DebugLocation->functionName()), *NSStringToFString(FunctionLog->encoderLabel()), DebugLocation->line(), DebugLocation->column());
 								}
 							}
 						}

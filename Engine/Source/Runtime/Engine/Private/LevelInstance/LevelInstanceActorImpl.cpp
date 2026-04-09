@@ -246,7 +246,7 @@ void FLevelInstanceActorImpl::PostEditChangeProperty(FPropertyChangedEvent& Prop
 		FString Reason;
 		if (!ULevelInstanceSubsystem::CanUseWorldAsset(LevelInstance, LevelInstance->GetWorldAsset(), &Reason))
 		{
-			UE_LOG(LogLevelInstance, Warning, TEXT("%s"), *Reason);
+			UE_LOGF(LogLevelInstance, Warning, "%ls", *Reason);
 			LevelInstance->SetWorldAsset(CachedWorldAsset);
 		}
 		else

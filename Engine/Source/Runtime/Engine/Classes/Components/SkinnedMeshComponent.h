@@ -2278,7 +2278,7 @@ public:
 		{
 			if (!bWasInitiallyRegistered)
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Created a FRenderStateRecreator with an unregistered component: %s"), *Component->GetPathName());
+				UE_LOGF(LogSkeletalMesh, Warning, "Created a FRenderStateRecreator with an unregistered component: %ls", *Component->GetPathName());
 			}
 
 			Component->DestroyRenderState_Concurrent();

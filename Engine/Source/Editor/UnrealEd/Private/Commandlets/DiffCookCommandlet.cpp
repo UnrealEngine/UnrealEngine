@@ -177,8 +177,7 @@ bool UDiffCookCommandlet::TryParseCommandLine(const FString& CmdLineParams)
 					}
 					else
 					{
-						UE_LOG(LogCook, Warning, TEXT("Unrecognized showflag '-%s=%.*s'.")
-							TEXT(" Valid Options are {'packages', 'removedpackages', 'addedpackages', 'modifiedpackages', 'headers', 'serialize'}."),
+						UE_LOGF(LogCook, Warning, "Unrecognized showflag '-%ls=%.*ls'." " Valid Options are {'packages', 'removedpackages', 'addedpackages', 'modifiedpackages', 'headers', 'serialize'}.",
 							bShow ? TEXT("show") : TEXT("hide"), ShowStr.Len(), ShowStr.GetData());
 					}
 				}, UE::String::EParseTokensOptions::SkipEmpty | UE::String::EParseTokensOptions::Trim);
@@ -205,7 +204,7 @@ bool UDiffCookCommandlet::TryParseCommandLine(const FString& CmdLineParams)
 	{
 		bDisplayHelp = true;
 		bResult = false;
-		UE_LOG(LogCook, Error, TEXT("Expected two paths specified with -base=<BasePath> -comp=<CompPath>, or one path -base=<BasePath> with -singledepot."));
+		UE_LOGF(LogCook, Error, "Expected two paths specified with -base=<BasePath> -comp=<CompPath>, or one path -base=<BasePath> with -singledepot.");
 	}
 	if (bSingleDepot)
 	{
@@ -214,25 +213,7 @@ bool UDiffCookCommandlet::TryParseCommandLine(const FString& CmdLineParams)
 
 	if (bDisplayHelp)
 	{
-		UE_LOG(LogCook, Display, TEXT("Usage: -run=DiffCook -base=<BasePath> -comp=<CompPath> {<Optional Arguments>}")
-			TEXT("\n\tEach -path should point to the Saved/Cooked/Platform directory created by the cooker.")
-			TEXT("\n\tOptional Arguments:")
-			TEXT("\n\t\t-help: Show this message and exit.")
-			TEXT("\n\t\t-show=<ShowFlags>: Enable calculation and display of the given ShowFlags.")
-			TEXT("\n\t\t-hide=<ShowFlags>: Disable calculation and display of the given ShowFlags.")
-			TEXT("\n\t\tShowFlags: {packages|headers|serialize}, can be a list delimited with +, e.g. {packages+headers}.")
-			TEXT("\n\t\t\tpackages: Write out information per package that is different.")
-			TEXT("\n\t\t\theaders: If writing out information per package, include differences in the package header, if any.")
-			TEXT("\n\t\t\tserialize: If writing out information per package, load and save the package in the current version of the engine")
-			TEXT("\n\t\t\t\tto attempt to find the callstack of differences in the exports, if any.")
-			TEXT("\n\t\t\tDefault ShowFlags: packages+headers.")
-			TEXT("\n\t\t-package=<FileNameOrLongPackageNamesDelimitedBy+>: Show per-package diffs for these and only these packages.")
-			TEXT("\n\t\t-targetplatform=<CookPlatformName>: Interpret the result as for the given platform.")
-			TEXT("\n\t\t\tIf not specified, platform will be inferred from path, if that doesn't work, platform-specific data will be skipped.")
-			TEXT("\n\t\t-singledepot: Ignore -comp and display information about -base without any diff.")
-			TEXT("\n\t\t-addedverbosity=error|warning|display: Specify the verbosity at which the count of added files will be reported.")
-			TEXT("\n\t\t-removedverbosity=error|warning|display: Specify the verbosity at which the count of removed files will be reported.")
-			TEXT("\n\t\t-modifiedverbosity=error|warning|display: Specify the verbosity at which the count of modified files will be reported."));
+		UE_LOGF(LogCook, Display, "Usage: -run=DiffCook -base=<BasePath> -comp=<CompPath> {<Optional Arguments>}" "\n\tEach -path should point to the Saved/Cooked/Platform directory created by the cooker." "\n\tOptional Arguments:" "\n\t\t-help: Show this message and exit." "\n\t\t-show=<ShowFlags>: Enable calculation and display of the given ShowFlags." "\n\t\t-hide=<ShowFlags>: Disable calculation and display of the given ShowFlags." "\n\t\tShowFlags: {packages|headers|serialize}, can be a list delimited with +, e.g. {packages+headers}." "\n\t\t\tpackages: Write out information per package that is different." "\n\t\t\theaders: If writing out information per package, include differences in the package header, if any." "\n\t\t\tserialize: If writing out information per package, load and save the package in the current version of the engine" "\n\t\t\t\tto attempt to find the callstack of differences in the exports, if any." "\n\t\t\tDefault ShowFlags: packages+headers." "\n\t\t-package=<FileNameOrLongPackageNamesDelimitedBy+>: Show per-package diffs for these and only these packages." "\n\t\t-targetplatform=<CookPlatformName>: Interpret the result as for the given platform." "\n\t\t\tIf not specified, platform will be inferred from path, if that doesn't work, platform-specific data will be skipped." "\n\t\t-singledepot: Ignore -comp and display information about -base without any diff." "\n\t\t-addedverbosity=error|warning|display: Specify the verbosity at which the count of added files will be reported." "\n\t\t-removedverbosity=error|warning|display: Specify the verbosity at which the count of removed files will be reported." "\n\t\t-modifiedverbosity=error|warning|display: Specify the verbosity at which the count of modified files will be reported.");
 	}
 	return bResult;
 }
@@ -303,7 +284,7 @@ bool UDiffCookCommandlet::TryLoadDepots()
 		return false;
 	}
 
-	UE_LOG(LogCook, Display, TEXT("Comparing depots:\n\tBase: %s\n\tComp: %s"),
+	UE_LOGF(LogCook, Display, "Comparing depots:\n\tBase: %ls\n\tComp: %ls",
 		*BaseDepot.CookPath, *CompDepot.CookPath);
 
 	LoadDepotPackageLists();
@@ -327,7 +308,7 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 	{
 		if (TargetPlatforms.Num() > 1)
 		{
-			UE_LOG(LogCook, Warning, TEXT("Too many targetplatforms provided; using only the first one: %s."),
+			UE_LOGF(LogCook, Warning, "Too many targetplatforms provided; using only the first one: %ls.",
 				*TargetPlatforms[0]->IniPlatformName());
 			OverrideTargetPlatform = TargetPlatforms[0];
 		}
@@ -346,7 +327,7 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 		Depot.CookPath = GetNormalizedLocalDir(DepotIndex == 0 ? Args.BasePath : Args.CompPath);
 		if (!PlatformFile.DirectoryExists(*Depot.CookPath))
 		{
-			UE_LOG(LogCook, Error, TEXT("Directory does not exist for -%s at '%s'."), DepotName, *Depot.CookPath);
+			UE_LOGF(LogCook, Error, "Directory does not exist for -%ls at '%ls'.", DepotName, *Depot.CookPath);
 			bResult = false;
 			continue;
 		}
@@ -374,8 +355,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 			});
 		if (ProjectNames.Num() == 0)
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("Could not find project name in -%s at '%s'. Looked for a path of the form %s, but none was found."),
+			UE_LOGF(LogCook, Error,
+				"Could not find project name in -%ls at '%ls'. Looked for a path of the form %ls, but none was found.",
 				DepotName, *Depot.CookPath,
 				*FPaths::Combine(Depot.CookPath, TEXT("<ProjectName>"), TEXT("MetaData"), TEXT("CookedSettings.txt")));
 			bResult = false;
@@ -383,9 +364,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 		}
 		if (ProjectNames.Num() > 1)
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("Could not determine project name in -%s at '%s'; multiple candidates were found. ")
-				TEXT(" Looked for paths of the form %s, and found more than one: { %s }."),
+			UE_LOGF(LogCook, Error,
+				"Could not determine project name in -%ls at '%ls'; multiple candidates were found. " " Looked for paths of the form %ls, and found more than one: { %ls }.",
 				DepotName, *Depot.CookPath,
 				*FPaths::Combine(
 					Depot.CookPath, TEXT("<ProjectName>"), TEXT("MetaData"), TEXT("CookedSettings.txt")),
@@ -413,8 +393,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 		Depot.bARStateValid = FAssetRegistryState::LoadFromDisk(*BaseAssetRegistryFileName, Options, Depot.ARState);
 		if (!Depot.bARStateValid)
 		{
-			UE_LOG(LogCook, Warning,
-				TEXT("Loading %s AssetRegistry from path '%s' failed. Information requiring the AssetRegistry will not be available for the depot."),
+			UE_LOGF(LogCook, Warning,
+				"Loading %ls AssetRegistry from path '%ls' failed. Information requiring the AssetRegistry will not be available for the depot.",
 				DepotName, *BaseAssetRegistryFileName);
 		}
 		else
@@ -437,9 +417,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 						FAssetRegistryState ChunkState;
 						if (!FAssetRegistryState::LoadFromDisk(*ChunkFileName, Options, ChunkState))
 						{
-							UE_LOG(LogCook, Warning,
-								TEXT("Loading %s chunk-specific AssetRegistry from path '%s' failed.")
-								TEXT(" Information requiring the AssetRegistry will not be available for files in that chunk."),
+							UE_LOGF(LogCook, Warning,
+								"Loading %ls chunk-specific AssetRegistry from path '%ls' failed." " Information requiring the AssetRegistry will not be available for files in that chunk.",
 								DepotName, *ChunkFileName);
 						}
 						Depot.ARState.InitializeFromExisting(ChunkState, DevelopmentSerializationOptions,
@@ -453,8 +432,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 		Depot.bDevARStateValid = FAssetRegistryState::LoadFromDisk(*DevARFileName, Options, Depot.DevARState);
 		if (!Depot.bDevARStateValid && Depot.bARStateValid)
 		{
-			UE_LOG(LogCook, Warning,
-				TEXT("Loading %s DevelopmentAssetRegistry from path %s failed. Information requiring the DevelopmentAssetRegistry will not be available for the depot."),
+			UE_LOGF(LogCook, Warning,
+				"Loading %ls DevelopmentAssetRegistry from path %ls failed. Information requiring the DevelopmentAssetRegistry will not be available for the depot.",
 				DepotName, *DevARFileName);
 		}
 	}
@@ -466,9 +445,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 
 	if (CompDepot.bValid && BaseDepot.ProjectName != CompDepot.ProjectName)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("Projectnames do not match for the requested depots. -base at '%s' has projectname=%s, -comp at '%s' has projectname=%s.")
-			TEXT(" Projectnames are found by looking for paths of the form %s under each cookroot."),
+		UE_LOGF(LogCook, Error,
+			"Projectnames do not match for the requested depots. -base at '%ls' has projectname=%ls, -comp at '%ls' has projectname=%ls." " Projectnames are found by looking for paths of the form %ls under each cookroot.",
 			*BaseDepot.CookPath, *BaseDepot.ProjectName,
 			*CompDepot.CookPath, *CompDepot.ProjectName,
 			*FPaths::Combine(
@@ -490,18 +468,16 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 	if (CompDepot.bValid && BaseDepot.TargetPlatform != CompDepot.TargetPlatform)
 	{
 		check(BaseDepot.TargetPlatform != nullptr && CompDepot.TargetPlatform != nullptr);
-		UE_LOG(LogCook, Error,
-			TEXT("TargetPlatforms do not match for the requested depots. -base at '%s' has targetplatform=%s, -comp at '%s' has targetplatform=%s.")
-			TEXT(" TargetPlatforms are found from the leafname of the depotpath, or from the -targetplatform argument."),
+		UE_LOGF(LogCook, Error,
+			"TargetPlatforms do not match for the requested depots. -base at '%ls' has targetplatform=%ls, -comp at '%ls' has targetplatform=%ls." " TargetPlatforms are found from the leafname of the depotpath, or from the -targetplatform argument.",
 			*BaseDepot.CookPath, *BaseDepot.TargetPlatform->IniPlatformName(),
 			*CompDepot.CookPath, *CompDepot.TargetPlatform->IniPlatformName());
 		bResult = false;
 	}
 	if (!BaseDepot.TargetPlatform)
 	{
-		UE_LOG(LogCook, Warning,
-			TEXT("TargetPlatform could not be detected. TargetPlatforms are found from the leafname of the depotpath, or from the -targetplatform argument.")
-			TEXT(" Information that relies on targetplatform (such as -show=serialize) will not be available."));
+		UE_LOGF(LogCook, Warning,
+			"TargetPlatform could not be detected. TargetPlatforms are found from the leafname of the depotpath, or from the -targetplatform argument." " Information that relies on targetplatform (such as -show=serialize) will not be available.");
 	}
 
 	return bResult;
@@ -519,7 +495,7 @@ void UDiffCookCommandlet::LoadDepotPackageLists()
 		}
 		LoadDepotContentRoots(Depot);
 
-		UE_LOG(LogCook, Display, TEXT("Scanning filelist from %s..."), *Depot.CookPath)
+		UE_LOGF(LogCook, Display, "Scanning filelist from %ls...", *Depot.CookPath)
 		TArray<FString> CookPaths;
 		FPlatformFileManager::Get().GetPlatformFile().FindFilesRecursively(
 			CookPaths, *Depot.CookPath, nullptr /* FileExtension */);
@@ -615,7 +591,7 @@ bool UDiffCookCommandlet::TryConstructFilterLists()
 			}
 			else
 			{
-				UE_LOG(LogCook, Error, TEXT("Could not find PackageName for -package '%s', it will not be diffed."),
+				UE_LOGF(LogCook, Error, "Could not find PackageName for -package '%ls', it will not be diffed.",
 					*RequestedPackage);
 				bAnyPackageFailed = true;
 			}
@@ -680,7 +656,7 @@ void UDiffCookCommandlet::LoadDepotContentRoots(FCookedDepot& Depot)
 		FString& LocalPathRoot = Depot.LongPackageNameRoots.FindOrAdd(LongPackageNameRoot);
 		if (!LocalPathRoot.IsEmpty())
 		{
-			UE_LOG(LogCook, Error, TEXT("ContentRoot %s exists in multiple locations: %s and %s. Discarding %s."),
+			UE_LOGF(LogCook, Error, "ContentRoot %ls exists in multiple locations: %ls and %ls. Discarding %ls.",
 				*LongPackageNameRoot, *LocalPathRoot, *ContentRoot, *LocalPathRoot);
 			continue;
 		}
@@ -952,7 +928,7 @@ UDiffCookCommandlet::FDiffResult UDiffCookCommandlet::DiffDepotAsBinary()
 
 void UDiffCookCommandlet::PrintSummary(FDiffResult& Diff)
 {
-	UE_LOG(LogCook, Display, TEXT("CookDiff Result: %s"),
+	UE_LOGF(LogCook, Display, "CookDiff Result: %ls",
 		Diff.PackageDiffs.IsEmpty() ? TEXT("IDENTICAL") : TEXT("DIFFERENT"));
 	GWarn->CategorizedLogf(LogCook.GetCategoryName(), (NumAdded == 0 ? ELogVerbosity::Display : AddedVerbosity),
 		TEXT("%d files added."), NumAdded);
@@ -999,7 +975,7 @@ void UDiffCookCommandlet::PrintPackageDiffs(FDiffResult& Diff)
 			++NumRemoved;
 			if (bShowRemovedPackages)
 			{
-				UE_LOG(LogCook, Display, TEXT("Removed:  %s\n\tBase: %s\n\tComp: %s (Missing)"),
+				UE_LOGF(LogCook, Display, "Removed:  %ls\n\tBase: %ls\n\tComp: %ls (Missing)",
 					*PackageNameStr, **BasePath, **CompPath);
 			}
 			break;
@@ -1007,7 +983,7 @@ void UDiffCookCommandlet::PrintPackageDiffs(FDiffResult& Diff)
 			++NumAdded;
 			if (bShowAddedPackages)
 			{
-				UE_LOG(LogCook, Display, TEXT("Added:    %s\n\tBase: %s (Missing)\n\tComp: %s"),
+				UE_LOGF(LogCook, Display, "Added:    %ls\n\tBase: %ls (Missing)\n\tComp: %ls",
 					*PackageNameStr, **BasePath, **CompPath);
 			}
 			break;
@@ -1017,7 +993,7 @@ void UDiffCookCommandlet::PrintPackageDiffs(FDiffResult& Diff)
 			break;
 		case EPackageDiffResult::Error: [[fallthrough]];
 		default:
-			UE_LOG(LogCook, Error, TEXT("Could Not Diff: %s"), *PackageNameStr);
+			UE_LOGF(LogCook, Error, "Could Not Diff: %ls", *PackageNameStr);
 			break;
 		}
 		if (!bModified)
@@ -1029,8 +1005,7 @@ void UDiffCookCommandlet::PrintPackageDiffs(FDiffResult& Diff)
 		{
 			FString WhichFile = FPathViews::SetExtension(FPathViews::GetCleanFilename(*BasePath),
 				LexToString(PackageDiff.Extension));
-			UE_LOG(LogCook, Display, TEXT("Modified: %s\n\tBase: %s\n\tComp: %s")
-				TEXT("\n\t      Different at Byte %d in %s%s."),
+			UE_LOGF(LogCook, Display, "Modified: %ls\n\tBase: %ls\n\tComp: %ls" "\n\t      Different at Byte %d in %ls%ls.",
 				*PackageNameStr, **BasePath, **CompPath,
 				PackageDiff.Offset, *WhichFile,
 				(PackageDiff.CombinedOffset >= 0
@@ -1039,11 +1014,11 @@ void UDiffCookCommandlet::PrintPackageDiffs(FDiffResult& Diff)
 
 			if (bShowHeaders)
 			{
-				UE_CALL_ONCE([]() { UE_LOG(LogCook, Error, TEXT("-show=Headers is not yet implemented")); });
+				UE_CALL_ONCE([]() { UE_LOGF(LogCook, Error, "-show=Headers is not yet implemented"); });
 			}
 			if (bShowSerialize)
 			{
-				UE_CALL_ONCE([]() { UE_LOG(LogCook, Error, TEXT("-show=Serialize is not yet implemented")); });
+				UE_CALL_ONCE([]() { UE_LOGF(LogCook, Error, "-show=Serialize is not yet implemented"); });
 			}
 		}
 	}

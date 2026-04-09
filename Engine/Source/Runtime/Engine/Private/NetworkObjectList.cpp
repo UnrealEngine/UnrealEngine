@@ -100,7 +100,7 @@ TSharedPtr<FNetworkObjectInfo>* FNetworkObjectList::FindOrAdd(AActor* const Acto
 			NetworkObjectInfo = &AllNetworkObjects[AllNetworkObjects.Emplace(new FNetworkObjectInfo(Actor))];
 			ActiveNetworkObjects.Add(*NetworkObjectInfo);
 
-			UE_LOG(LogNetDormancy, VeryVerbose, TEXT("FNetworkObjectList::Add: Adding actor. Actor: %s, Total: %i, Active: %i, NetDriverName: %s"), *Actor->GetName(), AllNetworkObjects.Num(), ActiveNetworkObjects.Num(), *NetDriver->NetDriverName.ToString());
+			UE_LOGF(LogNetDormancy, VeryVerbose, "FNetworkObjectList::Add: Adding actor. Actor: %ls, Total: %i, Active: %i, NetDriverName: %ls", *Actor->GetName(), AllNetworkObjects.Num(), ActiveNetworkObjects.Num(), *NetDriver->NetDriverName.ToString());
 
 			if (OutWasAdded)
 			{
@@ -110,7 +110,7 @@ TSharedPtr<FNetworkObjectInfo>* FNetworkObjectList::FindOrAdd(AActor* const Acto
 	}
 	else
 	{
-		UE_LOG(LogNetDormancy, VeryVerbose, TEXT("FNetworkObjectList::Add: Already contained. Actor: %s, Total: %i, Active: %i, NetDriverName: %s"), *Actor->GetName(), AllNetworkObjects.Num(), ActiveNetworkObjects.Num(), NetDriver ? *NetDriver->NetDriverName.ToString() : TEXT("None"));
+		UE_LOGF(LogNetDormancy, VeryVerbose, "FNetworkObjectList::Add: Already contained. Actor: %ls, Total: %i, Active: %i, NetDriverName: %ls", *Actor->GetName(), AllNetworkObjects.Num(), ActiveNetworkObjects.Num(), NetDriver ? *NetDriver->NetDriverName.ToString() : TEXT("None"));
 		if (OutWasAdded)
 		{
 			*OutWasAdded = false;
@@ -324,7 +324,7 @@ void FNetworkObjectList::MarkDormant(AActor* const Actor, UNetConnection* const 
 			}
 		}
 
-		UE_LOG(LogNetDormancy, Log, TEXT("FNetworkObjectList::MarkDormant: Actor is now dormant. Actor: %s. NumDormant: %i, Connection: %s"), *Actor->GetName(), NumDormantObjectsPerConnectionRef, *Connection->GetName());
+		UE_LOGF(LogNetDormancy, Log, "FNetworkObjectList::MarkDormant: Actor is now dormant. Actor: %ls. NumDormant: %i, Connection: %ls", *Actor->GetName(), NumDormantObjectsPerConnectionRef, *Connection->GetName());
 	}
 
 	// Clean up DormantConnections list (remove possible GC'd connections)
@@ -375,7 +375,7 @@ void FNetworkObjectList::MarkDormant(AActor* const Actor, UNetConnection* const 
 
 		ActiveNetworkObjects.Remove(Actor);
 
-		UE_LOG(LogNetDormancy, Log, TEXT("FNetworkObjectList::MarkDormant: Actor is now dormant on all connections. Actor: %s. Total: %i, Active: %i, Connection: %s"), *Actor->GetName(), AllNetworkObjects.Num(), ActiveNetworkObjects.Num(), *Connection->GetName());
+		UE_LOGF(LogNetDormancy, Log, "FNetworkObjectList::MarkDormant: Actor is now dormant on all connections. Actor: %ls. Total: %i, Active: %i, Connection: %ls", *Actor->GetName(), AllNetworkObjects.Num(), ActiveNetworkObjects.Num(), *Connection->GetName());
 	}
 
 	check((ActiveNetworkObjects.Num() + ObjectsDormantOnAllConnections.Num()) == AllNetworkObjects.Num());
@@ -394,7 +394,7 @@ bool FNetworkObjectList::MarkActiveInternal(const TSharedPtr<FNetworkObjectInfo>
 		// Put this object back on the active list
 		ActiveNetworkObjects.Add(ObjectInfo);
 
-		UE_LOG(LogNetDormancy, Log, TEXT("FNetworkObjectList::MarkDormant: Actor is no longer dormant on all connections. Actor: %s. Total: %i, Active: %i, Connection: %s"), *Actor->GetName(), AllNetworkObjects.Num(), ActiveNetworkObjects.Num(), *Connection->GetName());
+		UE_LOGF(LogNetDormancy, Log, "FNetworkObjectList::MarkDormant: Actor is no longer dormant on all connections. Actor: %ls. Total: %i, Active: %i, Connection: %ls", *Actor->GetName(), AllNetworkObjects.Num(), ActiveNetworkObjects.Num(), *Connection->GetName());
 
 		if (UE::Net::Private::bTrackDormantObjectsByLevel)
 		{
@@ -448,7 +448,7 @@ bool FNetworkObjectList::MarkActiveInternal(const TSharedPtr<FNetworkObjectInfo>
 			}
 		}
 
-		UE_LOG(LogNetDormancy, Log, TEXT("FNetworkObjectList::MarkActive: Actor is no longer dormant. Actor: %s. NumDormant: %i, Connection: %s"), *Actor->GetName(), NumDormantObjectsPerConnectionRef, *Connection->GetName());
+		UE_LOGF(LogNetDormancy, Log, "FNetworkObjectList::MarkActive: Actor is no longer dormant. Actor: %ls. NumDormant: %i, Connection: %ls", *Actor->GetName(), NumDormantObjectsPerConnectionRef, *Connection->GetName());
 		return true;
 	}
 

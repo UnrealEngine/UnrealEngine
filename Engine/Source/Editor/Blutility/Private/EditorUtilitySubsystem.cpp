@@ -180,7 +180,7 @@ void UEditorUtilitySubsystem::HandleStartup()
 		UObject* Object = GetValid(ObjectPath.TryLoad());
 		if (!Object || Object->IsUnreachable())
 		{
-			UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *ObjectPath.ToString());
+			UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not load: %ls", *ObjectPath.ToString());
 			continue;
 		}
 		
@@ -229,7 +229,7 @@ void UEditorUtilitySubsystem::HandleStartupAssets()
 			UObject* Object = StartupAsset.GetAsset();
 			if (!Object || Object->IsUnreachable())
 			{
-				UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *StartupAsset.GetSoftObjectPath().ToString());
+				UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not load: %ls", *StartupAsset.GetSoftObjectPath().ToString());
 				continue;
 			}
 
@@ -254,7 +254,7 @@ void UEditorUtilitySubsystem::HandleDynamicStartupAssets(TConstArrayView<FAssetD
 				UObject* Object = Asset.GetAsset();
 				if (!Object || Object->IsUnreachable())
 				{
-					UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *Asset.GetSoftObjectPath().ToString());
+					UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not load: %ls", *Asset.GetSoftObjectPath().ToString());
 					continue;
 				}
 
@@ -290,20 +290,20 @@ bool UEditorUtilitySubsystem::TryRun(UObject* Asset)
 {
 	if (!Asset || !IsValidChecked(Asset) || Asset->IsUnreachable())
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not run: %s"), Asset ? *Asset->GetPathName() : TEXT("None"));
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not run: %ls", Asset ? *Asset->GetPathName() : TEXT("None"));
 		return false;
 	}
 
 	UClass* ObjectClass = UE::EditorUtility::Private::GetRunnableClassForAsset(Asset);
 	if (!ObjectClass)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Missing class: %s"), *Asset->GetPathName());
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Missing class: %ls", *Asset->GetPathName());
 		return false;
 	}
 
 	if (ObjectClass->IsChildOf(AActor::StaticClass()))
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not run because functions on actors can only be called when spawned in a world: %s"), *Asset->GetPathName());
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not run because functions on actors can only be called when spawned in a world: %ls", *Asset->GetPathName());
 		return false;
 	}
 
@@ -319,7 +319,7 @@ bool UEditorUtilitySubsystem::TryRun(UObject* Asset)
 	}
 	else
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Missing 0 param function named 'Run': %s"), *Asset->GetPathName());
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Missing 0 param function named 'Run': %ls", *Asset->GetPathName());
 	}
 
 	return false;
@@ -339,7 +339,7 @@ bool UEditorUtilitySubsystem::TryRunClass(UClass* ObjectClass)
 	}
 	else
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Missing 0 param function named 'Run': %s"), *ObjectClass->GetPathName());
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "Missing 0 param function named 'Run': %ls", *ObjectClass->GetPathName());
 	}
 
 	return false;
@@ -565,7 +565,7 @@ bool UEditorUtilitySubsystem::SpawnRegisteredTabByID(FName NewTabID)
 			}
 			else
 			{
-				UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("TryInvokeTab failed with TabId: %s"), *NewTabID.ToString());
+				UE_LOGF(LogEditorUtilityBlueprint, Error, "TryInvokeTab failed with TabId: %ls", *NewTabID.ToString());
 			}
 		}
 	}
@@ -663,7 +663,7 @@ UEditorUtilityWidget* UEditorUtilitySubsystem::FindUtilityWidgetFromBlueprint(cl
 {
 	if (!IsValid(InBlueprint))
 	{ 
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("Found Invalid Blueprint in FindUtilityWidgetFromBlueprint"));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "Found Invalid Blueprint in FindUtilityWidgetFromBlueprint");
 		return nullptr; 
 	}
 
@@ -674,7 +674,7 @@ FName UEditorUtilitySubsystem::GetTabIDFromBlueprint(class UEditorUtilityWidgetB
 {
 	if (!IsValid(InBlueprint))
 	{ 
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("Found Invalid Blueprint in GetTabIDFromBlueprint"));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "Found Invalid Blueprint in GetTabIDFromBlueprint");
 		return NAME_None; 
 	}
 
@@ -713,7 +713,7 @@ void UEditorUtilitySubsystem::StartTask(UEditorUtilityTask* Task)
 
 	ActiveTaskStack.Add(Task);
 
-	UE_LOG(LogEditorUtilityBlueprint, Log, TEXT("Running task %s"), *GetPathNameSafe(Task));
+	UE_LOGF(LogEditorUtilityBlueprint, Log, "Running task %ls", *GetPathNameSafe(Task));
 
 	// And start executing it
 	Task->StartExecutingTask();
@@ -728,11 +728,11 @@ void UEditorUtilitySubsystem::RunTaskCommand(const TArray<FString>& Params, UWor
 		{
 			if (!FoundClass->IsChildOf<UEditorUtilityTask>())
 			{
-				UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("Found Task: %s, but it's not a subclass of 'EditorUtilityTask'."), *FoundClass->GetName());
+				UE_LOGF(LogEditorUtilityBlueprint, Error, "Found Task: %ls, but it's not a subclass of 'EditorUtilityTask'.", *FoundClass->GetName());
 				return;
 			}
 
-			UE_LOG(LogEditorUtilityBlueprint, Log, TEXT("Running task %s"), *FoundClass->GetPathName());
+			UE_LOGF(LogEditorUtilityBlueprint, Log, "Running task %ls", *FoundClass->GetPathName());
 
 			UEditorUtilityTask* NewTask = NewObject<UEditorUtilityTask>(this, FoundClass);
 			
@@ -742,12 +742,12 @@ void UEditorUtilitySubsystem::RunTaskCommand(const TArray<FString>& Params, UWor
 		}
 		else
 		{
-			UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("Unable to find task named %s."), *TaskName);
+			UE_LOGF(LogEditorUtilityBlueprint, Error, "Unable to find task named %ls.", *TaskName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("No task specified.  RunTask <Name of Task>"));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "No task specified.  RunTask <Name of Task>");
 	}
 }
 
@@ -804,7 +804,7 @@ void UEditorUtilitySubsystem::RemoveTaskFromActiveList(UEditorUtilityTask* Task)
 
 			Task->MyTaskManager = nullptr;
 
-			UE_LOG(LogEditorUtilityBlueprint, Log, TEXT("Task %s removed"), *GetPathNameSafe(Task));
+			UE_LOGF(LogEditorUtilityBlueprint, Log, "Task %ls removed", *GetPathNameSafe(Task));
 		}
 	}
 }

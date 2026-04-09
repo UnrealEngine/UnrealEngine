@@ -252,7 +252,7 @@ void TQuadTree<ElementType, NodeCapacity>::Insert(const ElementType& Element, co
 	if (!Box.Intersect(TreeBox))
 	{
 		// Elements shouldn't be added outside the bounds of the top-level quad
-		UE_LOG(LogQuadTree, Warning, TEXT("[%s] Adding element (%s) that is outside the bounds of the quadtree root (%s). Consider resizing."), DebugContext ? DebugContext : TEXT("Unknown Source"), *Box.ToString(), *TreeBox.ToString());
+		UE_LOGF(LogQuadTree, Warning, "[%ls] Adding element (%ls) that is outside the bounds of the quadtree root (%ls). Consider resizing.", DebugContext ? DebugContext : TEXT("Unknown Source"), *Box.ToString(), *TreeBox.ToString());
 	}
 #endif // !UE_BUILD_SHIPPING
 
@@ -278,7 +278,7 @@ void TQuadTree<ElementType, NodeCapacity>::InsertElementRecursive(const ElementT
 
 			if (!bCanSplitTree)
 			{
-				UE_LOG(LogQuadTree, Verbose, TEXT("[%s] Minimum size %f reached for quadtree at %s. Filling beyond capacity %d to %d"), DebugContext ? DebugContext : TEXT("Unknown Source"), MinimumQuadSize, *Position.ToString(), NodeCapacity, Nodes.Num());
+				UE_LOGF(LogQuadTree, Verbose, "[%ls] Minimum size %f reached for quadtree at %ls. Filling beyond capacity %d to %d", DebugContext ? DebugContext : TEXT("Unknown Source"), MinimumQuadSize, *Position.ToString(), NodeCapacity, Nodes.Num());
 			}
 		}
 		else

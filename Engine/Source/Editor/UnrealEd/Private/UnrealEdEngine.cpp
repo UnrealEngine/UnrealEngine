@@ -1067,7 +1067,7 @@ void UUnrealEdEngine::AppendTemplateMaps(const TArray<FTemplateMapInfo>& InTempl
 		}
 		else
 		{
-			UE_LOG(LogUnrealEdEngine, Warning, TEXT("Attempted to register an already registered template map ('%s'). Skipping registration."), *TemplateMapInfo.Map.ToString());
+			UE_LOGF(LogUnrealEdEngine, Warning, "Attempted to register an already registered template map ('%ls'). Skipping registration.", *TemplateMapInfo.Map.ToString());
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
@@ -1429,7 +1429,7 @@ void UUnrealEdEngine::FixAnyInvertedBrushes(UWorld* World)
 	{
 		for (ABrush* Brush : Brushes)
 		{
-			UE_LOG(LogUnrealEdEngine, Warning, TEXT("Brush '%s' appears to be inside out - fixing."), *Brush->GetName());
+			UE_LOGF(LogUnrealEdEngine, Warning, "Brush '%ls' appears to be inside out - fixing.", *Brush->GetName());
 
 			// Invert the polys of the brush
 			for (FPoly& Poly : Brush->GetBrushComponent()->Brush->Polys->Element)

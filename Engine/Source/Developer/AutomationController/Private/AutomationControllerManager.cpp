@@ -178,17 +178,17 @@ FAutomationControllerManager::FAutomationControllerManager()
 
 	if (ReportExportPath.Len())
 	{
-		UE_LOG(LogAutomationController, Warning, TEXT("Argument -ReportOutputPath= is now -ReportExportPath=. Please update your command line!"));
+		UE_LOGF(LogAutomationController, Warning, "Argument -ReportOutputPath= is now -ReportExportPath=. Please update your command line!");
 	}
 
 	if (ReportURLPath.Len())
 	{
-		UE_LOG(LogAutomationController, Warning, TEXT("Argument -DisplayReportOutputPath= is now -ReportURL=. Please update your command line!"));
+		UE_LOGF(LogAutomationController, Warning, "Argument -DisplayReportOutputPath= is now -ReportURL=. Please update your command line!");
 	}
 
 	if (DeveloperPath.Len())
 	{
-		UE_LOG(LogAutomationController, Warning, TEXT("Argument -DeveloperReportOutputPath= is now -DeveloperReport (no value). Please update your command line!"));
+		UE_LOGF(LogAutomationController, Warning, "Argument -DeveloperReportOutputPath= is now -DeveloperReport (no value). Please update your command line!");
 	}
 
 	// read values with new names
@@ -280,7 +280,7 @@ void FAutomationControllerManager::RequestTests()
 		{
 			FMessageAddress MessageAddress = DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, 0);
 
-			UE_LOG(LogAutomationController, Log, TEXT("Requesting test list from %s"), *MessageAddress.ToString());
+			UE_LOGF(LogAutomationController, Log, "Requesting test list from %ls", *MessageAddress.ToString());
 
 			//issue tests on appropriate platforms
 			SendMessage(
@@ -335,12 +335,12 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 				}
 				else
 				{
-					UE_LOG(LogAutomationController, Warning, TEXT("Cannot load previous test results. ReportFileName '%s' was not found."), *ReportFileName);
+					UE_LOGF(LogAutomationController, Warning, "Cannot load previous test results. ReportFileName '%ls' was not found.", *ReportFileName);
 				}
 			}
 			else
 			{
-				UE_LOG(LogAutomationController, Warning, TEXT("Cannot load previous test results. Report export path not provided."));
+				UE_LOGF(LogAutomationController, Warning, "Cannot load previous test results. Report export path not provided.");
 			}
 		}
 
@@ -369,7 +369,7 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 
 			// Send command to start test session and reset tests (delete local files, etc)
 			FMessageAddress MessageAddress = DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, DeviceIndex);
-			UE_LOG(LogAutomationController, Log, TEXT("Sending StartTestSession to %s"), *MessageAddress.ToString());
+			UE_LOGF(LogAutomationController, Log, "Sending StartTestSession to %ls", *MessageAddress.ToString());
 
 			SendMessage(
 				FMessageEndpoint::MakeMessage<FAutomationWorkerStartTestSession>(),
@@ -388,7 +388,7 @@ void FAutomationControllerManager::RunTests(const bool bInIsLocalSession)
 	}
 	
 	// Clear the logs and transient folders. Reports can be manually cleared by the user in the UI if they so desire
-	UE_LOG(LogAutomationController, Display, TEXT("Clearing %s and %s"), *FPaths::AutomationLogDir(), *FPaths::AutomationTransientDir());
+	UE_LOGF(LogAutomationController, Display, "Clearing %ls and %ls", *FPaths::AutomationLogDir(), *FPaths::AutomationTransientDir());
 	IFileManager::Get().DeleteDirectory(*FPaths::AutomationLogDir(), false, true);
 	IFileManager::Get().DeleteDirectory(*FPaths::AutomationTransientDir(), false, true);
 
@@ -421,7 +421,7 @@ void FAutomationControllerManager::StopTests()
 				// Send command to reset tests (delete local files, etc)
 				FMessageAddress MessageAddress = DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, DeviceIndex);
 
-				UE_LOG(LogAutomationController, Log, TEXT("Sending StopTests to %s"), *MessageAddress.ToString());
+				UE_LOGF(LogAutomationController, Log, "Sending StopTests to %ls", *MessageAddress.ToString());
 				SendMessage(
 					FMessageEndpoint::MakeMessage<FAutomationWorkerStopTests>(), 
 					FAutomationWorkerStopTests::StaticStruct(),
@@ -511,7 +511,7 @@ void FAutomationControllerManager::ReportImageComparisonResult(const FAutomation
 	}
 	else
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("Cannot generate screenshot report for screenshot %s as report is missing"), *Result.IncomingFilePath);
+		UE_LOGF(LogAutomationController, Error, "Cannot generate screenshot report for screenshot %ls as report is missing", *Result.IncomingFilePath);
 	}
 }
 
@@ -545,7 +545,7 @@ void FAutomationControllerManager::ProcessComparisonQueue()
 			{
 				FAutomationWorkerImageComparisonResults* Message = FMessageEndpoint::MakeMessage<FAutomationWorkerImageComparisonResults>(ResultMessage);
 
-				UE_LOG(LogAutomationController, Log, TEXT("Sending ImageComparisonResult to %s (IsNew=%d, AreSimilar=%d)"),
+				UE_LOGF(LogAutomationController, Log, "Sending ImageComparisonResult to %ls (IsNew=%d, AreSimilar=%d)",
 					*Entry->Sender.ToString()
 					, Result.IsNew()
 					, Result.AreSimilar()
@@ -614,10 +614,10 @@ void FAutomationControllerManager::ProcessAvailableTasks()
 
 void FAutomationControllerManager::ReportTestResults()
 {
-	UE_LOG(LogAutomationController, Log, TEXT("Test Pass Results:"));
+	UE_LOGF(LogAutomationController, Log, "Test Pass Results:");
 	for ( int32 i = 0; i < JsonTestPassResults.Tests.Num(); i++ )
 	{
-		UE_LOG(LogAutomationController, Log, TEXT("%s: %s"), *JsonTestPassResults.Tests[i].TestDisplayName, *AutomationStateToString(JsonTestPassResults.Tests[i].State));
+		UE_LOGF(LogAutomationController, Log, "%ls: %ls", *JsonTestPassResults.Tests[i].TestDisplayName, *AutomationStateToString(JsonTestPassResults.Tests[i].State));
 	}
 }
 
@@ -686,7 +686,7 @@ void FAutomationControllerManager::CollectTestResults(TSharedPtr<IAutomationRepo
 
 bool FAutomationControllerManager::GenerateJsonTestPassSummary(FAutomatedTestPassResults& SerializedPassResults, FString& OutTestReportJson)
 {
-	UE_LOG(LogAutomationController, Display, TEXT("Converting results to json object..."));
+	UE_LOGF(LogAutomationController, Display, "Converting results to json object...");
 	SerializedPassResults.ReportCreatedOn = FDateTime::UtcNow();
 
 	if (FJsonObjectConverter::UStructToJsonObjectString(SerializedPassResults, OutTestReportJson))
@@ -695,7 +695,7 @@ bool FAutomationControllerManager::GenerateJsonTestPassSummary(FAutomatedTestPas
 	}
 	else
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("Failed to convert test results to json object - No report will be generated."));
+		UE_LOGF(LogAutomationController, Error, "Failed to convert test results to json object - No report will be generated.");
 	}
 		
 	return false;
@@ -713,18 +713,18 @@ bool FAutomationControllerManager::SaveJsonTestPassSummary(const FString& TestRe
 		{
 			if (FFileHelper::SaveStringToFile(TestReportJson, *ReportFileName, FFileHelper::EEncodingOptions::ForceUTF8))
 			{
-				UE_LOG(LogAutomationController, Display, TEXT("Successfully wrote json results file!"));
+				UE_LOGF(LogAutomationController, Display, "Successfully wrote json results file!");
 				return true;
 			}
 
 			FPlatformProcess::Sleep(SleepBetweenAttempts);
 		}
 
-		UE_LOG(LogAutomationController, Warning, TEXT("Failed to write test report json to '%s' after 3 attempts - No report will be generated."), *ReportFileName);
+		UE_LOGF(LogAutomationController, Warning, "Failed to write test report json to '%ls' after 3 attempts - No report will be generated.", *ReportFileName);
 	}
 	else
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("Json is empty. No test results report has been generated."));
+		UE_LOGF(LogAutomationController, Error, "Json is empty. No test results report has been generated.");
 	}
 
 	return false;
@@ -743,13 +743,13 @@ void FAutomationControllerManager::BroadcastJsonTestPassSummary(const FString& T
 	}
 	else
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("Json is empty. No test results report has been broadcast."));
+		UE_LOGF(LogAutomationController, Error, "Json is empty. No test results report has been broadcast.");
 	}
 }
 
 bool FAutomationControllerManager::GenerateTestPassHtmlIndex()
 {
-	UE_LOG(LogAutomationController, Display, TEXT("Loading results html template..."));
+	UE_LOGF(LogAutomationController, Display, "Loading results html template...");
 
 	FString ReportTemplate;
 	if (FFileHelper::LoadFileToString(ReportTemplate, *(FPaths::EngineContentDir() / TEXT("Automation/Report-Template.html"))))
@@ -762,18 +762,18 @@ bool FAutomationControllerManager::GenerateTestPassHtmlIndex()
 		{
 			if (FFileHelper::SaveStringToFile(ReportTemplate, *ReportFileName, FFileHelper::EEncodingOptions::ForceUTF8))
 			{
-				UE_LOG(LogAutomationController, Display, TEXT("Successfully wrote html results file!"));
+				UE_LOGF(LogAutomationController, Display, "Successfully wrote html results file!");
 				return true;
 			}
 
 			FPlatformProcess::Sleep(SleepBetweenAttempts);
 		}
 
-		UE_LOG(LogAutomationController, Warning, TEXT("Failed to write test report html to '%s' after 3 attempts - No report will be generated."), *ReportFileName);
+		UE_LOGF(LogAutomationController, Warning, "Failed to write test report html to '%ls' after 3 attempts - No report will be generated.", *ReportFileName);
 	}
 	else
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("Failed to load test report html template - No report will be generated."));
+		UE_LOGF(LogAutomationController, Error, "Failed to load test report html template - No report will be generated.");
 	}
 	
 	return false;
@@ -785,15 +785,15 @@ bool FAutomationControllerManager::LoadJsonTestPassSummary(FString& ReportFilePa
 	FString Json;
 	if (!FFileHelper::LoadFileToString(Json, *ReportFilePath))
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("Failed to read json results file '%s'."), *ReportFilePath);
+		UE_LOGF(LogAutomationController, Error, "Failed to read json results file '%ls'.", *ReportFilePath);
 		return false;
 	}
 	if (!FJsonObjectConverter::JsonObjectStringToUStruct(Json, &JsonTestPassResults))
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("Failed to load json results file '%s'."), *ReportFilePath);
+		UE_LOGF(LogAutomationController, Error, "Failed to load json results file '%ls'.", *ReportFilePath);
 		return false;
 	}
-	UE_LOG(LogAutomationController, Display, TEXT("Successfully loaded json results file."));
+	UE_LOGF(LogAutomationController, Display, "Successfully loaded json results file.");
 
 	JsonTestPassResults.ReBuildTestsMapIndex();
 
@@ -802,7 +802,7 @@ bool FAutomationControllerManager::LoadJsonTestPassSummary(FString& ReportFilePa
 	{
 		if (!JsonTestPassResults.ReflectResultStateToReport(TestReport))
 		{
-			UE_LOG(LogAutomationController, Warning, TEXT("No match to test '%s' in json results."), *TestReport->GetFullTestPath());
+			UE_LOGF(LogAutomationController, Warning, "No match to test '%ls' in json results.", *TestReport->GetFullTestPath());
 		}
 	}
 
@@ -875,7 +875,7 @@ void FAutomationControllerManager::ExecuteNextTask( int32 ClusterIndex, OUT bool
 							FMessageAddress DeviceAddress = DeviceAddresses[AddressIndex];
 
 							// Send the test to the device for execution!
-							UE_LOG(LogAutomationController, Log, TEXT("Sending RunTest %s to %s"), *NextTest->GetDisplayName(), *DeviceAddress.ToString());
+							UE_LOGF(LogAutomationController, Log, "Sending RunTest %ls to %ls", *NextTest->GetDisplayName(), *DeviceAddress.ToString());
 
 							SendMessage(
 								FMessageEndpoint::MakeMessage<FAutomationWorkerRunTests>(ExecutionCount, AddressIndex, NextTest->GetCommand(), NextTest->GetDisplayName(), NextTest->GetFullTestPath(), bSendAnalytics, bPruneLogsOnSuccess),
@@ -1054,7 +1054,7 @@ void FAutomationControllerManager::ProcessResults()
 
 	if ( JsonTestPassResults.IsRequired )
 	{
-		UE_LOG(LogAutomationController, Display, TEXT("Exporting Automation Report."));
+		UE_LOGF(LogAutomationController, Display, "Exporting Automation Report.");
 
 		FAutomatedTestPassResults SerializedPassResults = JsonTestPassResults;
 
@@ -1111,10 +1111,10 @@ void FAutomationControllerManager::ProcessResults()
 				if (!ReportExportPath.IsEmpty())
 				{
 					FDateTime StepTime = FDateTime::Now();
-					UE_LOG(LogAutomationController, Log, TEXT("Writing reports to %s..."), *ReportExportPath);
+					UE_LOGF(LogAutomationController, Log, "Writing reports to %ls...", *ReportExportPath);
 
 					SaveJsonTestPassSummary(Json);
-					UE_LOG(LogAutomationController, Log, TEXT("Exported report to '%s' in %.02f Seconds"), *ReportExportPath, (FDateTime::Now() - StepTime).GetTotalSeconds());
+					UE_LOGF(LogAutomationController, Log, "Exported report to '%ls' in %.02f Seconds", *ReportExportPath, (FDateTime::Now() - StepTime).GetTotalSeconds());
 				}
 
 				if (TestReportGeneratedDelegate.IsBound())
@@ -1124,23 +1124,23 @@ void FAutomationControllerManager::ProcessResults()
 			}
 			else
 			{
-				UE_LOG(LogAutomationController, Error, TEXT("Failed to serialize test results into json. No test results report can be generated."));
+				UE_LOGF(LogAutomationController, Error, "Failed to serialize test results into json. No test results report can be generated.");
 			}
 		}
 
 		if (!ReportURLPath.IsEmpty())
 		{
-			UE_LOG(LogAutomationController, Display, TEXT("Report can be viewed in a browser at '%s'"), DeveloperReportUrl.IsEmpty() ? *ReportURLPath : *DeveloperReportUrl);
+			UE_LOGF(LogAutomationController, Display, "Report can be viewed in a browser at '%ls'", DeveloperReportUrl.IsEmpty() ? *ReportURLPath : *DeveloperReportUrl);
 
 			if (!DeveloperReportUrl.IsEmpty())
 			{
-				UE_LOG(LogAutomationController, Display, TEXT("Launching Report URL %s."), *DeveloperReportUrl);
+				UE_LOGF(LogAutomationController, Display, "Launching Report URL %ls.", *DeveloperReportUrl);
 
 				FPlatformProcess::LaunchURL(*DeveloperReportUrl, nullptr, nullptr);
 			}
 		}
 
-		UE_LOG(LogAutomationController, Display, TEXT("Report can be opened in the editor at '%s'"), ReportExportPath.IsEmpty() ? *FPaths::ConvertRelativePathToFull(FPaths::AutomationReportsDir()) : *ReportExportPath);
+		UE_LOGF(LogAutomationController, Display, "Report can be opened in the editor at '%ls'", ReportExportPath.IsEmpty() ? *FPaths::ConvertRelativePathToFull(FPaths::AutomationReportsDir()) : *ReportExportPath);
 	}
 
 	// Then clean our array for the next pass.
@@ -1252,7 +1252,7 @@ void FAutomationControllerManager::UpdateTests()
 					FString DeviceName = DeviceClusterManager.GetClusterDeviceName(ClusterIndex, DeviceIndex);
 					TestResults.AddEvent(FAutomationEvent(EAutomationEventType::Error, FString::Printf(TEXT("Timeout waiting for device %s"), *DeviceName)));
 
-					UE_LOG(LogAutomationController, Error, TEXT("Removing test and marking failure after timeout waiting for device %s LastPingTime was greater than %.1f"), *DeviceName, GameInstanceLostTimerSeconds);
+					UE_LOGF(LogAutomationController, Error, "Removing test and marking failure after timeout waiting for device %ls LastPingTime was greater than %.1f", *DeviceName, GameInstanceLostTimerSeconds);
 
 					// Set the results
 					Report->SetResults(ClusterIndex, CurrentTestPass, TestResults);
@@ -1275,13 +1275,13 @@ void FAutomationControllerManager::UpdateTests()
 						// Process results first to write out the report
 						ProcessResults();
 
-						UE_LOG(LogAutomationController, Display, TEXT("Module disabled"));
+						UE_LOGF(LogAutomationController, Display, "Module disabled");
 						SetControllerStatus(EAutomationControllerModuleState::Disabled);
 						ClusterDistributionMask = 0;
 					}
 					else
 					{
-						UE_LOG(LogAutomationController, Display, TEXT("Module not disabled. Keep looking."));
+						UE_LOGF(LogAutomationController, Display, "Module not disabled. Keep looking.");
 						// Remove the cluster from the mask if there are no active devices left
 						if ( DeviceClusterManager.GetNumActiveDevicesInCluster(ClusterIndex) == 0 )
 						{
@@ -1306,7 +1306,7 @@ void FAutomationControllerManager::UpdateTests()
 	}
 	else
 	{
-		UE_LOG(LogAutomationController, Log, TEXT("Ignoring very large delta of %.02f seconds in calls to FAutomationControllerManager::Tick() and not penalizing unresponsive tests"), TickDelta);
+		UE_LOGF(LogAutomationController, Log, "Ignoring very large delta of %.02f seconds in calls to FAutomationControllerManager::Tick() and not penalizing unresponsive tests", TickDelta);
 	}
 }
 
@@ -1321,7 +1321,7 @@ void FAutomationControllerManager::StopStartedTestSessions()
 		if (DeviceClusterManager.FindDevice(WorkerInstanceId, ClusterIndex, DeviceIndex))
 		{
 			const FMessageAddress MessageAddress = DeviceClusterManager.GetDeviceMessageAddress(ClusterIndex, DeviceIndex);
-			UE_LOG(LogAutomationController, Log, TEXT("Sending StopTestSession to %s"), *MessageAddress.ToString());
+			UE_LOGF(LogAutomationController, Log, "Sending StopTestSession to %ls", *MessageAddress.ToString());
 			SendMessage(
 				FMessageEndpoint::MakeMessage<FAutomationWorkerStopTestSession>(),
 				FAutomationWorkerStopTestSession::StaticStruct(),
@@ -1374,7 +1374,7 @@ bool FAutomationControllerManager::IsTestRunnable(IAutomationReportPtr InReport)
 
 void FAutomationControllerManager::HandleFindWorkersResponseMessage(const FAutomationWorkerFindWorkersResponse& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogAutomationController, Log, TEXT("Received FindWorkersResponseMessage from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogAutomationController, Log, "Received FindWorkersResponseMessage from %ls", *Context->GetSender().ToString());
 
 	if ( Message.SessionId == ActiveSessionId )
 	{
@@ -1383,7 +1383,7 @@ void FAutomationControllerManager::HandleFindWorkersResponseMessage(const FAutom
 
 	if (AutomationTestState == EAutomationControllerModuleState::Running)
 	{
-		UE_LOG(LogAutomationController, Verbose, TEXT("Already running test. Don't request tests from %s"), *Context->GetSender().ToString());
+		UE_LOGF(LogAutomationController, Verbose, "Already running test. Don't request tests from %ls", *Context->GetSender().ToString());
 		return;
 	}
 
@@ -1400,7 +1400,7 @@ void FAutomationControllerManager::HandlePongMessage( const FAutomationWorkerPon
 
 void FAutomationControllerManager::HandleReceivedScreenShot(const FAutomationWorkerScreenImage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogAutomationController, Log, TEXT("ReceivedScreenShot for %s (%dx%d) from %s"), *Message.Metadata.TestName, Message.Metadata.Width, Message.Metadata.Height, *Context->GetSender().ToString());
+	UE_LOGF(LogAutomationController, Log, "ReceivedScreenShot for %ls (%dx%d) from %ls", *Message.Metadata.TestName, Message.Metadata.Width, Message.Metadata.Height, *Context->GetSender().ToString());
 	DeviceClusterManager.UpdateDeviceFromMessage(Context->GetSender(), Message);
 
 	bool bTree = true;
@@ -1415,7 +1415,7 @@ void FAutomationControllerManager::HandleReceivedScreenShot(const FAutomationWor
 
 	if (!IFileManager::Get().MakeDirectory(*DirectoryPath, bTree))
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("Failed to create directory %s for incoming screenshot"), *DirectoryPath);
+		UE_LOGF(LogAutomationController, Error, "Failed to create directory %ls for incoming screenshot", *DirectoryPath);
 		return;
 	}
 	
@@ -1424,7 +1424,7 @@ void FAutomationControllerManager::HandleReceivedScreenShot(const FAutomationWor
 		uint32 WriteErrorCode = FPlatformMisc::GetLastError();
 		TCHAR WriteErrorBuffer[2048];
 		FPlatformMisc::GetSystemErrorMessage(WriteErrorBuffer, 2048, WriteErrorCode);
-		UE_LOG(LogAutomationController, Warning, TEXT("Fail to save screenshot to %s. WriteError: %u (%s)"), *IncomingFileName, WriteErrorCode, WriteErrorBuffer);
+		UE_LOGF(LogAutomationController, Warning, "Fail to save screenshot to %ls. WriteError: %u (%ls)", *IncomingFileName, WriteErrorCode, WriteErrorBuffer);
 		return;
 	}
 
@@ -1435,7 +1435,7 @@ void FAutomationControllerManager::HandleReceivedScreenShot(const FAutomationWor
 			uint32 WriteErrorCode = FPlatformMisc::GetLastError();
 			TCHAR WriteErrorBuffer[2048];
 			FPlatformMisc::GetSystemErrorMessage(WriteErrorBuffer, 2048, WriteErrorCode);
-			UE_LOG(LogAutomationController, Warning, TEXT("Faild to save frame trace to %s. WriteError: %u (%s)"), *TraceFileName, WriteErrorCode, WriteErrorBuffer);
+			UE_LOGF(LogAutomationController, Warning, "Faild to save frame trace to %ls. WriteError: %u (%ls)", *TraceFileName, WriteErrorCode, WriteErrorBuffer);
 		}
 	}
 
@@ -1466,7 +1466,7 @@ void FAutomationControllerManager::HandleReceivedComparisonResult(const FAutomat
 
 void FAutomationControllerManager::HandleTestDataRequest(const FAutomationWorkerTestDataRequest& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogAutomationController, Log, TEXT("Received TestDataRequest from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogAutomationController, Log, "Received TestDataRequest from %ls", *Context->GetSender().ToString());
 	DeviceClusterManager.UpdateDeviceFromMessage(Context->GetSender(), Message);
 
 	const FString TestDataRoot = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Test"));
@@ -1517,7 +1517,7 @@ void FAutomationControllerManager::HandleTestDataRequest(const FAutomationWorker
 void FAutomationControllerManager::HandlePerformanceDataRequest(const FAutomationWorkerPerformanceDataRequest& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
 	//TODO Read/Performance data.
-	UE_LOG(LogAutomationController, Log, TEXT("Received PerformanceDataRequest from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogAutomationController, Log, "Received PerformanceDataRequest from %ls", *Context->GetSender().ToString());
 
 	FAutomationWorkerPerformanceDataResponse* ResponseMessage = FMessageEndpoint::MakeMessage<FAutomationWorkerPerformanceDataResponse>();
 	ResponseMessage->bSuccess = true;
@@ -1528,7 +1528,7 @@ void FAutomationControllerManager::HandlePerformanceDataRequest(const FAutomatio
 
 void FAutomationControllerManager::HandleRequestNextNetworkCommandMessage(const FAutomationWorkerRequestNextNetworkCommand& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogAutomationController, Log, TEXT("Received RequestNextNetworkCommandMessage from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogAutomationController, Log, "Received RequestNextNetworkCommandMessage from %ls", *Context->GetSender().ToString());
 	DeviceClusterManager.UpdateDeviceFromMessage(Context->GetSender(), Message);
 
 	// Harvest iteration of running the tests this result came from (stops stale results from being committed to subsequent runs)
@@ -1572,7 +1572,7 @@ void FAutomationControllerManager::HandleRequestNextNetworkCommandMessage(const 
 
 void FAutomationControllerManager::HandleRequestTestsReplyCompleteMessage(const FAutomationWorkerRequestTestsReplyComplete& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogAutomationController, Log, TEXT("Received RequestTestsReplyCompleteMessage from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogAutomationController, Log, "Received RequestTestsReplyCompleteMessage from %ls", *Context->GetSender().ToString());
 	DeviceClusterManager.UpdateDeviceFromMessage(Context->GetSender(), Message);
 
 	LLM_SCOPE_BYNAME(TEXT("AutomationTest/Controller"));
@@ -1584,7 +1584,7 @@ void FAutomationControllerManager::HandleRequestTestsReplyCompleteMessage(const 
 		TestInfo.Add(NewTest);
 	}
 
-	UE_LOG(LogAutomationController, Log, TEXT("%d tests available on %s"), TestInfo.Num(), *Context->GetSender().ToString());
+	UE_LOGF(LogAutomationController, Log, "%d tests available on %ls", TestInfo.Num(), *Context->GetSender().ToString());
 
 	SetTestNames(Message.InstanceId, TestInfo);
 }
@@ -1634,11 +1634,11 @@ void FAutomationControllerManager::ReportAutomationResult(const TSharedPtr<IAuto
 	FString ResultString = FString::Printf(AutomationStateFormat, *StateString, *InReport->GetDisplayName(), *InReport->GetFullTestPath());
 	if (Results.State == EAutomationState::Fail)
 	{
-		UE_LOG(LogAutomationController, Error, TEXT("%s"), *ResultString);
+		UE_LOGF(LogAutomationController, Error, "%ls", *ResultString);
 	}
 	else
 	{
-		UE_LOG(LogAutomationController, Display, TEXT("%s"), *ResultString);
+		UE_LOGF(LogAutomationController, Display, "%ls", *ResultString);
 	}
 
 	// bracket these for easy parsing
@@ -1652,19 +1652,19 @@ void FAutomationControllerManager::ReportAutomationResult(const TSharedPtr<IAuto
 		switch (Entry.Event.Type)
 		{
 		case EAutomationEventType::Info:
-			UE_LOG(LogAutomationController, Log, TEXT("%s"), *Entry.ToString());
+			UE_LOGF(LogAutomationController, Log, "%ls", *Entry.ToString());
 #if WITH_EDITOR
 			AutomationEditorLog.Info()->AddToken(TextToken);
 #endif
 			break;
 		case EAutomationEventType::Warning:
-			UE_LOG(LogAutomationController, Warning, TEXT("%s"), *Entry.ToString());
+			UE_LOGF(LogAutomationController, Warning, "%ls", *Entry.ToString());
 #if WITH_EDITOR
 			AutomationEditorLog.Warning()->AddToken(TextToken);
 #endif
 			break;
 		case EAutomationEventType::Error:
-			UE_LOG(LogAutomationController, Error, TEXT("%s"), *Entry.ToString());
+			UE_LOGF(LogAutomationController, Error, "%ls", *Entry.ToString());
 #if WITH_EDITOR
 			AutomationEditorLog.Error()->AddToken(TextToken);
 #endif

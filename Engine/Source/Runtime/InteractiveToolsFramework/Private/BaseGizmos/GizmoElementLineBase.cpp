@@ -57,7 +57,7 @@ void UGizmoElementLineBase::SetLineThickness(float InLineThickness)
 {
 	if (InLineThickness < 0.0f)
 	{
-		UE_LOG(LogGizmoElementLineBase, Warning, TEXT("Invalid gizmo element line thickness %f, will be set to 0.0."), InLineThickness);
+		UE_LOGF(LogGizmoElementLineBase, Warning, "Invalid gizmo element line thickness %f, will be set to 0.0.", InLineThickness);
 		LineThickness = 0.0f;
 	}
 	else

@@ -121,7 +121,7 @@ namespace
 								*ConflictingContext->SourceLocation
 							)
 						);
-						UE_LOG(LogPortableObjectPipeline, Warning, TEXT("%s"), *Message);
+						UE_LOGF(LogPortableObjectPipeline, Warning, "%ls", *Message);
 
 						InLocTextHelper.AddConflict(CollapsedNamespace, Context.Key, Context.KeyMetadataObj, InManifestEntry->Source, Context.SourceLocation);
 						InLocTextHelper.AddConflict(CollapsedNamespace, Context.Key, Context.KeyMetadataObj, ExistingEntry->Source, ConflictingContext->SourceLocation);
@@ -135,7 +135,7 @@ namespace
 					}
 					else
 					{
-						UE_LOG(LogPortableObjectPipeline, Error, TEXT("Could not process localized string: %s [%s] %s=\"%s\" %s."),
+						UE_LOGF(LogPortableObjectPipeline, Error, "Could not process localized string: %ls [%ls] %ls=\"%ls\" %ls.",
 							*Context.SourceLocation,
 							*CollapsedNamespace.GetString(),
 							*Context.Key.GetString(),
@@ -196,21 +196,21 @@ namespace
 	{
 		if (!FPaths::FileExists(POFilePath))
 		{
-			UE_LOG(LogPortableObjectPipeline, Log, TEXT("Could not find file %s"), *POFilePath);
+			UE_LOGF(LogPortableObjectPipeline, Log, "Could not find file %ls", *POFilePath);
 			return false;
 		}
 
 		FString POFileContents;
 		if (!FFileHelper::LoadFileToString(POFileContents, *POFilePath))
 		{
-			UE_LOG(LogPortableObjectPipeline, Error, TEXT("Failed to load file %s."), *POFilePath);
+			UE_LOGF(LogPortableObjectPipeline, Error, "Failed to load file %ls.", *POFilePath);
 			return false;
 		}
 
 		FText POErrorMsg;
 		if (!OutPortableObject.FromString(POFileContents, &POErrorMsg))
 		{
-			UE_LOG(LogPortableObjectPipeline, Error, TEXT("Failed to parse Portable Object file %s: %s"), *POFilePath, *POErrorMsg.ToString());
+			UE_LOGF(LogPortableObjectPipeline, Error, "Failed to parse Portable Object file %ls: %ls", *POFilePath, *POErrorMsg.ToString());
 			return false;
 		}
 
@@ -223,7 +223,7 @@ namespace
 
 		if (!FPaths::FileExists(InPOFilePath))
 		{
-			UE_LOG(LogPortableObjectPipeline, Log, TEXT("Could not find file %s"), *InPOFilePath);
+			UE_LOGF(LogPortableObjectPipeline, Log, "Could not find file %ls", *InPOFilePath);
 			return true; // We don't fail on a missing file as the automation pipeline will always import before an export for a new language
 		}
 
@@ -247,7 +247,7 @@ namespace
 				// Some warning messages for data we don't process at the moment
 				if (!POEntry->MsgIdPlural.IsEmpty() || POEntry->MsgStr.Num() > 1)
 				{
-					UE_LOG(LogPortableObjectPipeline, Warning, TEXT("Portable Object entry has plural form we did not process.  File: %s  MsgCtxt: %s  MsgId: %s"), *InPOFilePath, *POEntry->MsgCtxt, *POEntry->MsgId);
+					UE_LOGF(LogPortableObjectPipeline, Warning, "Portable Object entry has plural form we did not process.  File: %ls  MsgCtxt: %ls  MsgId: %ls", *InPOFilePath, *POEntry->MsgCtxt, *POEntry->MsgId);
 				}
 
 				FString SourceText;
@@ -272,7 +272,7 @@ namespace
 
 				if (NamespacesAndKeys.Num() == 0)
 				{
-					UE_LOG(LogPortableObjectPipeline, Log, TEXT("Could not import PO entry as it did not map to any known entries in the collapsed manifest data.  File: %s  MsgCtxt: %s  MsgId: %s"), *InPOFilePath, *POEntry->MsgCtxt, *POEntry->MsgId);
+					UE_LOGF(LogPortableObjectPipeline, Log, "Could not import PO entry as it did not map to any known entries in the collapsed manifest data.  File: %ls  MsgCtxt: %ls  MsgId: %ls", *InPOFilePath, *POEntry->MsgCtxt, *POEntry->MsgId);
 					continue;
 				}
 
@@ -313,7 +313,7 @@ namespace
 			}
 		}
 
-		UE_LOG(LogPortableObjectPipeline, Log, TEXT("Imported file %s"), *InPOFilePath);
+		UE_LOGF(LogPortableObjectPipeline, Log, "Imported file %ls", *InPOFilePath);
 
 		if (bModifiedArchive)
 		{
@@ -323,7 +323,7 @@ namespace
 			FText SaveError;
 			if (!InLocTextHelper.SaveArchive(InCulture, &SaveError))
 			{
-				UE_LOG(LogPortableObjectPipeline, Error, TEXT("%s"), *SaveError.ToString());
+				UE_LOGF(LogPortableObjectPipeline, Error, "%ls", *SaveError.ToString());
 				return false;
 			}
 		}
@@ -340,7 +340,7 @@ namespace
 		FString LocLang;
 		if (!NewPortableObject.SetLanguage(InCulture))
 		{
-			UE_LOG(LogPortableObjectPipeline, Error, TEXT("Skipping export of culture %s because it is not recognized PO language."), *InCulture);
+			UE_LOGF(LogPortableObjectPipeline, Error, "Skipping export of culture %ls because it is not recognized PO language.", *InCulture);
 			return false;
 		}
 
@@ -435,11 +435,11 @@ namespace
 
 		if (!bPOFileSaved)
 		{
-			UE_LOG(LogPortableObjectPipeline, Error, TEXT("Could not write file %s"), *InPOFilePath);
+			UE_LOGF(LogPortableObjectPipeline, Error, "Could not write file %ls", *InPOFilePath);
 			return false;
 		}
 
-		UE_LOG(LogPortableObjectPipeline, Log, TEXT("Exported file %s"), *InPOFilePath);
+		UE_LOGF(LogPortableObjectPipeline, Log, "Exported file %ls", *InPOFilePath);
 
 		return true;
 	}
@@ -450,7 +450,7 @@ bool PortableObjectPipeline::Import(FLocTextHelper& InLocTextHelper, const FStri
 	// This function only works when not splitting per-platform data
 	if (InLocTextHelper.ShouldSplitPlatformData())
 	{
-		UE_LOG(LogPortableObjectPipeline, Error, TEXT("PortableObjectPipeline::Import may only be used when not splitting platform data."));
+		UE_LOGF(LogPortableObjectPipeline, Error, "PortableObjectPipeline::Import may only be used when not splitting platform data.");
 		return false;
 	}
 
@@ -470,7 +470,7 @@ bool PortableObjectPipeline::ImportAll(FLocTextHelper& InLocTextHelper, const FS
 	const TArray<FString> Cultures = InLocTextHelper.GetAllCultures(bSingleCultureMode);
 	if (bSingleCultureMode && (Cultures.Num() != 1 || InLocTextHelper.ShouldSplitPlatformData()))
 	{
-		UE_LOG(LogPortableObjectPipeline, Error, TEXT("bUseCultureDirectory may only be used with a single culture when not splitting platform data."));
+		UE_LOGF(LogPortableObjectPipeline, Error, "bUseCultureDirectory may only be used with a single culture when not splitting platform data.");
 		return false;
 	}
 
@@ -543,7 +543,7 @@ bool PortableObjectPipeline::Export(FLocTextHelper& InLocTextHelper, const FStri
 	// This function only works when not splitting per-platform data
 	if (InLocTextHelper.ShouldSplitPlatformData())
 	{
-		UE_LOG(LogPortableObjectPipeline, Error, TEXT("PortableObjectPipeline::Export may only be used when not splitting platform data."));
+		UE_LOGF(LogPortableObjectPipeline, Error, "PortableObjectPipeline::Export may only be used when not splitting platform data.");
 		return false;
 	}
 
@@ -563,14 +563,14 @@ bool PortableObjectPipeline::ExportAll(FLocTextHelper& InLocTextHelper, const FS
 	const TArray<FString> Cultures = InLocTextHelper.GetAllCultures(bSingleCultureMode);
 	if (bSingleCultureMode && (Cultures.Num() != 1 || InLocTextHelper.ShouldSplitPlatformData()))
 	{
-		UE_LOG(LogPortableObjectPipeline, Error, TEXT("bUseCultureDirectory may only be used with a single culture when not splitting platform data."));
+		UE_LOGF(LogPortableObjectPipeline, Error, "bUseCultureDirectory may only be used with a single culture when not splitting platform data.");
 		return false;
 	}
 
 	// The 4.14 export mode was removed in 4.17
 	if (InTextCollapseMode == ELocalizedTextCollapseMode::IdenticalPackageIdTextIdAndSource)
 	{
-		UE_LOG(LogPortableObjectPipeline, Error, TEXT("The export mode 'ELocalizedTextCollapseMode::IdenticalPackageIdTextIdAndSource' is no longer supported (it was deprecated in 4.15 and removed in 4.17). Please use 'ELocalizedTextCollapseMode::IdenticalTextIdAndSource' instead."));
+		UE_LOGF(LogPortableObjectPipeline, Error, "The export mode 'ELocalizedTextCollapseMode::IdenticalPackageIdTextIdAndSource' is no longer supported (it was deprecated in 4.15 and removed in 4.17). Please use 'ELocalizedTextCollapseMode::IdenticalTextIdAndSource' instead.");
 		return false;
 	}
 

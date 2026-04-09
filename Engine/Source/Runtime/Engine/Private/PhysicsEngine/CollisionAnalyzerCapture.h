@@ -57,7 +57,7 @@ inline static void ConvertGeometryCollection(const FPhysicsGeometryCollection& G
 		}
 
 		default:
-			UE_LOG(LogCollision, Warning, TEXT("CaptureGeomSweep: Unknown geom type."));
+			UE_LOGF(LogCollision, Warning, "CaptureGeomSweep: Unknown geom type.");
 	}
 }
 
@@ -88,7 +88,7 @@ inline bool CollisionShapeToAnalyzerType(const FCollisionShape& InShape, ECAQuer
 			break;
 	}
 
-	UE_LOG(LogCollision, Warning, TEXT("CaptureGeomSweep: Unknown geom type."));
+	UE_LOGF(LogCollision, Warning, "CaptureGeomSweep: Unknown geom type.");
 	return false;
 }
 

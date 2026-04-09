@@ -259,11 +259,11 @@ void UAssetRegUtilCommandlet::ReorderOrderFile(const FString& OrderFilePath, con
 	TSet<FName> OriginalEntrySet;
 	if (!LoadOrderFiles(OrderFilePath, OriginalEntrySet))
 	{
-		UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not load specified order file."));
+		UE_LOGF(LogAssetRegUtil, Warning, "Could not load specified order file.");
 		return;
 	}
 
-	UE_LOG(LogAssetRegUtil, Display, TEXT("Generating new file order via Asset Registry."));
+	UE_LOGF(LogAssetRegUtil, Display, "Generating new file order via Asset Registry.");
 
 	TArray<FSortableDependencyEntry> UnsortedEntries;
 	UnsortedEntries.Empty(OriginalEntrySet.Num());
@@ -364,7 +364,7 @@ void UAssetRegUtilCommandlet::ReorderOrderFile(const FString& OrderFilePath, con
 
 
 		
-	UE_LOG(LogAssetRegUtil, Display, TEXT("Writing output: %s"), *ReorderFileOutPath);
+	UE_LOGF(LogAssetRegUtil, Display, "Writing output: %ls", *ReorderFileOutPath);
 	FArchive* OutArc = IFileManager::Get().CreateFileWriter(*ReorderFileOutPath);
 	if (OutArc)
 	{
@@ -381,7 +381,7 @@ void UAssetRegUtilCommandlet::ReorderOrderFile(const FString& OrderFilePath, con
 	}
 	else
 	{
-		UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not open specified output file."));
+		UE_LOGF(LogAssetRegUtil, Warning, "Could not open specified output file.");
 	}
 }
 
@@ -389,7 +389,7 @@ bool UAssetRegUtilCommandlet::MergeOrderFiles(TMap<FString, int64>& NewOrderMap,
 {
 	int64 PrevEntryCount = PrevOrderMap.Num() + 1;
 
-	UE_LOG(LogAssetRegUtil, Display, TEXT("Merge File Open Order intital count: %d."), PrevEntryCount);
+	UE_LOGF(LogAssetRegUtil, Display, "Merge File Open Order intital count: %d.", PrevEntryCount);
 
 	NewOrderMap.ValueSort([](const uint64& A, const uint64& B) { return A < B; });
 
@@ -405,7 +405,7 @@ bool UAssetRegUtilCommandlet::MergeOrderFiles(TMap<FString, int64>& NewOrderMap,
 		}
 	}
 
-	UE_LOG(LogAssetRegUtil, Display, TEXT("Merge File Open Order final count: %d."), PrevEntryCount);
+	UE_LOGF(LogAssetRegUtil, Display, "Merge File Open Order final count: %d.", PrevEntryCount);
 
 	return true;
 }
@@ -413,7 +413,7 @@ bool UAssetRegUtilCommandlet::MergeOrderFiles(TMap<FString, int64>& NewOrderMap,
 bool UAssetRegUtilCommandlet::GenerateOrderFile(TMap<FString, int64>& OutputOrderMap, const FString& ReorderFileOutPath)
 {
 	int NewOrderIndex = 1;
-	UE_LOG(LogAssetRegUtil, Display, TEXT("Writing output: %s"), *ReorderFileOutPath);
+	UE_LOGF(LogAssetRegUtil, Display, "Writing output: %ls", *ReorderFileOutPath);
 	FArchive* OutArc = IFileManager::Get().CreateFileWriter(*ReorderFileOutPath);
 	if (OutArc)
 	{
@@ -432,18 +432,18 @@ bool UAssetRegUtilCommandlet::GenerateOrderFile(TMap<FString, int64>& OutputOrde
 	}
 	else
 	{
-		UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not open specified output file."));
+		UE_LOGF(LogAssetRegUtil, Warning, "Could not open specified output file.");
 		return false;
 	}
 }
 
 bool UAssetRegUtilCommandlet::LoadOrderFile(const FString& OrderFilePath, TMap<FString, int64>& OrderMap)
 {
-	UE_LOG(LogAssetRegUtil, Display, TEXT("Parsing order package: %s"), *OrderFilePath);
+	UE_LOGF(LogAssetRegUtil, Display, "Parsing order package: %ls", *OrderFilePath);
 	FString Text;
 	if (!FFileHelper::LoadFileToString(Text, *OrderFilePath))
 	{
-		UE_LOG(LogAssetRegUtil, Error, TEXT("Could not open file %s"), *OrderFilePath);
+		UE_LOGF(LogAssetRegUtil, Error, "Could not open file %ls", *OrderFilePath);
 		return false;
 	}
 
@@ -484,11 +484,11 @@ bool UAssetRegUtilCommandlet::LoadOrderFile(const FString& OrderFilePath, TMap<F
 
 bool UAssetRegUtilCommandlet::LoadOrderFiles(const FString& OrderFilePath, TSet<FName>& OrderFiles)
 {
-	UE_LOG(LogAssetRegUtil, Display, TEXT("Parsing order file: %s"), *OrderFilePath);
+	UE_LOGF(LogAssetRegUtil, Display, "Parsing order file: %ls", *OrderFilePath);
 	FString Text;
 	if (!FFileHelper::LoadFileToString(Text, *OrderFilePath))
 	{
-		UE_LOG(LogAssetRegUtil, Error, TEXT("Could not open file %s"), *OrderFilePath);
+		UE_LOGF(LogAssetRegUtil, Error, "Could not open file %ls", *OrderFilePath);
 		return false;
 	}
 
@@ -514,7 +514,7 @@ bool UAssetRegUtilCommandlet::LoadOrderFiles(const FString& OrderFilePath, TSet<
 				const int32 ExplicitOrder = FCString::Atoi(*ReadNum);
 				if (ExplicitOrder != EntryIndex + 1)
 				{
-					UE_LOG(LogAssetRegUtil, Warning, TEXT("Unexpected order: %i vs %i"), ExplicitOrder, EntryIndex + 1);
+					UE_LOGF(LogAssetRegUtil, Warning, "Unexpected order: %i vs %i", ExplicitOrder, EntryIndex + 1);
 				}
 			}
 		}
@@ -599,7 +599,7 @@ bool UAssetRegUtilCommandlet::GeneratePartiallyUpdatedOrderFile(const FString& O
 	}
 	else
 	{
-		UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not open specified output file."))
+		UE_LOGF(LogAssetRegUtil, Warning, "Could not open specified output file.")
 	}
 
 	return true;
@@ -609,7 +609,7 @@ int32 UAssetRegUtilCommandlet::Main(const FString& CmdLineParams)
 {
 	// New deterministic FOO flavor
 	bool bMergeFileOpenOrder = FParse::Param(*CmdLineParams, TEXT("MergeFileOpenOrder"));
-	UE_LOG(LogAssetRegUtil, Display, TEXT("AssetRegUtil cmdLineParams: %s"),*CmdLineParams);
+	UE_LOGF(LogAssetRegUtil, Display, "AssetRegUtil cmdLineParams: %ls",*CmdLineParams);
 
 	FString ReorderFile;
 	FString ReorderOutput;
@@ -618,20 +618,20 @@ int32 UAssetRegUtilCommandlet::Main(const FString& CmdLineParams)
 	{
 		if (!FParse::Value(*CmdLineParams, TEXT("ReorderFile="), ReorderFile, false))
 		{
-			UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not load ReorderFile: %s"), *ReorderFile);
+			UE_LOGF(LogAssetRegUtil, Warning, "Could not load ReorderFile: %ls", *ReorderFile);
 			return 0;
 		}
 
 		if (!FParse::Value(*CmdLineParams, TEXT("ReorderOutput="), ReorderOutput, false))
 		{
-			UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not load ReorderOutput: %s"), *ReorderOutput);
+			UE_LOGF(LogAssetRegUtil, Warning, "Could not load ReorderOutput: %ls", *ReorderOutput);
 			return 0;
 		}
 
 		FString PrevReorderFile;
 		if (!FParse::Value(*CmdLineParams, TEXT("PrevReorderFile="), PrevReorderFile, false))
 		{
-			UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not load PrevReorderFile: %s"), *PrevReorderFile);
+			UE_LOGF(LogAssetRegUtil, Warning, "Could not load PrevReorderFile: %ls", *PrevReorderFile);
 			return 0;
 		}
 
@@ -639,7 +639,7 @@ int32 UAssetRegUtilCommandlet::Main(const FString& CmdLineParams)
 		TMap<FString, int64> NewOrderMap;
 		if (!LoadOrderFile(ReorderFile, NewOrderMap))
 		{
-			UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not load specified order file."));
+			UE_LOGF(LogAssetRegUtil, Warning, "Could not load specified order file.");
 			return 0;
 		}
 
@@ -647,7 +647,7 @@ int32 UAssetRegUtilCommandlet::Main(const FString& CmdLineParams)
 		TMap<FString, int64> PrevOrderMap;
 		if (!LoadOrderFile(PrevReorderFile, PrevOrderMap))
 		{
-			UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not load specified order file."));
+			UE_LOGF(LogAssetRegUtil, Warning, "Could not load specified order file.");
 			return 0;
 		}
 
@@ -661,7 +661,7 @@ int32 UAssetRegUtilCommandlet::Main(const FString& CmdLineParams)
 			FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 			AssetRegistry = &AssetRegistryModule.Get();
 
-			UE_LOG(LogAssetRegUtil, Display, TEXT("Populating the Asset Registry."));
+			UE_LOGF(LogAssetRegUtil, Display, "Populating the Asset Registry.");
 			AssetRegistry->SearchAllAssets(true);
 
 			if (!FParse::Value(*CmdLineParams, TEXT("ReorderOutput="), ReorderOutput, false))
@@ -680,7 +680,7 @@ int32 UAssetRegUtilCommandlet::Main(const FString& CmdLineParams)
 			FString OldOrderFilePath;
 			if (FParse::Value(*CmdLineParams, TEXT("OldFileOpenOrderFile="), OldOrderFilePath, false))
 			{
-				UE_LOG(LogAssetRegUtil, Display, TEXT("Generating partially-updated order file."));
+				UE_LOGF(LogAssetRegUtil, Display, "Generating partially-updated order file.");
 
 				FString OutPartialOrderFilePath;
 				if (!FParse::Value(*CmdLineParams, TEXT("PartialFileOpenOrderOutput="), OutPartialOrderFilePath, false))
@@ -713,7 +713,7 @@ int32 UAssetRegistryDumpCommandlet::Main(const FString& CmdLineParams)
 	OutputDirectoryPtr = Params.Find(TEXT("OutDir"));
 	if (!InputFileNamePtr || !OutputDirectoryPtr)
 	{
-		UE_LOG(LogAssetRegUtil, Warning, TEXT("Usage: -input <AssetRegistry.bin Filepath> -outdir <Directory to contain the dumped file(s)"));
+		UE_LOGF(LogAssetRegUtil, Warning, "Usage: -input <AssetRegistry.bin Filepath> -outdir <Directory to contain the dumped file(s)");
 		return 1;
 	}
 	const FString& InputFileName = *InputFileNamePtr;
@@ -722,21 +722,21 @@ int32 UAssetRegistryDumpCommandlet::Main(const FString& CmdLineParams)
 	IFileManager& FileManager = IFileManager::Get();
 	if (!FileManager.FileExists(*InputFileName))
 	{
-		UE_LOG(LogAssetRegUtil, Warning, TEXT("Could not open input file %s"), *InputFileName);
+		UE_LOGF(LogAssetRegUtil, Warning, "Could not open input file %ls", *InputFileName);
 		return 3;
 	}
 
 	FArrayReader Bytes;
 	if (!FFileHelper::LoadFileToArray(Bytes, *InputFileName))
 	{
-		UE_LOG(LogAssetRegUtil, Warning, TEXT("Failed to load file %s"), *InputFileName);
+		UE_LOGF(LogAssetRegUtil, Warning, "Failed to load file %ls", *InputFileName);
 		return 3;
 	}
 
 	FAssetRegistryState State;
 	if (!State.Load(Bytes))
 	{
-		UE_LOG(LogAssetRegUtil, Warning, TEXT("Failed to serialize file %s as an AssetRegistry"), *InputFileName);
+		UE_LOGF(LogAssetRegUtil, Warning, "Failed to serialize file %ls as an AssetRegistry", *InputFileName);
 		return 3;
 	}
 
@@ -746,17 +746,17 @@ int32 UAssetRegistryDumpCommandlet::Main(const FString& CmdLineParams)
 		FString DeleteDirectory = OutputDirectory / FGuid::NewGuid().ToString();
 		if (!FileManager.Move(*DeleteDirectory, *DumpDir))
 		{
-			UE_LOG(LogAssetRegUtil, Warning, TEXT("Failed to move old directory %s to delete staging directory %s"), *DumpDir, *DeleteDirectory);
+			UE_LOGF(LogAssetRegUtil, Warning, "Failed to move old directory %ls to delete staging directory %ls", *DumpDir, *DeleteDirectory);
 			return 4;
 		}
 		if (!FileManager.DeleteDirectory(*DeleteDirectory, false /* RequireExists */, true /* Tree */))
 		{
-			UE_LOG(LogAssetRegUtil, Warning, TEXT("Failed to delete temporary delete-staging directory %s"), *DeleteDirectory);
+			UE_LOGF(LogAssetRegUtil, Warning, "Failed to delete temporary delete-staging directory %ls", *DeleteDirectory);
 		}
 	}
 	if (!FileManager.MakeDirectory(*DumpDir, true /* Tree */))
 	{
-		UE_LOG(LogAssetRegUtil, Warning, TEXT("Failed to create directory %s"), *DumpDir);
+		UE_LOGF(LogAssetRegUtil, Warning, "Failed to create directory %ls", *DumpDir);
 		return 4;
 	}
 
@@ -775,7 +775,7 @@ int32 UAssetRegistryDumpCommandlet::Main(const FString& CmdLineParams)
 		PageText.ToLowerInline();
 		if (!FFileHelper::SaveStringToFile(PageText, FileName.ToString()))
 		{
-			UE_LOG(LogAssetRegUtil, Warning, TEXT("Failed to save file %s"), *FileName);
+			UE_LOGF(LogAssetRegUtil, Warning, "Failed to save file %ls", *FileName);
 			Result = 4;
 		}
 	}

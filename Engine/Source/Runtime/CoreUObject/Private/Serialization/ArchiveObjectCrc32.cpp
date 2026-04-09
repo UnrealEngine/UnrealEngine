@@ -76,7 +76,7 @@ uint32 FArchiveObjectCrc32::Crc32(UObject* Object, UObject* Root, uint32 CRC)
 {
 #ifdef DEBUG_ARCHIVE_OBJECT_CRC32
 	const double StartTime = FPlatformTime::Seconds();
-	UE_LOG(LogArchiveObjectCrc32, Log, TEXT("### Calculating CRC for object: %s with outer: %s"), *Object->GetName(), Object->GetOuter() ? *Object->GetOuter()->GetName() : TEXT("NULL"));
+	UE_LOGF(LogArchiveObjectCrc32, Log, "### Calculating CRC for object: %ls with outer: %ls", *Object->GetName(), Object->GetOuter() ? *Object->GetOuter()->GetName() : TEXT("NULL"));
 #endif
 	RootObject = Root;
 	if (Object)
@@ -95,7 +95,7 @@ uint32 FArchiveObjectCrc32::Crc32(UObject* Object, UObject* Root, uint32 CRC)
 			if (!bAlreadyProcessed)
 			{
 #ifdef DEBUG_ARCHIVE_OBJECT_CRC32
-				UE_LOG(LogArchiveObjectCrc32, Log, TEXT("- Serializing object: %s with outer: %s"), *Object->GetName(), Object->GetOuter() ? *Object->GetOuter()->GetName() : TEXT("NULL"));
+				UE_LOGF(LogArchiveObjectCrc32, Log, "- Serializing object: %ls with outer: %ls", *Object->GetName(), Object->GetOuter() ? *Object->GetOuter()->GetName() : TEXT("NULL"));
 #endif
 				// Serialize it
 				ObjectBeingSerialized = Object;
@@ -108,7 +108,7 @@ uint32 FArchiveObjectCrc32::Crc32(UObject* Object, UObject* Root, uint32 CRC)
 				// Calculate the CRC, compounding it with the checksum calculated from the previous object
 				CRC = FCrc::MemCrc32(SerializedObjectData.GetData(), SerializedObjectData.Num(), CRC);
 #ifdef DEBUG_ARCHIVE_OBJECT_CRC32
-				UE_LOG(LogArchiveObjectCrc32, Log, TEXT("=> object: '%s', total size: %d bytes, checksum: 0x%08x"), *GetPathNameSafe(Object), SerializedObjectData.Num(), CRC);
+				UE_LOGF(LogArchiveObjectCrc32, Log, "=> object: '%ls', total size: %d bytes, checksum: 0x%08x", *GetPathNameSafe(Object), SerializedObjectData.Num(), CRC);
 #endif
 				// Cleanup
 				MemoryWriter.Seek(0L);
@@ -122,7 +122,7 @@ uint32 FArchiveObjectCrc32::Crc32(UObject* Object, UObject* Root, uint32 CRC)
 	}
 
 #ifdef DEBUG_ARCHIVE_OBJECT_CRC32
-	UE_LOG(LogArchiveObjectCrc32, Log, TEXT("### Finished (%.02f ms), final checksum: 0x%08x"), (FPlatformTime::Seconds() - StartTime) * 1000.0f, CRC);
+	UE_LOGF(LogArchiveObjectCrc32, Log, "### Finished (%.02f ms), final checksum: 0x%08x", (FPlatformTime::Seconds() - StartTime) * 1000.0f, CRC);
 #endif
 	return CRC;
 }

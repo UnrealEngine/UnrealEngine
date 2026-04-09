@@ -124,7 +124,7 @@ namespace UE::Core::Private
  *
  * for (int& Element : ReverseIterate(Array))
  * {
- *     UE_LOG(LogTemp, Log, TEXT("%d"), Element);
+ *     UE_LOGF(LogTemp, Log, "%d", Element);
  * }
  * // Logs: 5 4 3 2 1
  *

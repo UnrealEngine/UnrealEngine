@@ -434,11 +434,11 @@ void FIoMountedContainerMeta::Mount(const FString& FilePath)
 	TIoStatusOr<FIoContainerMetaReader> MaybeReader = FIoContainerMetaReader::Load(*MetaPath);
 	if (MaybeReader.IsOk() == false)
 	{
-		UE_LOG(LogIoDispatcher, Warning, TEXT("Failed to load container metadata '%s', reason: %s"), *MetaPath, *MaybeReader.Status().ToString());
+		UE_LOGF(LogIoDispatcher, Warning, "Failed to load container metadata '%ls', reason: %ls", *MetaPath, *MaybeReader.Status().ToString());
 		return;
 	}
 
-	UE_LOG(LogIoDispatcher, Log, TEXT("Mounted container metadata '%s'"), *MetaPath);
+	UE_LOGF(LogIoDispatcher, Log, "Mounted container metadata '%ls'", *MetaPath);
 	{
 		UE::TUniqueLock Lock(Mutex);
 		Meta.Add(MakeUnique<FContainerMeta>(MaybeReader.ConsumeValueOrDie(), MoveTemp(MetaPath)));
@@ -882,7 +882,7 @@ private:
 				}
 				else
 				{
-					UE_CLOG(!CompletedRequestsHead->HasBuffer(), LogStreaming, Fatal, TEXT("Backend provided a completed request without an IoBuiffer. Requests that are not failed or cancelled must have an IoBuffer"));
+					UE_CLOGF(!CompletedRequestsHead->HasBuffer(), LogStreaming, Fatal, "Backend provided a completed request without an IoBuiffer. Requests that are not failed or cancelled must have an IoBuffer");
 					TotalLoaded.fetch_add(CompletedRequestsHead->GetBuffer().DataSize(), std::memory_order_relaxed);
 					CompleteRequest(CompletedRequestsHead, EIoErrorCode::Ok);
 				}
@@ -1468,11 +1468,11 @@ FIoRequest::GetResultOrDie() const
 	{
 		if (Impl)
 		{
-			UE_LOG(LogIoDispatcher, Fatal, TEXT("I/O Error '%s' (IoChunkId='%s', Type=%s)"), *Status().ToString(), *LexToString(Impl->ChunkId), *LexToString(Impl->ChunkId.GetChunkType()));
+			UE_LOGF(LogIoDispatcher, Fatal, "I/O Error '%ls' (IoChunkId='%ls', Type=%ls)", *Status().ToString(), *LexToString(Impl->ChunkId), *LexToString(Impl->ChunkId.GetChunkType()));
 		}
 		else
 		{
-			UE_LOG(LogIoDispatcher, Fatal, TEXT("I/O Error '%s'"), *Status().ToString());
+			UE_LOGF(LogIoDispatcher, Fatal, "I/O Error '%ls'", *Status().ToString());
 		}
 	}
 	return *Result;

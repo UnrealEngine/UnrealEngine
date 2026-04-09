@@ -1347,7 +1347,7 @@ void FInternalPlayWorldCommandCallbacks::RepeatLastPlay_Clicked()
 	{
 		// Grab the play command and execute it
 		TSharedRef<FUICommandInfo> LastCommand = GetLastPlaySessionCommand();
-		UE_LOG(LogDebuggerCommands, Log, TEXT("Repeating last play command: %s"), *LastCommand->GetLabel().ToString());
+		UE_LOGF(LogDebuggerCommands, Log, "Repeating last play command: %ls", *LastCommand->GetLabel().ToString());
 
 		FPlayWorldCommands::GlobalPlayWorldActions->ExecuteAction(LastCommand);
 	}

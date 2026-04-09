@@ -98,7 +98,7 @@ void ANavigationObjectBase::PostEditMove( bool bFinished )
 	{
 		if ( GetWorld()->IsNavigationRebuilt() )
 		{
-			UE_LOG(LogNavigationPoint, Log, TEXT("PostEditMove Clear paths rebuilt"));
+			UE_LOGF(LogNavigationPoint, Log, "PostEditMove Clear paths rebuilt");
 		}
 
 		// Validate collision

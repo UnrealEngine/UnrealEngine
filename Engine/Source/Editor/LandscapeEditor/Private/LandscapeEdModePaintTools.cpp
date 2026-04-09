@@ -257,7 +257,7 @@ public:
 		// Invert when holding Shift
 		const bool bInvert = InteractorPositions.Last().bModifierPressed;
 		const bool bExclusivePaintingRequested = IsExclusivePaintingRequested(UISettings, InteractorPositions.Last().bAlternateModifierPressed);
-		UE_LOG(LogLandscapeTools, VeryVerbose, TEXT("bInvert = %d, bExclusivePaintingRequested = %d"), bInvert, bExclusivePaintingRequested);
+		UE_LOGF(LogLandscapeTools, VeryVerbose, "bInvert = %d, bExclusivePaintingRequested = %d", bInvert, bExclusivePaintingRequested);
 
 		// TODO [jonathan.bard] : this should move one level up, as this should also be doable when using FLandscapeBrushComponent : 
 		if (bIsAllowListMode)
@@ -606,7 +606,7 @@ public:
 
 		// Invert when holding Shift
 		const bool bInvert = InteractorPositions.Last().bModifierPressed;
-		UE_LOG(LogLandscapeTools, VeryVerbose, TEXT("bInvert = %d"), bInvert);
+		UE_LOGF(LogLandscapeTools, VeryVerbose, "bInvert = %d", bInvert);
 
 		// Get list of verts to update
 		FLandscapeBrushData BrushInfo = Brush->ApplyBrush(InteractorPositions);

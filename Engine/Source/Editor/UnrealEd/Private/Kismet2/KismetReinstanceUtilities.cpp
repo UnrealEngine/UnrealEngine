@@ -872,7 +872,7 @@ public:
 
 TSharedPtr<FReinstanceFinalizer> FBlueprintCompileReinstancer::ReinstanceFast()
 {
-	UE_LOG(LogBlueprint, Log, TEXT("BlueprintCompileReinstancer: Doing a fast path refresh on class '%s'."), *GetPathNameSafe(ClassToReinstance));
+	UE_LOGF(LogBlueprint, Log, "BlueprintCompileReinstancer: Doing a fast path refresh on class '%ls'.", *GetPathNameSafe(ClassToReinstance));
 
 	TSharedPtr<FReinstanceFinalizer> Finalizer = MakeShareable(new FReinstanceFinalizer(ClassToReinstance));
 	Finalizer->Reinstancer = SharedThis(this);
@@ -883,7 +883,7 @@ TSharedPtr<FReinstanceFinalizer> FBlueprintCompileReinstancer::ReinstanceFast()
 	const bool bIsComponent = ClassToReinstance->IsChildOf<UActorComponent>();
 	for (UObject* Obj : Finalizer->ObjectsToReplace)
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("  Fast path is refreshing (not replacing) %s"), *Obj->GetFullName());
+		UE_LOGF(LogBlueprint, Log, "  Fast path is refreshing (not replacing) %ls", *Obj->GetFullName());
 
 		const bool bIsChildActorTemplate = (bIsActor ? CastChecked<AActor>(Obj)->GetOuter()->IsA<UChildActorComponent>() : false);
 		if ((!Obj->IsTemplate() || bIsComponent || bIsChildActorTemplate) && IsValid(Obj))
@@ -982,7 +982,7 @@ TSharedPtr<FReinstanceFinalizer> FBlueprintCompileReinstancer::ReinstanceInner(b
 
 		if (bShouldReinstance)
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("BlueprintCompileReinstancer: Doing a full reinstance on class '%s'"), *GetPathNameSafe(ClassToReinstance));
+			UE_LOGF(LogBlueprint, Log, "BlueprintCompileReinstancer: Doing a full reinstance on class '%ls'", *GetPathNameSafe(ClassToReinstance));
 
 			FReplaceInstancesOfClassParameters Params;
 			Params.OriginalCDO = OriginalCDO;
@@ -1153,7 +1153,7 @@ public:
 				if (Obj == SearchObject)
 				{
 					FString ObjName = Obj->GetPathName();
-					UE_LOG(LogSerialization, Log, TEXT("FArchiveReplaceObjectRef: Obj == SearchObject : '%s'"), *ObjName);
+					UE_LOGF(LogSerialization, Log, "FArchiveReplaceObjectRef: Obj == SearchObject : '%ls'", *ObjName);
 				}
 #endif
 				bool bAlreadyAdded = false;
@@ -1390,8 +1390,8 @@ void FBlueprintCompileReinstancer::FinishUpdateBytecodeReferences(
 
 		if (ReplaceInBPAr.GetCount())
 		{
-			UE_LOG(LogBlueprint, Log, 
-				TEXT("UpdateBytecodeReferences: %d references were replaced in BP %s"), 
+			UE_LOGF(LogBlueprint, Log, 
+				"UpdateBytecodeReferences: %d references were replaced in BP %ls", 
 				ReplaceInBPAr.GetCount(), *GetPathNameSafe(DependentBP));
 		}
 	}
@@ -1465,7 +1465,7 @@ FActorAttachmentData::FActorAttachmentData(AActor* OldActor)
 			// Root component should never be attached to another component in the same actor!
 			if (TargetAttachParent == OldActor)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("ReplaceInstancesOfClass: RootComponent (%s) attached to another component in this Actor (%s)."), *OldRootComponent->GetPathName(), *TargetAttachParent->GetPathName());
+				UE_LOGF(LogBlueprint, Warning, "ReplaceInstancesOfClass: RootComponent (%ls) attached to another component in this Actor (%ls).", *OldRootComponent->GetPathName(), *TargetAttachParent->GetPathName());
 				TargetAttachParent = nullptr;
 			}
 
@@ -2342,12 +2342,12 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(const FReinstancingState&
 				if (UNLIKELY(IsValid(DestinationOuter)))
 				{
 					// The outer is still valid, so we'll reuse it as the scope for reinstancing the old object below. This would generally not be expected, so emit a warning, but allow it to pass just in case, to avoid losing data.
-					UE_LOG(LogBlueprint, Warning, TEXT("ReplaceObjectHelper(): OldObject (%s) has an outer that was replaced with NULL, but is still valid for instancing."), *GetFullNameSafe(OldObject));
+					UE_LOGF(LogBlueprint, Warning, "ReplaceObjectHelper(): OldObject (%ls) has an outer that was replaced with NULL, but is still valid for instancing.", *GetFullNameSafe(OldObject));
 				}
 				else
 				{
 					// The outer is either missing or pending garbage collection, so there is no need to replace inner objects at this scope. But we do need to update the replacement map so any references to it are replaced with NULL.
-					UE_LOG(LogBlueprint, Log, TEXT("ReplaceObjectHelper(): OldObject (%s) will not be replaced because its outer is no longer valid and was not reinstanced."), *GetFullNameSafe(OldObject));
+					UE_LOGF(LogBlueprint, Log, "ReplaceObjectHelper(): OldObject (%ls) will not be replaced because its outer is no longer valid and was not reinstanced.", *GetFullNameSafe(OldObject));
 					ReplaceObjectHelper_Finalize(OldObject, nullptr);
 					return;
 				}
@@ -2898,7 +2898,7 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 
 						if (bLogConversions)
 						{
-							UE_LOG(LogBlueprint, Log, TEXT("Converted instance '%s' to '%s'"), *GetPathNameSafe(OldObject), *GetPathNameSafe(NewUObject));
+							UE_LOGF(LogBlueprint, Log, "Converted instance '%ls' to '%ls'", *GetPathNameSafe(OldObject), *GetPathNameSafe(NewUObject));
 						}
 					}
 				}
@@ -2979,7 +2979,7 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 
 						if (bLogConversions)
 						{
-							UE_LOG(LogBlueprint, Log, TEXT("Converted instance '%s' to '%s'"), *GetPathNameSafe(OldObject), *GetPathNameSafe(NewUObject));
+							UE_LOGF(LogBlueprint, Log, "Converted instance '%ls' to '%ls'", *GetPathNameSafe(OldObject), *GetPathNameSafe(NewUObject));
 						}
 					}
 				}
@@ -3416,7 +3416,7 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<U
 	// Sanitization of the found instancing root
 	if (!InstancingGraphRoot || Cast<UPackage>(InstancingGraphRoot) != nullptr)
 	{
-		UE_LOG(LogClass, Warning, TEXT("Object %s was created from an archetype we could not find the root of the instancing graph."), *GetPathNameSafe(OldInstance));
+		UE_LOGF(LogClass, Warning, "Object %ls was created from an archetype we could not find the root of the instancing graph.", *GetPathNameSafe(OldInstance));
 		return false;
 	}
 
@@ -3453,7 +3453,7 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<U
 						}
 						else
 						{
-							UE_LOG(LogClass, Warning, TEXT("Missmatched while trying to rebuild instancing graph for '%s', expecting the outer of archetype %s to be %s but was %s"), 
+							UE_LOGF(LogClass, Warning, "Missmatched while trying to rebuild instancing graph for '%ls', expecting the outer of archetype %ls to be %ls but was %ls", 
 								*GetPathNameSafe(InstancingGraphRoot), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
 							return;
 						}
@@ -3510,7 +3510,7 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<U
 					}
 					else
 					{
-						UE_LOG(LogClass, VeryVerbose, TEXT("Missmatched while trying to rebuild instancing graph for '%s', expecting the outer of archetype %s to be %s but was %s"), 
+						UE_LOGF(LogClass, VeryVerbose, "Missmatched while trying to rebuild instancing graph for '%ls', expecting the outer of archetype %ls to be %ls but was %ls", 
 							*GetPathNameSafe(OldInstance), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
 						return;
 					}

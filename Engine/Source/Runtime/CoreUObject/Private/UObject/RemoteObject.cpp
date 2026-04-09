@@ -256,7 +256,7 @@ void InitServerId()
 		FRemoteServerId::InitGlobalServerId(GlobalServerId);
 	}
 
-	UE_LOG(LogRemoteObject, Display, TEXT("Global Server Id: %s"), *FRemoteServerId::GetLocalServerId().ToString());
+	UE_LOGF(LogRemoteObject, Display, "Global Server Id: %ls", *FRemoteServerId::GetLocalServerId().ToString());
 }
 
 void InitRemoteObjects()
@@ -313,7 +313,7 @@ void InitRemoteObjects()
 	// We rely on garbage elimination being disabled because we don't allow it inside of borrowed objects
 	if (UObjectBaseUtility::IsGarbageEliminationEnabled())
 	{
-		UE_LOG(LogRemoteObject, Warning, TEXT("Disabling garbage elimination support because remote object support is enabled and these features are mutually exclusive"));
+		UE_LOGF(LogRemoteObject, Warning, "Disabling garbage elimination support because remote object support is enabled and these features are mutually exclusive");
 		UObjectBaseUtility::SetGarbageEliminationEnabled(false);
 	}	
 #endif
@@ -1239,7 +1239,7 @@ FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, const TCHAR* In
 		Result = FRemoteObjectId(FRemoteServerId(ERemoteServerIdConstants::Asset), GenerateSerialNumberFromPathName(InObject, InName, InOuterPathName));
 	}
 
-	UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectId::Generate: Object=%s RemoteId=%s"), *GetUObjectBasePathNameSafe(InObject, InName, InOuterPathName), *Result.ToString(ERemoteIdToStringVerbosity::Id));
+	UE_LOGF(LogRemoteObject, Verbose, "FRemoteObjectId::Generate: Object=%ls RemoteId=%ls", *GetUObjectBasePathNameSafe(InObject, InName, InOuterPathName), *Result.ToString(ERemoteIdToStringVerbosity::Id));
 
 	return Result;
 }
@@ -1262,7 +1262,7 @@ FRemoteObjectId FRemoteObjectId::Generate(ERemoteServerIdConstants ServerId)
 		return FRemoteObjectId(FRemoteServerId(ERemoteServerIdConstants::Local), RemoteObjectSerialNumber.fetch_add(1));
 
 	default:
-		UE_LOG(LogRemoteObject, Fatal, TEXT("Unable to generate an object id for server id: %u"), (uint32)ServerId);
+		UE_LOGF(LogRemoteObject, Fatal, "Unable to generate an object id for server id: %u", (uint32)ServerId);
 	};
 	return FRemoteObjectId();
 }
@@ -1460,7 +1460,7 @@ FRemoteServerId FRemoteServerId::FromString(const FStringView& InText)
 		}
 		else
 		{
-			UE_LOG(LogRemoteObject, Warning, TEXT("Clamping ServerId number %u to the maximum allowed %u"), ServerIdNumber, (uint32)ERemoteServerIdConstants::Max);
+			UE_LOGF(LogRemoteObject, Warning, "Clamping ServerId number %u to the maximum allowed %u", ServerIdNumber, (uint32)ERemoteServerIdConstants::Max);
 			Result.Id = (uint32)ERemoteServerIdConstants::Max;
 		}		
 	}

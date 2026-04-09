@@ -397,7 +397,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #if CHAOS_CHECKED
 						ensureMsgf(false, TEXT("ReadUnlock called on physics scene guard when the thread does not hold the lock"));
 #else
-						UE_LOG(LogChaos, Warning, TEXT("ReadUnlock called on physics scene guard when the thread does not hold the lock"))
+						UE_LOGF(LogChaos, Warning, "ReadUnlock called on physics scene guard when the thread does not hold the lock")
 #endif
 					}
 
@@ -435,7 +435,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #if CHAOS_CHECKED
 				ensureMsgf(false, TEXT("WriteUnlock called on physics scene guard when the thread does not hold the lock"));
 #else
-				UE_LOG(LogChaos, Warning, TEXT("ReadUnlock called on physics scene guard when the thread does not hold the lock"))
+				UE_LOGF(LogChaos, Warning, "ReadUnlock called on physics scene guard when the thread does not hold the lock")
 #endif
 			}
 
@@ -791,7 +791,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #if CHAOS_SCENE_LOCK_CHECKS
 			if (ThreadInfo.ThreadReadDepth > 0)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Attempt to upgrade a read lock to a write lock. This is not supported. Writes will be unsafe"))
+				UE_LOGF(LogChaos, Warning, "Attempt to upgrade a read lock to a write lock. This is not supported. Writes will be unsafe")
 			}
 #endif
 			if (ThreadInfo.ThreadReadDepth + ThreadInfo.ThreadWriteDepth == 1)

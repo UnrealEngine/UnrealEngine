@@ -314,7 +314,7 @@ namespace BuildPatchServices
 			if (FileVerifyResult != EVerifyResult::Success)
 			{
 				CorruptFiles.Add(ThreadJobList[i].FileName);
-				UE_LOG(LogVerifier, Warning, TEXT("File verification failed on: %s (cause = %d)"), *ThreadJobList[i].FileName, FileVerifyResult);
+				UE_LOGF(LogVerifier, Warning, "File verification failed on: %ls (cause = %d)", *ThreadJobList[i].FileName, FileVerifyResult);
 				if (VerifyResult == EVerifyResult::Success)
 				{
 					VerifyResult = FileVerifyResult;

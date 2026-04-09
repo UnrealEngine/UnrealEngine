@@ -590,7 +590,7 @@ public:
 			EvaluateRect.Max += FInt32Point(1, 1);  // Convert inclusive range to exclusive (half-open).  [a,b)
 
 #if 0
-			UE_LOG(LogLandscapeTools, Warning, TEXT("PartialRender - New ---- (fr%u)  Base [%d, %d]-[%d, %d]  s[%d, %d],   Padded [%d, %d]-[%d, %d] s[%d, %d],   Evaluate [%d, %d]-[%d, %d] s[%d, %d]"), GFrameNumber,
+			UE_LOGF(LogLandscapeTools, Warning, "PartialRender - New ---- (fr%u)  Base [%d, %d]-[%d, %d]  s[%d, %d],   Padded [%d, %d]-[%d, %d] s[%d, %d],   Evaluate [%d, %d]-[%d, %d] s[%d, %d]", GFrameNumber,
 				NewCacheBounds.Min.X, NewCacheBounds.Min.Y, NewCacheBounds.Max.X, NewCacheBounds.Max.Y, NewCacheBounds.Size().X, NewCacheBounds.Size().Y,
 				DesiredCacheBounds.Min.X, DesiredCacheBounds.Min.Y, DesiredCacheBounds.Max.X, DesiredCacheBounds.Max.Y, DesiredCacheBounds.Size().X, DesiredCacheBounds.Size().Y,
 				EvaluateRect.Min.X, EvaluateRect.Min.Y, EvaluateRect.Max.X, EvaluateRect.Max.Y, EvaluateRect.Size().X, EvaluateRect.Size().Y);
@@ -1416,13 +1416,13 @@ protected:
 
 	bool IsModifierPressed(const class FEditorViewportClient* ViewportClient)
 	{
-		UE_LOG(LogLandscapeTools, VeryVerbose, TEXT("ViewportClient = %d, IsModifierDown = %d"), (ViewportClient != nullptr), (ViewportClient != nullptr && IsShiftDown(ViewportClient->Viewport)));
+		UE_LOGF(LogLandscapeTools, VeryVerbose, "ViewportClient = %d, IsModifierDown = %d", (ViewportClient != nullptr), (ViewportClient != nullptr && IsShiftDown(ViewportClient->Viewport)));
 		return ViewportClient != nullptr && IsShiftDown(ViewportClient->Viewport);
 	}
 
 	bool IsAlternateModifierPressed(const FEditorViewportClient* ViewportClient)
 	{
-		UE_LOG(LogLandscapeTools, VeryVerbose, TEXT("ViewportClient = %d, IsAlternateModifierDown = %d"), (ViewportClient != nullptr), (ViewportClient != nullptr && IsCtrlDown(ViewportClient->Viewport)));
+		UE_LOGF(LogLandscapeTools, VeryVerbose, "ViewportClient = %d, IsAlternateModifierDown = %d", (ViewportClient != nullptr), (ViewportClient != nullptr && IsCtrlDown(ViewportClient->Viewport)));
 		return ViewportClient != nullptr && IsCtrlDown(ViewportClient->Viewport);
 	}
 };

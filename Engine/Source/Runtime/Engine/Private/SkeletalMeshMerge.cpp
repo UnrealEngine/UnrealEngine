@@ -152,7 +152,7 @@ bool FSkeletalMeshMerge::FinalizeMesh()
 
 	if (MaxNumLODs == -1)
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("FSkeletalMeshMerge: Invalid source mesh list"));
+		UE_LOGF(LogSkeletalMesh, Warning, "FSkeletalMeshMerge: Invalid source mesh list");
 		return false;
 	}
 

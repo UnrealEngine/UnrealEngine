@@ -42,7 +42,7 @@ void FRuntimeAssetCacheAsyncWorker::DoWork()
 	bEntryRetrieved = false;
 	if (!Buckets->Contains(BucketName))
 	{
-		UE_LOG(RuntimeAssetCache, Warning, TEXT("Caching asset %s to unknown bucket %s. Asset won't be cached."), *CacheBuilder->GetAssetUniqueName(), Bucket);
+		UE_LOGF(RuntimeAssetCache, Warning, "Caching asset %ls to unknown bucket %ls. Asset won't be cached.", *CacheBuilder->GetAssetUniqueName(), Bucket);
 		Data = nullptr;
 		return;
 	}

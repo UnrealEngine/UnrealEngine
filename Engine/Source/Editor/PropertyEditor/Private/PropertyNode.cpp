@@ -835,7 +835,7 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 			// Make sure we got the addresses correctly
 			if (!bSuccess)
 			{
-				UE_LOG( LogPropertyNode, Verbose, TEXT("Object is invalid %s"), *Property->GetName() );
+				UE_LOGF( LogPropertyNode, Verbose, "Object is invalid %ls", *Property->GetName() );
 				return EPropertyDataValidationResult::ObjectInvalid;
 			}
 
@@ -849,7 +849,7 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 				//make sure the data still exists
 				if (Addr==NULL)
 				{
-					UE_LOG( LogPropertyNode, Verbose, TEXT("Object is invalid %s"), *Property->GetName() );
+					UE_LOGF( LogPropertyNode, Verbose, "Object is invalid %ls", *Property->GetName() );
 					return EPropertyDataValidationResult::ObjectInvalid;
 				}
 
@@ -1589,7 +1589,7 @@ bool FPropertyNode::SupportsEditConditionToggle() const
 			{
 				if (!bIsEditable)
 				{
-					UE_LOG(LogPropertyNode, Warning, TEXT("Property being used as inline edit condition is not editable, but has InlineEditConditionToggle flag. Field \"%s\" in class \"%s\"."), *ConditionalProperty->GetNameCPP(), *Property->GetOwnerStruct()->GetName());
+					UE_LOGF(LogPropertyNode, Warning, "Property being used as inline edit condition is not editable, but has InlineEditConditionToggle flag. Field \"%ls\" in class \"%ls\".", *ConditionalProperty->GetNameCPP(), *Property->GetOwnerStruct()->GetName());
 				}
 				return true;
 			}
@@ -3426,7 +3426,7 @@ void FPropertyNode::NotifyPostChange( FPropertyChangedEvent& InPropertyChangedEv
 
 			if (!ThisAsWeakPtr.IsValid())
 			{
-				UE_LOG(LogPropertyNode, Error, TEXT("The FPropertyNode was destroy while processing the PostEditChangeProperty or PostEditChangeChainProperty."));
+				UE_LOGF(LogPropertyNode, Error, "The FPropertyNode was destroy while processing the PostEditChangeProperty or PostEditChangeChainProperty.");
 				// Redraw viewports
 				FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 				return;
@@ -3435,7 +3435,7 @@ void FPropertyNode::NotifyPostChange( FPropertyChangedEvent& InPropertyChangedEv
 			if (!ObjectNodeAsWeakPtr.IsValid())
 			{
 				ObjectNode = nullptr;
-				UE_LOG(LogPropertyNode, Error, TEXT("Object for property '%s, was valid before the PostEditChange callback and now it's invalid"), *Property->GetName());
+				UE_LOGF(LogPropertyNode, Error, "Object for property '%ls, was valid before the PostEditChange callback and now it's invalid", *Property->GetName());
 				break;
 			}
 
@@ -3522,7 +3522,7 @@ void FPropertyNode::NotifyPostChange( FPropertyChangedEvent& InPropertyChangedEv
 					}
 					else
 					{
-						UE_LOG(LogPropertyNode, Error, TEXT("Could not find named property '%s' referenced from %s ForceRebuildProperty"), *ForceRebuildPropertyName, *CurrentPropertyNode->GetDisplayName().ToString());
+						UE_LOGF(LogPropertyNode, Error, "Could not find named property '%ls' referenced from %ls ForceRebuildProperty", *ForceRebuildPropertyName, *CurrentPropertyNode->GetDisplayName().ToString());
 					}
 				}
 

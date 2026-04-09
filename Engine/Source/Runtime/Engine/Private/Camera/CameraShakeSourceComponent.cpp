@@ -81,7 +81,7 @@ void UCameraShakeSourceComponent::Start()
 	}
 	else
 	{
-		UE_LOG(LogCameraShakeSourceComponent, Error, TEXT("%s: No camera shake was specified on this source. Me = %s, Owner = %s"), ANSI_TO_TCHAR(__FUNCTION__), *this->GetFullName(), *GetOwner()->GetFullName());
+		UE_LOGF(LogCameraShakeSourceComponent, Error, "%ls: No camera shake was specified on this source. Me = %ls, Owner = %ls", ANSI_TO_TCHAR(__FUNCTION__), *this->GetFullName(), *GetOwner()->GetFullName());
 	}
 }
 

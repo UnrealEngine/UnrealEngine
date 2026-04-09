@@ -1185,7 +1185,7 @@ TArray<uint16> ULandscapeComponent::RenderWPOHeightmap(int32 LOD)
 
 			if (!CanRenderGrassMap())
 			{
-				UE_LOG(LogGrass, Verbose, TEXT("Failed to calculate Landscape WPO height for static lighting. Grass map generation shader could not be compiled."));
+				UE_LOGF(LogGrass, Verbose, "Failed to calculate Landscape WPO height for static lighting. Grass map generation shader could not be compiled.");
 				return Results;
 			}
 		}
@@ -3368,11 +3368,11 @@ void ALandscapeProxy::ProcessAsyncGrassInstanceTasks(bool bWaitAsyncTasks, bool 
 			AsyncFoliageTasks.RemoveAt(Index--);
 			UGrassInstancedStaticMeshComponent* GrassISMComponent = Cast<UGrassInstancedStaticMeshComponent>(Inner.Foliage.Get());
 			int32 NumBuiltRenderInstances = Inner.Builder->InstanceBuffer.GetNumInstances();
-			//UE_LOG(LogCore, Display, TEXT("%d instances in %4.0fms     %6.0f instances / sec"), NumBuiltRenderInstances, 1000.0f * float(Inner.Builder->BuildTime), float(NumBuiltRenderInstances) / float(Inner.Builder->BuildTime));
+			//UE_LOGF(LogCore, Display, "%d instances in %4.0fms     %6.0f instances / sec", NumBuiltRenderInstances, 1000.0f * float(Inner.Builder->BuildTime), float(NumBuiltRenderInstances) / float(Inner.Builder->BuildTime));
 
 			FCachedLandscapeFoliage::FGrassCompKey& InnerKey = Inner.Key;
 
-			UE_LOG(LogGrass, Verbose, TEXT("ASYNC GRASS INSTANCES COMPLETE %s %s %d %d (%d)"),
+			UE_LOGF(LogGrass, Verbose, "ASYNC GRASS INSTANCES COMPLETE %ls %ls %d %d (%d)",
 				*InnerKey.BasedOn->GetName(),
 				*(InnerKey.GrassType->GrassVarieties[InnerKey.VarietyIndex].GrassMesh->GetName()),
 				InnerKey.SubsectionX,
@@ -3459,7 +3459,7 @@ static void DumpExclusionBoxes(const TArray<FString>& Args)
 	for (const TPair<FWeakObjectPtr, FBox>& Pair : GGrassExclusionBoxes)
 	{
 		UObject* Owner = Pair.Key.Get();
-		UE_LOG(LogCore, Warning, TEXT("%f %f %f   %f %f %f   %s"),
+		UE_LOGF(LogCore, Warning, "%f %f %f   %f %f %f   %ls",
 			Pair.Value.Min.X,
 			Pair.Value.Min.Y,
 			Pair.Value.Min.Z,

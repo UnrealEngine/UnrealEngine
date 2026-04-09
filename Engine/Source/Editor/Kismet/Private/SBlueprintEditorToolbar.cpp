@@ -595,7 +595,7 @@ static void OnDiffRevisionPicked(FRevisionInfo const& RevisionInfo, TWeakObjectP
 							}
 							if (!PreviousAsset)
 							{
-								UE_LOG(LogSourceControl, Warning, TEXT("Revision %s of %s doesn't have a LevelScriptBlueprint"), *Revision->GetRevision(), *Revision->GetFilename());
+								UE_LOGF(LogSourceControl, Warning, "Revision %ls of %ls doesn't have a LevelScriptBlueprint", *Revision->GetRevision(), *Revision->GetFilename());
 							}
 						}
 						// otherwise its a normal Blueprint

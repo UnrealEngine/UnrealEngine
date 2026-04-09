@@ -375,12 +375,12 @@ bool FPcmAudioInfoHybrid::ParseHeader(const uint8* InSrcBufferData, uint32 InSrc
 	FWaveModInfo WaveInfo;
 	if (!WaveInfo.ReadWaveInfo(InSrcBufferData, InSrcBufferDataSize, nullptr, bParseJustHeader, &FormatHeader))
 	{
-		UE_LOG(LogAudio, Error, TEXT("%hs WaveInfo.ReadWaveInfo Failed"), __func__);
+		UE_LOGF(LogAudio, Error, "%s WaveInfo.ReadWaveInfo Failed", __func__);
 		return false;
 	}
 	if (!FormatHeader)
 	{
-		UE_LOG(LogAudio, Error, TEXT("%hs WaveInfo.ReadInfo Failed to return a Header"), __func__);
+		UE_LOGF(LogAudio, Error, "%s WaveInfo.ReadInfo Failed to return a Header", __func__);
 		return false;
 	}
 
@@ -388,7 +388,7 @@ bool FPcmAudioInfoHybrid::ParseHeader(const uint8* InSrcBufferData, uint32 InSrc
 	const uint32 HeaderSize = UE_PTRDIFF_TO_UINT32(WaveInfo.SampleDataStart - InSrcBufferData);
 	if (HeaderSize < sizeof(WaveFormatHeader))
 	{
-		UE_LOG(LogAudio, Error, TEXT("%hs HeaderSize=%u"), __func__, HeaderSize);
+		UE_LOGF(LogAudio, Error, "%s HeaderSize=%u", __func__, HeaderSize);
 		return false;	
 	}
 
@@ -396,13 +396,13 @@ bool FPcmAudioInfoHybrid::ParseHeader(const uint8* InSrcBufferData, uint32 InSrc
 	NumChannels = *WaveInfo.pChannels;
 	if (NumChannels <= 0)
 	{
-		UE_LOG(LogAudio, Error, TEXT("%hs NumChannels=%u"), __func__, NumChannels);
+		UE_LOGF(LogAudio, Error, "%s NumChannels=%u", __func__, NumChannels);
 		return false;
 	}
 	const uint32 SampleRate = *WaveInfo.pSamplesPerSec;
 	if (SampleRate == 0)
 	{
-		UE_LOG(LogAudio, Error, TEXT("%hs SampleRate=%u"), __func__, SampleRate);
+		UE_LOGF(LogAudio, Error, "%s SampleRate=%u", __func__, SampleRate);
 		return false;	
 	}
 
@@ -410,7 +410,7 @@ bool FPcmAudioInfoHybrid::ParseHeader(const uint8* InSrcBufferData, uint32 InSrc
 	Impl = CreateImpl(*WaveInfo.pFormatTag, NumChannels, SampleRate);
 	if (!Impl.IsValid())
 	{
-		UE_LOG(LogAudio, Error, TEXT("%hs, Failed to Create Impl for %u"), __func__, *WaveInfo.pFormatTag);
+		UE_LOGF(LogAudio, Error, "%s, Failed to Create Impl for %u", __func__, *WaveInfo.pFormatTag);
 		return false;
 	}
 	

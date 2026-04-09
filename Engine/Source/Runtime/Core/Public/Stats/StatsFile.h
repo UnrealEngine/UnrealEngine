@@ -725,7 +725,7 @@ public:
 				{
 					TheFName = FName( "Unknown FName" );
 					Number = 0;
-					UE_LOG( LogTemp, Warning, TEXT( "Missing FName Indexed: %d, %d" ), Index, Number );
+					UE_LOGF( LogTemp, Warning, "Missing FName Indexed: %d, %d", Index, Number );
 				}
 			}
 		}
@@ -746,7 +746,7 @@ public:
 			{
 				TheFName = FName( "Unknown FName" );
 				Number = 0;
-				UE_LOG( LogTemp, Warning, TEXT( "Missing FName Indexed: %d, %d" ), Index, Number );
+				UE_LOGF( LogTemp, Warning, "Missing FName Indexed: %d, %d", Index, Number );
 			}
 		}
 

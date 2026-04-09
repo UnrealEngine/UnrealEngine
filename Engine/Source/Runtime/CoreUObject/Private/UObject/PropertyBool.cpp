@@ -130,7 +130,7 @@ int32 FBoolProperty::GetMinAlignment() const
 	case sizeof(uint64):
 		Alignment = alignof(uint64); break;
 	default:
-		UE_LOG(LogProperty, Fatal, TEXT("Unsupported FBoolProperty %s size %d."), *GetName(), (int32)GetElementSize());
+		UE_LOGF(LogProperty, Fatal, "Unsupported FBoolProperty %ls size %d.", *GetName(), (int32)GetElementSize());
 	}
 	return Alignment;
 }
@@ -218,7 +218,7 @@ FString FBoolProperty::GetCPPType( FString* ExtendedTypeText/*=NULL*/, uint32 CP
 		case sizeof(uint8):
 			return TEXT("uint8");
 		default:
-			UE_LOG(LogProperty, Fatal, TEXT("Unsupported FBoolProperty %s size %d."), *GetName(), GetElementSize());
+			UE_LOGF(LogProperty, Fatal, "Unsupported FBoolProperty %ls size %d.", *GetName(), GetElementSize());
 			break;
 		}
 	}
@@ -245,7 +245,7 @@ FString FBoolProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 		case sizeof(uint8):
 			return TEXT("UBOOL8");
 		default:
-			UE_LOG(LogProperty, Fatal, TEXT("Unsupported FBoolProperty %s size %d."), *GetName(), GetElementSize());
+			UE_LOGF(LogProperty, Fatal, "Unsupported FBoolProperty %ls size %d.", *GetName(), GetElementSize());
 			break;
 		}
 	}
@@ -397,7 +397,7 @@ const TCHAR* FBoolProperty::ImportText_Internal(const TCHAR* Buffer, TNotNull<vo
 	}
 	else
 	{
-		//UE_LOG(LogProperty, Log,  "Import: Failed to get bool" );
+		//UE_LOGF(LogProperty, Log,  "Import: Failed to get bool" );
 		return NULL;
 	}
 

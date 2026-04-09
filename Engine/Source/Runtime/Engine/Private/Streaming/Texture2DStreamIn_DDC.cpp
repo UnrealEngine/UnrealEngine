@@ -70,7 +70,7 @@ void FTexture2DStreamIn_DDC::DoCreateAsyncDDCRequests(const FContext& Context)
 				FMipRequestStatus& Status = DDCMipRequestStatus[MipIndex];
 				if (!MipMap.IsPagedToDerivedData())
 				{
-					UE_LOG(LogTexture, Error, TEXT("Attempting to stream data that is already loaded for mip %d of %s."),
+					UE_LOGF(LogTexture, Error, "Attempting to stream data that is already loaded for mip %d of %ls.",
 						MipIndex, *Context.Texture->GetPathName());
 					MarkAsCancelled();
 				}
@@ -108,7 +108,7 @@ void FTexture2DStreamIn_DDC::DoCreateAsyncDDCRequests(const FContext& Context)
 		}
 		else
 		{
-			UE_LOG(LogTexture, Error, TEXT("Attempting to stream data in an unsupported cache format for mips [%d, %d) of %s."),
+			UE_LOGF(LogTexture, Error, "Attempting to stream data in an unsupported cache format for mips [%d, %d) of %ls.",
 				PendingFirstLODIdx, CurrentFirstLODIdx, *Context.Texture->GetPathName());
 			MarkAsCancelled();
 		}
@@ -177,7 +177,7 @@ void FTexture2DStreamIn_DDC::DoCreateAsyncDDCRequests(const FContext& Context)
 	}
 	else
 	{
-		UE_LOG(LogTexture, Error, TEXT("Attempting to stream data that has not been generated yet for mips [%d, %d) of %s."),
+		UE_LOGF(LogTexture, Error, "Attempting to stream data that has not been generated yet for mips [%d, %d) of %ls.",
 			PendingFirstLODIdx, CurrentFirstLODIdx, *Context.Texture->GetPathName());
 		MarkAsCancelled();
 	}

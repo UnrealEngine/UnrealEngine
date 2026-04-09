@@ -15,6 +15,6 @@ UMakeBinaryConfigCommandlet::UMakeBinaryConfigCommandlet(const FObjectInitialize
 
 int32 UMakeBinaryConfigCommandlet::Main(const FString& Params)
 {
-	UE_LOG(LogInit, Fatal, TEXT("This commandlet is no longer supported. Use UnrealPak instead, which now has the BinaryConfig functionality"));
+	UE_LOGF(LogInit, Fatal, "This commandlet is no longer supported. Use UnrealPak instead, which now has the BinaryConfig functionality");
 	return 0;
 }

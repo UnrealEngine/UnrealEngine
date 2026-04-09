@@ -177,7 +177,7 @@ bool UGenerateTextLocalizationReportCommandlet::ProcessWordCountReport(const FSt
 	{
 		if (!FInternationalization::Get().GetCulture(CultureToGenerate))
 		{
-			UE_LOG(LogGenerateTextLocalizationReportCommandlet, Verbose, TEXT("Specified culture is not a valid runtime culture, but may be a valid base language: %s"), *CultureToGenerate);
+			UE_LOGF(LogGenerateTextLocalizationReportCommandlet, Verbose, "Specified culture is not a valid runtime culture, but may be a valid base language: %ls", *CultureToGenerate);
 		}
 	}
 

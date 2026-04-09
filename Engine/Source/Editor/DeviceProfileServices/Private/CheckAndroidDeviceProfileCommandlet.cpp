@@ -164,7 +164,7 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 			FString ProfileName = ForcedDeviceProfileName.IsEmpty() ? AndroidDeviceProfileSelector->GetDeviceProfileName() : ForcedDeviceProfileName;
 			TArray<FSelectedFragmentProperties> SelectedFragments;
 
-			UE_LOG(LogCheckAndroidDeviceProfile, Display, TEXT("%s Selected Device Profile: %s"), *DeviceName, *ProfileName);
+			UE_LOGF(LogCheckAndroidDeviceProfile, Display, "%ls Selected Device Profile: %ls", *DeviceName, *ProfileName);
 			int32 TotalPhysGB = FCString::Atoi(*DeviceParameters.FindChecked(TEXT("SRC_TotalPhysicalGB")));
 			EPlatformMemorySizeBucket MemorySizeBucket = DetermineDeviceMemorySizeBucket(TotalPhysGB);
 			FString PlatformOverride(TEXT("Android"));
@@ -173,7 +173,7 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 			TArray<FString> CVars;
 			if (!Profile)
 			{
-				UE_LOG(LogCheckAndroidDeviceProfile, Error, TEXT("Failed to find requested device profile. %s requested Device Profile: %s But could not be found!"), *DeviceName, *ProfileName);
+				UE_LOGF(LogCheckAndroidDeviceProfile, Error, "Failed to find requested device profile. %ls requested Device Profile: %ls But could not be found!", *DeviceName, *ProfileName);
 			}
 			else
 			{

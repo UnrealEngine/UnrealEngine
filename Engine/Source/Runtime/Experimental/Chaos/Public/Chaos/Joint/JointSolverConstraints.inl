@@ -103,8 +103,8 @@ namespace Chaos
 	{
 		if (InvMs[0] > 0.0f)
 		{
-			//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DP%d %f %f %f"), 0, DP0.X, DP0.Y, DP0.Z);
-			//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DR%d %f %f %f"), 0, DR0.X, DR0.Y, DR0.Z);
+			//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DP%d %f %f %f", 0, DP0.X, DP0.Y, DP0.Z);
+			//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DR%d %f %f %f", 0, DR0.X, DR0.Y, DR0.Z);
 
 			Ps[0] += DP0;
 			const FRotation3 DQ0 = (FRotation3::FromElements(DR0, 0) * Qs[0]) * (FReal)0.5;
@@ -112,8 +112,8 @@ namespace Chaos
 		}
 		if (InvMs[1] > 0.0f)
 		{
-			//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DP%d %f %f %f"), 1, DP1.X, DP1.Y, DP1.Z);
-			//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DR%d %f %f %f"), 1, DR1.X, DR1.Y, DR1.Z);
+			//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DP%d %f %f %f", 1, DP1.X, DP1.Y, DP1.Z);
+			//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DR%d %f %f %f", 1, DR1.X, DR1.Y, DR1.Z);
 
 			Ps[1] += DP1;
 			const FRotation3 DQ1 = (FRotation3::FromElements(DR1, 0) * Qs[1]) * (FReal)0.5;
@@ -128,14 +128,14 @@ namespace Chaos
 	{
 		if (InvMs[0] > 0.0f)
 		{
-			//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DR%d %f %f %f"), 0, DR0.X, DR0.Y, DR0.Z);
+			//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DR%d %f %f %f", 0, DR0.X, DR0.Y, DR0.Z);
 
 			const FRotation3 DQ0 = (FRotation3::FromElements(DR0, 0) * Qs[0]) * (FReal)0.5;
 			Qs[0] = (Qs[0] + DQ0).GetNormalized();
 		}
 		if (InvMs[1] > 0.0f)
 		{
-			//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DR%d %f %f %f"), 1, DR1.X, DR1.Y, DR1.Z);
+			//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DR%d %f %f %f", 1, DR1.X, DR1.Y, DR1.Z);
 
 			const FRotation3 DQ1 = (FRotation3::FromElements(DR1, 0) * Qs[1]) * (FReal)0.5;
 			Qs[1] = (Qs[1] + DQ1).GetNormalized();
@@ -505,7 +505,7 @@ namespace Chaos
 				SLerpAngle = SLerpAngle - (FReal)2 * UE_PI;
 			}
 
-			//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      SLerpDrive Pos: %f Axis: %f %f %f"), -SLerpAngle, SLerpAxis.X, SLerpAxis.Y, SLerpAxis.Z);
+			//UE_LOGF(LogChaosJoint, VeryVerbose, "      SLerpDrive Pos: %f Axis: %f %f %f", -SLerpAngle, SLerpAxis.X, SLerpAxis.Y, SLerpAxis.Z);
 
 			RowState.Axis = SLerpAxis;
 			RowState.CalculateError(-SLerpAngle, RowData.Limit);
@@ -522,7 +522,7 @@ namespace Chaos
 		const FJointSolverConstraintRowData& RowData,
 		FJointSolverConstraintRowState& RowState)
 	{
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    Position Error %f"), RowState.Error);
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "    Position Error %f", RowState.Error);
 
 		FReal II = 0.0f;
 		FVec3 AngularAxis0 = FVec3(0);
@@ -588,7 +588,7 @@ namespace Chaos
 	{
 		FVec3 CX = FVec3(RowState0.Error, RowState1.Error, RowState2.Error);
 
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    Position Error %f"), CX.Size());
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "    Position Error %f", CX.Size());
 
 		FMatrix33 M = FMatrix33(0, 0, 0);
 		if (JointState.InvMs[0] > 0)

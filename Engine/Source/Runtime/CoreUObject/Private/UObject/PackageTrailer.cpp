@@ -52,11 +52,11 @@ void LogPackageOpenFailureMessage(const FString& DebugName)
 	{
 		TCHAR SystemErrorMsg[2048] = { 0 };
 		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
-		UE_LOG(LogSerialization, Error, TEXT("Could not open the file '%s' for reading due to system error: '%s' (%d))"), *DebugName, SystemErrorMsg, SystemError);
+		UE_LOGF(LogSerialization, Error, "Could not open the file '%ls' for reading due to system error: '%ls' (%d))", *DebugName, SystemErrorMsg, SystemError);
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Error, TEXT("Could not open (%s) to read FPackageTrailer with an unknown error"), *DebugName);
+		UE_LOGF(LogSerialization, Error, "Could not open (%ls) to read FPackageTrailer with an unknown error", *DebugName);
 	}
 }
 
@@ -482,8 +482,8 @@ void FPackageTrailerBuilder::RemoveDuplicateEntries()
 	{
 		if (VirtualizedEntries.Contains(Iter.Key()))
 		{
-			UE_LOG(LogSerialization, Verbose,
-				TEXT("Replacing localized payload '%s' with the virtualized version when building the package trailer for '%s'"),
+			UE_LOGF(LogSerialization, Verbose,
+				"Replacing localized payload '%ls' with the virtualized version when building the package trailer for '%ls'",
 				*LexToString(Iter.Key()),
 				*DebugContext);
 
@@ -495,8 +495,8 @@ void FPackageTrailerBuilder::RemoveDuplicateEntries()
 	{
 		if (VirtualizedEntries.Contains(Iter.Key()))
 		{
-			UE_LOG(LogSerialization, Verbose,
-				TEXT("Replacing localized payload '%s' with the virtualized version when building the package trailer for '%s'"),
+			UE_LOGF(LogSerialization, Verbose,
+				"Replacing localized payload '%ls' with the virtualized version when building the package trailer for '%ls'",
 				*LexToString(Iter.Key()),
 				*DebugContext);
 
@@ -974,7 +974,7 @@ bool FindPayloadsInPackageFile(const FPackagePath& PackagePath, EPayloadStorageT
 {
 	if (FPackageName::IsTextPackageExtension(PackagePath.GetHeaderExtension()))
 	{
-		UE_LOG(LogSerialization, Warning, TEXT("Attempting to call 'FindPayloadsInPackageFile' on a text based asset '%s' this is not currently supported"), *PackagePath.GetDebugName());
+		UE_LOGF(LogSerialization, Warning, "Attempting to call 'FindPayloadsInPackageFile' on a text based asset '%ls' this is not currently supported", *PackagePath.GetDebugName());
 		return false;
 	}
 
@@ -993,13 +993,13 @@ bool FindPayloadsInPackageFile(const FPackagePath& PackagePath, EPayloadStorageT
 		}
 		else
 		{
-			UE_LOG(LogSerialization, Warning, TEXT("Failed to parse the FPackageTrailer for '%s'"), *PackagePath.GetDebugName());
+			UE_LOGF(LogSerialization, Warning, "Failed to parse the FPackageTrailer for '%ls'", *PackagePath.GetDebugName());
 			return false;
 		}	
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Warning, TEXT("Unable to open '%s' for reading"), *PackagePath.GetDebugName());
+		UE_LOGF(LogSerialization, Warning, "Unable to open '%ls' for reading", *PackagePath.GetDebugName());
 		return false;
 	}
 }

@@ -60,10 +60,8 @@ void FRegisteredAssetDependencyGatherer::GatherDependenciesForGatherer(IAssetDep
 		if (!bCalledOnce)
 		{
 			// Deprecated in 5.8
-			UE_LOG(LogAssetRegistry, Warning, 
-				TEXT("%hs is overriding a deprecated function, GatherDependencies(const FAssetData& , const FAssetRegistryState&, TArray&, TArray&). ")
-				TEXT("Override GatherDependencies that takes an FGatherDependenciesContext instead. ")
-				TEXT("Deprecation handling will be removed in a future version and your code will no longer compile."),
+			UE_LOGF(LogAssetRegistry, Warning, 
+				"%s is overriding a deprecated function, GatherDependencies(const FAssetData& , const FAssetRegistryState&, TArray&, TArray&). " "Override GatherDependencies that takes an FGatherDependenciesContext instead. " "Deprecation handling will be removed in a future version and your code will no longer compile.",
 				InGathererClass);
 
 			bCalledOnce = true;

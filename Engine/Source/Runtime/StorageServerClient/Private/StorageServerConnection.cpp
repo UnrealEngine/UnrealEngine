@@ -117,7 +117,7 @@ bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresse
 		CurrentHostAddr = HostAddress;
 		if (HandshakeRequest())
 		{
-			UE_LOG(LogStorageServerConnection, Display, TEXT("Zen store connection established to %s:%i."), *CurrentHostAddr, Port);
+			UE_LOGF(LogStorageServerConnection, Display, "Zen store connection established to %ls:%i.", *CurrentHostAddr, Port);
 			SetupCacheStrategy();
 			return true;
 		}
@@ -254,7 +254,7 @@ void FStorageServerConnection::PackageStoreRequest(TFunctionRef<void(FPackageSto
 	}
 	else
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to read oplog from storage server. '%s'"), *Result.Status().ToString());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to read oplog from storage server. '%ls'", *Result.Status().ToString());
 	}
 }
 
@@ -288,7 +288,7 @@ void FStorageServerConnection::FileManifestRequest(TFunctionRef<void(FIoChunkId 
 	}
 	else
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to read file manifest from storage server. '%s'"), *Result.Status().ToString());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to read file manifest from storage server. '%ls'", *Result.Status().ToString());
 	}
 }
 
@@ -320,7 +320,7 @@ void FStorageServerConnection::ChunkInfosRequest(TFunctionRef<void(FIoChunkId Id
 	}
 	else
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to read file manifest from storage server. '%s'"), *Result.Status().ToString());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to read file manifest from storage server. '%ls'", *Result.Status().ToString());
 	}
 }
 
@@ -363,7 +363,7 @@ int64 FStorageServerConnection::ChunkSizeRequest(const FIoChunkId& ChunkId)
 	}
 	else if (Result.Status().GetErrorCode() != EIoErrorCode::NotFound)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to get chunk size from storage server. '%s'"), *Result.Status().ToString());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to get chunk size from storage server. '%ls'", *Result.Status().ToString());
 	}
 
 	return -1;
@@ -487,7 +487,7 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 		{
 			if (RequestedChunkIds.Contains(Chunk.ChunkId))
 			{
-				UE_LOG(LogStorageServerConnection, Fatal, TEXT("Multiple requests to the same chunkid are not supported (%s is already present)"), *LexToString(Chunk.ChunkId));
+				UE_LOGF(LogStorageServerConnection, Fatal, "Multiple requests to the same chunkid are not supported (%ls is already present)", *LexToString(Chunk.ChunkId));
 				return FIoStatus::Unknown;
 			}
 
@@ -579,7 +579,7 @@ FIoStatus FStorageServerConnection::ReadChunkBatchRequest(const TArray<FChunkBat
 
 	if (Header.Magic != 0xaa77aacc)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Read incorrect header magic from server response - expected %x, got %x"), 0xaa77aacc, Header.Magic);
+		UE_LOGF(LogStorageServerConnection, Fatal, "Read incorrect header magic from server response - expected %x, got %x", 0xaa77aacc, Header.Magic);
 		return FIoStatus::Unknown;
 	}
 
@@ -852,7 +852,7 @@ TUniquePtr<IStorageServerHttpClient> FStorageServerConnection::CreateHttpClient(
 	// Use Address as Hostname if we can't resolve FInternetAddr
 	FString HostName = Addr.IsValid() ? Addr->ToString(false) : Address;
 
-	UE_LOG(LogStorageServerConnection, Display, TEXT("Creating zen store connection to %s:%i (\"%s\")."), *Address, Port, *HostName);
+	UE_LOGF(LogStorageServerConnection, Display, "Creating zen store connection to %ls:%i (\"%ls\").", *Address, Port, *HostName);
 
 	TUniquePtr<IBuiltInHttpClientSocketPool> SocketPool;
 	if (IsPlatformSocketAddress(Address))
@@ -913,7 +913,7 @@ TSharedPtr<FInternetAddr> FStorageServerConnection::StringToInternetAddr(const F
 		}
 		else
 		{
-			UE_LOG(LogStorageServerConnection, Warning, TEXT("Ignoring storage server host IPV6 address on platform that doesn't support IPV6: %s"), *HostAddr);
+			UE_LOGF(LogStorageServerConnection, Warning, "Ignoring storage server host IPV6 address on platform that doesn't support IPV6: %ls", *HostAddr);
 			return TSharedPtr<FInternetAddr>();
 		}
 #else
@@ -1352,13 +1352,13 @@ bool FStorageServerChunkBatchRequest::Issue(TFunctionRef<void(uint32 ChunkCount,
 	IStorageConnectionSocket* Socket = Send(Owner);
 	if (!Socket)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to send chunk batch request to storage server."));
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to send chunk batch request to storage server.");
 		return false;
 	}
 	FStorageServerResponse Response(Owner, *Socket);
 	if (!Response.IsOk())
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to read chunk batch from storage server. '%s'"), *Response.GetErrorMessage());
+		UE_LOGF(LogStorageServerConnection, Fatal, "Failed to read chunk batch from storage server. '%ls'", *Response.GetErrorMessage());
 		return false;
 	}
 
@@ -1369,13 +1369,13 @@ bool FStorageServerChunkBatchRequest::Issue(TFunctionRef<void(uint32 ChunkCount,
 	Response << Magic;
 	if (Magic != 0xbada'b00f)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Invalid magic in chunk batch response from storage server."));
+		UE_LOGF(LogStorageServerConnection, Fatal, "Invalid magic in chunk batch response from storage server.");
 		return false;
 	}
 	Response << ChunkCount;
 	if (ChunkCount > INT32_MAX)
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Invalid chunk count in chunk batch response from storage server."));
+		UE_LOGF(LogStorageServerConnection, Fatal, "Invalid chunk count in chunk batch response from storage server.");
 		return false;
 	}
 	Response << Reserved1;

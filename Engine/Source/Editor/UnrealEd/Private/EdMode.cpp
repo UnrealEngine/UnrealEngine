@@ -254,7 +254,7 @@ FModeTool* FEdMode::FindTool( EModeTools InID )
 		}
 	}
 
-	UE_LOG(LogEditorModes, Fatal, TEXT("FEdMode::FindTool failed to find tool %d"), (int32)InID);
+	UE_LOGF(LogEditorModes, Fatal, "FEdMode::FindTool failed to find tool %d", (int32)InID);
 	return NULL;
 }
 

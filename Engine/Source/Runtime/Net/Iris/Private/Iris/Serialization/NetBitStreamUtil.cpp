@@ -179,7 +179,7 @@ void WriteString(FNetBitStreamWriter* Writer, FStringView StringView)
 	const uint32 StringViewLength = StringView.Len();
 	if (StringViewLength > 65535)
 	{
-		UE_LOG(LogSerialization, Error, TEXT("String to write is too long."));
+		UE_LOGF(LogSerialization, Error, "String to write is too long.");
 		Writer->WriteBool(false);
 		WritePackedUint16(Writer, 0);
 		return;
@@ -203,7 +203,7 @@ void WriteString(FNetBitStreamWriter* Writer, FStringView StringView)
 
 		if (!bEncodingSuccess || OutEncodedLength > 65535U)
 		{
-			UE_LOG(LogSerialization, Error, TEXT("String to write is invalid or too long."));
+			UE_LOGF(LogSerialization, Error, "String to write is invalid or too long.");
 			Writer->WriteBits(0, 16);
 			return;
 		}
@@ -261,7 +261,7 @@ void ReadString(FNetBitStreamReader* Reader, FString& OutString)
 
 		if (!Codec::IsValidEncoding(EncodedBuffer.GetData(), Length))
 		{
-			UE_LOG(LogSerialization, Error, TEXT("Received invalid encoded string."));
+			UE_LOGF(LogSerialization, Error, "Received invalid encoded string.");
 			Reader->DoOverflow();
 			return;
 		}
@@ -272,7 +272,7 @@ void ReadString(FNetBitStreamReader* Reader, FString& OutString)
 		uint32 ConvertedLength = 0;
 		if (!Codec::Decode(OutString.GetCharArray().GetData(), SafeDestLength, EncodedBuffer.GetData(), Length + 1, ConvertedLength))
 		{
-			UE_LOG(LogSerialization, Error, TEXT("Received invalid encoded string."));
+			UE_LOGF(LogSerialization, Error, "Received invalid encoded string.");
 			Reader->DoOverflow();
 			return;
 		}
@@ -289,7 +289,7 @@ void ReadString(FNetBitStreamReader* Reader, FString& OutString)
 
 		if (Reader->IsOverflown())
 		{
-			UE_LOG(LogSerialization, Error, TEXT("Received truncated ASCII string."));
+			UE_LOGF(LogSerialization, Error, "Received truncated ASCII string.");
 			return;
 		}
 	}

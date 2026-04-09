@@ -403,7 +403,7 @@ bool FSerializedUATProcess::LaunchInternal()
 			LaunchNext();
 		});
 
-	UE_LOG(LogMonitoredProcess, Log, TEXT("Running Serialized UAT: [ %s %s ]"), *URL, *Params);
+	UE_LOGF(LogMonitoredProcess, Log, "Running Serialized UAT: [ %ls %ls ]", *URL, *Params);
 
 	if (FMonitoredProcess::Launch() == false)
 	{

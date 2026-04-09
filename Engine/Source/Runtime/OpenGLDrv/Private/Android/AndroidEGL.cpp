@@ -419,7 +419,7 @@ void AndroidEGL::InitEGL(APIVariant API)
 	// Get the EGL Extension list to determine what is supported
 	FString Extensions = ANSI_TO_TCHAR( eglQueryString( PImplData->EGLDisplay.eglDisplay, EGL_EXTENSIONS));
 
-	UE_LOG(LogAndroid, Log, TEXT("EGL Extensions: \n%s"), *Extensions);
+	UE_LOGF(LogAndroid, Log, "EGL Extensions: \n%ls", *Extensions);
 
 	bSupportsKHRCreateContext = Extensions.Contains(TEXT("EGL_KHR_create_context"));
 	bSupportsKHRSurfacelessContext = Extensions.Contains(TEXT("EGL_KHR_surfaceless_context"));
@@ -583,7 +583,7 @@ void AndroidEGL::ResizeRenderContextSurface(FPlatformOpenGLSurfaceContext* Surfa
 	if (Surface->eglWidth != (Surface->CachedWindowRect.Right - Surface->CachedWindowRect.Left) ||
 		Surface->eglHeight != (Surface->CachedWindowRect.Bottom - Surface->CachedWindowRect.Top))
 	{
-		UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::ResizeRenderContextSurface, Surface->Window=%p, Surface->eglWidth=%d, Surface->eglHeight=%d!, CachedWidth=%d, CachedHeight=%d, tid: %d"), 
+		UE_LOGF(LogAndroid, Log,     "AndroidEGL::ResizeRenderContextSurface, Surface->Window=%p, Surface->eglWidth=%d, Surface->eglHeight=%d!, CachedWidth=%d, CachedHeight=%d, tid: %d", 
 			Surface->Window,
 			Surface->eglWidth,
 			Surface->eglHeight,
@@ -772,7 +772,7 @@ void AndroidEGL::Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion)
 		bIsEXTRobustContextActive = bSupportsEXTRobustContext && bWantsRobustGLContext;
 		if (bIsEXTRobustContextActive)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("Enabling: EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT"));
+			UE_LOGF(LogAndroid, Log, "Enabling: EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT");
 			ContextAttributes[Element++] = EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT;
 			ContextAttributes[Element++] = EGL_TRUE;
 		}
@@ -1038,7 +1038,7 @@ void AndroidEGL::RefreshWindowSize(const TOptional<FAndroidWindow::FNativeAccess
 						UE_LOG(LogAndroid, Warning, TEXT("AndroidEGL::RefreshWindowSize surface context not found, skipping resize"));
 						return;
 					}
-					UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::RefreshWindowSize updating window size = %d, %d, cached size : %d, %d tid : %d"), WindowRect.Right, WindowRect.Bottom, Surface->CachedWindowRect.Right, Surface->CachedWindowRect.Bottom, FPlatformTLS::GetCurrentThreadId());
+					UE_LOGF(LogAndroid, Log, "AndroidEGL::RefreshWindowSize updating window size = %d, %d, cached size : %d, %d tid : %d", WindowRect.Right, WindowRect.Bottom, Surface->CachedWindowRect.Right, Surface->CachedWindowRect.Bottom, FPlatformTLS::GetCurrentThreadId());
 					Surface->CachedWindowRect = WindowRect;
 					AndroidEGL::GetInstance()->ResizeRenderContextSurface(Surface);
 		});
@@ -1157,32 +1157,32 @@ void BlockOnLostWindowRenderCommand(TSharedPtr<FEvent, ESPMode::ThreadSafe> RTBl
 	FGCScopeGuard GCGuard;
 	
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	UE_LOG(LogAndroid, Log, TEXT("Blocking renderer"));
+	UE_LOGF(LogAndroid, Log, "Blocking renderer");
 	if (FAndroidMisc::ShouldUseVulkan())
 	{
 		if (IsRunningRHIInSeparateThread() && !RHICmdList.Bypass()) 
 		{
-			UE_LOG(LogAndroid, Log, TEXT("RendererBlock FlushRHIThread"));
+			UE_LOGF(LogAndroid, Log, "RendererBlock FlushRHIThread");
 			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-			UE_LOG(LogAndroid, Log, TEXT("RendererBlock DONE FlushRHIThread"));
+			UE_LOGF(LogAndroid, Log, "RendererBlock DONE FlushRHIThread");
 		}
 		
 		const auto& OnReleaseWindowCallback = FAndroidMisc::GetOnReleaseWindowCallback();
 		if (OnReleaseWindowCallback)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("RendererBlock release window callback"));
+			UE_LOGF(LogAndroid, Log, "RendererBlock release window callback");
 			OnReleaseWindowCallback();
 		}
 
 		RTBlockedTrigger->Trigger();
 
 		GAndroidWindowLock.Lock();
-		UE_LOG(LogAndroid, Log, TEXT("RendererBlock acquired window lock"));
+		UE_LOGF(LogAndroid, Log, "RendererBlock acquired window lock");
 		const auto& OnReinitWindowCallback = FAndroidMisc::GetOnReInitWindowCallback();
 		if (OnReinitWindowCallback)
 		{
 			OnReinitWindowCallback(FAndroidWindow::GetHardwareWindow_EventThread());
-			UE_LOG(LogAndroid, Log, TEXT("RendererBlock updating window"));
+			UE_LOGF(LogAndroid, Log, "RendererBlock updating window");
 		}
 		GAndroidWindowLock.Unlock();
 	}
@@ -1192,14 +1192,14 @@ void BlockOnLostWindowRenderCommand(TSharedPtr<FEvent, ESPMode::ThreadSafe> RTBl
 		{
 			RTBlockedTrigger->Trigger();
 			GAndroidWindowLock.Lock();
-			UE_LOG(LogAndroid, Log, TEXT("RendererBlock acquired window lock"));
+			UE_LOGF(LogAndroid, Log, "RendererBlock acquired window lock");
 			AndroidEGL::GetInstance()->SetRenderContextWindowSurface(TOptional<FAndroidWindow::FNativeAccessor>()); // FNativeAccessor is ignored with previous window behavior.
-			UE_LOG(LogAndroid, Log, TEXT("RendererBlock updating window"));
+			UE_LOGF(LogAndroid, Log, "RendererBlock updating window");
 			GAndroidWindowLock.Unlock();
 		});
 		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 	}
-	UE_LOG(LogAndroid, Log, TEXT("RendererBlock released window lock"));
+	UE_LOGF(LogAndroid, Log, "RendererBlock released window lock");
 }
 
 void SetSharedContextGameCommand(TSharedPtr<FEvent, ESPMode::ThreadSafe> GTBlockedTrigger)
@@ -1217,7 +1217,7 @@ void BlockRendering()
 	check(IsInAndroidEventThread());
 	check(GIsRHIInitialized);
 
-	UE_LOG(LogAndroid, Log, TEXT("Blocking renderer on suspended window."));
+	UE_LOGF(LogAndroid, Log, "Blocking renderer on suspended window.");
 	
 	TSharedPtr<FEvent, ESPMode::ThreadSafe> BlockedTrigger = MakeShareable(FPlatformProcess::GetSynchEventFromPool(), [](FEvent* EventToDelete)
 	{
@@ -1231,7 +1231,7 @@ void BlockRendering()
 		SetSharedContextGameCommand(BlockedTrigger);
 	}, TStatId(), NULL, ENamedThreads::GameThread);
 
-	UE_LOG(LogAndroid, Log, TEXT("Waiting for game thread to release EGL context/surface."));
+	UE_LOGF(LogAndroid, Log, "Waiting for game thread to release EGL context/surface.");
 	BlockedTrigger->Wait();
 #endif
 
@@ -1244,7 +1244,7 @@ void BlockRendering()
 	}, TStatId(), NULL, ENamedThreads::GetRenderThread());
 
 	// wait for the render thread to process.
-	UE_LOG(LogAndroid, Log, TEXT("Waiting for renderer to encounter blocking command."));
+	UE_LOGF(LogAndroid, Log, "Waiting for renderer to encounter blocking command.");
 	BlockedTrigger->Wait();
 }
 

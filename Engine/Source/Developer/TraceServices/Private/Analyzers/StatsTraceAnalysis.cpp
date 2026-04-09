@@ -59,7 +59,7 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			else
 			{
 				bIsAlreadyDeclared = true;
-				UE_LOG(LogTraceServices, Warning, TEXT("Stats counter %u already declared."), StatId);
+				UE_LOGF(LogTraceServices, Warning, "Stats counter %u already declared.", StatId);
 			}
 
 			const ICounter* Counter = EditableCounterProvider.GetCounter(EditableCounter);
@@ -80,7 +80,7 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 
 			if (Name.IsEmpty())
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("Invalid counter name for Stats counter %u."), StatId);
+				UE_LOGF(LogTraceServices, Warning, "Invalid counter name for Stats counter %u.", StatId);
 				Name = FString::Printf(TEXT("<noname stats counter %u>"), StatId);
 			}
 			//if (!Name.IsEmpty())
@@ -91,7 +91,7 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				}
 				else if (Counter && FCString::Strcmp(*Name, Counter->GetName()) != 0)
 				{
-					UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different name."), StatId);
+					UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with different name.", StatId);
 				}
 			}
 
@@ -103,7 +103,7 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				}
 				else if (Counter && FCString::Strcmp(*Group, Counter->GetGroup()) != 0)
 				{
-					UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different group name."), StatId);
+					UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with different group name.", StatId);
 				}
 			}
 
@@ -115,7 +115,7 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				}
 				else if (Counter && FCString::Strcmp(*Description, Counter->GetDescription()) != 0)
 				{
-					UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different description."), StatId);
+					UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with different description.", StatId);
 				}
 			}
 
@@ -126,7 +126,7 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			}
 			else if (Counter && bIsFloatingPoint != Counter->IsFloatingPoint())
 			{
-				UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different IsFloatingPoint flag."), StatId);
+				UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with different IsFloatingPoint flag.", StatId);
 			}
 
 			bool bIsResetEveryFrame = EventData.GetValue<bool>("ShouldClearEveryFrame");
@@ -155,7 +155,7 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			}
 			else if (Counter && bIsResetEveryFrame != Counter->IsResetEveryFrame())
 			{
-				UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different IsResetEveryFrame flag."), StatId);
+				UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with different IsResetEveryFrame flag.", StatId);
 			}
 
 			ECounterDisplayHint DisplayHint = CounterDisplayHint_None;
@@ -169,7 +169,7 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			}
 			else if (Counter && DisplayHint != Counter->GetDisplayHint())
 			{
-				UE_LOG(LogTraceServices, Error, TEXT("Stats counter %u redeclared with different display hint."), StatId);
+				UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with different display hint.", StatId);
 			}
 			break;
 		}

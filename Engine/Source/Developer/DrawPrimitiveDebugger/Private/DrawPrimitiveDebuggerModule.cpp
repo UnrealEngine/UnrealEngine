@@ -92,7 +92,7 @@ void FDrawPrimitiveDebuggerModule::ShutdownModule()
 void FDrawPrimitiveDebuggerModule::CaptureSingleFrame()
 {
 #if WITH_PRIMITIVE_DEBUGGER
-	UE_LOG(LogDrawPrimitiveDebugger, Log, TEXT("Collecting a single frame graphics data capture"));
+	UE_LOGF(LogDrawPrimitiveDebugger, Log, "Collecting a single frame graphics data capture");
 	FViewDebugInfo::Instance.CaptureNextFrame();
 #endif
 }
@@ -107,7 +107,7 @@ void FDrawPrimitiveDebuggerModule::EnableLiveCapture()
 #if WITH_PRIMITIVE_DEBUGGER
 	if (!bLiveCaptureEnabled)
 	{
-		UE_LOG(LogDrawPrimitiveDebugger, Log, TEXT("Enabling live graphics data capture"));
+		UE_LOGF(LogDrawPrimitiveDebugger, Log, "Enabling live graphics data capture");
 		bLiveCaptureEnabled = true;
 		FViewDebugInfo::Instance.EnableLiveCapture();
 	}
@@ -119,7 +119,7 @@ void FDrawPrimitiveDebuggerModule::DisableLiveCapture()
 #if WITH_PRIMITIVE_DEBUGGER
 	if (bLiveCaptureEnabled)
 	{
-		UE_LOG(LogDrawPrimitiveDebugger, Log, TEXT("Disabling live graphics data capture"));
+		UE_LOGF(LogDrawPrimitiveDebugger, Log, "Disabling live graphics data capture");
 		bLiveCaptureEnabled = false;
 		FViewDebugInfo::Instance.DisableLiveCapture();
 	}
@@ -129,7 +129,7 @@ void FDrawPrimitiveDebuggerModule::DisableLiveCapture()
 void FDrawPrimitiveDebuggerModule::DiscardCaptureData()
 {
 #if WITH_PRIMITIVE_DEBUGGER
-	UE_LOG(LogDrawPrimitiveDebugger, Log, TEXT("Clearing the captured graphics data from the Primitive Debugger"));
+	UE_LOGF(LogDrawPrimitiveDebugger, Log, "Clearing the captured graphics data from the Primitive Debugger");
 	FViewDebugInfo::Instance.ClearCaptureData();
 #endif
 }
@@ -146,7 +146,7 @@ void FDrawPrimitiveDebuggerModule::OpenDebugWindow()
 #if WITH_PRIMITIVE_DEBUGGER
 	if (!DebuggerTab.IsValid())
 	{
-		UE_LOG(LogDrawPrimitiveDebugger, Log, TEXT("Opening the Primitive Debugger"));
+		UE_LOGF(LogDrawPrimitiveDebugger, Log, "Opening the Primitive Debugger");
 		OnWorldDestroyedHandle = GEngine->OnWorldDestroyed().AddRaw(this, &FDrawPrimitiveDebuggerModule::HandleWorldDestroyed);
 		OnWorldAddedHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FDrawPrimitiveDebuggerModule::HandleWorldAdded);
 		if (!FViewDebugInfo::Instance.HasEverUpdated())
@@ -163,7 +163,7 @@ void FDrawPrimitiveDebuggerModule::CloseDebugWindow()
 #if WITH_PRIMITIVE_DEBUGGER
 	if (DebuggerTab.IsValid())
 	{
-		UE_LOG(LogDrawPrimitiveDebugger, Log, TEXT("Closing the Primitive Debugger"));
+		UE_LOGF(LogDrawPrimitiveDebugger, Log, "Closing the Primitive Debugger");
 		DebuggerTab->RequestCloseTab();
 		GEngine->OnWorldDestroyed().Remove(OnWorldDestroyedHandle);
 		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(OnWorldAddedHandle);

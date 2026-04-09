@@ -18,7 +18,7 @@ FBackgroundHttpRequestImpl::FBackgroundHttpRequestImpl()
 
 bool FBackgroundHttpRequestImpl::ProcessRequest()
 {
-	UE_LOG(LogBackgroundHttpRequest, Verbose, TEXT("Processing Request - RequestID:%s"), *GetRequestID());
+	UE_LOGF(LogBackgroundHttpRequest, Verbose, "Processing Request - RequestID:%ls", *GetRequestID());
 	FBackgroundHttpModule::Get().GetBackgroundHttpManager()->AddRequest(SharedThis(this));
 
 	return true;
@@ -26,7 +26,7 @@ bool FBackgroundHttpRequestImpl::ProcessRequest()
 
 void FBackgroundHttpRequestImpl::CancelRequest()
 {
-	UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Cancelling Request - RequestID:%s"), *GetRequestID());
+	UE_LOGF(LogBackgroundHttpRequest, Display, "Cancelling Request - RequestID:%ls", *GetRequestID());
 	FBackgroundHttpModule::Get().GetBackgroundHttpManager()->RemoveRequest(SharedThis(this));
 }
 
@@ -39,14 +39,14 @@ void FBackgroundHttpRequestImpl::RequeueRequest()
 void FBackgroundHttpRequestImpl::PauseRequest()
 {
     //for now a pause is just wrapping a cancel in the general case
-    UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Pausing Request (through cancel) - RequestID:%s"), *GetRequestID());
+    UE_LOGF(LogBackgroundHttpRequest, Display, "Pausing Request (through cancel) - RequestID:%ls", *GetRequestID());
     CancelRequest();
 }
 
 void FBackgroundHttpRequestImpl::ResumeRequest()
 {
     //for now a resume is just wrapping a restart in the general case
-    UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Resuming Request (through restart) - RequestID:%s"), *GetRequestID());
+    UE_LOGF(LogBackgroundHttpRequest, Display, "Resuming Request (through restart) - RequestID:%ls", *GetRequestID());
     ProcessRequest();
 }
 
@@ -63,7 +63,7 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 	const bool bWasSuccess = SetResponse.IsValid() ? EHttpResponseCodes::IsOk(SetResponse->GetResponseCode()) : false;
 	const FString ResponseTempLocation = Response.IsValid() ? Response->GetTempContentFilePath() : TEXT("None");
 
-	UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Download Complete - RequestID:%s | bWasSuccess:%d | ResponseTempLocation:%s"), *GetRequestID(), (int)(bWasSuccess), *ResponseTempLocation);
+	UE_LOGF(LogBackgroundHttpRequest, Display, "Download Complete - RequestID:%ls | bWasSuccess:%d | ResponseTempLocation:%ls", *GetRequestID(), (int)(bWasSuccess), *ResponseTempLocation);
 
 	//First, send a delegate out for this request completing
 	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), bWasSuccess);
@@ -82,7 +82,7 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (!OnRequestMetrics().IsBound() && !OnRequestMetricsExtended().IsBound())
 		{
-			UE_LOG(LogBackgroundHttpRequest, Warning, TEXT("OptionalMetricsInfo neither OnRequestMetrics() or OnRequestMetricsExtended() are bound - RequestID:%s"), *GetRequestID());
+			UE_LOGF(LogBackgroundHttpRequest, Warning, "OptionalMetricsInfo neither OnRequestMetrics() or OnRequestMetricsExtended() are bound - RequestID:%ls", *GetRequestID());
 		}
 
 		OnRequestMetrics().ExecuteIfBound(SharedThis(this), OptionalMetricsInfo->TotalBytesDownloaded, OptionalMetricsInfo->DownloadDuration);
@@ -92,7 +92,7 @@ void FBackgroundHttpRequestImpl::OnBackgroundDownloadComplete()
 	}
 	else
 	{
-		UE_LOG(LogBackgroundHttpRequest, Warning, TEXT("OptionalMetricsInfo missing, possibly iOS not yet didFinishCollectingMetrics: RequestID:%s"), *GetRequestID());
+		UE_LOGF(LogBackgroundHttpRequest, Warning, "OptionalMetricsInfo missing, possibly iOS not yet didFinishCollectingMetrics: RequestID:%ls", *GetRequestID());
 	}
 }
 
@@ -174,7 +174,7 @@ void FBackgroundHttpRequestImpl::CompleteWithExistingResponseData(FBackgroundHtt
 	const bool bHasValidResponse = Response.IsValid();
 	const FString ResponseTempLocation = Response.IsValid() ? Response->GetTempContentFilePath() : TEXT("None");
 
-	UE_LOG(LogBackgroundHttpRequest, Verbose, TEXT("Completing Download With Existing Response Data - RequestID:%s | bHasValidResponse:%d | ResponseTempDownloadLocation:%s"), *GetRequestID(), (int)(bHasValidResponse), *ResponseTempLocation);
+	UE_LOGF(LogBackgroundHttpRequest, Verbose, "Completing Download With Existing Response Data - RequestID:%ls | bHasValidResponse:%d | ResponseTempDownloadLocation:%ls", *GetRequestID(), (int)(bHasValidResponse), *ResponseTempLocation);
 
 	OnBackgroundDownloadComplete();
 }

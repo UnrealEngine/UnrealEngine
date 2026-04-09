@@ -47,7 +47,7 @@ void SSceneOutlinerFilterBar::SaveSettings()
 
 	if(FilterBarIdentifier.IsNone())
 	{
-		UE_LOG(LogSlate, Error, TEXT("SSceneOutlinerFilterBar Requires that you specify a FilterBarIdentifier to save settings"));
+		UE_LOGF(LogSlate, Error, "SSceneOutlinerFilterBar Requires that you specify a FilterBarIdentifier to save settings");
 		return;
 	}
 
@@ -117,7 +117,7 @@ void SSceneOutlinerFilterBar::LoadSettings()
 
 	if(FilterBarIdentifier.IsNone())
 	{
-		UE_LOG(LogSlate, Error, TEXT("SSceneOutlinerFilterBar Requires that you specify a FilterBarIdentifier to load settings"));
+		UE_LOGF(LogSlate, Error, "SSceneOutlinerFilterBar Requires that you specify a FilterBarIdentifier to load settings");
 		return;
 	}
 
@@ -136,7 +136,7 @@ void SSceneOutlinerFilterBar::LoadSettings()
 	{
 		if(!RestoreCustomTextFilterState(FilterState))
 		{
-			UE_LOG(LogSlate, Warning, TEXT("SSceneOutlinerFilterBar was unable to load the following custom text filter: %s"), *FilterState.FilterData.FilterLabel.ToString());
+			UE_LOGF(LogSlate, Warning, "SSceneOutlinerFilterBar was unable to load the following custom text filter: %ls", *FilterState.FilterData.FilterLabel.ToString());
 		}
 	}
 

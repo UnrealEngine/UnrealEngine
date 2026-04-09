@@ -98,8 +98,8 @@ bool CompileVectorVMShader(
 			FFileHelper::SaveStringToFile(ANSI_TO_TCHAR(ShaderSource), *FPaths::Combine(DebugInfoPath, TEXT("VectorVMShaderOutput.usf")));
 		}
 
-		UE_LOG(LogVectorVMShaderCompiler, Warning, TEXT("Warnings while processing %s"), *Input.DebugGroupName);
-		UE_LOG(LogVectorVMShaderCompiler, Warning, TEXT("%s"), *VMCompilationOutput.Errors);
+		UE_LOGF(LogVectorVMShaderCompiler, Warning, "Warnings while processing %ls", *Input.DebugGroupName);
+		UE_LOGF(LogVectorVMShaderCompiler, Warning, "%ls", *VMCompilationOutput.Errors);
 
 		free(ErrorLog);
 	}

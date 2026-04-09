@@ -27,11 +27,11 @@ void FBindingContext::AddBundle(const FName Name, const FText& Desc)
 {
 	if (Bundles.Contains(Name))
 	{
-		UE_LOG(LogSlate, Warning, TEXT("Ignoring attempt to add bundle %s because it already exists in context %s"), *Name.ToString(), *ContextName.ToString());
+		UE_LOGF(LogSlate, Warning, "Ignoring attempt to add bundle %ls because it already exists in context %ls", *Name.ToString(), *ContextName.ToString());
 	}
 	else if (Name == NAME_None)
 	{
-		UE_LOG(LogSlate, Warning, TEXT("Ignoring attempt to add bundle to context %s because no name was given"), *ContextName.ToString());
+		UE_LOGF(LogSlate, Warning, "Ignoring attempt to add bundle to context %ls because no name was given", *ContextName.ToString());
 	}
 	else
 	{

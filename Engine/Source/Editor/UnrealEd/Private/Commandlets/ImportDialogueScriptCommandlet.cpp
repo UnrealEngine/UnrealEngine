@@ -47,7 +47,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 		const FString* ConfigPathParamVal = ParamVals.Find(FString(TEXT("Config")));
 		if (!ConfigPathParamVal)
 		{
-			UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("No config specified."));
+			UE_LOGF(LogImportDialogueScriptCommandlet, Error, "No config specified.");
 			return -1;
 		}
 		ConfigPath = *ConfigPathParamVal;
@@ -59,7 +59,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 		const FString* SectionNameParamVal = ParamVals.Find(FString(TEXT("Section")));
 		if (!SectionNameParamVal)
 		{
-			UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("No config section specified."));
+			UE_LOGF(LogImportDialogueScriptCommandlet, Error, "No config section specified.");
 			return -1;
 		}
 		SectionName = *SectionNameParamVal;
@@ -69,7 +69,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	FString SourcePath;
 	if (!GetPathFromConfig(*SectionName, TEXT("SourcePath"), SourcePath, ConfigPath))
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("No source path specified."));
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "No source path specified.");
 		return -1;
 	}
 
@@ -77,7 +77,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	FString DestinationPath;
 	if (!GetPathFromConfig(*SectionName, TEXT("DestinationPath"), DestinationPath, ConfigPath))
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("No destination path specified."));
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "No destination path specified.");
 		return -1;
 	}
 
@@ -92,7 +92,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	FString NativeCulture;
 	if (!GetStringFromConfig(*SectionName, TEXT("NativeCulture"), NativeCulture, ConfigPath))
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("No native culture specified."));
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "No native culture specified.");
 		return -1;
 	}
 
@@ -100,7 +100,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	TArray<FString> CulturesToGenerate;
 	if (GetStringArrayFromConfig(*SectionName, TEXT("CulturesToGenerate"), CulturesToGenerate, ConfigPath) == 0)
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("No cultures specified for import."));
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "No cultures specified for import.");
 		return -1;
 	}
 
@@ -108,7 +108,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	FString ManifestName;
 	if (!GetStringFromConfig(*SectionName, TEXT("ManifestName"), ManifestName, ConfigPath))
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("No manifest name specified."));
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "No manifest name specified.");
 		return -1;
 	}
 
@@ -116,7 +116,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	FString ArchiveName;
 	if (!GetStringFromConfig(*SectionName, TEXT("ArchiveName"), ArchiveName, ConfigPath))
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("No archive name specified."));
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "No archive name specified.");
 		return -1;
 	}
 
@@ -124,14 +124,14 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 	FString DialogueScriptName;
 	if (!GetStringFromConfig(*SectionName, TEXT("DialogueScriptName"), DialogueScriptName, ConfigPath))
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("No dialogue script name specified."));
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "No dialogue script name specified.");
 		return -1;
 	}
 
 	// We may only have a single culture if using this setting
 	if (!bUseCultureDirectory && CulturesToGenerate.Num() > 1)
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("bUseCultureDirectory may only be used with a single culture."));
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "bUseCultureDirectory may only be used with a single culture.");
 		return -1;
 	}
 
@@ -142,7 +142,7 @@ int32 UImportDialogueScriptCommandlet::Main(const FString& Params)
 		FText LoadError;
 		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
-			UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("%s"), *LoadError.ToString());
+			UE_LOGF(LogImportDialogueScriptCommandlet, Error, "%ls", *LoadError.ToString());
 			return -1;
 		}
 	}
@@ -183,7 +183,7 @@ bool UImportDialogueScriptCommandlet::ImportDialogueScriptForCulture(FLocTextHel
 	FString DialogScriptFileContents;
 	if (!FFileHelper::LoadFileToString(DialogScriptFileContents, *InDialogueScriptFileName))
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("Failed to load contents of dialog script file '%s' for culture '%s'."), *InDialogueScriptFileName, *InCultureName);
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "Failed to load contents of dialog script file '%ls' for culture '%ls'.", *InDialogueScriptFileName, *InCultureName);
 		return false;
 	}
 
@@ -194,7 +194,7 @@ bool UImportDialogueScriptCommandlet::ImportDialogueScriptForCulture(FLocTextHel
 	// Validate dialogue script row count
 	if (Rows.Num() <= 0)
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("Dialogue script file has insufficient rows for culture '%s'. Expected at least 1 row, got %d."), *InCultureName, Rows.Num());
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "Dialogue script file has insufficient rows for culture '%ls'. Expected at least 1 row, got %d.", *InCultureName, Rows.Num());
 		return false;
 	}
 
@@ -230,13 +230,13 @@ bool UImportDialogueScriptCommandlet::ImportDialogueScriptForCulture(FLocTextHel
 
 	if (SpokenDialogueColumnIndex == INDEX_NONE)
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("Dialogue script file is missing the required column '%s' for culture '%s'."), *SpokenDialogueProperty->GetName(), *InCultureName);
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "Dialogue script file is missing the required column '%ls' for culture '%ls'.", *SpokenDialogueProperty->GetName(), *InCultureName);
 		return false;
 	}
 
 	if (LocalizationKeysColumnIndex == INDEX_NONE)
 	{
-		UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("Dialogue script file is missing the required column '%s' for culture '%s'."), *LocalizationKeysProperty->GetName(), *InCultureName);
+		UE_LOGF(LogImportDialogueScriptCommandlet, Error, "Dialogue script file is missing the required column '%ls' for culture '%ls'.", *LocalizationKeysProperty->GetName(), *InCultureName);
 		return false;
 	}
 
@@ -254,7 +254,7 @@ bool UImportDialogueScriptCommandlet::ImportDialogueScriptForCulture(FLocTextHel
 			const TCHAR* const CellData = RowData[SpokenDialogueColumnIndex];
 			if (SpokenDialogueProperty->ImportText_InContainer(CellData, &ParsedScriptEntry, nullptr, PPF_None) == nullptr)
 			{
-				UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("Failed to parse the required column '%s' for row '%d' for culture '%s'."), *SpokenDialogueProperty->GetName(), RowIndex, *InCultureName);
+				UE_LOGF(LogImportDialogueScriptCommandlet, Error, "Failed to parse the required column '%ls' for row '%d' for culture '%ls'.", *SpokenDialogueProperty->GetName(), RowIndex, *InCultureName);
 				continue;
 			}
 		}
@@ -264,7 +264,7 @@ bool UImportDialogueScriptCommandlet::ImportDialogueScriptForCulture(FLocTextHel
 			const TCHAR* const CellData = RowData[LocalizationKeysColumnIndex];
 			if (LocalizationKeysProperty->ImportText_InContainer(CellData, &ParsedScriptEntry, nullptr, PPF_None) == nullptr)
 			{
-				UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("Failed to parse the required column '%s' for row '%d' for culture '%s'."), *LocalizationKeysProperty->GetName(), RowIndex, *InCultureName);
+				UE_LOGF(LogImportDialogueScriptCommandlet, Error, "Failed to parse the required column '%ls' for row '%d' for culture '%ls'.", *LocalizationKeysProperty->GetName(), RowIndex, *InCultureName);
 				continue;
 			}
 		}
@@ -275,7 +275,7 @@ bool UImportDialogueScriptCommandlet::ImportDialogueScriptForCulture(FLocTextHel
 			TSharedPtr<FManifestEntry> ContextManifestEntry = InLocTextHelper.FindSourceText(FDialogueConstants::DialogueNamespace, ContextLocalizationKey);
 			if (!ContextManifestEntry.IsValid())
 			{
-				UE_LOG(LogImportDialogueScriptCommandlet, Log, TEXT("No internationalization manifest entry was found for context '%s' in culture '%s'. This context will be skipped."), *ContextLocalizationKey, *InCultureName);
+				UE_LOGF(LogImportDialogueScriptCommandlet, Log, "No internationalization manifest entry was found for context '%ls' in culture '%ls'. This context will be skipped.", *ContextLocalizationKey, *InCultureName);
 				continue;
 			}
 
@@ -305,7 +305,7 @@ bool UImportDialogueScriptCommandlet::ImportDialogueScriptForCulture(FLocTextHel
 		FText SaveError;
 		if (!InLocTextHelper.SaveArchive(InCultureName, &SaveError))
 		{
-			UE_LOG(LogImportDialogueScriptCommandlet, Error, TEXT("%s"), *SaveError.ToString());
+			UE_LOGF(LogImportDialogueScriptCommandlet, Error, "%ls", *SaveError.ToString());
 			return false;
 		}
 	}

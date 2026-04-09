@@ -178,8 +178,8 @@ static void SafeCreateTexture2D(ID3D11Device* Direct3DDevice, int32 UEFormat, co
 	{
 		if (bDriverCrash)
 		{
-			UE_LOG(LogD3D11RHI,Error,
-				TEXT("Driver crashed while creating texture: %ux%ux%u %s(0x%08x) with %u mips, PF_ %d"),
+			UE_LOGF(LogD3D11RHI,Error,
+				"Driver crashed while creating texture: %ux%ux%u %ls(0x%08x) with %u mips, PF_ %d",
 				TextureDesc->Width,
 				TextureDesc->Height,
 				TextureDesc->ArraySize,
@@ -227,8 +227,8 @@ static void SafeCreateTexture3D(FD3D11Device* Direct3DDevice, int32 UEFormat, co
 	{
 		if (bDriverCrash)
 		{
-			UE_LOG(LogD3D11RHI,Error,
-				TEXT("Driver crashed while creating texture: %ux%ux%u %s(0x%08x) with %u mips, PF_ %d"),
+			UE_LOGF(LogD3D11RHI,Error,
+				"Driver crashed while creating texture: %ux%ux%u %ls(0x%08x) with %u mips, PF_ %d",
 				TextureDesc->Width,
 				TextureDesc->Height,
 				TextureDesc->Depth,
@@ -902,7 +902,7 @@ FTextureRHIRef FD3D11DynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 Si
 
 		if (MipSize > TempBufferSize)
 		{
-			UE_LOG(LogD3D11RHI, Verbose, TEXT("Temp texture streaming buffer not large enough, needed %d bytes"), MipSize);
+			UE_LOGF(LogD3D11RHI, Verbose, "Temp texture streaming buffer not large enough, needed %d bytes", MipSize);
 			check(TempBufferSize == ZeroBufferSize);
 			TempBufferSize = MipSize;
 			TempBuffer = FMemory::Malloc(TempBufferSize);

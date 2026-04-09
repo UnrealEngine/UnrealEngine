@@ -47,7 +47,7 @@ void FAsyncLoadingFlushContext::Flush(const FOnAsyncLoadingFlushComplete& OnFlus
 	WaitingWarnDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FAsyncLoadingFlushContext::OnAsyncLoadingWarn), LoadingFlushWarnIntervalSeconds);
 
 	StartTime = FPlatformTime::Seconds();
-	UE_LOG(AsyncLoadingFlush, Verbose, TEXT("Context[%s:%d] Flushing async loading."), *Context, Id);
+	UE_LOGF(AsyncLoadingFlush, Verbose, "Context[%ls:%d] Flushing async loading.", *Context, Id);
 }
 
 void FAsyncLoadingFlushContext::CleanupTickers()
@@ -77,7 +77,7 @@ bool FAsyncLoadingFlushContext::OnAsyncLoadingCheck(float DeltaTime)
 	CleanupTickers();
 
 	const double CurrentTimeSeconds = FPlatformTime::Seconds();
-	UE_LOG(AsyncLoadingFlush, Verbose, TEXT("Context[%s:%d] Flushed in %f seconds."), *Context, Id, CurrentTimeSeconds - StartTime);
+	UE_LOGF(AsyncLoadingFlush, Verbose, "Context[%ls:%d] Flushed in %f seconds.", *Context, Id, CurrentTimeSeconds - StartTime);
 
 	// Signal to user that flush has completed.
 	FOnAsyncLoadingFlushComplete OnFlushComplete = MoveTemp(OnFlushCompleteDelegate);
@@ -90,6 +90,6 @@ bool FAsyncLoadingFlushContext::OnAsyncLoadingCheck(float DeltaTime)
 
 bool FAsyncLoadingFlushContext::OnAsyncLoadingWarn(float DeltaTime)
 {
-	UE_LOG(AsyncLoadingFlush, Warning, TEXT("Context[%s:%d] Waiting on async loading to complete. Total wait time: %f seconds."), *Context, Id, FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(AsyncLoadingFlush, Warning, "Context[%ls:%d] Waiting on async loading to complete. Total wait time: %f seconds.", *Context, Id, FPlatformTime::Seconds() - StartTime);
 	return true;
 }

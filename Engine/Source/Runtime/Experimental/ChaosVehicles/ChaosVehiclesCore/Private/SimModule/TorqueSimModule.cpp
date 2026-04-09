@@ -99,7 +99,7 @@ void FTorqueSimModule::IntegrateAngularVelocity(float DeltaTime, float Inertia, 
 	int ExcessRotations = (int)(AngularPosition / TWO_PI);
 	AngularPosition -= ExcessRotations * TWO_PI;
 
-	UE_LOG(LogSimulationModule, Log, TEXT("%s: DriveTorque %4.2f, BrakingTorque %4.2f, LoadTorque %4.2f, Speed %4.2f rad/sec, RPM %4.2f, AngularPosition %4.2f, Inertia %4.2f")
+	UE_LOGF(LogSimulationModule, Log, "%ls: DriveTorque %4.2f, BrakingTorque %4.2f, LoadTorque %4.2f, Speed %4.2f rad/sec, RPM %4.2f, AngularPosition %4.2f, Inertia %4.2f"
 		, *GetDebugName(), DriveTorque, BrakingTorque, LoadTorque, AngularVelocity, GetRPM(), AngularPosition, Inertia);
 }
 

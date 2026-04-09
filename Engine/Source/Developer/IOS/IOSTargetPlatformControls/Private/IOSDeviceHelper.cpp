@@ -34,7 +34,7 @@ const FString StringifyDeviceConnection(EDeviceConnectionInterface Interface)
 			return TEXT("Simulator");
 
 		default:
-			UE_LOG(LogIOSDeviceHelper, Warning, TEXT("Unknown EDeviceConnectionInterface type:%d"), Interface);
+			UE_LOGF(LogIOSDeviceHelper, Warning, "Unknown EDeviceConnectionInterface type:%d", Interface);
 			return TEXT("NoValue");
 	}	
 }
@@ -95,14 +95,14 @@ TArray<FLibIMobileDevice> FIOSDeviceHelper::GetLibIMobileDevices()
 		{
 			if (OutStdErrInfo.Contains("Could not connect to lockdownd"))
 			{
-				// UE_LOG(LogIOSDeviceHelper, Warning, TEXT("Could not pair with connected iOS/tvOS device. Trust this computer by accepting the popup on device."));
+				// UE_LOGF(LogIOSDeviceHelper, Warning, "Could not pair with connected iOS/tvOS device. Trust this computer by accepting the popup on device.");
 				FString LibimobileDevicePair = GetLibImobileDeviceExe("idevicepair");
 				FString PairArguments = "-u " + DeviceUDID + " pair";
 				FPlatformProcess::ExecProcess(*LibimobileDevicePair, *PairArguments, &ReturnCodeInfo, &OutStdOutInfo, &OutStdErrInfo, NULL, true);
 			}
 			else
 			{
-				UE_LOG(LogIOSDeviceHelper, Warning, TEXT("Libimobile call failed : %s"), *OutStdErrInfo);
+				UE_LOGF(LogIOSDeviceHelper, Warning, "Libimobile call failed : %ls", *OutStdErrInfo);
 			}
 			OutStdOutInfo.Empty();
 			OutStdErrInfo.Empty();
@@ -166,7 +166,7 @@ static TArray<FLibIMobileDevice> GetSimulatorDevices()
 
 	if (OutStdOut.Len() == 0)
 	{
-		UE_LOG(LogIOSDeviceHelper, Warning, TEXT("Unable to access simctl app.  Is Xcode installed?"));
+		UE_LOGF(LogIOSDeviceHelper, Warning, "Unable to access simctl app.  Is Xcode installed?");
 		return ToReturn;
 	}
 
@@ -175,7 +175,7 @@ static TArray<FLibIMobileDevice> GetSimulatorDevices()
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(*OutStdOut);//ANSI_TO_TCHAR((const ANSICHAR *)Msg.GetData()));
 	if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid())
 	{
-		UE_LOG(LogIOSDeviceHelper, Error, TEXT("Failed to parse message from SimCtl utility: %s"), *Reader->GetErrorMessage());
+		UE_LOGF(LogIOSDeviceHelper, Error, "Failed to parse message from SimCtl utility: %ls", *Reader->GetErrorMessage());
 		return ToReturn;
 	}
 
@@ -446,7 +446,7 @@ private:
 		FString LibimobileDeviceId = GetLibImobileDeviceExe("idevice_id");
 		if (LibimobileDeviceId.Len() == 0)
 		{
-			UE_LOG(LogIOSDeviceHelper, Warning, TEXT("idevice_id (iOS device detection) executable missing. Turning off iOS/tvOS device detection."));
+			UE_LOGF(LogIOSDeviceHelper, Warning, "idevice_id (iOS device detection) executable missing. Turning off iOS/tvOS device detection.");
 			HasDevices = false;
 			Enable(false);
 			if (!HasOtherDevices)
@@ -467,7 +467,7 @@ private:
 				RetryQuery--;
 				if (RetryQuery < 0)
 				{
-					UE_LOG(LogIOSDeviceHelper, Verbose, TEXT("IOS device listing is disabled for 1 minute (too many failed attempts)!"));
+					UE_LOGF(LogIOSDeviceHelper, Verbose, "IOS device listing is disabled for 1 minute (too many failed attempts)!");
 					Enable(false);
 				}
 				for (FLibIMobileDevice device : CachedDevices)

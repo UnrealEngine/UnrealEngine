@@ -2869,7 +2869,7 @@ void FSequencer::NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChan
 		}
 		else
 		{
-			UE_LOG(LogSequencer, Error, TEXT("Fatal error, focused movie scene no longer valid and there is no root sequence to default to."));
+			UE_LOGF(LogSequencer, Error, "Fatal error, focused movie scene no longer valid and there is no root sequence to default to.");
 		}
 	}
 	bool bResetCache = true;
@@ -11260,7 +11260,7 @@ void FSequencer::FixPossessableObjectClassInternal(UMovieSceneSequence* Sequence
 
 		if (CommonBaseClass.IsSet() && CommonBaseClass.GetValue() != Possessable.GetPossessedObjectClass())
 		{
-			UE_LOG(LogSequencer, Display, TEXT("Updated possessed object class in: %s for: %s, from: %s, to: %s"), *GetNameSafe(Sequence), *Possessable.GetName(), *GetNameSafe(Possessable.GetPossessedObjectClass()), *GetNameSafe(CommonBaseClass.GetValue()));
+			UE_LOGF(LogSequencer, Display, "Updated possessed object class in: %ls for: %ls, from: %ls, to: %ls", *GetNameSafe(Sequence), *Possessable.GetName(), *GetNameSafe(Possessable.GetPossessedObjectClass()), *GetNameSafe(CommonBaseClass.GetValue()));
 			Possessable.SetPossessedObjectClass(CommonBaseClass.GetValue());
 		}
 	}

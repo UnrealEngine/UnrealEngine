@@ -239,7 +239,7 @@ FString FFieldPathProperty::RedirectFieldPathName(const FString& InPathName)
 			if (FCoreRedirects::RedirectNameAndValues(RedirectFlags, OldRedirectName, NewObjectName, &FoundValueRedirect))
 			{
 				const FString NewPathName = NewObjectName.ToString();
-				UE_LOG(LogCoreRedirects, Verbose, TEXT("FFieldPathProperty: Redirected '%s' -> '%s'"), *InPathName, *NewPathName);
+				UE_LOGF(LogCoreRedirects, Verbose, "FFieldPathProperty: Redirected '%ls' -> '%ls'", *InPathName, *NewPathName);
 				return NewPathName;
 			}
 		}
@@ -253,7 +253,7 @@ FString FFieldPathProperty::RedirectFieldPathName(const FString& InPathName)
 			if (FCoreRedirects::RedirectNameAndValues(RedirectFlags, OldRedirectName, NewObjectName, &FoundValueRedirect))
 			{
 				const FString NewPathName = FPackageName::ObjectPathCombine(NewObjectName.ToString(), OldFieldName);
-				UE_LOG(LogCoreRedirects, Verbose, TEXT("FFieldPathProperty: Redirected '%s' -> '%s'"), *InPathName, *NewPathName);
+				UE_LOGF(LogCoreRedirects, Verbose, "FFieldPathProperty: Redirected '%ls' -> '%ls'", *InPathName, *NewPathName);
 				return NewPathName;
 			}
 		}

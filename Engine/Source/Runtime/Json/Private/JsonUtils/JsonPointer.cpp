@@ -40,7 +40,7 @@ namespace UE::Json
 			if(!PathPart.IsNumeric())
 			{
 				// part expected to be index
-				UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: JsonValue was an array and expected a numeric part but was a string."));
+				UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: JsonValue was an array and expected a numeric part but was a string.");
 				return nullptr;
 			}
 			
@@ -48,7 +48,7 @@ namespace UE::Json
 			if (!ArrayPtr->IsValidIndex(PartAsIndex))
 			{
 				// index out of range
-				UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: Array index %d for array is out of range."), PartAsIndex);
+				UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: Array index %d for array is out of range.", PartAsIndex);
 				return nullptr;
 			}
 
@@ -63,7 +63,7 @@ namespace UE::Json
 				if (NextValue == nullptr)
 				{
 					// part of path didn't exist
-					UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: Field \"%s\" not found."), *PathPart);
+					UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: Field \"%ls\" not found.", *PathPart);
 					return nullptr;
 				}
 			}
@@ -109,7 +109,7 @@ namespace UE::Json
 		const FString& FirstPart = PathParts[0];
 		if(!FirstPart.IsNumeric())
 		{
-			UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: RootObject was an array, but JsonPointer path requested a field \"%s\"."), *FirstPart);
+			UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: RootObject was an array, but JsonPointer path requested a field \"%ls\".", *FirstPart);
 			return false;
 		}
 
@@ -117,7 +117,7 @@ namespace UE::Json
 		if (!RootValues.IsValidIndex(PartAsIndex))
 		{
 			// index out of range
-			UE_LOG(LogJson, Warning, TEXT("FJsonPointer::TryGet: Array index %d for array %s is out of range."), PartAsIndex, *FirstPart);
+			UE_LOGF(LogJson, Warning, "FJsonPointer::TryGet: Array index %d for array %ls is out of range.", PartAsIndex, *FirstPart);
 			return false;
 		}
 
@@ -146,7 +146,7 @@ namespace UE::Json
 			if (PartString.IsEmpty())
 			{
 				PathParts.Empty();
-				UE_LOG(LogJson, Warning, TEXT("Path part was empty in JSON pointer \"%s\""), *InPath);
+				UE_LOGF(LogJson, Warning, "Path part was empty in JSON pointer \"%ls\"", *InPath);
 				return false;
 			}
 

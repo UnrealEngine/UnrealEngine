@@ -41,7 +41,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletonFromStaticMesh(
 	
 	if (InSkeleton->GetReferenceSkeleton().GetNum() != 0)
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Skeleton '%s' is not empty"), *InSkeleton->GetPathName());
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Skeleton '%ls' is not empty", *InSkeleton->GetPathName());
 		return false;
 	}
 	
@@ -77,7 +77,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletonFromStaticMesh(
 	
 	if (InSkeleton->GetReferenceSkeleton().GetNum() != 0)
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Skeleton '%s' is not empty"), *InSkeleton->GetPathName());
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Skeleton '%ls' is not empty", *InSkeleton->GetPathName());
 		return false;
 	}
 
@@ -227,7 +227,7 @@ static bool AddLODFromMeshDescription(
 	{
 		for(const FText& Message: WarningMessages)
 		{
-			UE_LOG(LogStaticToSkeletalMeshConverter, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogStaticToSkeletalMeshConverter, Warning, "%ls", *Message.ToString());
 		}
 		return false;
 	}
@@ -377,7 +377,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromStaticMesh(
 
 	if (!InSkeletalMesh->GetImportedModel()->LODModels.IsEmpty())
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Skeletal mesh '%s' is not empty"), *InSkeletalMesh->GetPathName());
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Skeletal mesh '%ls' is not empty", *InSkeletalMesh->GetPathName());
 		return false;
 	}
 
@@ -392,7 +392,7 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromStaticMesh(
 		BoneIndex = InReferenceSkeleton.FindRawBoneIndex(InBindBone);
 		if (BoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Bone '%s' not found in skeleton."), *InBindBone.ToString());
+			UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Bone '%ls' not found in skeleton.", *InBindBone.ToString());
 			return false;
 		}
 	}
@@ -474,7 +474,7 @@ static bool ValidateSkinWeightAttribute(
 	TArray<FName> Profiles = MeshAttributes.GetSkinWeightProfileNames(); 
 	if (Profiles.IsEmpty())
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Mesh description doesn't have a skin weight attribute."));
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Mesh description doesn't have a skin weight attribute.");
 		return false;
 	}
 
@@ -488,7 +488,7 @@ static bool ValidateSkinWeightAttribute(
 		{
 			if (BoneWeight.GetBoneIndex() >= BoneIndexMax)
 			{
-				UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Mesh description's skin weight refers to a non-existent bone (%d of %d)."), BoneWeight.GetBoneIndex(), BoneIndexMax);
+				UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Mesh description's skin weight refers to a non-existent bone (%d of %d).", BoneWeight.GetBoneIndex(), BoneIndexMax);
 				return false;
 			}
 		}
@@ -530,13 +530,13 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 
 	if (!InSkeletalMesh->GetImportedModel()->LODModels.IsEmpty())
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("Skeletal mesh '%s' is not empty"), *InSkeletalMesh->GetPathName());
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "Skeletal mesh '%ls' is not empty", *InSkeletalMesh->GetPathName());
 		return false;
 	}
 
 	if (InMeshDescriptions.IsEmpty())
 	{
-		UE_LOG(LogStaticToSkeletalMeshConverter, Error, TEXT("No mesh descriptions given"));
+		UE_LOGF(LogStaticToSkeletalMeshConverter, Error, "No mesh descriptions given");
 		return false;
 	}
 

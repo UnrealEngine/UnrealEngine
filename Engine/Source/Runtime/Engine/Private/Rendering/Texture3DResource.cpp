@@ -99,7 +99,7 @@ FTexture3DResource::FTexture3DResource(UVolumeTexture* InOwner, const FStreamabl
 
 				const uint64 PlatformMipSize = RHICalcTexturePlatformSize(Desc).Size;
 
-				UE_LOG(LogTexture,Verbose,TEXT("FTexture3DResource::FTexture3DResource %d : %dx%dx%d : MipBytes=%d"),
+				UE_LOGF(LogTexture,Verbose,"FTexture3DResource::FTexture3DResource %d : %dx%dx%d : MipBytes=%d",
 					MipIndex,MipExtentX,MipExtentY,MipExtentZ,
 					(int)PlatformMipSize);
 
@@ -182,7 +182,7 @@ void FTexture3DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 				int64 UploadSize = NumBlockX * NumBlockY * BlockBytes * Mip.SizeZ;
 				check( MipBytes >= UploadSize );
 
-				UE_LOG(LogTexture,Verbose,TEXT("FTexture3DResource::CreateTexture:UpdateTexture3D %d : %dx%dx%d : RowStride=%d, SliceStride=%d, MipBytes=%d"),
+				UE_LOGF(LogTexture,Verbose,"FTexture3DResource::CreateTexture:UpdateTexture3D %d : %dx%dx%d : RowStride=%d, SliceStride=%d, MipBytes=%d",
 					ResourceMipIdx,Mip.SizeX,Mip.SizeY,Mip.SizeZ,
 					NumBlockX * BlockBytes, NumBlockX * NumBlockY * BlockBytes,
 					(int)MipBytes);

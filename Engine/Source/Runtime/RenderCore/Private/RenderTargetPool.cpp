@@ -71,7 +71,7 @@ static void LogRenderTargetCreationSizeAndFrequencies(const FRHITextureCreateInf
 		if (AccumulatedCreatedTargets >= GRenderTargetPoolLogCreationSizesSpamInterval ||
 			AccumulatedCreatedTargetSizes >= GRenderTargetPoolLogCreationSizesSizeInterval)
 		{
-			UE_LOG(LogRenderTargetPool, Warning, TEXT("FRenderTargetPool::CreateRenderTarget(s) since last frame:\n%s"), *AccumulatedLogs);
+			UE_LOGF(LogRenderTargetPool, Warning, "FRenderTargetPool::CreateRenderTarget(s) since last frame:\n%ls", *AccumulatedLogs);
 		}
 
 		AccumulatedLogs.Empty();
@@ -445,7 +445,7 @@ void FRenderTargetPool::TickPoolElements()
 			//   * Ignore (editor case, might start using slow memory which can be ok)
 			if (!bCurrentlyOverBudget)
 			{
-				UE_CLOG(IsRunningClientOnly() && MinimumPoolSizeInKB != 0, LogRenderTargetPool, Warning, TEXT("r.RenderTargetPoolMin exceeded %d/%d MB (ok in editor, bad on fixed memory platform)"), (AllocationLevelInKB + 1023) / 1024, MinimumPoolSizeInKB / 1024);
+				UE_CLOGF(IsRunningClientOnly() && MinimumPoolSizeInKB != 0, LogRenderTargetPool, Warning, "r.RenderTargetPoolMin exceeded %d/%d MB (ok in editor, bad on fixed memory platform)", (AllocationLevelInKB + 1023) / 1024, MinimumPoolSizeInKB / 1024);
 				bCurrentlyOverBudget = true;
 			}
 			// at this point we need to give up
@@ -457,7 +457,7 @@ void FRenderTargetPool::TickPoolElements()
 	{
 		if (bCurrentlyOverBudget)
 		{
-			UE_CLOG(MinimumPoolSizeInKB != 0, LogRenderTargetPool, Display, TEXT("r.RenderTargetPoolMin resolved %d/%d MB"), (AllocationLevelInKB + 1023) / 1024, MinimumPoolSizeInKB / 1024);
+			UE_CLOGF(MinimumPoolSizeInKB != 0, LogRenderTargetPool, Display, "r.RenderTargetPoolMin resolved %d/%d MB", (AllocationLevelInKB + 1023) / 1024, MinimumPoolSizeInKB / 1024);
 			bCurrentlyOverBudget = false;
 		}
 	}

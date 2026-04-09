@@ -151,7 +151,7 @@ bool FLinuxSplashState::OpenFonts()
 {
 	if (FT_Init_FreeType(&FontLibrary))
 	{
-		UE_LOG(LogHAL, Error, TEXT("*** Unable to initialize font library."));
+		UE_LOGF(LogHAL, Error, "*** Unable to initialize font library.");
 		return false;
 	}
 
@@ -160,7 +160,7 @@ bool FLinuxSplashState::OpenFonts()
 
 	if (FT_New_Face(FontLibrary, TCHAR_TO_UTF8(*FontPath), 0, &FontSmall))
 	{
-		UE_LOG(LogHAL, Error, TEXT("*** Unable to open small font face for splash screen."));
+		UE_LOGF(LogHAL, Error, "*** Unable to open small font face for splash screen.");
 	}
 	else
 	{
@@ -172,7 +172,7 @@ bool FLinuxSplashState::OpenFonts()
 
 	if (FT_New_Face(FontLibrary, TCHAR_TO_UTF8(*FontPath), 0, &FontNormal))
 	{
-		UE_LOG(LogHAL, Error, TEXT("*** Unable to open normal font face for splash screen."));
+		UE_LOGF(LogHAL, Error, "*** Unable to open normal font face for splash screen.");
 	}
 	else
 	{
@@ -184,7 +184,7 @@ bool FLinuxSplashState::OpenFonts()
 
 	if (FT_New_Face(FontLibrary, TCHAR_TO_UTF8(*FontPath), 0, &FontLarge))
 	{
-		UE_LOG(LogHAL, Error, TEXT("*** Unable to open large font face for splash screen."));
+		UE_LOGF(LogHAL, Error, "*** Unable to open large font face for splash screen.");
 	}
 	else
 	{
@@ -447,7 +447,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 
 	if (!FPlatformApplicationMisc::InitSDL()) //	will not initialize more than once
 	{
-		UE_LOG(LogInit, Warning, TEXT("FLinuxSplashState::InitSplashResources() : InitSDL() failed, there will be no splash."));
+		UE_LOGF(LogInit, Warning, "FLinuxSplashState::InitSplashResources() : InitSDL() failed, there will be no splash.");
 		return false;
 	}
 
@@ -455,7 +455,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 	SplashSurface = LoadImage(SplashPath);
 	if (SplashSurface == nullptr)
 	{
-		UE_LOG(LogHAL, Warning, TEXT("FLinuxSplashState::InitSplashResources() : Could not load splash BMP! SDL_Error: %s"), UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogHAL, Warning, "FLinuxSplashState::InitSplashResources() : Could not load splash BMP! SDL_Error: %ls", UTF8_TO_TCHAR(SDL_GetError()));
 		return false;
 	}
 
@@ -466,7 +466,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 
 	if (SplashWidth <= 0 || SplashHeight <= 0)
 	{
-		UE_LOG(LogHAL, Warning, TEXT("Invalid splash image dimensions."));
+		UE_LOGF(LogHAL, Warning, "Invalid splash image dimensions.");
 		return false;
 	}
 
@@ -486,7 +486,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 		{
 			SDL_free(OriginalHint);
 		}
-		UE_LOG(LogHAL, Error, TEXT("Failed to create SDL properties"));
+		UE_LOGF(LogHAL, Error, "Failed to create SDL properties");
 		return false;
 	}
 
@@ -513,7 +513,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 
 	if (SplashWindow == nullptr)
 	{
-		UE_LOG(LogHAL, Error, TEXT("FLinuxSplashState::InitSplashResources() : Splash screen window could not be created! SDL_Error: %s"), UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogHAL, Error, "FLinuxSplashState::InitSplashResources() : Splash screen window could not be created! SDL_Error: %ls", UTF8_TO_TCHAR(SDL_GetError()));
 		SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_PING, OriginalHint ? OriginalHint : "1");
 		SDL_free(OriginalHint);
 		return false;
@@ -525,7 +525,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 
 		if (SplashIconImage == nullptr)
 		{
-			UE_LOG(LogHAL, Warning, TEXT("FLinuxSplashState::InitSplashResources() : Splash icon could not be created! SDL_Error: %s"), UTF8_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogHAL, Warning, "FLinuxSplashState::InitSplashResources() : Splash icon could not be created! SDL_Error: %ls", UTF8_TO_TCHAR(SDL_GetError()));
 		}
 		else
 		{
@@ -546,14 +546,14 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 
 	if (SplashRenderer == nullptr)
 	{
-		UE_LOG(LogHAL, Error, TEXT("FLinuxSplashState::InitSplashResources() : Splash screen renderer could not be created! SDL_Error: %s"), UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogHAL, Error, "FLinuxSplashState::InitSplashResources() : Splash screen renderer could not be created! SDL_Error: %ls", UTF8_TO_TCHAR(SDL_GetError()));
 		return false;
 	}
 
 	SplashTexture = SDL_CreateTexture(SplashRenderer, SDL_GetPixelFormatDetails(SplashSurface->format)->format, SDL_TEXTUREACCESS_STATIC, SplashSurface->w, SplashSurface->h);
 	if (SplashTexture == nullptr)
 	{
-		UE_LOG(LogHAL, Error, TEXT("FLinuxSplashState::InitSplashResources() : Splash screen texture could not be created! SDL_Error: %s"), UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogHAL, Error, "FLinuxSplashState::InitSplashResources() : Splash screen texture could not be created! SDL_Error: %ls", UTF8_TO_TCHAR(SDL_GetError()));
 		return false;
 	}
 
@@ -605,7 +605,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 	SDL_Surface *WindowSurface = SDL_GetWindowSurface( SplashWindow );
 	if (WindowSurface == nullptr)
 	{
-		UE_LOG(LogHAL, Error, TEXT("FLinuxSplashState::InitSplashResources() : Splash window surface could not be created! SDL_Error: %s"), UTF8_TO_TCHAR(SDL_GetError()));
+		UE_LOGF(LogHAL, Error, "FLinuxSplashState::InitSplashResources() : Splash window surface could not be created! SDL_Error: %ls", UTF8_TO_TCHAR(SDL_GetError()));
 		return false;
 	}
 
@@ -713,7 +713,7 @@ void FLinuxPlatformSplash::Show( )
 		const TCHAR* SplashImage = GIsEditor ? TEXT("EdSplash") : TEXT("Splash");
 		if (!GetSplashPath(SplashImage, SplashPath, IsCustom))
 		{
-			UE_LOG(LogHAL, Warning, TEXT("Splash screen image not found."));
+			UE_LOGF(LogHAL, Warning, "Splash screen image not found.");
 			return;	// early out
 		}
 	}
@@ -748,7 +748,7 @@ void FLinuxPlatformSplash::Show( )
 
 		if (!bIconFound)
 		{
-			UE_LOG(LogHAL, Warning, TEXT("Game icon not found."));
+			UE_LOGF(LogHAL, Warning, "Game icon not found.");
 			IconPath.Reset();
 		}
 	}

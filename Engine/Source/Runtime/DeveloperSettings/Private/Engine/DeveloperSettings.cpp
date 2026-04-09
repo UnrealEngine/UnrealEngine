@@ -124,12 +124,12 @@ void UDeveloperSettings::ImportConsoleVariableValues()
 			{
 				if (Property->ImportText_InContainer(*CVar->GetString(), this, this, PPF_ConsoleVariable) == NULL)
 				{
-					UE_LOG(LogInit, Error, TEXT("%s import failed for %s on console variable %s (=%s)"), *GetClass()->GetName(), *Property->GetName(), *CVarName, *CVar->GetString());
+					UE_LOGF(LogInit, Error, "%ls import failed for %ls on console variable %ls (=%ls)", *GetClass()->GetName(), *Property->GetName(), *CVarName, *CVar->GetString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogInit, Error, TEXT("%s failed to find console variable %s for %s"), *GetClass()->GetName(), *CVarName, *Property->GetName());
+				UE_LOGF(LogInit, Error, "%ls failed to find console variable %ls for %ls", *GetClass()->GetName(), *CVarName, *Property->GetName());
 			}
 		}
 	}
@@ -185,7 +185,7 @@ void UDeveloperSettings::ExportValuesToConsoleVariables(FProperty* PropertyThatC
 				static const FName ConfigRestartRequiredKey = "ConfigRestartRequired";
 				if (!PropertyThatChanged->GetBoolMetaData(ConfigRestartRequiredKey))
 				{
-					UE_LOG(LogInit, Warning, TEXT("CVar named '%s' marked up in %s was not found or is set to read-only"), *CVarName, *GetClass()->GetName());
+					UE_LOGF(LogInit, Warning, "CVar named '%ls' marked up in %ls was not found or is set to read-only", *CVarName, *GetClass()->GetName());
 				}
 			}
 		}

@@ -63,7 +63,7 @@ void FMemProProfiler::TrackTagsByName( const TCHAR* TagNamesStr )
 	//sanity check
 	if(TagNamesStr == nullptr || FCString::Strlen(TagNamesStr) == 0 )
 	{
-		UE_LOG( LogMemPro, Display, TEXT("please specify an LLM tag or * to track all") );
+		UE_LOGF( LogMemPro, Display, "please specify an LLM tag or * to track all" );
 		return;
 	}
 
@@ -77,7 +77,7 @@ void FMemProProfiler::TrackTagsByName( const TCHAR* TagNamesStr )
 	{
 		// Track all tags
 		ResetLLMTagArray(true);
-		UE_LOG( LogMemPro, Display, TEXT("tracking all LLM tags" ) );
+		UE_LOGF( LogMemPro, Display, "tracking all LLM tags" );
 	}
 	else
 	{
@@ -104,11 +104,11 @@ void FMemProProfiler::TrackTagsByName( const TCHAR* TagNamesStr )
 				if (FLowLevelMemTracker::Get().FindTagByName(*TagName, TagIndex) && TagIndex < LLM_TAG_COUNT)
 				{
 					TrackTag((ELLMTag)TagIndex);
-					UE_LOG(LogMemPro, Display, TEXT("tracking LLM tag \'%s\'"), *TagName);
+					UE_LOGF(LogMemPro, Display, "tracking LLM tag \'%ls\'", *TagName);
 				}
 				else
 				{
-					UE_LOG(LogMemPro, Display, TEXT("Unknown LLM tag \'%s\'"), *TagName);
+					UE_LOGF(LogMemPro, Display, "Unknown LLM tag \'%ls\'", *TagName);
 				}
 			}
 		}
@@ -159,7 +159,7 @@ void FMemProProfiler::Init(const TCHAR* CmdLine)
 #endif
 	if (FParse::Param(CmdLine, TEXT("MemPro")))
 	{
-		UE_LOG(LogMemPro, Display, TEXT("MemPro enabled"));
+		UE_LOGF(LogMemPro, Display, "MemPro enabled");
 		GMemProEnabled = 1;
 	}
 

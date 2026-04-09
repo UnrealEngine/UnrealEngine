@@ -1864,7 +1864,7 @@ void SAssetView::NewFolderItemRequested(const FContentBrowserItemTemporaryContex
 	DeferredItemToCreate = MakeUnique<FCreateDeferredItemData>();
 	DeferredItemToCreate->ItemContext = NewItemContext;
 
-	UE_LOG(LogContentBrowser, Log, TEXT("Deferred new asset folder creation: %s"), *NewItemContext.GetItem().GetItemName().ToString());
+	UE_LOGF(LogContentBrowser, Log, "Deferred new asset folder creation: %ls", *NewItemContext.GetItem().GetItemName().ToString());
 }
 
 void SAssetView::NewFileItemRequested(const FContentBrowserItemDataTemporaryContext& NewItemContext)
@@ -1905,7 +1905,7 @@ void SAssetView::NewFileItemRequested(const FContentBrowserItemDataTemporaryCont
 	DeferredItemToCreate = MakeUnique<FCreateDeferredItemData>();
 	DeferredItemToCreate->ItemContext.AppendContext(CopyTemp(NewItemContext));
 
-	UE_LOG(LogContentBrowser, Log, TEXT("Deferred new asset file creation: %s"), *NewItemContext.GetItemData().GetItemName().ToString());
+	UE_LOGF(LogContentBrowser, Log, "Deferred new asset file creation: %ls", *NewItemContext.GetItemData().GetItemName().ToString());
 }
 
 void SAssetView::BeginCreateDeferredItem()
@@ -1923,7 +1923,7 @@ void SAssetView::BeginCreateDeferredItem()
 		SetSelection(NewItem);
 		RequestScrollIntoView(NewItem);
 
-		UE_LOG(LogContentBrowser, Log, TEXT("Creating deferred item: %s"), *NewItem->GetItem().GetItemName().ToString());
+		UE_LOGF(LogContentBrowser, Log, "Creating deferred item: %ls", *NewItem->GetItem().GetItemName().ToString());
 	}
 }
 
@@ -1957,7 +1957,7 @@ FContentBrowserItem SAssetView::EndCreateDeferredItem(const TSharedPtr<FAssetVie
 	// Always reset the deferred item to avoid having it dangle, which can lead to potential crashes.
 	DeferredItemToCreate.Reset();
 
-	UE_LOG(LogContentBrowser, Log, TEXT("End creating deferred item %s"), *InItem->GetItem().GetItemName().ToString());
+	UE_LOGF(LogContentBrowser, Log, "End creating deferred item %ls", *InItem->GetItem().GetItemName().ToString());
 
 	return FinalizedItem;
 }
@@ -2745,7 +2745,7 @@ void SAssetView::ProcessItemsPendingFilter(const double TickStartTime)
 		RefreshList();
 	}
 
-	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("AssetView - ProcessItemsPendingFilter completed in %0.4f seconds"), FPlatformTime::Seconds() - ProcessItemsPendingFilterStartTime);
+	UE_LOGF(LogContentBrowser, VeryVerbose, "AssetView - ProcessItemsPendingFilter completed in %0.4f seconds", FPlatformTime::Seconds() - ProcessItemsPendingFilterStartTime);
 }
 
 void SAssetView::OnDragLeave( const FDragDropEvent& DragDropEvent )
@@ -3472,7 +3472,7 @@ void SAssetView::RefreshSourceItems()
 	Telemetry.NumBackendItems = Items->Num();
 	Telemetry.RefreshSourceItemsDurationSeconds = FPlatformTime::Seconds() - RefreshSourceItemsStartTime;
 	FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
-	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("AssetView - RefreshSourceItems completed in %0.4f seconds"), 
+	UE_LOGF(LogContentBrowser, VeryVerbose, "AssetView - RefreshSourceItems completed in %0.4f seconds", 
 		FPlatformTime::Seconds() - RefreshSourceItemsStartTime);
 }
 
@@ -3858,7 +3858,7 @@ void SAssetView::RefreshFilteredItems()
 		}
 	}
 
-	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("AssetView - RefreshFilteredItems completed in %0.4f seconds"), FPlatformTime::Seconds() - RefreshFilteredItemsStartTime);
+	UE_LOGF(LogContentBrowser, VeryVerbose, "AssetView - RefreshFilteredItems completed in %0.4f seconds", FPlatformTime::Seconds() - RefreshFilteredItemsStartTime);
 }
 
 FContentBrowserInstanceConfig* SAssetView::GetContentBrowserConfig() const
@@ -4139,7 +4139,7 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 
 	if ( NewMajorityAssetType != MajorityAssetType || bHasDynamicColumns)
 	{
-		UE_LOG(LogContentBrowser, Verbose, TEXT("The majority of assets in the view are of type: %s"), *NewMajorityAssetType.ToString());
+		UE_LOGF(LogContentBrowser, Verbose, "The majority of assets in the view are of type: %ls", *NewMajorityAssetType.ToString());
 
 		MajorityAssetType = NewMajorityAssetType;
 		MajorityAssetTypeText = FText::GetEmpty();
@@ -5878,7 +5878,7 @@ void SAssetView::AssetRenameBegin(const TSharedPtr<FAssetViewItem>& Item, const 
 
 	if (DeferredItemToCreate.IsValid())
 	{
-		UE_LOG(LogContentBrowser, Log, TEXT("Renaming the item being created (Deferred Item: %s)."), *Item->GetItem().GetItemName().ToString());
+		UE_LOGF(LogContentBrowser, Log, "Renaming the item being created (Deferred Item: %ls).", *Item->GetItem().GetItemName().ToString());
 	}
 }
 
@@ -5887,7 +5887,7 @@ void SAssetView::AssetRenameCommit(const TSharedPtr<FAssetViewItem>& Item, const
 	FText ErrorMessage;
 	TSharedPtr<FAssetViewItem> UpdatedItem;
 
-	UE_LOG(LogContentBrowser, Log, TEXT("Attempting asset rename: %s -> %s"), *Item->GetItem().GetItemName().ToString(), *NewName);
+	UE_LOGF(LogContentBrowser, Log, "Attempting asset rename: %ls -> %ls", *Item->GetItem().GetItemName().ToString(), *NewName);
 
 	if (DeferredItemToCreate.IsValid() && DeferredItemToCreate->bWasAddedToView)
 	{
@@ -6918,7 +6918,7 @@ void SAssetView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataU
 		RefreshList();
 	}
 
-	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("AssetView - HandleItemDataUpdated completed in %0.4f seconds for %d items (%d available items)"), 
+	UE_LOGF(LogContentBrowser, VeryVerbose, "AssetView - HandleItemDataUpdated completed in %0.4f seconds for %d items (%d available items)", 
 		FPlatformTime::Seconds() - HandleItemDataUpdatedStartTime, InUpdatedItems.Num(), Items->Num());
 }
 

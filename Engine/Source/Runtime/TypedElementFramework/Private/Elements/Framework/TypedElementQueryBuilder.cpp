@@ -166,7 +166,7 @@ namespace UE::Editor::DataStorage::Queries
 		const FName ValueName = Enum.GetNameByValue(Value);
 		if (ValueName == NAME_None)
 		{
-			UE_LOG(LogEditorDataStorage, Warning, TEXT("Invalid value '%lld' for enum '%s'"), Value, *Enum.GetName());
+			UE_LOGF(LogEditorDataStorage, Warning, "Invalid value '%lld' for enum '%ls'", Value, *Enum.GetName());
 			return *this;
 		}
 		return All(FValueTag(Enum.GetFName()), ValueName);

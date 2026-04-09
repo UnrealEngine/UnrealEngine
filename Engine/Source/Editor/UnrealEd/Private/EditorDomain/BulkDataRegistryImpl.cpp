@@ -152,14 +152,14 @@ void FBulkDataRegistryImpl::Teardown()
 	{
 		const double StartTime = FPlatformTime::Seconds();
 
-		UE_LOG(LogBulkDataRegistry, Log, TEXT("Waiting on %d FUpdatePayloadWorker jobs to complete..."), SharedDataLock->UpdatePayloadWorkerInFlight.load());
+		UE_LOGF(LogBulkDataRegistry, Log, "Waiting on %d FUpdatePayloadWorker jobs to complete...", SharedDataLock->UpdatePayloadWorkerInFlight.load());
 		
 		while (SharedDataLock->UpdatePayloadWorkerInFlight > 0)
 		{
 			FPlatformProcess::SleepNoStats(0.0f);
 		}
 
-		UE_LOG(LogBulkDataRegistry, Log, TEXT("All FUpdatePayloadWorker jobs finished, exit was stalled for %.1f(s)"), FPlatformTime::Seconds() - StartTime);
+		UE_LOGF(LogBulkDataRegistry, Log, "All FUpdatePayloadWorker jobs finished, exit was stalled for %.1f(s)", FPlatformTime::Seconds() - StartTime);
 	}
 }
 
@@ -320,7 +320,7 @@ void FBulkDataRegistryImpl::UpdateRegistrationData(UPackage* Owner, const UE::Se
 {
 	if (!BulkData.GetIdentifier().IsValid())
 	{
-		UE_LOG(LogBulkDataRegistry, Warning, TEXT("UpdateRegistrationData called with invalid BulkData for Owner %s."),
+		UE_LOGF(LogBulkDataRegistry, Warning, "UpdateRegistrationData called with invalid BulkData for Owner %ls.",
 			Owner ? *Owner->GetName() : TEXT("<unknown>"));
 		return;
 	}
@@ -385,12 +385,12 @@ void FBulkDataRegistryImpl::UpdatePlaceholderPayloadId(const UE::Serialization::
 {
 	if (!BulkData.GetIdentifier().IsValid())
 	{
-		UE_LOG(LogBulkDataRegistry, Warning, TEXT("UpdatePlaceholderPayloadId called with invalid BulkData."));
+		UE_LOGF(LogBulkDataRegistry, Warning, "UpdatePlaceholderPayloadId called with invalid BulkData.");
 		return;
 	}
 	if (BulkData.HasPlaceholderPayloadId())
 	{
-		UE_LOG(LogBulkDataRegistry, Warning, TEXT("UpdatePlaceholderPayloadId called with a BulkData that still has a PlaceholderPayloadId."));
+		UE_LOGF(LogBulkDataRegistry, Warning, "UpdatePlaceholderPayloadId called with a BulkData that still has a PlaceholderPayloadId.");
 		return;
 	}
 	const FGuid& Key = BulkData.GetIdentifier();
@@ -697,7 +697,7 @@ void FBulkDataRegistryImpl::ReadPayloadIdsFromCache(FName PackageName, TArray<TR
 				CachedBulkData.SerializeForRegistry(Reader);
 				if (Reader.IsError() || CachedBulkData.GetIdentifier() != BulkDataId)
 				{
-					UE_LOG(LogBulkDataRegistry, Warning, TEXT("Corrupt cache data for BulkDataPayloadId %s."), WriteToString<192>(PackageName, TEXT("/"), BulkDataId).ToString());
+					UE_LOGF(LogBulkDataRegistry, Warning, "Corrupt cache data for BulkDataPayloadId %ls.", WriteToString<192>(PackageName, TEXT("/"), BulkDataId).ToString());
 					CachedBulkData = UE::Serialization::FEditorBulkData();
 				}
 			}

@@ -162,7 +162,7 @@ public:
 		
 		// UsedPhysical = "working set"
 		// UsedVirtual  = "commit charge"
-		UE_LOG(LogAsyncCompilation, Verbose, TEXT("GetMemoryAvailableForAssetCompilation UsedPhysical = %.3f MB (Peak %.3f MB) UsedVirtual = %.3f MB (Peak %.3f MB) AvailPhysical = %.3f MB AvailVirtual = %.3f MB "),
+		UE_LOGF(LogAsyncCompilation, Verbose, "GetMemoryAvailableForAssetCompilation UsedPhysical = %.3f MB (Peak %.3f MB) UsedVirtual = %.3f MB (Peak %.3f MB) AvailPhysical = %.3f MB AvailVirtual = %.3f MB ",
 				MemoryStats.UsedPhysical/(1024*1024.f),
 				MemoryStats.PeakUsedPhysical/(1024*1024.f),
 				MemoryStats.UsedVirtual/(1024*1024.f),
@@ -192,8 +192,7 @@ public:
 			if (CurrentDefecit > LargestDefecit) 
 			{
 				LargestDefecit = CurrentDefecit;
-				UE_LOG(LogAsyncCompilation, VeryVerbose, TEXT(
-					"Memory available for asset compilation less than exptected: (Hard Limit %.3f MB - SystemAvailableMemory %.3f MB) < MemoryAvailableAgainstHardLimit = %.3f MB"),
+				UE_LOGF(LogAsyncCompilation, VeryVerbose, "Memory available for asset compilation less than exptected: (Hard Limit %.3f MB - SystemAvailableMemory %.3f MB) < MemoryAvailableAgainstHardLimit = %.3f MB",
 					   HardMemoryLimit / (1024.f * 1024.f),
 					   SystemAvailableMemory / (1024.f * 1024.f),
 					   MemoryAvailableAgainstHardLimit / (1024.f * 1024.f));
@@ -236,14 +235,14 @@ public:
 
 			const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 			const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-			UE_LOG(LogAsyncCompilation, Display, TEXT("MemorySharingInfo: UsedMemory=%dMiB, MaxMemoryAvailable=%dMiB"), MemoryStats.UsedVirtual / 1024ull / 1024ull,	MemoryConstants.TotalVirtual / 1024ull / 1024ull);
+			UE_LOGF(LogAsyncCompilation, Display, "MemorySharingInfo: UsedMemory=%dMiB, MaxMemoryAvailable=%dMiB", MemoryStats.UsedVirtual / 1024ull / 1024ull,	MemoryConstants.TotalVirtual / 1024ull / 1024ull);
 		}	
 
 		void LogMemoryInfo() const
 		{
 			const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 			const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-			UE_LOG(LogAsyncCompilation, Display, TEXT("MemorySharingInfo: UsedMemory=%dMiB, MaxMemoryAvailable=%dMiB Currently Available=%dMiB"), MemoryStats.UsedVirtual / 1024 / 1024,	MemoryConstants.TotalVirtual / 1024 / 1024, GetAvailableMemory() / 1024 / 1024);
+			UE_LOGF(LogAsyncCompilation, Display, "MemorySharingInfo: UsedMemory=%dMiB, MaxMemoryAvailable=%dMiB Currently Available=%dMiB", MemoryStats.UsedVirtual / 1024 / 1024,	MemoryConstants.TotalVirtual / 1024 / 1024, GetAvailableMemory() / 1024 / 1024);
 		}
 
 		bool IsSCWMemoryWithinLimit() const 
@@ -294,14 +293,14 @@ public:
 
 					if (Counter > 0)
 					{
-						UE_LOG(LogAsyncCompilation, Display, TEXT("Waited for SCW memory: %d iterations for a total of %f seconds"),
+						UE_LOGF(LogAsyncCompilation, Display, "Waited for SCW memory: %d iterations for a total of %f seconds",
 							   Counter,
 							   Counter * PerIterationWaitTimeSeconds);
 
 
 						if (Counter == WaitIterations)
 						{
-							UE_LOG(LogAsyncCompilation, Display, TEXT("Waited for the maximum allowed time for SCW to reduce memory usage, proceeding with work anyway"));
+							UE_LOGF(LogAsyncCompilation, Display, "Waited for the maximum allowed time for SCW to reduce memory usage, proceeding with work anyway");
 						}
 					}
 				
@@ -353,7 +352,7 @@ public:
 
 		Work->TraceRegionId = TRACE_BEGIN_REGION_WITH_ID(*FString::Printf(TEXT("%s (%.3f MiB)"), DebugName, Work->RequiredMemory/(1024*1024.f)), TEXT("AsyncCompilation"));
 
-		UE_LOG(LogAsyncCompilation, Verbose, TEXT("OnScheduled [%s] Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %d)"),
+		UE_LOGF(LogAsyncCompilation, Verbose, "OnScheduled [%ls] Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %d)",
 				DebugName,
 				Work->RequiredMemory/(1024.f*1024.f),
 				TotalEstimatedMemory/(1024.f*1024.f),
@@ -375,7 +374,7 @@ public:
 		}
 		
 		// don't call Work->GetDebugName , it's gone now
-		UE_LOG(LogAsyncCompilation, Verbose, TEXT("OnUnscheduled Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %d)"),
+		UE_LOGF(LogAsyncCompilation, Verbose, "OnUnscheduled Work->RequiredMemory = %.3f MB TotalEstimatedMemory = %.3f MB (TraceId %d)",
 				Work->RequiredMemory/(1024.f*1024.f),
 				TotalEstimatedMemory/(1024.f*1024.f),
 				Work->TraceRegionId
@@ -478,7 +477,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogAsyncCompilation, Verbose, TEXT("CONCURRENCY LIMITED to %d/%d; RequiredMemory = %.3f MB + %.3f MB AvailableAssetCompilationMemory = %.3f MB "),
+				UE_LOGF(LogAsyncCompilation, Verbose, "CONCURRENCY LIMITED to %d/%d; RequiredMemory = %.3f MB + %.3f MB AvailableAssetCompilationMemory = %.3f MB ",
 					Concurrency,DynamicMaxConcurrency,
 					NewRequiredMemory/(1024*1024.f),
 					TotalEstimatedMemory/(1024*1024.f),
@@ -509,11 +508,11 @@ public:
 		if ( RequiredMemory <= 0 )
 		{
 			// log the types that are failing to set required memory
-			UE_LOG(LogAsyncCompilation, Display, TEXT("AddQueuedWork [%s] did not supply a RequiredMemory estimate. This is a bug, all asset types should provide an estimate. When no estimate is provided asset compilation is slowed as the queue has to operate very conservatively."),DebugName);
+			UE_LOGF(LogAsyncCompilation, Display, "AddQueuedWork [%ls] did not supply a RequiredMemory estimate. This is a bug, all asset types should provide an estimate. When no estimate is provided asset compilation is slowed as the queue has to operate very conservatively.",DebugName);
 		}
 		else
 		{
-			UE_LOG(LogAsyncCompilation, Verbose, TEXT("AddQueuedWork [%s] RequiredMemory = %lld"),DebugName,RequiredMemory);
+			UE_LOGF(LogAsyncCompilation, Verbose, "AddQueuedWork [%ls] RequiredMemory = %lld",DebugName,RequiredMemory);
 		}
 
 		FQueuedThreadPoolWrapper::AddQueuedWork(InQueuedWork,InPriority);
@@ -637,7 +636,7 @@ bool FAssetCompilingManager::RegisterManager(IAssetCompilingManager* InAssetComp
 	if (!Algo::TopologicalSort(AssetCompilingManagers, GetVertexDependencies))
 	{
 		AssetCompilingManagersWithValidDependencies.Remove(InAssetCompilingManager);
-		UE_LOG(LogAsyncCompilation, Error, TEXT("AssetCompilingManager %s introduced a circular dependency, it's dependencies will be ignored"), *InAssetCompilingManager->GetAssetTypeName().ToString());
+		UE_LOGF(LogAsyncCompilation, Error, "AssetCompilingManager %ls introduced a circular dependency, it's dependencies will be ignored", *InAssetCompilingManager->GetAssetTypeName().ToString());
 	}
 
 	return true;

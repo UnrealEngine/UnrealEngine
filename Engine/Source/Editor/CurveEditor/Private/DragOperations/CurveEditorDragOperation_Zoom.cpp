@@ -101,7 +101,7 @@ double FCurveEditorDragOperation_Zoom::GetZoomMultiplier_InputAxis(double InMove
 {
 	const FCurveEditorZoomScaleConfig& ZoomConfig = CurveEditor->GetZoomScaleConfig();
 	const double Factor = ZoomConfig.EvalHorizontalZoom(InMovedMouseX);
-	UE_CLOG(CVarLogHorizontalZoomMultipliers.GetValueOnAnyThread(), LogCurveEditor, Log, TEXT("Horizontal Zoom: X: %f, Factor: %f"), InMovedMouseX, Factor);
+	UE_CLOGF(CVarLogHorizontalZoomMultipliers.GetValueOnAnyThread(), LogCurveEditor, Log, "Horizontal Zoom: X: %f, Factor: %f", InMovedMouseX, Factor);
 	return Factor;
 }
 
@@ -109,6 +109,6 @@ double FCurveEditorDragOperation_Zoom::GetZoomMultiplier_OutputAxis(double InMov
 {
 	const FCurveEditorZoomScaleConfig& ZoomConfig = CurveEditor->GetZoomScaleConfig();
 	const double Factor = ZoomConfig.EvalVerticalZoom(InMovedMouseY);
-	UE_CLOG(CVarLogVerticalZoomMultipliers.GetValueOnAnyThread(), LogCurveEditor, Log, TEXT("Vertical Zoom: X: %f, Factor: %f"), InMovedMouseY, Factor);
+	UE_CLOGF(CVarLogVerticalZoomMultipliers.GetValueOnAnyThread(), LogCurveEditor, Log, "Vertical Zoom: X: %f, Factor: %f", InMovedMouseY, Factor);
 	return Factor;
 }

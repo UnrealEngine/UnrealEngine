@@ -1797,7 +1797,7 @@ void FMegaLightsViewContext::SetupStageOne(
 	// Warn about this combination as it is not fully supported
 	if (bUseVSM && bReferenceMode)
 	{
-		UE_LOG(LogRenderer, Warning, TEXT("MegaLights Reference Mode is enabled, but VSM MegaLights are present in the scene. This setup is not fully supported and may produce artifacts!"));
+		UE_LOGF(LogRenderer, Warning, "MegaLights Reference Mode is enabled, but VSM MegaLights are present in the scene. This setup is not fully supported and may produce artifacts!");
 	}
 }
 
@@ -2000,7 +2000,7 @@ void FMegaLightsViewContext::MarkVSMPages(
 		else if (InputType == EMegaLightsInput::HairStrands)
 		{
 			// TODO: VSM marking for hair strands
-			UE_LOG(LogRenderer, Warning, TEXT("MegaLights VSM marking is not yet implemented for HairStrands. Disable with r.MegaLights.VSM.MarkPages."));
+			UE_LOGF(LogRenderer, Warning, "MegaLights VSM marking is not yet implemented for HairStrands. Disable with r.MegaLights.VSM.MarkPages.");
 		}
 		else if (InputType == EMegaLightsInput::FrontLayerTranslucency)
 		{

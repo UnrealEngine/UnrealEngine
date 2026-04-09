@@ -153,7 +153,7 @@ public:
 					}
 					else
 					{
-						UE_CLOG(Object->HasAnyFlags(RF_NeedLoad), LogLevelActorContainer, Log, TEXT("%s is being added to %s's cluster but hasn't finished loading yet"), *ParentLevel->GetFullName(), *Object->GetFullName());
+						UE_CLOGF(Object->HasAnyFlags(RF_NeedLoad), LogLevelActorContainer, Log, "%ls is being added to %ls's cluster but hasn't finished loading yet", *ParentLevel->GetFullName(), *Object->GetFullName());
 						Cluster.MutableObjects.AddUnique(GUObjectArray.ObjectToIndex(Object));
 					}
 				}
@@ -226,7 +226,7 @@ void ULevelActorContainer::CreateCluster()
 #else
 			FString ExtraDetail;
 #endif
-			UE_LOG(LogLevelActorContainer, Verbose, TEXT("Created LevelActorCluster (%d) for %s with %d objects, %d referenced clusters%s and %d mutable objects."),
+			UE_LOGF(LogLevelActorContainer, Verbose, "Created LevelActorCluster (%d) for %ls with %d objects, %d referenced clusters%ls and %d mutable objects.",
 				ClusterIndex, *GetOuter()->GetPathName(), Cluster.Objects.Num(), Cluster.ReferencedClusters.Num(), *ExtraDetail, Cluster.MutableObjects.Num());
 		}
 

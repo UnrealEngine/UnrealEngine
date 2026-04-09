@@ -54,7 +54,7 @@ static void NotifyImpl(int32 Fd)
 	if (eventfd_write(Fd, Value) == SOCKET_RESULT_FAILED)
 	{
 		int Err = errno;
-		UE_CLOG(Err != EAGAIN, LogEventLoop, Warning, TEXT("Failed to notify by event_fd_write %d with error %d"), Fd, Err);
+		UE_CLOGF(Err != EAGAIN, LogEventLoop, Warning, "Failed to notify by event_fd_write %d with error %d", Fd, Err);
 	}
 }
 

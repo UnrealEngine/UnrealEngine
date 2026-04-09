@@ -35,7 +35,7 @@ namespace AndroidProfiler
 					if (!Results.FilePath.IsEmpty())
 					{
 						const FString DestPath = FPaths::ProfilingDir() / FPaths::GetCleanFilename(Results.FilePath);
-						UE_CLOG(!Results.Error.IsEmpty(), LogAndroidProfiling, Warning, TEXT("Profile %s completed with log: %s"), *Results.ProfileName, *Results.Error);
+						UE_CLOGF(!Results.Error.IsEmpty(), LogAndroidProfiling, Warning, "Profile %ls completed with log: %ls", *Results.ProfileName, *Results.Error);
 						IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 						// move the file to public path so adb can get to it.
 						bool bFileMoved = PlatformFile.MoveFile(*DestPath, *Results.FilePath);
@@ -46,11 +46,11 @@ namespace AndroidProfiler
 							PlatformFile.DeleteFile(*Results.FilePath);
 						}
 
-						UE_LOG(LogAndroidProfiling, Log, TEXT("Profile %s complete, retrieve via 'adb pull %s'"), *Results.ProfileName, *DestPath);
+						UE_LOGF(LogAndroidProfiling, Log, "Profile %ls complete, retrieve via 'adb pull %ls'", *Results.ProfileName, *DestPath);
 					}
 					else
 					{
-						UE_LOG(LogAndroidProfiling, Error, TEXT("Profile %s failed: %s"), *Results.ProfileName, *Results.Error);
+						UE_LOGF(LogAndroidProfiling, Error, "Profile %ls failed: %ls", *Results.ProfileName, *Results.Error);
 					}
 				});
 			}));
@@ -84,7 +84,7 @@ namespace AndroidProfiler
 				StopProfilerCommandMethod = Env->GetStaticMethodID(ProfilerAccessorClassId, "AndroidThunkJava_StopProfilerCommand", "(Ljava/lang/String;)Z");
 			}
 		}
-		UE_CLOG(!IsJNIAvailable(), LogAndroidProfiling, Error, TEXT("JNI Could not find ProfilerAccessor class or methods. ProfilerAccessor is not supported when Compile SDK < 35."));
+		UE_CLOGF(!IsJNIAvailable(), LogAndroidProfiling, Error, "JNI Could not find ProfilerAccessor class or methods. ProfilerAccessor is not supported when Compile SDK < 35.");
 	}
 
 	static FString CallProfiler(FString& ProfileNameOUT, const FString& CombinedArgs)
@@ -99,23 +99,23 @@ namespace AndroidProfiler
 			);
 
 			const bool bException = AndroidJavaEnv::CheckJavaException();
-			UE_CLOG(bException, LogAndroidProfiling, Error, TEXT("Profiler failed due to java exception."));
+			UE_CLOGF(bException, LogAndroidProfiling, Error, "Profiler failed due to java exception.");
 
 			if(ProfilerResults.Num() == 2)
 			{
 				ProfileNameOUT = ProfilerResults[0];
 				const FString& ProfilerMessage = ProfilerResults[1];
-				UE_LOG(LogAndroidProfiling, Log, TEXT("Profiler : %s "), ProfilerMessage.IsEmpty() ? TEXT("profile issued.") : *ProfilerMessage);
+				UE_LOGF(LogAndroidProfiling, Log, "Profiler : %ls ", ProfilerMessage.IsEmpty() ? TEXT("profile issued.") : *ProfilerMessage);
 				return ProfilerMessage;
 			}
 			else
 			{
-				UE_LOG(LogAndroidProfiling, Error, TEXT("Profiler failed."));
+				UE_LOGF(LogAndroidProfiling, Error, "Profiler failed.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogAndroidProfiling, Error, TEXT("Profile failed, java profiler not found."));
+			UE_LOGF(LogAndroidProfiling, Error, "Profile failed, java profiler not found.");
 		}
 		return FString();
 	}
@@ -128,7 +128,7 @@ namespace AndroidProfiler
 			auto ProfileNameJava = FJavaHelper::ToJavaString(Env, ProfileName);
 			return (bool)Env->CallStaticBooleanMethod(ProfilerAccessorClassId, StopProfilerCommandMethod, *ProfileNameJava);
 		}
-		UE_LOG(LogAndroidProfiling, Error, TEXT("Profile cancel failed, java profiler not found."));
+		UE_LOGF(LogAndroidProfiling, Error, "Profile cancel failed, java profiler not found.");
 		return false;
 	}
 }
@@ -149,7 +149,7 @@ void JNICALL UE::Jni::AndroidProfiling::FProfilerAccessor::nativeOnProfileFinish
 	Results.ProfileName = FJavaHelper::FStringFromParam(jenv, ProfileNameJava);
 	Results.Error = FJavaHelper::FStringFromParam(jenv, ProfileErrorJava);
 	Results.FilePath = FJavaHelper::FStringFromParam(jenv, ProfileFilepathJava);
-	UE_LOG(LogAndroidProfiling, Log, TEXT("nativeOnProfileFinish (%s, %s, %s)"),*Results.ProfileName, *Results.Error, *Results.FilePath);
+	UE_LOGF(LogAndroidProfiling, Log, "nativeOnProfileFinish (%ls, %ls, %ls)",*Results.ProfileName, *Results.Error, *Results.FilePath);
 	FAndroidProfilerInternal::OnJavaProfileFinish(Results);
 }
 
@@ -191,7 +191,7 @@ void FAndroidProfiler::StopCapture(const FString& ProfileName)
 	}
 	else
 	{
-		UE_LOG(LogAndroidProfiling, Error, TEXT("StopCapture ignored, profile %s is not active."), *ProfileName);
+		UE_LOGF(LogAndroidProfiling, Error, "StopCapture ignored, profile %ls is not active.", *ProfileName);
 	}
 }
 #else

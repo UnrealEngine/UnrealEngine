@@ -338,7 +338,7 @@ void UK2Node_FunctionEntry::Serialize(FArchive& Ar)
 					if (!K2Schema->DefaultValueSimpleValidation(LocalVar.VarType, LocalVar.VarName, UseDefaultValue, UseDefaultObject, UseDefaultText, &ErrorMessage))
 					{
 						const UBlueprint* Blueprint = GetBlueprint();
-						UE_LOG(LogBlueprint, Log, TEXT("Clearing invalid default value for local variable %s on blueprint %s: %s"), *LocalVar.VarName.ToString(), Blueprint ? *Blueprint->GetName() : TEXT("Unknown"), *ErrorMessage);
+						UE_LOGF(LogBlueprint, Log, "Clearing invalid default value for local variable %ls on blueprint %ls: %ls", *LocalVar.VarName.ToString(), Blueprint ? *Blueprint->GetName() : TEXT("Unknown"), *ErrorMessage);
 
 						LocalVar.DefaultValue.Reset();
 					}
@@ -563,7 +563,7 @@ bool UK2Node_FunctionEntry::UpdateVariableStructFromDefaults(const UStruct* Vari
 
 				if (PinType != LocalVariable.VarType)
 				{
-					//UE_LOG(LogBlueprint, Log, TEXT("Pin type for local variable %s does not match type on struct %s during UpdateVariableStructFromDefaults, ignoring old default"), *LocalVariable.VarName.ToString(), *VariableStruct->GetName());
+					//UE_LOGF(LogBlueprint, Log, "Pin type for local variable %ls does not match type on struct %ls during UpdateVariableStructFromDefaults, ignoring old default", *LocalVariable.VarName.ToString(), *VariableStruct->GetName());
 				}
 				else
 				{
@@ -572,7 +572,7 @@ bool UK2Node_FunctionEntry::UpdateVariableStructFromDefaults(const UStruct* Vari
 			}
 			else
 			{
-				//UE_LOG(LogBlueprint, Log, TEXT("Could not find local variable property %s on struct %s during UpdateVariableStructFromDefaults"), *LocalVariable.VarName.ToString(), *VariableStruct->GetName());
+				//UE_LOGF(LogBlueprint, Log, "Could not find local variable property %ls on struct %ls during UpdateVariableStructFromDefaults", *LocalVariable.VarName.ToString(), *VariableStruct->GetName());
 			}
 		}
 	}
@@ -603,7 +603,7 @@ bool UK2Node_FunctionEntry::UpdateDefaultsFromVariableStruct(const UStruct* Vari
 
 				if (PinType != LocalVariable.VarType)
 				{
-					//UE_LOG(LogBlueprint, Log, TEXT("Pin type for local variable %s does not match type on struct %s during UpdateDefaultsFromVariableStruct, ignoring old default"), *LocalVariable.VarName.ToString(), *VariableStruct->GetName());
+					//UE_LOGF(LogBlueprint, Log, "Pin type for local variable %ls does not match type on struct %ls during UpdateDefaultsFromVariableStruct, ignoring old default", *LocalVariable.VarName.ToString(), *VariableStruct->GetName());
 				}
 				else
 				{
@@ -617,7 +617,7 @@ bool UK2Node_FunctionEntry::UpdateDefaultsFromVariableStruct(const UStruct* Vari
 			}
 			else
 			{
-				//UE_LOG(LogBlueprint, Log, TEXT("Could not find local variable property %s on struct %s during UpdateDefaultsFromVariableStruct"), *LocalVariable.VarName.ToString(), *VariableStruct->GetName());
+				//UE_LOGF(LogBlueprint, Log, "Could not find local variable property %ls on struct %ls during UpdateDefaultsFromVariableStruct", *LocalVariable.VarName.ToString(), *VariableStruct->GetName());
 			}
 		}
 	}

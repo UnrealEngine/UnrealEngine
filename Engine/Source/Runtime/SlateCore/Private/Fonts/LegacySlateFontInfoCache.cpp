@@ -315,7 +315,7 @@ const FFontData& FLegacySlateFontInfoCache::GetLastResortFontData(const FFallbac
 	if (!LastResortFontData.IsValid())
 	{
 		LastResortFontData = MakeShared<FFontData>(bIsLastResortFontAvailable ? LastResortFontPath : FString(), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-		UE_LOG(LogSlate, Log, TEXT("Last resort fallback font was requested. %s"), *InContext.ToString());
+		UE_LOGF(LogSlate, Log, "Last resort fallback font was requested. %ls", *InContext.ToString());
 	}
 
 	return *LastResortFontData;

@@ -183,9 +183,9 @@ void FD3D12Adapter::AllocateBuffer(FD3D12Device* Device,
 	// Explicitly check that the size is nonzero before allowing CreateBuffer to opaquely fail.
 	if (Size == 0)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogD3D12RHI, Fatal,
-			TEXT("Attempt to create zero-sized buffer '%s', owner '%s', usage 0x%x"),
+			"Attempt to create zero-sized buffer '%ls', owner '%ls', usage 0x%x",
 			InDebugName ? InDebugName : TEXT("(null)"), *OwnerName.ToString(), static_cast<uint32>(InUsage)
 		);
 	}

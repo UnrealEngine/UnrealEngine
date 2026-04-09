@@ -62,13 +62,13 @@ void UMaterialCacheVirtualTextureTag::PackRuntimeLayers()
 	// Must have at least one attribute
 	if (RuntimeLayers.IsEmpty())
 	{
-		UE_LOG(LogVirtualTexturing, Error, TEXT("Invalid material cache tag, must have at least one layer."));
+		UE_LOGF(LogVirtualTexturing, Error, "Invalid material cache tag, must have at least one layer.");
 	}
 
 	// Validate against physical limits
 	if (RuntimeLayers.Num() > MaterialCacheMaxRuntimeLayers)
 	{
-		UE_LOG(LogVirtualTexturing, Error, TEXT("Invalid material cache tag, too many layers (max %u). Consider removing attributes or splitting it into separate tags."), MaterialCacheMaxRuntimeLayers);
+		UE_LOGF(LogVirtualTexturing, Error, "Invalid material cache tag, too many layers (max %u). Consider removing attributes or splitting it into separate tags.", MaterialCacheMaxRuntimeLayers);
 		RuntimeLayers.Empty();
 	}
 }

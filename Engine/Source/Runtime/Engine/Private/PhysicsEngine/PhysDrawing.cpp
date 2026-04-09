@@ -820,7 +820,7 @@ void FKConvexElem::DrawElemWire(FPrimitiveDrawInterface* PDI, const FTransform& 
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Log, TEXT("FKConvexElem::DrawElemWire : No ConvexMesh, so unable to draw."));
+		UE_LOGF(LogPhysics, Log, "FKConvexElem::DrawElemWire : No ConvexMesh, so unable to draw.");
 	}
 }
 
@@ -857,7 +857,7 @@ void FKConvexElem::DrawElemSolid(FPrimitiveDrawInterface* PDI, const FTransform&
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Log, TEXT("FKConvexElem::DrawElemSolid : No ConvexMesh, so unable to draw."));
+		UE_LOGF(LogPhysics, Log, "FKConvexElem::DrawElemSolid : No ConvexMesh, so unable to draw.");
 	}
 }
 
@@ -894,7 +894,7 @@ void FKConvexElem::AddCachedSolidConvexGeom(TArray<FDynamicMeshVertex>& VertexBu
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Log, TEXT("FKConvexElem::AddCachedSolidConvexGeom : No ConvexMesh, so unable to draw."));
+		UE_LOGF(LogPhysics, Log, "FKConvexElem::AddCachedSolidConvexGeom : No ConvexMesh, so unable to draw.");
 	}
 }
 

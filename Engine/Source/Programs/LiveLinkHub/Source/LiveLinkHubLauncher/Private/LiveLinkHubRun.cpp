@@ -50,7 +50,7 @@ int32 RunLiveLinkHub(const TCHAR* CommandLine)
 #if WITH_ASSET_LOADING_AUDIT
 	FCoreDelegates::OnSyncLoadPackage.AddLambda([](const FString& PackageName)
 		{
-			UE_LOG(LogLiveLinkHub, Display, TEXT("Audit: Loaded %s"), *PackageName);
+			UE_LOGF(LogLiveLinkHub, Display, "Audit: Loaded %ls", *PackageName);
 		});
 #endif
 
@@ -121,14 +121,14 @@ int32 RunLiveLinkHub(const TCHAR* CommandLine)
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkHub, Error, TEXT("Pending restart: FPlatformProcess::CreateProc failed"));
+				UE_LOGF(LogLiveLinkHub, Error, "Pending restart: FPlatformProcess::CreateProc failed");
 			}
 		}
 	};
 
 	if (Result != 0)
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("EngineLoop PreInit failed (%i)"), Result);
+		UE_LOGF(LogLiveLinkHub, Error, "EngineLoop PreInit failed (%i)", Result);
 	}
 
 	if (Result != 0 || IsEngineExitRequested())

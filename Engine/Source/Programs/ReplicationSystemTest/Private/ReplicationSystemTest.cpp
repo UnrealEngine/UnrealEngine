@@ -64,7 +64,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	LoadModules();
 	PostInit();
 
-	UE_LOG(LogReplicationSystemTest, Display, TEXT("ReplicationSystemTest"));
+	UE_LOGF(LogReplicationSystemTest, Display, "ReplicationSystemTest");
 
 	{
 		TUniquePtr<TestRunner> Runner(new TestRunner());

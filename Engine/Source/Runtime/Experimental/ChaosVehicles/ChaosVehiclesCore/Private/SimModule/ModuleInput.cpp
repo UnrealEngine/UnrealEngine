@@ -240,7 +240,7 @@ FModuleInputValue FModuleInputValue::ReturnQuantized(EModuleInputQuantizationTyp
 			break;
 	}
 
-	//UE_LOG(LogTemp, Warning, TEXT("Original %f vs Quantized %f"), Value.X, OutValue.Value.X);
+	//UE_LOGF(LogTemp, Warning, "Original %f vs Quantized %f", Value.X, OutValue.Value.X);
 
 	return OutValue;
 }
@@ -717,7 +717,7 @@ void FInputInterface::SetValue(const FName& InName, const FModuleInputValue& InV
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to set the value of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to set the value of an undefined control input %ls", *InName.ToString());
 		}
 	}
 }
@@ -732,7 +732,7 @@ void FInputInterface::CombineValue(const FName& InName, const FModuleInputValue&
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to set the value of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to set the value of an undefined control input %ls", *InName.ToString());
 		}
 	}
 }
@@ -747,7 +747,7 @@ void FInputInterface::AverageValue(const FName& InName, const FModuleInputValue&
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to set the value of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to set the value of an undefined control input %ls", *InName.ToString());
 		}
 	}
 }
@@ -762,7 +762,7 @@ void FInputInterface::MergeValue(const FName& InName, const FModuleInputValue& I
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to set the value of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to set the value of an undefined control input %ls", *InName.ToString());
 		}
 	}
 }
@@ -778,7 +778,7 @@ FModuleInputValue FInputInterface::GetValue(const FName& InName) const
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to get the value of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to get the value of an undefined control input %ls", *InName.ToString());
 		}
 	}
 
@@ -795,7 +795,7 @@ EModuleInputValueType FInputInterface::GetValueType(const FName& InName) const
 		}
 		else
 		{
-			UE_LOG(LogModularInput, Warning, TEXT("Trying to get the value type of an undefined control input %s"), *InName.ToString());
+			UE_LOGF(LogModularInput, Warning, "Trying to get the value type of an undefined control input %ls", *InName.ToString());
 		}
 	}
 

@@ -156,8 +156,8 @@ bool FPackageReader::OpenPackageFile(EOpenPackageResult& OutErrorCode)
 	if (PackageFileSummary.Tag != PACKAGE_FILE_TAG || IsError())
 	{
 		// Unrecognized or malformed package file
-		UE_LOG(LogAssetRegistry, Error,
-			TEXT("Package is unloadable: %s. Reason: Invalid value for PACKAGE_FILE_TAG at start of file."),
+		UE_LOGF(LogAssetRegistry, Error,
+			"Package is unloadable: %ls. Reason: Invalid value for PACKAGE_FILE_TAG at start of file.",
 			*PackageFilename);
 		OutErrorCode = EOpenPackageResult::MalformedTag;
 		return false;
@@ -170,8 +170,8 @@ bool FPackageReader::OpenPackageFile(EOpenPackageResult& OutErrorCode)
 		IsEnforcePackageCompatibleVersionCheck())
 	{
 		// Log a warning rather than an error. Linkerload gracefully handles this case.
-		UE_LOG(LogAssetRegistry, Warning,
-			TEXT("Package is unloadable: %s. Reason: Package was saved unversioned and the current process does not support loading unversioned packages."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"Package is unloadable: %ls. Reason: Package was saved unversioned and the current process does not support loading unversioned packages.",
 			*PackageFilename);
 		OutErrorCode = EOpenPackageResult::Unversioned;
 		return false;
@@ -182,8 +182,8 @@ bool FPackageReader::OpenPackageFile(EOpenPackageResult& OutErrorCode)
 		IsEnforcePackageCompatibleVersionCheck())
 	{
 		// Log a warning rather than an error. Linkerload gracefully handles this case.
-		UE_LOG(LogAssetRegistry, Warning,
-			TEXT("Package is unloadable: %s. Reason: Version is too old. Min Version: %i, Package Version: %i."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"Package is unloadable: %ls. Reason: Version is too old. Min Version: %i, Package Version: %i.",
 			*PackageFilename, (int32)VER_UE4_OLDEST_LOADABLE_PACKAGE,
 			PackageFileSummary.GetFileVersionUE().FileVersionUE4);
 
@@ -196,8 +196,8 @@ bool FPackageReader::OpenPackageFile(EOpenPackageResult& OutErrorCode)
 		IsEnforcePackageCompatibleVersionCheck())
 	{
 		// Log a warning rather than an error. Linkerload gracefully handles this case.
-		UE_LOG(LogAssetRegistry, Warning,
-			TEXT("Package is unloadable: %s. Reason: Version is too new. Engine Version: %i, Package Version: %i."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"Package is unloadable: %ls. Reason: Version is too new. Engine Version: %i, Package Version: %i.",
 			*PackageFilename, GPackageFileUEVersion.ToValue(), PackageFileSummary.GetFileVersionUE().ToValue());
 
 		OutErrorCode = EOpenPackageResult::VersionTooNew;
@@ -208,8 +208,8 @@ bool FPackageReader::OpenPackageFile(EOpenPackageResult& OutErrorCode)
 		IsEnforcePackageCompatibleVersionCheck())
 	{
 		// Log a warning rather than an error. Linkerload gracefully handles this case.
-		UE_LOG(LogAssetRegistry, Warning,
-			TEXT("Package is unloadable: %s. Reason: LicenseeVersion is too new. Licensee Version: %i, Package Licensee Version: %i."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"Package is unloadable: %ls. Reason: LicenseeVersion is too new. Licensee Version: %i, Package Licensee Version: %i.",
 			*PackageFilename, GPackageFileLicenseeUEVersion, PackageFileSummary.GetFileVersionLicenseeUE());
 
 		OutErrorCode = EOpenPackageResult::VersionTooNew;
@@ -250,8 +250,8 @@ bool FPackageReader::OpenPackageFile(EOpenPackageResult& OutErrorCode)
 				{
 					HeadCodeVersion = CurrentPtr->Version;
 				}
-				UE_LOG(LogAssetRegistry, Error,
-					TEXT("Package is unloadable: %s. Reason: Custom version is too new; the package has newer custom version of %s: Package: %d, HeadCode: %d."),
+				UE_LOGF(LogAssetRegistry, Error,
+					"Package is unloadable: %ls. Reason: Custom version is too new; the package has newer custom version of %ls: Package: %d, HeadCode: %d.",
 					*PackageFilename, *Diff.Version->GetFriendlyName().ToString(), PackageVersion, HeadCodeVersion);
 				OutErrorCode = EOpenPackageResult::VersionTooNew;
 			}
@@ -317,7 +317,7 @@ bool FPackageReader::StartSerializeSection(int64 Offset)
 	{\
 		FFormatNamedArguments CorruptPackageWarningArguments; \
 		CorruptPackageWarningArguments.Add(TEXT("FileName"), FText::FromString(PackageFileName)); \
-		UE_LOG(LogAssetRegistry, Warning, TEXT("%s"), \
+		UE_LOGF(LogAssetRegistry, Warning, "%ls", \
 			*FText::Format(NSLOCTEXT("AssetRegistry", MessageKey, \
 			"Package is unloadable: {FileName}. Reason: " MessageKey "."), \
 			CorruptPackageWarningArguments).ToString()); \
@@ -616,7 +616,7 @@ void FPackageReader::ApplyRelocationToImportMapAndSoftPackageReferenceList(FStri
 	UE::Package::Relocation::Private::FPackageRelocationContext RelocationArgs;
 	if (UE::Package::Relocation::Private::ShouldApplyRelocation(PackageFileSummary, LoadedPackageName, RelocationArgs))
 	{
-		UE_LOG(LogPackageRelocation, Verbose, TEXT("Detected relocated package (%.*s). The package was saved as (%s)."),
+		UE_LOGF(LogPackageRelocation, Verbose, "Detected relocated package (%.*ls). The package was saved as (%ls).",
 			LoadedPackageName.Len(), LoadedPackageName.GetData(), *PackageFileSummary.PackageName);
 		UE::Package::Relocation::Private::ApplyRelocationToObjectImportMap(RelocationArgs, ImportMap);
 		UE::Package::Relocation::Private::ApplyRelocationToNameArray(RelocationArgs, InOutSoftPackageReferenceList);
@@ -1421,8 +1421,8 @@ FArchive& FPackageReader::operator<<( FName& Name )
 
 	if( !NameMap.IsValidIndex(NameIndex) )
 	{
-		UE_LOG(LogAssetRegistry, Warning,
-			TEXT("Package is unloadable: %s. Reason: Bad name index %i/%i when reading package."),
+		UE_LOGF(LogAssetRegistry, Warning,
+			"Package is unloadable: %ls. Reason: Bad name index %i/%i when reading package.",
 			*PackageFilename, NameIndex, NameMap.Num() );
 		SetError();
 		return *this;
@@ -1663,7 +1663,7 @@ namespace UE::AssetRegistry
 		}
 		if (ClassPathName.IsEmpty())
 		{
-			UE_LOG(LogAssetRegistry, Error, TEXT("Failed to find an import or export matching asset class short name \"%s\"."), *AssetClassName);
+			UE_LOGF(LogAssetRegistry, Error, "Failed to find an import or export matching asset class short name \"%ls\".", *AssetClassName);
 			// Just pass through the short class name
 			ClassPathName = AssetClassName;
 		}
@@ -1819,8 +1819,8 @@ namespace UE::AssetRegistry
 				// '.' in its objectname. Savepackage is supposed to prevent that, but we do not enforce it yet.
 				if (ObjectPackageData.ObjectPath.Contains(TEXT("."), ESearchCase::CaseSensitive))
 				{
-					UE_LOG(LogAssetRegistry, Warning,
-						TEXT("Package is loadable but its AssetRegistry data is corrupt: %s. Reason: Cannot make FAssetData for sub object %s."),
+					UE_LOGF(LogAssetRegistry, Warning,
+						"Package is loadable but its AssetRegistry data is corrupt: %ls. Reason: Cannot make FAssetData for sub object %ls.",
 						*PackageName, *ObjectPackageData.ObjectPath);
 					continue;
 				}
@@ -1829,8 +1829,8 @@ namespace UE::AssetRegistry
 			// Previously export couldn't have its outer as an import
 			else if (PackageFileSummary.GetFileVersionUE() < VER_UE4_NON_OUTER_PACKAGE_IMPORT)
 			{
-				UE_LOG(LogAssetRegistry, Warning,
-					TEXT("Package is loadable but has invalid data; resave the package! Package: %s. Reason: Export %s is invalid."),
+				UE_LOGF(LogAssetRegistry, Warning,
+					"Package is loadable but has invalid data; resave the package! Package: %ls. Reason: Export %ls is invalid.",
 					*PackageName, *ObjectPackageData.ObjectPath);
 				continue;
 			}

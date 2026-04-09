@@ -25,7 +25,7 @@ void Linux_ContextMakeCurrent(SDL_HWindow hWnd, SDL_HGLContext hGLDC)
 		// this is a warning and not error, since Slate sometimes destroys windows before
 		// releasing RHI resources associated with them. This code can result in leaks - proper resolution is tracked as UE-7388
 		FString SdlError(UTF8_TO_TCHAR(SDL_GetError()));
-		UE_LOG(LogLinux, Warning, TEXT("SDL_GL_MakeCurrent() failed, SDL error: '%s'"), *SdlError);
+		UE_LOGF(LogLinux, Warning, "SDL_GL_MakeCurrent() failed, SDL error: '%ls'", *SdlError);
 	}
 }
 
@@ -160,7 +160,7 @@ void Linux_PlatformCreateOpenGLContextCore(FPlatformOpenGLContext* OutContext)
 		SDL_GL_GetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, &OpenGLMajorVersion);
 		SDL_GL_GetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, &OpenGLMinorVersion);
 
-		UE_LOG(LogInit, Error, TEXT("Linux_PlatformCreateOpenGLContextCore - Could not create OpenGL %d.%d context, SDL error: '%s'"),
+		UE_LOGF(LogInit, Error, "Linux_PlatformCreateOpenGLContextCore - Could not create OpenGL %d.%d context, SDL error: '%ls'",
 			OpenGLMajorVersion, OpenGLMinorVersion,
 			*SdlError
 		);
@@ -485,7 +485,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext,
 				//	1 for updates synchronized with the vertical retrace
 				//	-1 for late swap tearing; 
 
-				UE_LOG(LogLinux, Log, TEXT("Setting swap interval to '%s'"), PlatformDescribeSyncInterval(RealSyncInterval));
+				UE_LOGF(LogLinux, Log, "Setting swap interval to '%ls'", PlatformDescribeSyncInterval(RealSyncInterval));
 				int SetSwapResult = SDL_GL_SetSwapInterval(RealSyncInterval);
 				// if late tearing is not supported, this needs to be retried with a valid value.
 				if (SetSwapResult == -1)
@@ -494,14 +494,14 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext,
 					{
 						// fallback to synchronized
 						int FallbackInterval = 1;
-						UE_LOG(LogLinux, Log, TEXT("Unable to set desired swap interval, falling back to '%s'"), PlatformDescribeSyncInterval(FallbackInterval));
+						UE_LOGF(LogLinux, Log, "Unable to set desired swap interval, falling back to '%ls'", PlatformDescribeSyncInterval(FallbackInterval));
 						SetSwapResult = SDL_GL_SetSwapInterval(FallbackInterval);
 					}
 				}
 
 				if (SetSwapResult == -1)
 				{
-					UE_LOG(LogLinux, Warning, TEXT("Unable to set desired swap interval '%s'"), PlatformDescribeSyncInterval(RealSyncInterval));
+					UE_LOGF(LogLinux, Warning, "Unable to set desired swap interval '%ls'", PlatformDescribeSyncInterval(RealSyncInterval));
 				}
 
 				// even if we failed to set it, update the context value to prevent further attempts
@@ -713,7 +713,7 @@ bool PlatformInitOpenGL()
 
 	if (!FLinuxPlatformApplicationMisc::InitSDL()) //	will not initialize more than once
 	{
-		UE_LOG(LogInit, Error, TEXT("PlatformInitOpenGL() : InitSDL() failed, cannot initialize OpenGL."));
+		UE_LOGF(LogInit, Error, "PlatformInitOpenGL() : InitSDL() failed, cannot initialize OpenGL.");
 		// unreachable
 		return false;
 	}
@@ -747,29 +747,29 @@ bool PlatformInitOpenGL()
 
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, MajorVersion) != 0)
 		{
-			UE_LOG(LogLinux, Fatal, TEXT("SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, %d) failed: %s"), MajorVersion, UTF8_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, %d) failed: %ls", MajorVersion, UTF8_TO_TCHAR(SDL_GetError()));
 		}
 
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, MinorVersion) != 0)
 		{
-			UE_LOG(LogLinux, Fatal, TEXT("SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, %d) failed: %s"), MinorVersion, UTF8_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, %d) failed: %ls", MinorVersion, UTF8_TO_TCHAR(SDL_GetError()));
 		}
 
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, DebugFlag) != 0)
 		{
-			UE_LOG(LogLinux, Fatal, TEXT("SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, %d) failed: %s"), DebugFlag, UTF8_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, %d) failed: %ls", DebugFlag, UTF8_TO_TCHAR(SDL_GetError()));
 		}
 
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) != 0)
 		{
-			UE_LOG(LogLinux, Fatal, TEXT("SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) failed: %s"), UTF8_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) failed: %ls", UTF8_TO_TCHAR(SDL_GetError()));
 		}
 
 		if (FParse::Param(FCommandLine::Get(), TEXT("quad_buffer_stereo")))
 		{
 			if (SDL_GL_SetAttribute(SDL_GL_STEREO, 1) != 0)
 			{
-				UE_LOG(LogLinux, Fatal, TEXT("SDL_GL_SetAttribute(SDL_GL_STEREO, 1) failed: %s"), UTF8_TO_TCHAR(SDL_GetError()));
+				UE_LOGF(LogLinux, Fatal, "SDL_GL_SetAttribute(SDL_GL_STEREO, 1) failed: %ls", UTF8_TO_TCHAR(SDL_GetError()));
 			}
 		}
 
@@ -785,7 +785,7 @@ bool PlatformInitOpenGL()
 		}
 		else
 		{
-			UE_LOG(LogRHI, Error, TEXT("OpenGL %d.%d not supported by driver"), MajorVersion, MinorVersion);
+			UE_LOGF(LogRHI, Error, "OpenGL %d.%d not supported by driver", MajorVersion, MinorVersion);
 		}
 
 		if (bOpenGLSupported)
@@ -798,7 +798,7 @@ bool PlatformInitOpenGL()
 
 			// Check that all of the entry points have been initialized.
 			bool bFoundAllEntryPoints = true;
-#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Fatal, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Fatal, "Failed to find entry point for %ls", TEXT(#Func)); }
 			ENUM_GL_ENTRYPOINTS(CHECK_GL_ENTRYPOINTS);
 #undef CHECK_GL_ENTRYPOINTS
 			checkf(bFoundAllEntryPoints, TEXT("Failed to find all OpenGL entry points."));

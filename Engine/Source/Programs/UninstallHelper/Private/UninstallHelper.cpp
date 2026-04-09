@@ -60,7 +60,7 @@ namespace UninstallHelper
 		FPlatformProcess::ExecElevatedProcess(*Action.URL, *Action.Params, &Result);
 		if (Result)
 		{
-			UE_LOG(LogUninstallHelper, Error, TEXT("Action %s %s failed with exit code %d"), *Action.URL, *Action.Params, Result);
+			UE_LOGF(LogUninstallHelper, Error, "Action %ls %ls failed with exit code %d", *Action.URL, *Action.Params, Result);
 		}
 		return Result;
 	}
@@ -80,7 +80,7 @@ namespace UninstallHelper
 			const FString PersistentDownloadDir = GetPersistentDownloadDir(Options);
 			if (FileManager.DirectoryExists(*PersistentDownloadDir))
 			{
-				UE_LOG(LogUninstallHelper, Log, TEXT("Deleting the PersistentDownloadDir located at %s"), *PersistentDownloadDir);
+				UE_LOGF(LogUninstallHelper, Log, "Deleting the PersistentDownloadDir located at %ls", *PersistentDownloadDir);
 				if (Options.bShouldExecute && !FileManager.DeleteDirectory(*PersistentDownloadDir, true, true))
 				{
 					Result = EReturnCode::DiskOperationFailed;
@@ -92,7 +92,7 @@ namespace UninstallHelper
 			const FString ConfigDir = GetConfigDir(Options);
 			if (FileManager.DirectoryExists(*ConfigDir))
 			{
-				UE_LOG(LogUninstallHelper, Log, TEXT("Deleting the Config directory located at %s"), *ConfigDir);
+				UE_LOGF(LogUninstallHelper, Log, "Deleting the Config directory located at %ls", *ConfigDir);
 				if (Options.bShouldExecute && !FileManager.DeleteDirectory(*ConfigDir, true, true))
 				{
 					Result = EReturnCode::DiskOperationFailed;
@@ -105,7 +105,7 @@ namespace UninstallHelper
 			FString CleanArtifactPath = ReplacePathTokens(Artifact, Options);
 			if (FileManager.DirectoryExists(*CleanArtifactPath))
 			{
-				UE_LOG(LogUninstallHelper, Log, TEXT("Deleting directory %s"), *CleanArtifactPath);
+				UE_LOGF(LogUninstallHelper, Log, "Deleting directory %ls", *CleanArtifactPath);
 				if (Options.bShouldExecute && !FileManager.DeleteDirectory(*CleanArtifactPath, true, true))
 				{
 					Result = EReturnCode::DiskOperationFailed;
@@ -113,7 +113,7 @@ namespace UninstallHelper
 			}
 			else if (FileManager.FileExists(*CleanArtifactPath))
 			{
-				UE_LOG(LogUninstallHelper, Log, TEXT("Deleting file %s"), *CleanArtifactPath);
+				UE_LOGF(LogUninstallHelper, Log, "Deleting file %ls", *CleanArtifactPath);
 				if (Options.bShouldExecute && !FileManager.Delete(*CleanArtifactPath, true, true))
 				{
 					Result = EReturnCode::DiskOperationFailed;
@@ -121,24 +121,24 @@ namespace UninstallHelper
 			}
 			else
 			{
-				UE_LOG(LogUninstallHelper, Log, TEXT("Unable to find artifact '%s' on the disk, skipping."), *CleanArtifactPath);
+				UE_LOGF(LogUninstallHelper, Log, "Unable to find artifact '%ls' on the disk, skipping.", *CleanArtifactPath);
 			}
 		}
 		// Execute other actions
 		int32 LastProcessResult = 0;
 		for (const FExecActionInfo& Action : Options.AdditionalActions)
 		{
-			UE_LOG(LogUninstallHelper, Log, TEXT("Executing process %s %s..."), *Action.URL, *Action.Params);
+			UE_LOGF(LogUninstallHelper, Log, "Executing process %ls %ls...", *Action.URL, *Action.Params);
 			if (Options.bShouldExecute && (LastProcessResult = ExecProcess(Action)) != 0)
 			{
-				UE_LOG(LogUninstallHelper, Log, TEXT("Process %s %s failed with exit code %d"), *Action.URL, *Action.Params, LastProcessResult);
+				UE_LOGF(LogUninstallHelper, Log, "Process %ls %ls failed with exit code %d", *Action.URL, *Action.Params, LastProcessResult);
 				Result = EReturnCode::ExecActionFailed;
 			}
 		}
 
 		if (Result != EReturnCode::Success)
 		{
-			UE_LOG(LogUninstallHelper, Error, TEXT("UninstallHelper exited with code %d"), static_cast<int32>(Result));
+			UE_LOGF(LogUninstallHelper, Error, "UninstallHelper exited with code %d", static_cast<int32>(Result));
 		}
 		
 		return Result;
@@ -151,7 +151,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	const FString CmdLine = FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr);
 	if (!FCommandLine::Set(*CmdLine))
 	{
-		UE_LOG(LogUninstallHelper, Error, TEXT("Failed to initialize command line. Exiting."));
+		UE_LOGF(LogUninstallHelper, Error, "Failed to initialize command line. Exiting.");
 		return static_cast<int32>(UninstallHelper::EReturnCode::ArgumentError);
 	}
 	
@@ -159,13 +159,13 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	if (!FParse::Value(*CmdLine, TEXT("GameName="), Options.AppName))
 	{
-		UE_LOG(LogUninstallHelper, Error, TEXT("An app name must be provided in order for this tool to run. Exiting."));
+		UE_LOGF(LogUninstallHelper, Error, "An app name must be provided in order for this tool to run. Exiting.");
 		return static_cast<int32>(UninstallHelper::EReturnCode::UnknownAppName);
 	}
 
 	if (!FParse::Value(*CmdLine, TEXT("InstallDir="), Options.InstallDir))
 	{
-		UE_LOG(LogUninstallHelper, Error, TEXT("InstallDir must be provided in order for this tool to run. Exiting."));
+		UE_LOGF(LogUninstallHelper, Error, "InstallDir must be provided in order for this tool to run. Exiting.");
 		return static_cast<int32>(UninstallHelper::EReturnCode::InvalidInstallDir);
 	}
 
@@ -179,7 +179,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	if (!FPaths::DirectoryExists(Options.InstallDir))
 	{
-		UE_LOG(LogUninstallHelper, Error, TEXT("InstallDir %s does not exist. Exiting."), *Options.InstallDir);
+		UE_LOGF(LogUninstallHelper, Error, "InstallDir %ls does not exist. Exiting.", *Options.InstallDir);
 		return static_cast<int32>(UninstallHelper::EReturnCode::InvalidInstallDir);
 	}
 	FParse::Bool(*CmdLine, TEXT("AllowHarshReturnCodes="), Options.bAllowHarshReturnCodes);
@@ -203,7 +203,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		const FString ManifestPath = UninstallHelper::ReplacePathTokens(UninstallArtifactsManifestFilename, Options);
 		if (!FFileHelper::LoadFileToStringArray(UninstallArtifactsManifest, *ManifestPath))
 		{
-			UE_LOG(LogUninstallHelper, Warning, TEXT("Failed to find uninstall artifacts manifest file '%s', skipping."), *ManifestPath);
+			UE_LOGF(LogUninstallHelper, Warning, "Failed to find uninstall artifacts manifest file '%ls', skipping.", *ManifestPath);
 		}
 		Options.AdditionalDeleteArtifacts.Append(UninstallArtifactsManifest);
 	}
@@ -237,14 +237,14 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		}
 		else
 		{
-			UE_LOG(LogUninstallHelper, Warning, TEXT("Failed to find uninstall actions manifest file '%s', skipping."), *ManifestPath);
+			UE_LOGF(LogUninstallHelper, Warning, "Failed to find uninstall actions manifest file '%ls', skipping.", *ManifestPath);
 		}
 	}
 
 	const UninstallHelper::EReturnCode Result = UninstallHelper::Execute(Options);
 	if (Result != UninstallHelper::EReturnCode::Success)
 	{
-		UE_LOG(LogUninstallHelper, Error, TEXT("UninstallHelper failed to execute with exit code %d"), static_cast<int32>(Result));
+		UE_LOGF(LogUninstallHelper, Error, "UninstallHelper failed to execute with exit code %d", static_cast<int32>(Result));
 	}
 	return Options.bAllowHarshReturnCodes ? static_cast<int32>(Result) : 0;
 }

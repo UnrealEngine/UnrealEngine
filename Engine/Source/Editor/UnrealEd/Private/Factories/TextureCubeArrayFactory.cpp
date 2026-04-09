@@ -46,7 +46,7 @@ UObject* UTextureCubeArrayFactory::FactoryCreateNew(UClass* Class, UObject* InPa
 
 	if (NewTextureCubeArray == 0)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("TextureCubeArray creation failed.\n"));
+		UE_LOGF(LogTexture, Warning, "TextureCubeArray creation failed.\n");
 	}
 	else if (InitialTextures.Num() > 0)
 	{
@@ -78,13 +78,13 @@ bool UTextureCubeArrayFactory::CheckArrayTexturesCompatibility()
 			FTextureSource& TextureSourceCmp = InitialTextures[TextureCmpIndex]->Source;
 			if (TextureSourceCmp.GetSizeX() != SizeX || TextureSourceCmp.GetSizeY() != SizeY)
 			{
-				UE_LOG(LogTexture, Warning, TEXT("TextureCubeArray creation failed. Textures have different sizes."));
+				UE_LOGF(LogTexture, Warning, "TextureCubeArray creation failed. Textures have different sizes.");
 				bError = true;
 			}
 
 			if (TextureSourceCmp.GetBytesPerPixel() != FormatDataSize)
 			{
-				UE_LOG(LogTexture, Warning, TEXT("TextureCubeArray creation failed. Textures have different pixel formats."));
+				UE_LOGF(LogTexture, Warning, "TextureCubeArray creation failed. Textures have different pixel formats.");
 				bError = true;
 			}
 		}

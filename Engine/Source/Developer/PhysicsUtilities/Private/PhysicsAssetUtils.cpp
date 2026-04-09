@@ -184,7 +184,7 @@ static float GetMaximalMinSizeBelow(int32 BoneIndex, USkeletalMesh* SkelMesh, co
 {
 	check( Infos.Num() == SkelMesh->GetRefSkeleton().GetRawBoneNum() );
 
-	UE_LOG(LogPhysics, Log, TEXT("-------------------------------------------------"));
+	UE_LOGF(LogPhysics, Log, "-------------------------------------------------");
 
 	float MaximalMinBoxSize = 0.f;
 
@@ -195,7 +195,7 @@ static float GetMaximalMinSizeBelow(int32 BoneIndex, USkeletalMesh* SkelMesh, co
 		{
 			float MinBoneDim = CalcBoneInfoLength( Infos[i] );
 			
-			UE_LOG(LogPhysics, Log,  TEXT("Parent: %s Bone: %s Size: %f"), *SkelMesh->GetRefSkeleton().GetBoneName(BoneIndex).ToString(), *SkelMesh->GetRefSkeleton().GetBoneName(i).ToString(), MinBoneDim );
+			UE_LOGF(LogPhysics, Log,  "Parent: %ls Bone: %ls Size: %f", *SkelMesh->GetRefSkeleton().GetBoneName(BoneIndex).ToString(), *SkelMesh->GetRefSkeleton().GetBoneName(i).ToString(), MinBoneDim );
 
 			MaximalMinBoxSize = FMath::Max(MaximalMinBoxSize, MinBoneDim);
 		}

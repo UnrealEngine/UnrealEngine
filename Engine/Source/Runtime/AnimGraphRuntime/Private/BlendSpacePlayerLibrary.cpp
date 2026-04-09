@@ -25,7 +25,7 @@ FBlendSpacePlayerReference UBlendSpacePlayerLibrary::SetBlendSpace(
 	{
 		if (!InBlendSpacePlayer.SetBlendSpace(BlendSpace))
 		{
-			UE_LOG(LogBlendSpacePlayerLibrary, Warning, TEXT("Could not set blendspace on blendspace player, value is not dynamic. Set it as Always Dynamic."));
+			UE_LOGF(LogBlendSpacePlayerLibrary, Warning, "Could not set blendspace on blendspace player, value is not dynamic. Set it as Always Dynamic.");
 		}
 	});
 
@@ -45,7 +45,7 @@ FBlendSpacePlayerReference UBlendSpacePlayerLibrary::SetBlendSpaceWithInertialBl
 
 			if (!InBlendSpacePlayer.SetBlendSpace(BlendSpace))
 			{
-				UE_LOG(LogBlendSpacePlayerLibrary, Warning, TEXT("Could not set blendspace on blendspace player, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogBlendSpacePlayerLibrary, Warning, "Could not set blendspace on blendspace player, value is not dynamic. Set it as Always Dynamic.");
 			}
 
 			if (bBlendSpaceChanged && BlendTime > 0.0f)
@@ -66,7 +66,7 @@ FBlendSpacePlayerReference UBlendSpacePlayerLibrary::SetBlendSpaceWithInertialBl
 				}
 				else
 				{
-					UE_LOG(LogBlendSpacePlayerLibrary, Warning, TEXT("SetBlendSpaceWithIntertialBlending called with invalid context."));
+					UE_LOGF(LogBlendSpacePlayerLibrary, Warning, "SetBlendSpaceWithIntertialBlending called with invalid context.");
 				}
 			}
 		});
@@ -83,7 +83,7 @@ FBlendSpacePlayerReference UBlendSpacePlayerLibrary::SetResetPlayTimeWhenBlendSp
 		{
 			if (!InBlendSpacePlayer.SetResetPlayTimeWhenBlendSpaceChanges(bReset))
 			{
-				UE_LOG(LogBlendSpacePlayerLibrary, Warning, TEXT("Could not set reset play time when blend space changes on blendspace player, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogBlendSpacePlayerLibrary, Warning, "Could not set reset play time when blend space changes on blendspace player, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 
@@ -100,7 +100,7 @@ FBlendSpacePlayerReference UBlendSpacePlayerLibrary::SetPlayRate(const FBlendSpa
 		{
 			if (!InBlendSpacePlayer.SetPlayRate(PlayRate))
 			{
-				UE_LOG(LogBlendSpacePlayerLibrary, Warning, TEXT("Could not set play rate on blendspace player, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogBlendSpacePlayerLibrary, Warning, "Could not set play rate on blendspace player, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 
@@ -116,7 +116,7 @@ FBlendSpacePlayerReference UBlendSpacePlayerLibrary::SetLoop(const FBlendSpacePl
 		{
 			if (!InBlendSpacePlayer.SetLoop(bLoop))
 			{
-				UE_LOG(LogBlendSpacePlayerLibrary, Warning, TEXT("Could not set loop on blendspace player, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogBlendSpacePlayerLibrary, Warning, "Could not set loop on blendspace player, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 

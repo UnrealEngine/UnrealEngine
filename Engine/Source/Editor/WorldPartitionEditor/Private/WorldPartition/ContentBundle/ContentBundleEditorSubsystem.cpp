@@ -302,7 +302,7 @@ void UContentBundleEditingSubmodule::StartEditing(TSharedPtr<FContentBundleEdito
 	ContentBundleEditor->StartEditing();
 	ActorEditorContextClientChanged.Broadcast(this);
 	GetSubsystem()->NotifyContentBundleChanged(ContentBundleEditor.Get());
-	UE_LOG(LogContentBundle, Log, TEXT("[CB: %s] Content Bundle is being edited"), *ContentBundleEditor->GetDescriptor()->GetDisplayName());
+	UE_LOGF(LogContentBundle, Log, "[CB: %ls] Content Bundle is being edited", *ContentBundleEditor->GetDescriptor()->GetDisplayName());
 }
 
 void UContentBundleEditingSubmodule::StopEditing(TSharedPtr<FContentBundleEditor>& ContentBundleEditor)
@@ -312,7 +312,7 @@ void UContentBundleEditingSubmodule::StopEditing(TSharedPtr<FContentBundleEditor
 	ContentBundleEditor->StopEditing();
 	ActorEditorContextClientChanged.Broadcast(this);
 	GetSubsystem()->NotifyContentBundleChanged(ContentBundleEditor.Get());
-	UE_LOG(LogContentBundle, Log, TEXT("[CB: %s] Content Bundle is no longer being edited"), *ContentBundleEditor->GetDescriptor()->GetDisplayName());
+	UE_LOGF(LogContentBundle, Log, "[CB: %ls] Content Bundle is no longer being edited", *ContentBundleEditor->GetDescriptor()->GetDisplayName());
 }
 
 void UContentBundleEditingSubmodule::PushContentBundleEditing(bool bDuplicateContext)

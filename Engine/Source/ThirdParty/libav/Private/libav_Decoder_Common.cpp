@@ -31,7 +31,7 @@ namespace FLibavDecoderInternal
 
 	static void ShowBuildInfo()
 	{
-		UE_LOG(LogLibAV, Log, TEXT("libav was not built any codec support. Please see the README in the libav folder and rebuild it."));
+		UE_LOGF(LogLibAV, Log, "libav was not built any codec support. Please see the README in the libav folder and rebuild it.");
 	}
 }
 
@@ -45,26 +45,26 @@ void ILibavDecoder::Startup()
 		FString License(avcodec_license());
 		FLibavDecoderInternal::bLibCodecUsable = AV_VERSION_MAJOR(VersionCodec) == LIBAVCODEC_VERSION_MAJOR && AV_VERSION_MINOR(VersionCodec) == LIBAVCODEC_VERSION_MINOR;
 
-		UE_LOG(LogLibAV, Log, TEXT("Using libavcodec version %u.%u.%u, compiled with header version %u.%u.%u"), AV_VERSION_MAJOR(VersionCodec), AV_VERSION_MINOR(VersionCodec), AV_VERSION_MICRO(VersionCodec), LIBAVCODEC_VERSION_MAJOR, LIBAVCODEC_VERSION_MINOR, LIBAVCODEC_VERSION_MICRO);
-		UE_LOG(LogLibAV, Verbose, TEXT("libavcodec license: %s"), *License);
-		UE_LOG(LogLibAV, VeryVerbose, TEXT("libavcodec configuration: %s"), *BuildConfig);
+		UE_LOGF(LogLibAV, Log, "Using libavcodec version %u.%u.%u, compiled with header version %u.%u.%u", AV_VERSION_MAJOR(VersionCodec), AV_VERSION_MINOR(VersionCodec), AV_VERSION_MICRO(VersionCodec), LIBAVCODEC_VERSION_MAJOR, LIBAVCODEC_VERSION_MINOR, LIBAVCODEC_VERSION_MICRO);
+		UE_LOGF(LogLibAV, Verbose, "libavcodec license: %ls", *License);
+		UE_LOGF(LogLibAV, VeryVerbose, "libavcodec configuration: %ls", *BuildConfig);
 
 		// Same for libavutil
 		uint32 VersionUtil = avutil_version();
 		BuildConfig = avutil_configuration();
 		License = avutil_license();
-		UE_LOG(LogLibAV, Log, TEXT("Using libavutil version %u.%u.%u, compiled with header version %u.%u.%u"), AV_VERSION_MAJOR(VersionUtil), AV_VERSION_MINOR(VersionUtil), AV_VERSION_MICRO(VersionUtil), LIBAVUTIL_VERSION_MAJOR, LIBAVUTIL_VERSION_MINOR, LIBAVUTIL_VERSION_MICRO);
-		UE_LOG(LogLibAV, Verbose, TEXT("libavutil license: %s"), *License);
-		UE_LOG(LogLibAV, VeryVerbose, TEXT("libavutil configuration: %s"), *BuildConfig);
+		UE_LOGF(LogLibAV, Log, "Using libavutil version %u.%u.%u, compiled with header version %u.%u.%u", AV_VERSION_MAJOR(VersionUtil), AV_VERSION_MINOR(VersionUtil), AV_VERSION_MICRO(VersionUtil), LIBAVUTIL_VERSION_MAJOR, LIBAVUTIL_VERSION_MINOR, LIBAVUTIL_VERSION_MICRO);
+		UE_LOGF(LogLibAV, Verbose, "libavutil license: %ls", *License);
+		UE_LOGF(LogLibAV, VeryVerbose, "libavutil configuration: %ls", *BuildConfig);
 		FLibavDecoderInternal::bLibUtilUsable = AV_VERSION_MAJOR(VersionUtil) == LIBAVUTIL_VERSION_MAJOR && AV_VERSION_MINOR(VersionUtil) == LIBAVUTIL_VERSION_MINOR;
 
 		// Compatibility check
 		if (!FLibavDecoderInternal::bLibCodecUsable || !FLibavDecoderInternal::bLibUtilUsable)
 		{
-			UE_LOG(LogLibAV, Warning, TEXT("Warning: Installed libavcodec and/or libavutil are not compatible with the headers this plugin has been compiled with"));
-			UE_LOG(LogLibAV, Warning, TEXT("  libavcodec version %u.%u.%u, compiled with header version %u.%u.%u"), AV_VERSION_MAJOR(VersionCodec), AV_VERSION_MINOR(VersionCodec), AV_VERSION_MICRO(VersionCodec), LIBAVCODEC_VERSION_MAJOR, LIBAVCODEC_VERSION_MINOR, LIBAVCODEC_VERSION_MICRO);
-			UE_LOG(LogLibAV, Warning, TEXT("   libavutil version %u.%u.%u, compiled with header version %u.%u.%u"), AV_VERSION_MAJOR(VersionUtil), AV_VERSION_MINOR(VersionUtil), AV_VERSION_MICRO(VersionUtil), LIBAVUTIL_VERSION_MAJOR, LIBAVUTIL_VERSION_MINOR, LIBAVUTIL_VERSION_MICRO);
-			UE_LOG(LogLibAV, Warning, TEXT("libav will not be used due to avoid issues. Please rebuild the plugin with the correct versions!"));
+			UE_LOGF(LogLibAV, Warning, "Warning: Installed libavcodec and/or libavutil are not compatible with the headers this plugin has been compiled with");
+			UE_LOGF(LogLibAV, Warning, "  libavcodec version %u.%u.%u, compiled with header version %u.%u.%u", AV_VERSION_MAJOR(VersionCodec), AV_VERSION_MINOR(VersionCodec), AV_VERSION_MICRO(VersionCodec), LIBAVCODEC_VERSION_MAJOR, LIBAVCODEC_VERSION_MINOR, LIBAVCODEC_VERSION_MICRO);
+			UE_LOGF(LogLibAV, Warning, "   libavutil version %u.%u.%u, compiled with header version %u.%u.%u", AV_VERSION_MAJOR(VersionUtil), AV_VERSION_MINOR(VersionUtil), AV_VERSION_MICRO(VersionUtil), LIBAVUTIL_VERSION_MAJOR, LIBAVUTIL_VERSION_MINOR, LIBAVUTIL_VERSION_MICRO);
+			UE_LOGF(LogLibAV, Warning, "libav will not be used due to avoid issues. Please rebuild the plugin with the correct versions!");
 		}
 
 #else

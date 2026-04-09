@@ -520,7 +520,7 @@ void FHttpRetrySystem::FManager::RetryHttpRequest(FHttpRetryRequestEntry& Reques
 		if (const int32 ResponseCode = Response->GetResponseCode(); ResponseCode < 400)
 		{
 			// 1XX, 2XX, and 3XX are non error responses, regular log level
-			UE_LOG(LogHttp, Log, TEXT("Retry %d on %s with response %d"),
+			UE_LOGF(LogHttp, Log, "Retry %d on %ls with response %d",
 				RequestEntry.CurrentRetryCount,
 				*(RequestEntry.Request->GetURL()),
 				ResponseCode);
@@ -528,7 +528,7 @@ void FHttpRetrySystem::FManager::RetryHttpRequest(FHttpRetryRequestEntry& Reques
 		else
 		{
 			// 4XX, 5XX are error responses, warning log level
-			UE_LOG(LogHttp, Warning, TEXT("Retry %d on %s with response %d"),
+			UE_LOGF(LogHttp, Warning, "Retry %d on %ls with response %d",
 				RequestEntry.CurrentRetryCount,
 				*(RequestEntry.Request->GetURL()),
 				ResponseCode);	
@@ -537,7 +537,7 @@ void FHttpRetrySystem::FManager::RetryHttpRequest(FHttpRetryRequestEntry& Reques
 	else
 	{
 		// We don't know the response code, default to warning log level
-		UE_LOG(LogHttp, Warning, TEXT("Retry %d on %s"), RequestEntry.CurrentRetryCount, *(RequestEntry.Request->GetURL()));
+		UE_LOGF(LogHttp, Warning, "Retry %d on %ls", RequestEntry.CurrentRetryCount, *(RequestEntry.Request->GetURL()));
 	}
 	
 	RequestEntry.Request->HttpRequest->ProcessRequest();
@@ -769,7 +769,7 @@ void FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::IncrementRetriedReque
 		OriginalVerbosity = UE_GET_LOG_VERBOSITY(LogHttp);
 		if (TargetVerbosity != ELogVerbosity::NoLogging)
 		{
-			UE_LOG(LogHttp, Warning, TEXT("HttpRetry: Increasing log verbosity from %s to %s due to requests being retried"), ToString(OriginalVerbosity), ToString(TargetVerbosity));
+			UE_LOGF(LogHttp, Warning, "HttpRetry: Increasing log verbosity from %ls to %ls due to requests being retried", ToString(OriginalVerbosity), ToString(TargetVerbosity));
 			//UE_SET_LOG_VERBOSITY(LogHttp, TargetVerbosity); // Macro requires the value to be a ELogVerbosity constant
 #if !NO_LOGGING
 			LogHttp.SetVerbosity(TargetVerbosity);
@@ -786,7 +786,7 @@ void FHttpRetrySystem::FManager::FHttpLogVerbosityTracker::DecrementRetriedReque
 	check(NumRetriedRequests >= 0);
 	if (NumRetriedRequests == 0)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("HttpRetry: Resetting log verbosity to %s due to requests being retried"), ToString(OriginalVerbosity));
+		UE_LOGF(LogHttp, Warning, "HttpRetry: Resetting log verbosity to %ls due to requests being retried", ToString(OriginalVerbosity));
 		//UE_SET_LOG_VERBOSITY(LogHttp, OriginalVerbosity); // Macro requires the value to be a ELogVerbosity constant
 #if !NO_LOGGING
 		LogHttp.SetVerbosity(OriginalVerbosity);

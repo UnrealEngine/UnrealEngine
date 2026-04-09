@@ -66,11 +66,11 @@ static FAutoConsoleCommand DumpStreamingGenerationLog(
 	{
 		if (!GEditor)
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("Streaming generation log can only be created in the editor"));
+			UE_LOGF(LogWorldPartition, Error, "Streaming generation log can only be created in the editor");
 		}
 		else if (GEditor->GetPIEWorldContext())
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("Streaming generation log can't be created during a PIE session"));
+			UE_LOGF(LogWorldPartition, Error, "Streaming generation log can't be created during a PIE session");
 		}
 		else if (UWorld* World = GEditor->GetEditorWorldContext().World())
 		{
@@ -84,12 +84,12 @@ static FAutoConsoleCommand DumpStreamingGenerationLog(
 
 				if (Context.OutputLogFilename.IsSet())
 				{
-					UE_LOG(LogWorldPartition, Display, TEXT("Streaming generation details logged to '%s'"), *FPaths::ConvertRelativePathToFull(Context.OutputLogFilename.GetValue()));
+					UE_LOGF(LogWorldPartition, Display, "Streaming generation details logged to '%ls'", *FPaths::ConvertRelativePathToFull(Context.OutputLogFilename.GetValue()));
 				}
 			}
 			else
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Current world is not a partitioned world, no streaming generation log created"));
+				UE_LOGF(LogWorldPartition, Warning, "Current world is not a partitioned world, no streaming generation log created");
 			}
 		}
 	})
@@ -457,7 +457,7 @@ void FStreamingGenerationActorDescView::AddForcedInvalidReference(const FStreami
 		InvalidReference.ActorSoftPath = ReferenceView->GetActorSoftPath();
 		InvalidReference.BaseClass = ReferenceView->GetBaseClass();
 		InvalidReference.NativeClass = ReferenceView->GetNativeClass();
-		UE_LOG(LogWorldPartition, Verbose, TEXT("Actor '%s' forced invalid reference %s"), *GetActorLabelOrName().ToString(), *ReferenceGuid.ToString());
+		UE_LOGF(LogWorldPartition, Verbose, "Actor '%ls' forced invalid reference %ls", *GetActorLabelOrName().ToString(), *ReferenceGuid.ToString());
 	}
 }
 
@@ -472,7 +472,7 @@ void FStreamingGenerationActorDescView::SetForcedNonSpatiallyLoaded()
 	if (!bIsForcedNonSpatiallyLoaded)
 	{
 		bIsForcedNonSpatiallyLoaded = true;
-		UE_LOG(LogWorldPartition, Verbose, TEXT("Actor '%s' forced to be non-spatially loaded"), *GetActorLabelOrName().ToString());
+		UE_LOGF(LogWorldPartition, Verbose, "Actor '%ls' forced to be non-spatially loaded", *GetActorLabelOrName().ToString());
 	}
 }
 
@@ -481,7 +481,7 @@ void FStreamingGenerationActorDescView::SetForcedNoRuntimeGrid()
 	if (!bIsForcedNoRuntimeGrid)
 	{
 		bIsForcedNoRuntimeGrid = true;
-		UE_LOG(LogWorldPartition, Verbose, TEXT("Actor '%s' runtime grid invalidated"), *GetActorLabelOrName().ToString());
+		UE_LOGF(LogWorldPartition, Verbose, "Actor '%ls' runtime grid invalidated", *GetActorLabelOrName().ToString());
 	}
 }
 
@@ -490,7 +490,7 @@ void FStreamingGenerationActorDescView::SetForcedNoDataLayers()
 	if (!bIsForcedNoDataLayers)
 	{
 		bIsForcedNoDataLayers = true;
-		UE_LOG(LogWorldPartition, Verbose, TEXT("Actor '%s' data layers invalidated"), *GetActorLabelOrName().ToString());
+		UE_LOGF(LogWorldPartition, Verbose, "Actor '%ls' data layers invalidated", *GetActorLabelOrName().ToString());
 
 		if (ResolvedDataLayerInstanceNames.IsSet())
 		{
@@ -536,7 +536,7 @@ void FStreamingGenerationActorDescView::SetForcedNoHLODLayer()
 	if (!bIsForceNoHLODLayer)
 	{
 		bIsForceNoHLODLayer = true;
-		UE_LOG(LogWorldPartition, Verbose, TEXT("Actor '%s' HLOD layer invalidated"), *GetActorLabelOrName().ToString());
+		UE_LOGF(LogWorldPartition, Verbose, "Actor '%ls' HLOD layer invalidated", *GetActorLabelOrName().ToString());
 	}
 }
 

@@ -158,7 +158,7 @@ namespace UE::EdGraphSchemaK2::Private
 
 		if (PropertyClass && FKismetEditorUtilities::IsClassABlueprintSkeleton(PropertyClass))
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("'%s' is a skeleton class. SubCategoryObject will serialize to a null value."), *PropertyClass->GetFullName());
+			UE_LOGF(LogBlueprint, Warning, "'%ls' is a skeleton class. SubCategoryObject will serialize to a null value.", *PropertyClass->GetFullName());
 		}
 
 		return PropertyClass;
@@ -1304,8 +1304,8 @@ bool UEdGraphSchema_K2::IsPropertyExposedOnSpawn(const FProperty* Property)
 		{
 			const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-			UE_LOG(LogBlueprint, Warning
-				, TEXT("ExposeOnSpawn ambiguity. Property '%s', MetaData '%s', Flag '%s'")
+			UE_LOGF(LogBlueprint, Warning
+				, "ExposeOnSpawn ambiguity. Property '%ls', MetaData '%ls', Flag '%ls'"
 				, *Property->GetFullName()
 				, bMeta ? *CoreTexts.True.ToString() : *CoreTexts.False.ToString()
 				, bFlag ? *CoreTexts.True.ToString() : *CoreTexts.False.ToString());
@@ -2420,7 +2420,7 @@ public:
 
 #if SCHEMA_K2_AUTOCASTFUNCTIONMAP_LOG_TIME
 		const double EndTime = FPlatformTime::Seconds();
-		UE_LOG(LogBlueprint, Warning, TEXT("FAutocastFunctionMap::Refresh took %fs"), EndTime - StartTime);
+		UE_LOGF(LogBlueprint, Warning, "FAutocastFunctionMap::Refresh took %fs", EndTime - StartTime);
 #endif //SCHEMA_K2_AUTOCASTFUNCTIONMAP_LOG_TIME
 #undef SCHEMA_K2_AUTOCASTFUNCTIONMAP_LOG_TIME
 	}
@@ -4514,8 +4514,8 @@ bool UEdGraphSchema_K2::ArePinTypesCompatible(const FEdGraphPinType& Output, con
 				|| !OutputClass->IsChildOf(UInterface::StaticClass())
 				|| !InputClass->IsChildOf(UInterface::StaticClass()))
 			{
-				UE_LOG(LogBlueprint, Error,
-					TEXT("UEdGraphSchema_K2::ArePinTypesCompatible invalid interface types - OutputClass: %s, InputClass: %s, CallingContext: %s"),
+				UE_LOGF(LogBlueprint, Error,
+					"UEdGraphSchema_K2::ArePinTypesCompatible invalid interface types - OutputClass: %ls, InputClass: %ls, CallingContext: %ls",
 					*GetPathNameSafe(OutputClass), *GetPathNameSafe(InputClass), *GetPathNameSafe(CallingContext));
 				return false;
 			}
@@ -5125,7 +5125,7 @@ bool UEdGraphSchema_K2::ShouldShowAssetPickerForPin(UEdGraphPin* Pin) const
 							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							if (!HideAssetPickerMetaData.IsEmpty())
 							{
-								UE_LOG(LogBlueprint, Warning, TEXT("Use of deprecated meta 'HideAssetPicker' for function %s. Change to HidePinAssetPicker."), *FunctionRef->GetPathName());
+								UE_LOGF(LogBlueprint, Warning, "Use of deprecated meta 'HideAssetPicker' for function %ls. Change to HidePinAssetPicker.", *FunctionRef->GetPathName());
 							}
 						}
 
@@ -5176,7 +5176,7 @@ bool UEdGraphSchema_K2::FindFunctionParameterDefaultValue(const UFunction* Funct
 		// If the parameter is a class then try and get the full name as the metadata might just be the short name
 		if (Param->IsA<FClassProperty>() && !FPackageName::IsValidObjectPath(OutString))
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Short class name \"%s\" in meta data \"%s\" for function %s"), *OutString, *Param->GetName(), *Function->GetPathName());
+			UE_LOGF(LogBlueprint, Warning, "Short class name \"%ls\" in meta data \"%ls\" for function %ls", *OutString, *Param->GetName(), *Function->GetPathName());
 			if (UClass* DefaultClass = FindFirstObject<UClass>(*OutString, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("UEdGraphSchema_K2::FindFunctionParameterDefaultValue")))
 			{
 				OutString = DefaultClass->GetPathName();
@@ -5875,7 +5875,7 @@ void UEdGraphSchema_K2::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, c
 			UObject* Asset = Assets[AssetIdx].GetAsset();
 			if (!Asset)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("Failed to load Asset '%s'."), *Assets[AssetIdx].GetFullName());
+				UE_LOGF(LogBlueprint, Warning, "Failed to load Asset '%ls'.", *Assets[AssetIdx].GetFullName());
 				continue;
 			}
 
@@ -5920,7 +5920,7 @@ void UEdGraphSchema_K2::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, c
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("Component Node could not be created for dropped Asset '%s'."), *Asset->GetName());
+					UE_LOGF(LogBlueprint, Warning, "Component Node could not be created for dropped Asset '%ls'.", *Asset->GetName());
 				}
 			}
 		}
@@ -6221,7 +6221,7 @@ struct FBackwardCompatibilityConversionHelper
 		UEdGraph* Graph = OldNode->GetGraph();
 		if (!Graph)
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error bp: '%s' node: '%s'. No graph containing the node."),
+			UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error bp: '%ls' node: '%ls'. No graph containing the node.",
 				Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 				*OldNode->GetName());
 			return false;
@@ -6230,7 +6230,7 @@ struct FBackwardCompatibilityConversionHelper
 		UEdGraphPin* OldBlueprintPin = OldNode->FindPin(BlueprintPinName);
 		if (!OldBlueprintPin)
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error bp: '%s' node: '%s'. No bp pin found '%s'"),
+			UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error bp: '%ls' node: '%ls'. No bp pin found '%ls'",
 				Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 				*OldNode->GetName(),
 				*BlueprintPinName);
@@ -6253,7 +6253,7 @@ struct FBackwardCompatibilityConversionHelper
 			UEdGraphPin* ClassPin = NewNode->FindPin(ClassPinName);
 			if (!ClassPin)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error bp: '%s' node: '%s'. No class pin found '%s'"),
+				UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error bp: '%ls' node: '%ls'. No class pin found '%ls'",
 					Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 					*NewNode->GetName(),
 					*ClassPinName);
@@ -6262,7 +6262,7 @@ struct FBackwardCompatibilityConversionHelper
 			UClass* TargetClass = Cast<UClass>(ClassPin->PinType.PinSubCategoryObject.Get());
 			if (!TargetClass)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error bp: '%s' node: '%s'. No class found '%s'"),
+				UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error bp: '%ls' node: '%ls'. No class found '%ls'",
 					Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 					*NewNode->GetName(),
 					*ClassPinName);
@@ -6281,7 +6281,7 @@ struct FBackwardCompatibilityConversionHelper
 				if (ClassPin->DefaultObject != UsedClass)
 				{
 					FString ErrorStr = Schema.IsPinDefaultValid(ClassPin, FString(), UsedClass, FText());
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot set class' in blueprint: %s node: '%s' actor bp: %s, reason: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot set class' in blueprint: %ls node: '%ls' actor bp: %ls, reason: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*OldNode->GetName(),
 						UsedBlueprint ? *UsedBlueprint->GetName() : TEXT("Unknown"),
@@ -6308,7 +6308,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(ExecCastPin);
 				if (!ExecPin || !Schema.MovePinLinks(*ExecPin, *ExecCastPin, false, true).CanSafeConnect())
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*ExecCastPin->PinName.ToString());
 					return false;
@@ -6318,7 +6318,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(ValidCastPin);
 				if (!Schema.TryCreateConnection(ValidCastPin, ExecPin))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*ValidCastPin->PinName.ToString());
 					return false;
@@ -6328,7 +6328,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(InValidCastPin);
 				if (!Schema.TryCreateConnection(InValidCastPin, ExecPin))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*InValidCastPin->PinName.ToString());
 					return false;
@@ -6338,7 +6338,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(CastSourcePin);
 				if (!Schema.MovePinLinks(*OldBlueprintPin, *CastSourcePin, false, true).CanSafeConnect())
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*CastSourcePin->PinName.ToString());
 					return false;
@@ -6348,7 +6348,7 @@ struct FBackwardCompatibilityConversionHelper
 				check(CastResultPin);
 				if (!Schema.TryCreateConnection(CastResultPin, ClassPin))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						*CastResultPin->PinName.ToString());
 					return false;
@@ -6371,7 +6371,7 @@ struct FBackwardCompatibilityConversionHelper
 
 						if (!Schema.MovePinLinks(*OldPin, *Pin, false, true).CanSafeConnect())
 						{
-							UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %s, pin: %s"),
+							UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot connect' in blueprint: %ls, pin: %ls",
 								Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 								*Pin->PinName.ToString());
 						}
@@ -6380,7 +6380,7 @@ struct FBackwardCompatibilityConversionHelper
 					}
 					else
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'missing old pin' in blueprint: %s, pin: %s"),
+						UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'missing old pin' in blueprint: %ls, pin: %ls",
 							Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 							Pin ? *Pin->PinName.ToString() : TEXT("Unknown"));
 					}
@@ -6391,7 +6391,7 @@ struct FBackwardCompatibilityConversionHelper
 			{
 				if (!OldPins.Contains(Pin))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'missing new pin' in blueprint: %s, pin: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'missing new pin' in blueprint: %ls, pin: %ls",
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						Pin ? *Pin->PinName.ToString() : TEXT("Unknown"));
 				}
@@ -6532,7 +6532,7 @@ bool UEdGraphSchema_K2::ReplaceOldNodeWithNew(UEdGraphNode* OldNode, UEdGraphNod
 		{
 			bFailedToFindPin = true;
 
-			UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot find pin %s in node %s' in: %s"),
+			UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot find pin %ls in node %ls' in: %ls",
 				*OldPin->PinName.ToString(),
 				*NewNode->GetNodeTitle(ENodeTitleType::FullTitle).ToString(),
 				NodeOuter ? *NodeOuter->GetName() : TEXT("Unknown"));
@@ -6560,7 +6560,7 @@ bool UEdGraphSchema_K2::ReplaceOldNodeWithNew(UEdGraphNode* OldNode, UEdGraphNod
 			}
 			else if (!Schema->MovePinLinks(*OldPin, *NewPin, false, true).CanSafeConnect())
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot safely move pin %s to %s' in: %s"),
+				UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot safely move pin %ls to %ls' in: %ls",
 					*OldPin->PinName.ToString(),
 					*NewPin->PinName.ToString(),
 					NodeOuter ? *NodeOuter->GetName() : TEXT("Unknown"));
@@ -6636,7 +6636,7 @@ void UEdGraphSchema_K2::BackwardCompatibilityNodeConversion(UEdGraph* Graph, boo
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Log, TEXT("BackwardCompatibilityNodeConversion: Blueprint '%s' cannot be fully converted. It has no skeleton class!"),
+				UE_LOGF(LogBlueprint, Log, "BackwardCompatibilityNodeConversion: Blueprint '%ls' cannot be fully converted. It has no skeleton class!",
 					Blueprint ? *Blueprint->GetName() : TEXT("Unknown"));
 			}
 		}
@@ -7167,10 +7167,10 @@ bool UEdGraphSchema_K2::CollapseGatewayNode(UK2Node* InNode, UEdGraphNode* InEnt
 				}
 				else
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogBlueprint,
 						Warning,
-						TEXT("%s"),
+						"%ls",
 						*FText::Format(
 							NSLOCTEXT("K2Node", "PinOnBoundryNode_WarningFmt", "Warning: Pin '{0}' on boundary node '{1}' could not be found in the composite node '{2}'"),
 							FText::FromString(BoundaryPin->PinName.ToString()),

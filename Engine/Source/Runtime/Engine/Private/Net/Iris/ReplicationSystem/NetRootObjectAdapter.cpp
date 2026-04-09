@@ -141,11 +141,11 @@ void FNetRootObjectAdapter::StartReplication(ULevel* Level)
 	
 	if (World->bIsTearingDown)
 	{
-		UE_LOG(LogIris, Warning, TEXT("%hs Cannot start replication for: %s. The world is being torn down."), __FUNCTION__, *GetNameSafe(ReplicatedObject));
+		UE_LOGF(LogIris, Warning, "%s Cannot start replication for: %ls. The world is being torn down.", __FUNCTION__, *GetNameSafe(ReplicatedObject));
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("%hs for: %s (level: %s)"), __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(Level));
+	UE_LOGF(LogIris, Verbose, "%s for: %ls (level: %ls)", __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(Level));
 
 	// Make sure Iris is enabled in the GameNetDriver
 	if (World->GetNetDriver() && !World->GetNetDriver()->IsUsingIrisReplication())
@@ -178,7 +178,7 @@ void FNetRootObjectAdapter::StartReplication(ULevel* Level)
 
 		if (!NetRefHandle.IsValid())
 		{
-			UE_LOG(LogIris, Error, TEXT("%hs Error starting replication for RootObject: %s"), __FUNCTION__, *GetNameSafe(ReplicatedObject));
+			UE_LOGF(LogIris, Error, "%s Error starting replication for RootObject: %ls", __FUNCTION__, *GetNameSafe(ReplicatedObject));
 			ensure(false);
 			return;
 		}
@@ -217,17 +217,17 @@ void FNetRootObjectAdapter::StopReplication()
 	UObject* ReplicatedObject = WeakReplicatedObject.GetEvenIfUnreachable();
 	if (!ReplicatedObject)
 	{
-		UE_CLOG(!WeakReplicatedObject.IsExplicitlyNull(), LogIris, Warning, TEXT("%hs failed because the root object was destroyed before StopReplication"), __FUNCTION__);
+		UE_CLOGF(!WeakReplicatedObject.IsExplicitlyNull(), LogIris, Warning, "%s failed because the root object was destroyed before StopReplication", __FUNCTION__);
 		
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("%hs for: %s (level: %s)"), __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(Level));
+	UE_LOGF(LogIris, Verbose, "%s for: %ls (level: %ls)", __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(Level));
 
 	// Warn if we were still attached to dependents
 	if (!DependentRootObjects.IsEmpty())
 	{
-		UE_LOG(LogIris, Warning, TEXT("%hs for: %s while still dependent to %d root objects. Dependencies will be cleared."), __FUNCTION__, *GetNameSafe(ReplicatedObject), DependentRootObjects.Num());
+		UE_LOGF(LogIris, Warning, "%s for: %ls while still dependent to %d root objects. Dependencies will be cleared.", __FUNCTION__, *GetNameSafe(ReplicatedObject), DependentRootObjects.Num());
 
 		// Iris dependencies will be destroyed by StopReplicatingNetRefHandle so let's clear the refcounts here
 		DependentRootObjects.Empty();
@@ -282,7 +282,7 @@ void FNetRootObjectAdapter::RelevantWith(const UObject* OtherReplicatedObject)
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("%hs for: %s | Attached to %s | (level: %s)"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject), *GetNameSafe(Level));
+	UE_LOGF(LogIris, Verbose, "%s for: %ls | Attached to %ls | (level: %ls)", __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject), *GetNameSafe(Level));
 
 	UWorld* World = Level->GetWorld();
 	check(World);
@@ -293,7 +293,7 @@ void FNetRootObjectAdapter::RelevantWith(const UObject* OtherReplicatedObject)
 		const FNetRefHandle OtherRefHandle = Bridge->GetReplicatedRefHandle(OtherReplicatedObject);
 		if (!OtherRefHandle.IsValid())
 		{
-			UE_LOG(LogIris, Error, TEXT("%hs Cannot replicate: %s with: %s because the other object is not replicating"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
+			UE_LOGF(LogIris, Error, "%s Cannot replicate: %ls with: %ls because the other object is not replicating", __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
 			ensure(false);
 			return;
 		}
@@ -302,7 +302,7 @@ void FNetRootObjectAdapter::RelevantWith(const UObject* OtherReplicatedObject)
 		const FNetRefHandle ParentHandle = Bridge->GetRootObjectOfAnyObject(OtherRefHandle);
 		if (!ParentHandle.IsValid())
 		{
-			UE_LOG(LogIris, Error, TEXT("%hs Could not find the root object handle to replicate %s with %s"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
+			UE_LOGF(LogIris, Error, "%s Could not find the root object handle to replicate %ls with %ls", __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
 			ensure(false);
 			return;
 		}
@@ -361,7 +361,7 @@ void FNetRootObjectAdapter::RemoveRelevantWith(const UObject* OtherReplicatedObj
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("%hs for: %s | Dettaching from: %s | (level: %s)"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject), *GetNameSafe(Level));
+	UE_LOGF(LogIris, Verbose, "%s for: %ls | Dettaching from: %ls | (level: %ls)", __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject), *GetNameSafe(Level));
 
 	UWorld* World = Level->GetWorld();
 	check(World);
@@ -390,7 +390,7 @@ void FNetRootObjectAdapter::RemoveRelevantWith(const UObject* OtherReplicatedObj
 			// This usually means the other object has stopped replicating before this.
 			// This is not directly a problem because Iris will have removed the links at that time.
 			// But it also means we can't find the root object pointer via Iris
-			UE_LOG(LogIris, VeryVerbose, TEXT("%hs Could not find root object handle to replicate %s with %s"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
+			UE_LOGF(LogIris, VeryVerbose, "%s Could not find root object handle to replicate %ls with %ls", __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
 
 			DependentKey = OtherReplicatedObject;
 		}

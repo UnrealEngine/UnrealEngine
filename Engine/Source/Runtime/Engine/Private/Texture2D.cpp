@@ -320,7 +320,7 @@ const FTexturePlatformData* UTexture2D::GetPlatformData() const
 	if (PrivatePlatformData && !PrivatePlatformData->IsAsyncWorkComplete())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTexture2D::GetPlatformDataStall);
-		UE_LOG(LogTexture, Log, TEXT("Call to GetPlatformData() is forcing a wait on data that is not yet ready."));
+		UE_LOGF(LogTexture, Log, "Call to GetPlatformData() is forcing a wait on data that is not yet ready.");
 
 		FText Msg = FText::Format(LOCTEXT("WaitOnTextureCompilation", "Waiting on texture compilation {0} ..."), FText::FromString(GetName()));
 		FScopedSlowTask Progress(1.f, Msg, true);
@@ -568,7 +568,7 @@ float UTexture2D::GetAverageBrightness(bool bIgnoreTrueBlack, bool bUseGrayscale
 	}
 	else
 	{
-		UE_LOG(LogTexture, Log, TEXT("No SourceArt available for %s"), *GetPathName());
+		UE_LOGF(LogTexture, Log, "No SourceArt available for %ls", *GetPathName());
 	}
 
 	if (RawData.Num() > 0)
@@ -972,7 +972,7 @@ bool UTexture2D::GetSourceArtCRC(uint32& OutSourceCRC)
 	}
 	else
 	{
-		UE_LOG(LogTexture, Log, TEXT("No SourceArt available for %s"), *GetPathName());
+		UE_LOGF(LogTexture, Log, "No SourceArt available for %ls", *GetPathName());
 	}
 
 	if (RawData.Num() > 0)
@@ -1097,24 +1097,24 @@ FTextureResource* UTexture2D::CreateResource()
 				if (bIsServerCookedPackage)
 				{
 					// reduce this to a log because we don't need no errors in this case
-					UE_LOG(LogTexture, Log, TEXT("%s contains no miplevels! Please delete. (Format: %d)"), *GetFullName(), (int)PixelFormat);
+					UE_LOGF(LogTexture, Log, "%ls contains no miplevels! Please delete. (Format: %d)", *GetFullName(), (int)PixelFormat);
 				}
 				else
 				{
-					UE_LOG(LogTexture, Warning, TEXT("%s contains no miplevels! This could happen if this texture is a thumbnail and hasn't been generated (Format: %d)"), *GetFullName(), (int)PixelFormat);
+					UE_LOGF(LogTexture, Warning, "%ls contains no miplevels! This could happen if this texture is a thumbnail and hasn't been generated (Format: %d)", *GetFullName(), (int)PixelFormat);
 				}
 #else
-				UE_LOG(LogTexture, Error, TEXT("%s contains no miplevels! Please delete. (Format: %d)"), *GetFullName(), (int)PixelFormat);
+				UE_LOGF(LogTexture, Error, "%ls contains no miplevels! Please delete. (Format: %d)", *GetFullName(), (int)PixelFormat);
 #endif
 				
 			}
 			else if (!GPixelFormats[PixelFormat].Supported)
 			{
-				UE_LOG(LogTexture, Error, TEXT("%s is %s [raw type %d] which is not supported."), *GetFullName(), GPixelFormats[PixelFormat].Name, static_cast<int32>(PixelFormat));
+				UE_LOGF(LogTexture, Error, "%ls is %ls [raw type %d] which is not supported.", *GetFullName(), GPixelFormats[PixelFormat].Name, static_cast<int32>(PixelFormat));
 			}
 			else if (NumMips == 1 && FMath::Max(GetSizeX(), GetSizeY()) > (int32)GetMax2DTextureDimension())
 			{
-				UE_LOG(LogTexture, Warning, TEXT("%s cannot be created, exceeds this rhi's maximum dimension (%d) and has no mip chain to fall back on."), *GetFullName(), GetMax2DTextureDimension());
+				UE_LOGF(LogTexture, Warning, "%ls cannot be created, exceeds this rhi's maximum dimension (%d) and has no mip chain to fall back on.", *GetFullName(), GetMax2DTextureDimension());
 			}
 			else
 			{
@@ -1249,7 +1249,7 @@ UTexture2D* UTexture2D::CreateTransientFromImage(const FImage* InImage, const FN
 		}
 	default:
 		{
-			UE_LOG(LogTexture, Error, TEXT("Invalid raw image format in UTexture2D::CreateTransientFromImage()"));
+			UE_LOGF(LogTexture, Error, "Invalid raw image format in UTexture2D::CreateTransientFromImage()");
 			return nullptr;
 		}
 	}
@@ -1275,21 +1275,21 @@ UTexture2D* UTexture2D::CreateTransient(int32 InSizeX, int32 InSizeY, EPixelForm
 
 	if (InSizeX <= 0 || InSizeY <= 0)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Negative size specified for UTexture2D::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Negative size specified for UTexture2D::CreateTransient()");
 		return nullptr;
 	}
 
 	if ((InSizeX % GPixelFormats[InFormat].BlockSizeX) ||
 		(InSizeY % GPixelFormats[InFormat].BlockSizeY))
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Size specified isn't valid for block-based pixel format in UTexture2D::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Size specified isn't valid for block-based pixel format in UTexture2D::CreateTransient()");
 		return nullptr;
 	}
 
 	FGuardedInt64 BytesForImageValidation = FGuardedInt64(NumBlocksX) * NumBlocksY * GPixelFormats[InFormat].BlockBytes;
 	if (BytesForImageValidation.IsValid() == false)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Size specified overflows in UTexture2D::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Size specified overflows in UTexture2D::CreateTransient()");
 		return nullptr;
 	}
 
@@ -1298,7 +1298,7 @@ UTexture2D* UTexture2D::CreateTransient(int32 InSizeX, int32 InSizeY, EPixelForm
 	// If they provided data, it needs to be the right size.
 	if (InImageData.Num() && InImageData.Num() != BytesForImage)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Image data provided is incorrect size (%llu provided, %llu wanted) in UTexture2D::CreateTransient()"), InImageData.Num(), BytesForImage);
+		UE_LOGF(LogTexture, Warning, "Image data provided is incorrect size (%llu provided, %llu wanted) in UTexture2D::CreateTransient()", InImageData.Num(), BytesForImage);
 		return nullptr;
 	}
 
@@ -1417,14 +1417,14 @@ void UTexture2D::UpdateTextureRegions(int32 MipIndex, uint32 NumRegions, const F
 {
 	if (IsCurrentlyVirtualTextured())
 	{
-		UE_LOG(LogTexture, Log, TEXT("UpdateTextureRegions called for %s which is virtual."), *GetPathName());
+		UE_LOGF(LogTexture, Log, "UpdateTextureRegions called for %ls which is virtual.", *GetPathName());
 		return;
 	}
 
 	FTexture2DResource* Texture2DResource = GetResource() ? GetResource()->GetTexture2DResource() : nullptr;
 	if (!bTemporarilyDisableStreaming && IsStreamable())
 	{
-		UE_LOG(LogTexture, Log, TEXT("UpdateTextureRegions called for %s without calling TemporarilyDisableStreaming"), *GetPathName());
+		UE_LOGF(LogTexture, Log, "UpdateTextureRegions called for %ls without calling TemporarilyDisableStreaming", *GetPathName());
 	}
 	else if (Texture2DResource)
 	{

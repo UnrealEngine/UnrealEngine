@@ -53,18 +53,18 @@ FString IProcessSentinel::MakeFilename(const TCHAR* Name)
 
 void* FGenericPlatformProcess::GetDllHandle( const TCHAR* Filename )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FPlatformProcess::GetDllHandle not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FPlatformProcess::GetDllHandle not implemented on this platform");
 	return NULL;
 }
 
 void FGenericPlatformProcess::FreeDllHandle( void* DllHandle )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FPlatformProcess::FreeDllHandle not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FPlatformProcess::FreeDllHandle not implemented on this platform");
 }
 
 void* FGenericPlatformProcess::GetDllExport( void* DllHandle, const TCHAR* ProcName )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FPlatformProcess::GetDllExport not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FPlatformProcess::GetDllExport not implemented on this platform");
 	return NULL;
 }
 
@@ -210,19 +210,19 @@ void FGenericPlatformProcess::CleanShaderWorkingDir()
 
 const TCHAR* FGenericPlatformProcess::ExecutablePath()
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::ExecutablePath not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::ExecutablePath not implemented on this platform");
 	return NULL;
 }
 
 const TCHAR* FGenericPlatformProcess::ExecutableName(bool bRemoveExtension)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::ExecutableName not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::ExecutableName not implemented on this platform");
 	return NULL;
 }
 
 FString FGenericPlatformProcess::GenerateApplicationPath( const FString& AppName, EBuildConfiguration BuildConfiguration)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::GenerateApplicationPath not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::GenerateApplicationPath not implemented on this platform");
 	return FString();
 }
 
@@ -238,7 +238,7 @@ const TCHAR* FGenericPlatformProcess::GetModulePrefix()
 
 const TCHAR* FGenericPlatformProcess::GetModuleExtension()
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::GetModuleExtension not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::GetModuleExtension not implemented on this platform");
 	return TEXT("");
 }
 
@@ -259,7 +259,7 @@ bool FGenericPlatformProcess::ModuleExists(const FString& Filename)
 
 void FGenericPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::LaunchURL not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::LaunchURL not implemented on this platform");
 }
 
 bool FGenericPlatformProcess::LaunchURLFiltered(const TCHAR* URL, const TCHAR* Parms, FString* Error, const UE::Core::FURLRequestFilter& Filter)
@@ -280,107 +280,107 @@ bool FGenericPlatformProcess::LaunchURLFiltered(const TCHAR* URL, const TCHAR* P
 
 bool FGenericPlatformProcess::CanLaunchURL(const TCHAR* URL)
 {
-	UE_LOG(LogHAL, Warning, TEXT("FGenericPlatformProcess::CanLaunchURL not implemented on this platform"));
+	UE_LOGF(LogHAL, Warning, "FGenericPlatformProcess::CanLaunchURL not implemented on this platform");
 	return false;
 }
 
 FString FGenericPlatformProcess::GetGameBundleId()
 {
-	UE_LOG(LogHAL, Warning, TEXT("FGenericPlatformProcess::GetGameBundleId not implemented on this platform"));
+	UE_LOGF(LogHAL, Warning, "FGenericPlatformProcess::GetGameBundleId not implemented on this platform");
 	return TEXT("");
 }
 
 FProcHandle FGenericPlatformProcess::CreateProc( const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::CreateProc not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::CreateProc not implemented on this platform");
 	return FProcHandle();
 }
 
 FProcHandle FGenericPlatformProcess::CreateProc( const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::CreateProc with std out/in/err not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::CreateProc with std out/in/err not implemented on this platform");
 	return FProcHandle();
 }
 
 TTuple<FProcHandle, UE::HAL::EProcessId> FGenericPlatformProcess::CreateProc(const UE::HAL::FProcessStartInfo& StartInfo)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::CreateProc not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::CreateProc not implemented on this platform");
 	return {};
 }
 
 FProcHandle FGenericPlatformProcess::OpenProcess(uint32 ProcessID)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::OpenProcess not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::OpenProcess not implemented on this platform");
 	return FProcHandle();
 }
 
 bool FGenericPlatformProcess::IsProcRunning( FProcHandle & ProcessHandle )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::IsProcRunning not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::IsProcRunning not implemented on this platform");
 	return false;
 }
 
 void FGenericPlatformProcess::WaitForProc( FProcHandle & ProcessHandle )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::WaitForProc not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::WaitForProc not implemented on this platform");
 }
 
 void FGenericPlatformProcess::CloseProc(FProcHandle & ProcessHandle)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::CloseProc not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::CloseProc not implemented on this platform");
 }
 
 void FGenericPlatformProcess::TerminateProc( FProcHandle & ProcessHandle, bool KillTree )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::TerminateProc not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::TerminateProc not implemented on this platform");
 }
 
 void FGenericPlatformProcess::TerminateProcTreeWithPredicate(
 	FProcHandle& ProcessHandle,
 	TFunctionRef<bool(uint32 ProcessId, const TCHAR* ApplicationName)> Predicate)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::TerminateProcTreeWithPredicate not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::TerminateProcTreeWithPredicate not implemented on this platform");
 }
 
 FGenericPlatformProcess::EWaitAndForkResult FGenericPlatformProcess::WaitAndFork()
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::WaitAndFork not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::WaitAndFork not implemented on this platform");
 	return EWaitAndForkResult::Error;
 }
 
 bool FGenericPlatformProcess::GetProcReturnCode( FProcHandle & ProcHandle, int32* ReturnCode )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::GetProcReturnCode not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::GetProcReturnCode not implemented on this platform");
 	return false;
 }
 
 bool FGenericPlatformProcess::GetApplicationMemoryUsage(uint32 ProcessId, SIZE_T* OutMemoryUsage)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::GetApplicationMemoryUsage: not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::GetApplicationMemoryUsage: not implemented on this platform");
 	return false;
 }
 
 bool FGenericPlatformProcess::IsApplicationRunning( uint32 ProcessId )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::IsApplicationRunning not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::IsApplicationRunning not implemented on this platform");
 	return false;
 }
 
 bool FGenericPlatformProcess::IsApplicationRunning( const TCHAR* ProcName )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::IsApplicationRunning not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::IsApplicationRunning not implemented on this platform");
 	return false;
 }
 
 FString FGenericPlatformProcess::GetApplicationName( uint32 ProcessId )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::GetApplicationName not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::GetApplicationName not implemented on this platform");
 	return FString();
 }
 
 bool FGenericPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr, const TCHAR* OptionalWorkingDirectory, bool bShouldEndWithParentProcess)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::ExecProcess not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::ExecProcess not implemented on this platform");
 	return false;
 }
 
@@ -391,13 +391,13 @@ bool FGenericPlatformProcess::ExecElevatedProcess(const TCHAR* URL, const TCHAR*
 
 bool FGenericPlatformProcess::LaunchFileInDefaultExternalApplication( const TCHAR* FileName, const TCHAR* Parms, ELaunchVerb::Type Verb, bool bPromptToOpenOnFailure )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::LaunchFileInDefaultExternalApplication not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::LaunchFileInDefaultExternalApplication not implemented on this platform");
 	return false;
 }
 
 void FGenericPlatformProcess::ExploreFolder( const TCHAR* FilePath )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::ExploreFolder not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::ExploreFolder not implemented on this platform");
 }
 
 
@@ -567,7 +567,7 @@ FEvent* FGenericPlatformProcess::CreateSynchEvent(bool bIsManualReset)
 	}
 	return Event;
 #else
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::CreateSynchEvent not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::CreateSynchEvent not implemented on this platform");
 	return NULL;
 #endif
 }
@@ -613,43 +613,43 @@ FRunnableThread* FGenericPlatformProcess::CreateRunnableThread()
 #if PLATFORM_USE_PTHREADS
 	return new FRunnableThreadPThread();
 #else
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::CreateThread not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::CreateThread not implemented on this platform");
 	return NULL;
 #endif
 }
 
 void FGenericPlatformProcess::ClosePipe( void* ReadPipe, void* WritePipe )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::ClosePipe not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::ClosePipe not implemented on this platform");
 }
 
 bool FGenericPlatformProcess::CreatePipe(void*& ReadPipe, void*& WritePipe, bool bWritePipeLocal)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::CreatePipe not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::CreatePipe not implemented on this platform");
 	return false;
 }
 
 FString FGenericPlatformProcess::ReadPipe( void* ReadPipe )
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::ReadPipe not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::ReadPipe not implemented on this platform");
 	return FString();
 }
 
 bool FGenericPlatformProcess::ReadPipeToArray(void* ReadPipe, TArray<uint8> & Output)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::ReadPipeToArray not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::ReadPipeToArray not implemented on this platform");
 	return false;
 }
 
 bool FGenericPlatformProcess::WritePipe(void* WritePipe, const FString& Message, FString* OutWritten)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::WriteToPipe not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::WriteToPipe not implemented on this platform");
 	return false;
 }
 
 bool FGenericPlatformProcess::WritePipe(void* WritePipe, const uint8* Data, const int32 DataLength, int32* OutDataLength)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::WriteToPipe not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::WriteToPipe not implemented on this platform");
 	return false;
 }
 
@@ -688,19 +688,19 @@ FGenericPlatformProcess::FSemaphore* FGenericPlatformProcess::NewInterprocessSyn
 
 FGenericPlatformProcess::FSemaphore* FGenericPlatformProcess::NewInterprocessSynchObject(const TCHAR* Name, bool bCreate, uint32 MaxLocks)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::NewInterprocessSynchObject not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::NewInterprocessSynchObject not implemented on this platform");
 	return NULL;
 }
 
 bool FGenericPlatformProcess::DeleteInterprocessSynchObject(FSemaphore * Object)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::DeleteInterprocessSynchObject not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::DeleteInterprocessSynchObject not implemented on this platform");
 	return false;
 }
 
 bool FGenericPlatformProcess::Daemonize()
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::Daemonize not implemented on this platform"));
+	UE_LOGF(LogHAL, Fatal, "FGenericPlatformProcess::Daemonize not implemented on this platform");
 	return false;
 }
 
@@ -720,7 +720,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UE::FPlatformSystemWideMutexNotImplemented::FPlatformSystemWideMutexNotImplemented(const FString& Name, FTimespan Timeout)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FPlatformSystemWideMutex not implemented on this platform."));
+	UE_LOGF(LogHAL, Fatal, "FPlatformSystemWideMutex not implemented on this platform.");
 }
 
 void FGenericPlatformProcess::TearDown()
@@ -775,7 +775,7 @@ public:
 			if (!IFileManager::Get().Delete(*SavedFilename))
 			{
 				// attempt to lock it, if we can't, then another instance is running
-				UE_LOG(LogHAL, Error, TEXT("Another instance is running, unable to delete Sentinel file %s"), *SavedFilename);
+				UE_LOGF(LogHAL, Error, "Another instance is running, unable to delete Sentinel file %ls", *SavedFilename);
 				return false;
 			}
 		}
@@ -873,7 +873,7 @@ private:
 
 TSharedPtr<IProcessSentinel> FGenericPlatformProcess::CreateProcessSentinelObject()
 {
-	UE_LOG(LogHAL, Fatal, TEXT("This platform doesn't currently support process sentinels, because the generic one can't guarantee that the file will go away on abnormal termination (ie, killing the process, as opposed to crashing normally). If this is needed, look at FGenericProcessSentinel, it's a good starting point."));
+	UE_LOGF(LogHAL, Fatal, "This platform doesn't currently support process sentinels, because the generic one can't guarantee that the file will go away on abnormal termination (ie, killing the process, as opposed to crashing normally). If this is needed, look at FGenericProcessSentinel, it's a good starting point.");
 	return TSharedPtr<IProcessSentinel>(new FGenericProcessSentinel());
 }
 

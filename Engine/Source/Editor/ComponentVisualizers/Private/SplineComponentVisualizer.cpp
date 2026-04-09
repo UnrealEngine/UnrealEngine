@@ -2311,7 +2311,7 @@ void FSplineComponentVisualizer::OnSnapKeyToNearestSplinePoint(ESplineComponentS
 
 	if (!NearestSplineComp || NearestKeyIndex == INDEX_NONE)
 	{
-		UE_LOG(LogSplineComponentVisualizer, Warning, TEXT("No nearest spline point found."));
+		UE_LOGF(LogSplineComponentVisualizer, Warning, "No nearest spline point found.");
 		return;
 	}
 

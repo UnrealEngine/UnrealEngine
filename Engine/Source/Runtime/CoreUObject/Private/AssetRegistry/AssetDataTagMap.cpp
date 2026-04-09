@@ -1648,7 +1648,7 @@ namespace FixedTagPrivate
 
 			if (!Order)
 			{
-				UE_LOG(LogAssetDataTags, Warning, TEXT("Bad init magic, archive '%s' is corrupt"), *Ar.GetArchiveName());
+				UE_LOGF(LogAssetDataTags, Warning, "Bad init magic, archive '%ls' is corrupt", *Ar.GetArchiveName());
 				Ar.SetError();
 				return Order;
 			}
@@ -1677,7 +1677,7 @@ namespace FixedTagPrivate
 
 				if (LoadItem<uint32>() != EndMagic)
 				{
-					UE_LOG(LogAssetDataTags, Warning, TEXT("Bad end magic, archive '%s' is corrupt"), *Ar.GetArchiveName());
+					UE_LOGF(LogAssetDataTags, Warning, "Bad end magic, archive '%ls' is corrupt", *Ar.GetArchiveName());
 					Ar.SetError();
 				}
 			}
@@ -1700,7 +1700,7 @@ namespace FixedTagPrivate
 
 				if (LoadItem<uint32>() != EndMagic)
 				{
-					UE_LOG(LogAssetDataTags, Warning, TEXT("Bad end magic, archive '%s' is corrupt"), *Ar.GetArchiveName());
+					UE_LOGF(LogAssetDataTags, Warning, "Bad end magic, archive '%ls' is corrupt", *Ar.GetArchiveName());
 					Ar.SetError();
 				}
 			}
@@ -1728,7 +1728,7 @@ namespace FixedTagPrivate
 			
 			if (LoadItem<uint32>() != EndMagic)
 			{
-				UE_LOG(LogAssetDataTags, Warning, TEXT("Bad end magic, archive '%s' is corrupt"), *Ar.GetArchiveName());
+				UE_LOGF(LogAssetDataTags, Warning, "Bad end magic, archive '%ls' is corrupt", *Ar.GetArchiveName());
 				Ar.SetError();
 			}
 		}

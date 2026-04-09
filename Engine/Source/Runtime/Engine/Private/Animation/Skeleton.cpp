@@ -458,7 +458,7 @@ void USkeleton::Serialize( FArchive& Ar )
 
 	if (Ar.UEVer() < VER_UE4_SKELETON_GUID_SERIALIZATION)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton '%s' has not been saved since version 'VER_UE4_SKELETON_GUID_SERIALIZATION' This asset will not cook deterministically until it is resaved."), *GetPathName());
+		UE_LOGF(LogAnimation, Warning, "Skeleton '%ls' has not been saved since version 'VER_UE4_SKELETON_GUID_SERIALIZATION' This asset will not cook deterministically until it is resaved.", *GetPathName());
 		RegenerateGuid();
 	}
 	else
@@ -661,7 +661,7 @@ bool USkeleton::IsCompatibleMesh(const USkinnedAsset* InSkinnedAsset, bool bDoPa
 			// follow the parent chain to verify the chain is same
 			if(bDoParentChainCheck && !DoesParentChainMatch(SkeletonBoneIndex, InSkinnedAsset))
 			{
-				UE_LOG(LogAnimation, Verbose, TEXT("%s : Hierarchy does not match."), *MeshBoneName.ToString());
+				UE_LOGF(LogAnimation, Verbose, "%ls : Hierarchy does not match.", *MeshBoneName.ToString());
 				return false;
 			}
 		}
@@ -694,14 +694,14 @@ bool USkeleton::IsCompatibleMesh(const USkinnedAsset* InSkinnedAsset, bool bDoPa
 			// still no match, return false, no parent to look for
 			if( SkeletonBoneIndex == INDEX_NONE )
 			{
-				UE_LOG(LogAnimation, Verbose, TEXT("%s : Missing joint on skeleton.  Make sure to assign to the skeleton."), *MeshBoneName.ToString());
+				UE_LOGF(LogAnimation, Verbose, "%ls : Missing joint on skeleton.  Make sure to assign to the skeleton.", *MeshBoneName.ToString());
 				return false;
 			}
 
 			// second follow the parent chain to verify the chain is same
 			if (bDoParentChainCheck && !DoesParentChainMatch(SkeletonBoneIndex, InSkinnedAsset))
 			{
-				UE_LOG(LogAnimation, Verbose, TEXT("%s : Hierarchy does not match."), *MeshBoneName.ToString());
+				UE_LOGF(LogAnimation, Verbose, "%ls : Hierarchy does not match.", *MeshBoneName.ToString());
 				return false;
 			}
 		}
@@ -843,7 +843,7 @@ void USkeleton::BuildLinkupData(const USkinnedAsset* InSkinnedAsset, FSkeletonTo
 			if (!bSpawnedErrorMessage)
 			{
 				// If we're not in editor, we still want to know which skeleton is missing a bone.
-				UE_LOG(LogAnimation, Error, TEXT("USkeleton::BuildLinkup: The Skeleton %s, is missing bones that SkeletalMesh %s needs. MeshBoneName %s"),
+				UE_LOGF(LogAnimation, Error, "USkeleton::BuildLinkup: The Skeleton %ls, is missing bones that SkeletalMesh %ls needs. MeshBoneName %ls",
 					*GetNameSafe(this), *GetNameSafe(InSkinnedAsset), *MeshBoneName.ToString());
 			}
 		}
@@ -1258,7 +1258,7 @@ void USkeleton::UpdateRetargetSource( const FName Name )
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Reference Mesh for Retarget Source %s has been removed."), *GetName());
+			UE_LOGF(LogAnimation, Warning, "Reference Mesh for Retarget Source %ls has been removed.", *GetName());
 		}
 	}
 }

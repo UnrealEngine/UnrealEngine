@@ -28,7 +28,7 @@ void FAndroidErrorOutputDevice::Serialize( const TCHAR* Msg, ELogVerbosity::Type
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Error, TEXT("Error reentered: %s"), Msg);
+		UE_LOGF(LogAndroid, Error, "Error reentered: %ls", Msg);
 	}
 
 	if (GIsGuarded)
@@ -49,7 +49,7 @@ void FAndroidErrorOutputDevice::HandleError()
 
 	if (NewCallCount != 1)
 	{
-		UE_LOG(LogAndroid, Error, TEXT("HandleError re-entered."));
+		UE_LOGF(LogAndroid, Error, "HandleError re-entered.");
 		return;
 	}
 	

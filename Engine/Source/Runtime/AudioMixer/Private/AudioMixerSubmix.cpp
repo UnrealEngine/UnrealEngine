@@ -280,7 +280,7 @@ namespace Audio
 		if (RecoverRecordingOnShutdownCVar && OwningSubmixObject.IsValid() && bIsRecording)
 		{
 			FString InterruptedFileName = "InterruptedRecording.wav";
-			UE_LOG(LogAudioMixer, Warning, TEXT("Recording of Submix %s was interrupted. Saving interrupted recording as %s."), *(OwningSubmixObject->GetName()), *InterruptedFileName);
+			UE_LOGF(LogAudioMixer, Warning, "Recording of Submix %ls was interrupted. Saving interrupted recording as %ls.", *(OwningSubmixObject->GetName()), *InterruptedFileName);
 			if (const USoundSubmix* SoundSubmix = Cast<const USoundSubmix>(OwningSubmixObject))
 			{
 				USoundSubmix* MutableSubmix = const_cast<USoundSubmix*>(SoundSubmix);
@@ -480,7 +480,7 @@ namespace Audio
 
 			if (!SoundfieldFactory)
 			{
-				UE_LOG(LogAudio, Display, TEXT("Wasn't able to set up soundfield format for submix %s. Sending to default output."), *OwningSubmixObject->GetName());
+				UE_LOGF(LogAudio, Display, "Wasn't able to set up soundfield format for submix %ls. Sending to default output.", *OwningSubmixObject->GetName());
 				return;
 			}
 
@@ -516,7 +516,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudio, Display, TEXT("Wasn't able to set up soundfield format for submix %s. Sending to default output."), *OwningSubmixObject->GetName());
+				UE_LOGF(LogAudio, Display, "Wasn't able to set up soundfield format for submix %ls. Sending to default output.", *OwningSubmixObject->GetName());
 				SoundfieldStreams.Reset();
 			}
 		}
@@ -683,7 +683,7 @@ namespace Audio
 	{
 		if (IsSoundfieldSubmix())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Patch listening to SoundfieldSubmixes is not supported."));
+			UE_LOGF(LogAudioMixer, Warning, "Patch listening to SoundfieldSubmixes is not supported.");
 			return nullptr;
 		}
 
@@ -1389,8 +1389,8 @@ namespace Audio
 				}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
-				UE_CLOG(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose,
-					TEXT("Submix Disabled. Num Sources: %d, Time Silent: %.2f, Disablement Threshold: %.2f, Submix Name: %s"), 
+				UE_CLOGF(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose,
+					"Submix Disabled. Num Sources: %d, Time Silent: %.2f, Disablement Threshold: %.2f, Submix Name: %ls", 
 					MixerSourceIds.Num(),
 					(float)(MixerDevice->GetAudioClock() - SilenceTimeStartSeconds),
 					AutoDisableTime,
@@ -1414,7 +1414,7 @@ namespace Audio
 			}
 			
 			bIsCurrentlyDisabled = false;
-			UE_CLOG(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose, TEXT("Submix Re-Enabled: %s"), *SubmixName);
+			UE_CLOGF(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose, "Submix Re-Enabled: %ls", *SubmixName);
 		}
 
 		// Mix all submix audio into this submix's input scratch buffer
@@ -2322,7 +2322,7 @@ namespace Audio
 	{
 		if (!RecordingData.Num())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Cannot pause recording output as no recording is in progress."));
+			UE_LOGF(LogAudioMixer, Warning, "Cannot pause recording output as no recording is in progress.");
 			return;
 		}
 		
@@ -2333,7 +2333,7 @@ namespace Audio
 	{
 		if (!RecordingData.Num())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Cannot resume recording output as no recording is in progress."));
+			UE_LOGF(LogAudioMixer, Warning, "Cannot resume recording output as no recording is in progress.");
 			return;
 		}
 		bIsRecording = true;
@@ -2573,7 +2573,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Call StartSpectrumAnalysis before calling GetMagnitudeForFrequencies."));
+			UE_LOGF(LogAudioMixer, Warning, "Call StartSpectrumAnalysis before calling GetMagnitudeForFrequencies.");
 		}
 	}
 
@@ -2618,7 +2618,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Call StartSpectrumAnalysis before calling GetPhaseForFrequencies."));
+			UE_LOGF(LogAudioMixer, Warning, "Call StartSpectrumAnalysis before calling GetPhaseForFrequencies.");
 		}
 	}
 

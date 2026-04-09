@@ -85,7 +85,7 @@ bool FWorldPartitionHelpers::IsActorDescClassCompatibleWith(const FWorldPartitio
 
 			if (!ActorBaseClass)
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Failed to find actor base class: %s."), *ActorBasePath.ToString());
+				UE_LOGF(LogWorldPartition, Warning, "Failed to find actor base class: %ls.", *ActorBasePath.ToString());
 				ActorBaseClass = ActorNativeClass;
 			}
 		}
@@ -271,7 +271,7 @@ void FWorldPartitionHelpers::DoCollectGarbage()
 	CollectGarbage(IsRunningCommandlet() ? RF_NoFlags : GARBAGE_COLLECTION_KEEPFLAGS, true);
 	const FPlatformMemoryStats MemStatsAfter = FPlatformMemory::GetStats();
 
-	UE_LOG(LogWorldPartition, Log, TEXT("GC Performed - Available Physical: %.2fGB, Available Virtual: %.2fGB"),
+	UE_LOGF(LogWorldPartition, Log, "GC Performed - Available Physical: %.2fGB, Available Virtual: %.2fGB",
 		(int64)MemStatsAfter.AvailablePhysical / (1024.0 * 1024.0 * 1024.0),
 		(int64)MemStatsAfter.AvailableVirtual / (1024.0 * 1024.0 * 1024.0)
 	);

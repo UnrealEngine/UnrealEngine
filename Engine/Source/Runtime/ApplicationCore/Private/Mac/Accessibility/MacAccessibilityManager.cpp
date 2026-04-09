@@ -251,9 +251,9 @@ static void DumpAccessibilityStatsForwarder()
 		
 	}
 	
-	UE_LOG(LogAccessibility, Log, TEXT("Number of Accessibility Elements: %i"), NumElements );
-	UE_LOG(LogAccessibility, Log, TEXT("Size of FMacAccessibilityElement: %u"), SizeOfElement);
-	UE_LOG(LogAccessibility, Log, TEXT("Memory stored in cache: %u kb"), CacheSize / 1000);
+	UE_LOGF(LogAccessibility, Log, "Number of Accessibility Elements: %i", NumElements );
+	UE_LOGF(LogAccessibility, Log, "Size of FMacAccessibilityElement: %u", SizeOfElement);
+	UE_LOGF(LogAccessibility, Log, "Memory stored in cache: %u kb", CacheSize / 1000);
 }
 
 - (void)PrintCache
@@ -265,7 +265,7 @@ static void DumpAccessibilityStatsForwarder()
 	}
 	if(Ids.Num() == 0)
 	{
-		UE_LOG(LogAccessibility, Log, TEXT("No Cache is empty."));
+		UE_LOGF(LogAccessibility, Log, "No Cache is empty.");
 		return;
 	}
 	Ids.Sort();
@@ -277,10 +277,10 @@ static void DumpAccessibilityStatsForwarder()
 
 - (void)PrintAccessibilityElement: (FMacAccessibilityElement*) Element
 {
-	UE_LOG(LogAccessibility, Log, TEXT("ID: %i"), Element.Id);
-	UE_LOG(LogAccessibility, Log, TEXT("Parent ID: %i"), Element.ParentId);
-	UE_LOG(LogAccessibility, Log, TEXT("Label: %s"), *Element.Label);
-	UE_LOG(LogAccessibility, Log, TEXT("Children cOunt: %u"), Element.ChildIds.Num());
+	UE_LOGF(LogAccessibility, Log, "ID: %i", Element.Id);
+	UE_LOGF(LogAccessibility, Log, "Parent ID: %i", Element.ParentId);
+	UE_LOGF(LogAccessibility, Log, "Label: %ls", *Element.Label);
+	UE_LOGF(LogAccessibility, Log, "Children cOunt: %u", Element.ChildIds.Num());
 }
 
 - (void)PrintAccessibilityElementById:(AccessibleWidgetId)Id
@@ -288,7 +288,7 @@ static void DumpAccessibilityStatsForwarder()
 	FMacAccessibilityElement* Element = [Cache objectForKey:@(Id)];
 	if(Element == Nil)
 	{
-		UE_LOG(LogAccessibility, Log, TEXT("Element with ID %i is not in the cache."), Id);
+		UE_LOGF(LogAccessibility, Log, "Element with ID %i is not in the cache.", Id);
 	}
 	[self PrintAccessibilityElement:Element];
 }

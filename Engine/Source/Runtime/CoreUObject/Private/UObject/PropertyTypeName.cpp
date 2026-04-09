@@ -215,8 +215,8 @@ int32 FPropertyTypeNameTable::StoreByIndex(const FPropertyTypeNameNode* Nodes, i
 		return 0;
 	}
 
-	UE_CLOG(Count > GPropertyTypeNameBlockOffsetCount, LogCore, Fatal,
-		TEXT("Invalid property type name with %d nodes. This can happen when serializing from a corrupt or invalid archive."), Count);
+	UE_CLOGF(Count > GPropertyTypeNameBlockOffsetCount, LogCore, Fatal,
+		"Invalid property type name with %d nodes. This can happen when serializing from a corrupt or invalid archive.", Count);
 
 	int32 Index;
 	for (int32 BaseIndex = NextIndex.load(std::memory_order_relaxed);;)
@@ -229,8 +229,8 @@ int32 FPropertyTypeNameTable::StoreByIndex(const FPropertyTypeNameNode* Nodes, i
 		}
 	}
 
-	UE_CLOG(Index + Count > GPropertyTypeNameBlockCount * GPropertyTypeNameBlockOffsetCount, LogCore, Fatal,
-		TEXT("Exceeded property type name capacity of %d nodes when storing %d nodes."),
+	UE_CLOGF(Index + Count > GPropertyTypeNameBlockCount * GPropertyTypeNameBlockOffsetCount, LogCore, Fatal,
+		"Exceeded property type name capacity of %d nodes when storing %d nodes.",
 		GPropertyTypeNameBlockCount * GPropertyTypeNameBlockOffsetCount, Count);
 
 	const int32 BlockIndex = Index >> GPropertyTypeNameBlockOffsetBits;

@@ -735,11 +735,11 @@ bool UWorldPartitionHLODEditorSubsystem::WriteHLODStats(const IWorldPartitionEdi
 
 	if (bResult)
 	{
-		UE_LOG(LogHLODEditorSubsystem, Display, TEXT("Wrote HLOD stats to %s"), *Params.Filename);
+		UE_LOGF(LogHLODEditorSubsystem, Display, "Wrote HLOD stats to %ls", *Params.Filename);
 	}
 	else
 	{
-		UE_LOG(LogHLODEditorSubsystem, Error, TEXT("Failed to write HLOD stats to %s"), *Params.Filename);
+		UE_LOGF(LogHLODEditorSubsystem, Error, "Failed to write HLOD stats to %ls", *Params.Filename);
 	}
 
 	return bResult;
@@ -849,7 +849,7 @@ bool UWorldPartitionHLODEditorSubsystem::WriteHLODInputStats(UWorld* InWorld, co
 		AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(ActorDescInstance->GetActor());
 		if (!HLODActor)
 		{
-			UE_LOG(LogHLODEditorSubsystem, Error, TEXT("HLOD actor failed to load: %s (%s)"), *ActorDescInstance->GetActorNameString(), *ActorDescInstance->GetActorPackage().ToString());
+			UE_LOGF(LogHLODEditorSubsystem, Error, "HLOD actor failed to load: %ls (%ls)", *ActorDescInstance->GetActorNameString(), *ActorDescInstance->GetActorPackage().ToString());
 			return false;
 		}
 

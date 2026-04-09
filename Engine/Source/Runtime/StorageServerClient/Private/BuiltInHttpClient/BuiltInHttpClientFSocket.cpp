@@ -143,7 +143,7 @@ void FBuiltInHttpClientFSocketPool::ReleaseSocket(IBuiltInHttpClientSocket* Sock
 	{
 		if (PendingDataSize > 0)
 		{
-			UE_LOG(LogStorageServerConnection, Fatal, TEXT("Socket was not fully drained"));
+			UE_LOGF(LogStorageServerConnection, Fatal, "Socket was not fully drained");
 		}
 
 		delete Socket;

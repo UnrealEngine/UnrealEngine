@@ -210,7 +210,7 @@ const FBakedAnimationStateMachine* FAnimNode_StateMachine::GetMachineDescription
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FAnimNode_StateMachine: Bad machine ptr"));
+		UE_LOGF(LogAnimation, Warning, "FAnimNode_StateMachine: Bad machine ptr");
 		return nullptr;
 	}
 }
@@ -402,7 +402,7 @@ void FAnimNode_StateMachine::Update_AnyThread(const FAnimationUpdateContext& Con
 	{
 		if (QueuedTransitionEvents[RequestIndex].HasExpired())
 		{
-			UE_LOG(LogAnimTransitionRequests, Verbose, TEXT("'%s' expired (Machine: %s)"), *QueuedTransitionEvents[RequestIndex].EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
+			UE_LOGF(LogAnimTransitionRequests, Verbose, "'%ls' expired (Machine: %ls)", *QueuedTransitionEvents[RequestIndex].EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
 			QueuedTransitionEvents.RemoveAt(RequestIndex, EAllowShrinking::No);
 		}
 	}
@@ -422,7 +422,7 @@ void FAnimNode_StateMachine::Update_AnyThread(const FAnimationUpdateContext& Con
 			// re-instancing in 4.11 (see CL 2823202). If it does appear we need to spot integrate CL 2823202 (and supporting 
 			// anim re-init changes, probably 2799786 & 2801372).
 			UE_LOG(LogAnimation, Warning, TEXT("FAnimNode_StateMachine::Update - Invalid current state, please report. Attempting to use state %d of %d in state machine %d (ptr 0x%" UPTRINT_x_FMT ")"), CurrentState, Machine->States.Num(), StateMachineIndexInClass, Machine);
-			UE_LOG(LogAnimation, Warning, TEXT("\t\tWhen updating AnimInstance: %s"), *Context.AnimInstanceProxy->GetAnimInstanceObject()->GetName())
+			UE_LOGF(LogAnimation, Warning, "\t\tWhen updating AnimInstance: %ls", *Context.AnimInstanceProxy->GetAnimInstanceObject()->GetName())
 
 			return;
 		}
@@ -1478,12 +1478,12 @@ bool FAnimNode_StateMachine::RequestTransitionEvent(const FTransitionEvent& InTr
 
 	if (ExistingEventIndex == INDEX_NONE || InTransitionEvent.OverwriteMode == ETransitionRequestOverwriteMode::Append)
 	{
-		UE_LOG(LogAnimTransitionRequests, Verbose, TEXT("Creating new '%s' request (Machine: %s)"), *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
+		UE_LOGF(LogAnimTransitionRequests, Verbose, "Creating new '%ls' request (Machine: %ls)", *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
 
 		ensure(QueuedTransitionEvents.Num() <= MaxTransitionsRequests);
 		if (QueuedTransitionEvents.Num() == MaxTransitionsRequests)
 		{
-			UE_LOG(LogAnimTransitionRequests, Warning, TEXT("Transition '%s' request cap reached, dropping old requests (Machine: %s)"), *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
+			UE_LOGF(LogAnimTransitionRequests, Warning, "Transition '%ls' request cap reached, dropping old requests (Machine: %ls)", *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
 			QueuedTransitionEvents.Pop(EAllowShrinking::No);
 		}
 		QueuedTransitionEvents.Insert(InTransitionEvent, 0);
@@ -1492,12 +1492,12 @@ bool FAnimNode_StateMachine::RequestTransitionEvent(const FTransitionEvent& InTr
 	}
 	else if (InTransitionEvent.OverwriteMode == ETransitionRequestOverwriteMode::Ignore)
 	{
-		UE_LOG(LogAnimTransitionRequests, Verbose, TEXT("Ignoring new '%s' request (Machine %s)"), *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
+		UE_LOGF(LogAnimTransitionRequests, Verbose, "Ignoring new '%ls' request (Machine %ls)", *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
 		return false;
 	}
 	else if (InTransitionEvent.OverwriteMode == ETransitionRequestOverwriteMode::Overwrite)
 	{
-		UE_LOG(LogAnimTransitionRequests, Verbose, TEXT("Overwriting '%s' request (Machine %s)"), *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
+		UE_LOGF(LogAnimTransitionRequests, Verbose, "Overwriting '%ls' request (Machine %ls)", *InTransitionEvent.EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
 		QueuedTransitionEvents[ExistingEventIndex] = InTransitionEvent;
 		return true;
 	}
@@ -1515,7 +1515,7 @@ void FAnimNode_StateMachine::ClearTransitionEvents(const FName& EventName)
 	{
 		if (QueuedTransitionEvents[RequestIndex].EventName.IsEqual(EventName))
 		{
-			UE_LOG(LogAnimTransitionRequests, Verbose, TEXT("Clearing '%s' request (Machine %s)"), *EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
+			UE_LOGF(LogAnimTransitionRequests, Verbose, "Clearing '%ls' request (Machine %ls)", *EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
 			QueuedTransitionEvents.RemoveAt(RequestIndex, EAllowShrinking::No);
 		}
 	}
@@ -1524,7 +1524,7 @@ void FAnimNode_StateMachine::ClearTransitionEvents(const FName& EventName)
 
 void FAnimNode_StateMachine::ClearAllTransitionEvents()
 {
-	UE_LOG(LogAnimTransitionRequests, Verbose, TEXT("Clearing all request (Machine %s)"), *GetMachineDescription()->MachineName.ToString());
+	UE_LOGF(LogAnimTransitionRequests, Verbose, "Clearing all request (Machine %ls)", *GetMachineDescription()->MachineName.ToString());
 	QueuedTransitionEvents.Reset();
 }
 
@@ -1549,7 +1549,7 @@ bool FAnimNode_StateMachine::QueryAndMarkTransitionEvent(const int32 TransitionI
 
 	if (EventIndex != INDEX_NONE)
 	{
-		UE_LOG(LogAnimTransitionRequests, Verbose, TEXT("Marking '%s' (Machine: %s, Transition: %d)"), *EventName.ToString(), *GetMachineDescription()->MachineName.ToString(), TransitionIndex);
+		UE_LOGF(LogAnimTransitionRequests, Verbose, "Marking '%ls' (Machine: %ls, Transition: %d)", *EventName.ToString(), *GetMachineDescription()->MachineName.ToString(), TransitionIndex);
 		ensure(!QueuedTransitionEvents[EventIndex].ConsumedTransitions.Contains(TransitionIndex));
 		QueuedTransitionEvents[EventIndex].ConsumedTransitions.Add(TransitionIndex);
 		return true;
@@ -1563,7 +1563,7 @@ void FAnimNode_StateMachine::ConsumeMarkedTransitionEvents()
 	{
 		if (QueuedTransitionEvents[RequestIndex].ToBeConsumed())
 		{
-			UE_LOG(LogAnimTransitionRequests, Verbose, TEXT("Consuming '%s' (Machine: %s)"), *QueuedTransitionEvents[RequestIndex].EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
+			UE_LOGF(LogAnimTransitionRequests, Verbose, "Consuming '%ls' (Machine: %ls)", *QueuedTransitionEvents[RequestIndex].EventName.ToString(), *GetMachineDescription()->MachineName.ToString());
 #if WITH_EDITORONLY_DATA
 			HandledTransitionEvents.Add(QueuedTransitionEvents[RequestIndex]);
 #endif

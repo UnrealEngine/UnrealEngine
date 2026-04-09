@@ -224,7 +224,7 @@ public:
 #if ANDROIDVOICE_SUPPORTED_PLATFORMS
 		SLresult result;
 		
-		UE_LOG( LogVoiceCapture, Warning, TEXT("OpenSLES Initializing HW"));
+		UE_LOGF( LogVoiceCapture, Warning, "OpenSLES Initializing HW");
 		
 		SLEngineOption EngineOption[] = { {(SLuint32) SL_ENGINEOPTION_THREADSAFE, (SLuint32) SL_BOOLEAN_TRUE} };
 		
@@ -233,7 +233,7 @@ public:
 		
 		if (SL_RESULT_SUCCESS != result)
 		{
-			UE_LOG( LogVoiceCapture, Error, TEXT("Engine create failed %d"), int32(result));
+			UE_LOGF( LogVoiceCapture, Error, "Engine create failed %d", int32(result));
 		}		
 		
 		// realize the engine
@@ -255,18 +255,18 @@ public:
 	virtual bool Init(const FString& DeviceName, int32 InSampleRate, int32 InNumChannels) override
 	{		
 #if ANDROIDVOICE_SUPPORTED_PLATFORMS
-		UE_LOG(LogVoiceCapture, Warning, TEXT("VoiceModuleAndroid Init"));
+		UE_LOGF(LogVoiceCapture, Warning, "VoiceModuleAndroid Init");
 		check(VoiceCaptureState == EVoiceCaptureState::UnInitialized);
 
 		if (InSampleRate < 8000 || InSampleRate > 48000)
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Voice capture doesn't support %d hz"), InSampleRate);
+			UE_LOGF(LogVoiceCapture, Warning, "Voice capture doesn't support %d hz", InSampleRate);
 			return false;
 		}
 		
 		if (InNumChannels < 0 || InNumChannels > 2)
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Voice capture only supports 1 or 2 channels"));
+			UE_LOGF(LogVoiceCapture, Warning, "Voice capture only supports 1 or 2 channels");
 			return false;
 		}
 		
@@ -288,7 +288,7 @@ public:
 		FString Permission = "android.permission.RECORD_AUDIO";
 		if(!UAndroidPermissionFunctionLibrary::CheckPermission(Permission))
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("ANDROID PERMISSION: RECORD_AUDIO is not granted."));
+			UE_LOGF(LogVoiceCapture, Warning, "ANDROID PERMISSION: RECORD_AUDIO is not granted.");
 			return false;
 		}
 		
@@ -312,7 +312,7 @@ public:
 		
 		// Create audio recorder
 		// Requires the RECORD_AUDIO permission
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Create audio recorder"));
+		UE_LOGF(LogVoiceCapture, Warning, "Create audio recorder");
 		SLresult result;
 		const SLInterfaceID id[1] = {SL_IID_ANDROIDSIMPLEBUFFERQUEUE};
 		const SLboolean req[1] = {SL_BOOLEAN_TRUE};
@@ -322,7 +322,7 @@ public:
 		
 		if (result != SL_RESULT_SUCCESS)
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("FAILED OPENSL Create AudioRecorder 0x%x "), result);
+			UE_LOGF(LogVoiceCapture, Warning, "FAILED OPENSL Create AudioRecorder 0x%x ", result);
 			return false;
 		}
 
@@ -331,7 +331,7 @@ public:
 		
 		if (result != SL_RESULT_SUCCESS)
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("FAILED OPENSL AudioRecorder Realize 0x%x "), result);
+			UE_LOGF(LogVoiceCapture, Warning, "FAILED OPENSL AudioRecorder Realize 0x%x ", result);
 			return false;
 		}
 
@@ -340,7 +340,7 @@ public:
 		
 		if (result != SL_RESULT_SUCCESS)
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("FAILED OPENSL RECORD GetInterface 0x%x "), result);
+			UE_LOGF(LogVoiceCapture, Warning, "FAILED OPENSL RECORD GetInterface 0x%x ", result);
 			return false;
 		}
 
@@ -349,17 +349,17 @@ public:
 		
 		if(result != SL_RESULT_SUCCESS) 
 		{
-			UE_LOG( LogVoiceCapture, Warning,TEXT("FAILED OPENSL BUFFER QUEUE GetInterface 0x%x "), result); 
+			UE_LOGF( LogVoiceCapture, Warning,"FAILED OPENSL BUFFER QUEUE GetInterface 0x%x ", result); 
 			return false;
 		}
 		
-		UE_LOG( LogVoiceCapture, Warning, TEXT("OpenSLES SL_RecorderBufferQueue %d"), SL_RecorderBufferQueue);
+		UE_LOGF( LogVoiceCapture, Warning, "OpenSLES SL_RecorderBufferQueue %d", SL_RecorderBufferQueue);
 		
 		result = (*SL_RecorderBufferQueue)->RegisterCallback(SL_RecorderBufferQueue, OpenSLRecordBufferQueueCallback, (void*)this);
 
 		if(result != SL_RESULT_SUCCESS)
 		{ 
-			UE_LOG( LogVoiceCapture, Warning,TEXT("FAILED OPENSL BUFFER QUEUE RegisterCallback 0x%x "), result);
+			UE_LOGF( LogVoiceCapture, Warning,"FAILED OPENSL BUFFER QUEUE RegisterCallback 0x%x ", result);
 			return false;
 		}
 		
@@ -367,7 +367,7 @@ public:
 		
 		if(result != SL_RESULT_SUCCESS) 
 		{
-			UE_LOG( LogVoiceCapture, Warning,TEXT("FAILED OPENSL Start Recording 0x%x "), result);
+			UE_LOGF( LogVoiceCapture, Warning,"FAILED OPENSL Start Recording 0x%x ", result);
 			return false;
 		}
 		
@@ -536,7 +536,7 @@ public:
 	virtual void DumpState() const
 	{
 		/** NYI */
-		UE_LOG(LogVoiceCapture, Display, TEXT("NYI"));
+		UE_LOGF(LogVoiceCapture, Display, "NYI");
 	}
 
 private:
@@ -605,7 +605,7 @@ void FreeVoiceCaptureObject(IVoiceCapture* VoiceCaptureObj)
 		}
 		else
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Trying to free unknown voice object"));
+			UE_LOGF(LogVoiceCapture, Warning, "Trying to free unknown voice object");
 		}
 	}
 }
@@ -613,7 +613,7 @@ void FreeVoiceCaptureObject(IVoiceCapture* VoiceCaptureObj)
 void FreeAllVoiceCaptureObjects()
 {
 	// Close any active captures
-	UE_LOG(LogVoiceCapture, Warning, TEXT("FreeAllVoiceCaptureObjects"));
+	UE_LOGF(LogVoiceCapture, Warning, "FreeAllVoiceCaptureObjects");
 	for (int32 CaptureIdx = 0; CaptureIdx < ActiveVoiceCaptures.Num(); CaptureIdx++)
 	{
 		IVoiceCapture* VoiceCapture = ActiveVoiceCaptures[CaptureIdx];

@@ -74,16 +74,16 @@ static FAutoConsoleCommand CVarAnimRecorderSampleFrameRate(
 			if (ParseResult.IsValid())
 			{
 				GetMutableDefault<USequenceRecorderSettings>()->DefaultAnimationSettings.SampleFrameRate = ParseResult.GetValue();
-				UE_LOG(LogEngine, Display, TEXT("Sequence recorder default sample frame rate set to: %s"), *(GetMutableDefault<USequenceRecorderSettings>()->DefaultAnimationSettings.SampleFrameRate.ToPrettyText().ToString()));
+				UE_LOGF(LogEngine, Display, "Sequence recorder default sample frame rate set to: %ls", *(GetMutableDefault<USequenceRecorderSettings>()->DefaultAnimationSettings.SampleFrameRate.ToPrettyText().ToString()));
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Invalid Frame Rate format provided for AnimRecorder.SampleRate:\n%s"), *ParseResult.GetError().Text.ToString());
+				UE_LOGF(LogAnimation, Warning, "Invalid Frame Rate format provided for AnimRecorder.SampleRate:\n%ls", *ParseResult.GetError().Text.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Missing Frame Rate argument for AnimRecorder.SampleRate"));
+			UE_LOGF(LogAnimation, Warning, "Missing Frame Rate argument for AnimRecorder.SampleRate");
 		}
 	}),
 	ECVF_Default);
@@ -474,7 +474,7 @@ class FSequenceRecorderModule : public ISequenceRecorder, private FSelfRegisteri
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Couldnt parse recording filter, using actor filters from settings."));
+				UE_LOGF(LogAnimation, Warning, "Couldnt parse recording filter, using actor filters from settings.");
 			}
 		}
 
@@ -521,7 +521,7 @@ class FSequenceRecorderModule : public ISequenceRecorder, private FSelfRegisteri
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Couldnt parse class filter, aborting recording."));
+						UE_LOGF(LogAnimation, Warning, "Couldnt parse class filter, aborting recording.");
 					}
 				}
 			}
@@ -619,7 +619,7 @@ class FSequenceRecorderModule : public ISequenceRecorder, private FSelfRegisteri
 				FSlateNotificationManager::Get().AddNotification(Info);
 			}
 
-			UE_LOG(LogAnimation, Display, TEXT("Couldn't find actor to record"));
+			UE_LOGF(LogAnimation, Display, "Couldn't find actor to record");
 		}
 
 		return FSequenceRecorder::Get().StartRecording(PathToRecordTo, SequenceName);

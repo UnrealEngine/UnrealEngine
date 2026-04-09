@@ -79,10 +79,10 @@ bool ICrashDebugHelper::Init()
 		CrashInfo.PlatformVariantName = CrashInfo.PlatformName;
 	}
 
-	UE_LOG( LogCrashDebugHelper, Log, TEXT( "DepotName: %s" ), *CrashInfo.DepotName );
-	UE_LOG( LogCrashDebugHelper, Log, TEXT( "BuiltFromCL: %i" ), CrashInfo.BuiltFromCL );
-	UE_LOG( LogCrashDebugHelper, Log, TEXT( "EngineVersion: %s" ), *CrashInfo.EngineVersion );
-	UE_LOG( LogCrashDebugHelper, Log, TEXT( "BuildVersion: %s" ), *CrashInfo.BuildVersion );
+	UE_LOGF( LogCrashDebugHelper, Log, "DepotName: %ls", *CrashInfo.DepotName );
+	UE_LOGF( LogCrashDebugHelper, Log, "BuiltFromCL: %i", CrashInfo.BuiltFromCL );
+	UE_LOGF( LogCrashDebugHelper, Log, "EngineVersion: %ls", *CrashInfo.EngineVersion );
+	UE_LOGF( LogCrashDebugHelper, Log, "BuildVersion: %ls", *CrashInfo.BuildVersion );
 
 	return bInitialized;
 }
@@ -96,12 +96,12 @@ bool ICrashDebugHelper::ReadSourceFile( TArray<FString>& OutStrings )
 	{
 		Line = Line.Replace( TEXT( "\r" ), TEXT( "" ) );
 		Line.ParseIntoArray( OutStrings, TEXT( "\n" ), false );
-		UE_LOG( LogCrashDebugHelper, Log, TEXT( "Reading a single source file: %s" ), *FilePath );
+		UE_LOGF( LogCrashDebugHelper, Log, "Reading a single source file: %ls", *FilePath );
 		return true;
 	}
 	else
 	{
-		UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Failed to open source file: %s" ), *FilePath );
+		UE_LOGF( LogCrashDebugHelper, Warning, "Failed to open source file: %ls", *FilePath );
 		return false;
 	}
 }
@@ -132,7 +132,7 @@ void ICrashDebugHelper::AddSourceToReport()
 
 void FCrashInfo::Log( FString Line )
 {
-	UE_LOG( LogCrashDebugHelper, Warning, TEXT("%s"), *Line );
+	UE_LOGF( LogCrashDebugHelper, Warning, "%ls", *Line );
 	Report += Line + LINE_TERMINATOR;
 }
 

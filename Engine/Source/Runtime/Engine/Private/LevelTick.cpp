@@ -321,18 +321,18 @@ void FDetailedTickStats::DumpStats()
 		Totals.Count		= 0;
 
 		// Dump tick stats sorted by total time.
-		UE_LOG(LogLevel, Log, TEXT("Per object stats, frame # %llu"), (uint64)GFrameCounter);
+		UE_LOGF(LogLevel, Log, "Per object stats, frame # %llu", (uint64)GFrameCounter);
 		for( int32 i=0; i<SortedTickStats.Num(); i++ )
 		{
 			const FTickStats& TickStats = SortedTickStats[i];
 			if( i<NumObjectsToReport )
 			{
-				UE_LOG(LogLevel, Log, TEXT("%5.2f ms, %4i instances, avg cost %5.3f, %s"), 1000 * TickStats.TotalTime, TickStats.Count, (TickStats.TotalTime/TickStats.Count) * 1000, *TickStats.ObjectPathName ); 
+				UE_LOGF(LogLevel, Log, "%5.2f ms, %4i instances, avg cost %5.3f, %ls", 1000 * TickStats.TotalTime, TickStats.Count, (TickStats.TotalTime/TickStats.Count) * 1000, *TickStats.ObjectPathName ); 
 			}
 			Totals.TotalTime += TickStats.TotalTime;
 			Totals.Count	 += TickStats.Count;
 		}
-		UE_LOG(LogLevel, Log, TEXT("Total time spent %s %4i instances: %5.2f"), *OperationPerformed, Totals.Count, Totals.TotalTime * 1000 );
+		UE_LOGF(LogLevel, Log, "Total time spent %ls %4i instances: %5.2f", *OperationPerformed, Totals.Count, Totals.TotalTime * 1000 );
 
 #if LOG_DETAILED_DUMPSTATS
 		if (GLogDetailedDumpStats)
@@ -340,18 +340,18 @@ void FDetailedTickStats::DumpStats()
 			Totals.TotalTime	= 0;
 			Totals.Count		= 0;
 
-			UE_LOG(LogLevel, Log, TEXT("Detailed object stats, frame # %i"), GFrameCounter);
+			UE_LOGF(LogLevel, Log, "Detailed object stats, frame # %i", GFrameCounter);
 			for( int32 i=0; i<SortedTickStatsDetailed.Num(); i++ )
 			{
 				const FTickStats& TickStats = SortedTickStatsDetailed(i);
 				if( i<NumObjectsToReport*10 )
 				{
-					UE_LOG(LogLevel, Log, TEXT("avg cost %5.3f, %s %s"),(TickStats.TotalTime/TickStats.Count) * 1000, *TickStats.ObjectPathName, *TickStats.ObjectDetailedInfo ); 
+					UE_LOGF(LogLevel, Log, "avg cost %5.3f, %ls %ls",(TickStats.TotalTime/TickStats.Count) * 1000, *TickStats.ObjectPathName, *TickStats.ObjectDetailedInfo ); 
 				}
 				Totals.TotalTime += TickStats.TotalTime;
 				Totals.Count	 += TickStats.Count;
 			}
-			UE_LOG(LogLevel, Log, TEXT("Total time spent %s %4i instances: %5.2f"), *OperationPerformed, Totals.Count, Totals.TotalTime * 1000 );
+			UE_LOGF(LogLevel, Log, "Total time spent %ls %4i instances: %5.2f", *OperationPerformed, Totals.Count, Totals.TotalTime * 1000 );
 		}
 #endif // LOG_DETAILED_DUMPSTATS
 
@@ -504,7 +504,7 @@ public:
 			bShouldChangeVisibility	= false;
 			break;
 		default:
-			UE_LOG(LogLevel, Fatal,TEXT("Unsupported usage %i"),(int32)Usage);
+			UE_LOGF(LogLevel, Fatal,"Unsupported usage %i",(int32)Usage);
 		}
 	}
 
@@ -934,7 +934,7 @@ void UWorld::ClearActorComponentEndOfFrameUpdate(UActorComponent* Component)
 
 	if (Component->IsRenderStateUpdating())
 	{
-		UE_LOG(LogLevel, Fatal, TEXT("Calling ClearActorComponentEndOfFrameUpdate on component %s but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue."), *Component->GetReadableName());
+		UE_LOGF(LogLevel, Fatal, "Calling ClearActorComponentEndOfFrameUpdate on component %ls but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue.", *Component->GetReadableName());
 	}
 
 	const uint32 CurrentState = Component->GetMarkedForEndOfFrameUpdateState();
@@ -972,7 +972,7 @@ void UWorld::MarkActorComponentForNeededEndOfFrameUpdate(UActorComponent* Compon
 
 	if (Component->IsRenderStateUpdating())
 	{
-		UE_LOG(LogLevel, Fatal, TEXT("Calling ClearActorComponentEndOfFrameUpdate on component %s but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue."), *Component->GetReadableName());
+		UE_LOGF(LogLevel, Fatal, "Calling ClearActorComponentEndOfFrameUpdate on component %ls but it is currently being updated. The component was marked for early update with MarkForNeededEndOfFrameUpdate but is being modified after the early update task was kicked. This is a race condition. Use AllowAsyncRenderThreadUpdates{Editor, EditorGameWorld} 1 to disable async updates to work around this issue.", *Component->GetReadableName());
 	}
 
 	uint32 CurrentState = Component->GetMarkedForEndOfFrameUpdateState();
@@ -2004,11 +2004,11 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	{
 		const FString WarningMessage = FString::Printf( TEXT("%d PAWN SPAWNS THIS FRAME! "), ThisFramePawnSpawns.Num() );
 
-		UE_LOG(LogLevel, Warning, TEXT("%s"), *WarningMessage );
+		UE_LOGF(LogLevel, Warning, "%ls", *WarningMessage );
 		// print out the pawns that were spawned
 		for(int32 i=0; i<ThisFramePawnSpawns.Num(); i++)
 		{
-			UE_LOG(LogLevel, Warning, TEXT("%s"), *ThisFramePawnSpawns[i]);
+			UE_LOGF(LogLevel, Warning, "%ls", *ThisFramePawnSpawns[i]);
 		}
 
 		if( IsGameWorld() && GAreScreenMessagesEnabled && ThisFramePawnSpawns.Num() > GEngine->NumPawnsAllowedToBeSpawnedInAFrame )

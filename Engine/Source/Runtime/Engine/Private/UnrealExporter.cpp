@@ -173,7 +173,7 @@ bool UExporter::ExportToArchive( UObject* Object, UExporter* InExporter, FArchiv
 	}
 	if( !Exporter )
 	{
-		UE_LOG(LogExporter, Warning, TEXT("No %s exporter found for %s"), FileType, *Object->GetFullName() );
+		UE_LOGF(LogExporter, Warning, "No %ls exporter found for %ls", FileType, *Object->GetFullName() );
 		return( false );
 	}
 	check( Object->IsA( Exporter->SupportedClass ) );
@@ -191,7 +191,7 @@ bool UExporter::ExportToOutputDevice(const FExportObjectInnerContext* Context, U
 	}
 	if( !Exporter )
 	{
-		UE_LOG(LogExporter, Warning, TEXT("No %s exporter found for %s"), FileType, *Object->GetFullName() );
+		UE_LOGF(LogExporter, Warning, "No %ls exporter found for %ls", FileType, *Object->GetFullName() );
 		return false;
 	}
 	check(Object->IsA(Exporter->SupportedClass));
@@ -269,7 +269,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 			if (!Object->IsA(Exporter->SupportedClass))
 			{
 				Task->Errors.Add(FString::Printf(TEXT("Chosen exporter '%s' does not support the exported object's class '%s'!"), *Exporter->GetName(), *Object->GetClass()->GetName()));
-				UE_LOG(LogExporter, Warning, TEXT( "%s" ), *Task->Errors.Last());
+				UE_LOGF(LogExporter, Warning, "%ls", *Task->Errors.Last());
 				return false;
 			}
 		}
@@ -295,7 +295,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 	if( !Exporter )
 	{
 		Task->Errors.Add(FString::Printf(TEXT("No %s exporter found for %s"), *Extension, *(Task->Object->GetFullName())));
-		UE_LOG(LogExporter, Warning, TEXT("%s"), *Task->Errors.Last());
+		UE_LOGF(LogExporter, Warning, "%ls", *Task->Errors.Last());
 		return false;
 	}
 
@@ -329,7 +329,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 		{
 			if (Task->bUseFileArchive)
 			{
-				UE_LOG(LogExporter, Warning, TEXT("Failed to create file output device... defaulting to string buffer"));
+				UE_LOGF(LogExporter, Warning, "Failed to create file output device... defaulting to string buffer");
 			}
 			TextBuffer = MakeShareable(new FStringOutputDevice());
 		}
@@ -357,7 +357,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 						(	FFileHelper::LoadFileToString(FileBytes, *Task->Filename)
 						&&	FCString::Strcmp(*StringBuffer,*FileBytes)==0 )
 					{
-						UE_LOG(LogExporter, Log, TEXT("Not replacing %s because identical"), *Task->Filename);
+						UE_LOGF(LogExporter, Log, "Not replacing %ls because identical", *Task->Filename);
 						return true;
 					}
 					if( Task->bPrompt )
@@ -380,7 +380,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 						}
 					}
 #endif
-					UE_LOG(LogExporter, Error, TEXT("%s"), *FString::Printf(TEXT("Error exporting %s: couldn't open file '%s'"), *(Task->Object->GetFullName()), *Task->Filename));
+					UE_LOGF(LogExporter, Error, "%ls", *FString::Printf(TEXT("Error exporting %s: couldn't open file '%s'"), *(Task->Object->GetFullName()), *Task->Filename));
 					return false;
 				}
 				return true;
@@ -405,7 +405,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 					&&	FileBytes.Num() == Buffer.Num()
 					&&	FMemory::Memcmp( &FileBytes[ 0 ], &Buffer[ 0 ], Buffer.Num() ) == 0 )
 					{
-						UE_LOG(LogExporter, Log,  TEXT( "Not replacing %s because identical" ), *UniqueFilename );
+						UE_LOGF(LogExporter, Log,  "Not replacing %ls because identical", *UniqueFilename );
 						return true;
 					}
 					if(Task->bPrompt)
@@ -425,7 +425,7 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 				if( !FFileHelper::SaveArrayToFile( Buffer, *UniqueFilename ) )
 				{
 					Task->Errors.Add(FString::Printf(TEXT("Error exporting %s: couldn't open file '%s'"), *(Task->Object->GetFullName()), *UniqueFilename));
-					UE_LOG(LogExporter, Error, TEXT("%s"), *Task->Errors.Last());
+					UE_LOGF(LogExporter, Error, "%ls", *Task->Errors.Last());
 					return false;
 				}
 			}
@@ -1361,9 +1361,9 @@ void DumpComponents(UObject *Object)
 		// if we have a debugger attached, the watch window won't be able to display the full output if we attempt to log it as a single string
 		// so pass in GLog instead so that each line is sent separately;  this causes the output to have an extra line break between each log statement,
 		// but at least we'll be able to see the full output in the debugger's watch window
-		UE_LOG(LogExporter, Log, TEXT("Components for '%s':"), *Object->GetFullName());
+		UE_LOGF(LogExporter, Log, "Components for '%ls':", *Object->GetFullName());
 		ExportProperties( NULL, *GLog, Object->GetClass(), (uint8*)Object, 0, NULL, NULL, Object, PPF_SubobjectsOnly );
-		UE_LOG(LogExporter, Log, TEXT("<--- DONE!"));
+		UE_LOGF(LogExporter, Log, "<--- DONE!");
 	}
 	else
 	{
@@ -1371,7 +1371,7 @@ void DumpComponents(UObject *Object)
 			Output.Logf(TEXT("Components for '%s':\r\n"), *Object->GetFullName());
 			ExportProperties( NULL, Output, Object->GetClass(), (uint8*)Object, 2, NULL, NULL, Object, PPF_SubobjectsOnly );
 			Output.Logf(TEXT("<--- DONE!\r\n"));
-		UE_LOG(LogExporter, Log, TEXT("%s"), *Output);
+		UE_LOGF(LogExporter, Log, "%ls", *Output);
 	}
 }
 
@@ -1392,8 +1392,8 @@ FString DumpComponentsToString(UObject *Object)
 void DumpObject(const TCHAR* Label, UObject* Object)
 {
 	FString const ExportedText = DumpObjectToString(Object);
-	UE_LOG(LogExporter, Display, TEXT("%s"), Label);
-	UE_LOG(LogExporter, Display, TEXT("%s"), *ExportedText);
+	UE_LOGF(LogExporter, Display, "%ls", Label);
+	UE_LOGF(LogExporter, Display, "%ls", *ExportedText);
 }
 
 FString DumpObjectToString(UObject* Object)

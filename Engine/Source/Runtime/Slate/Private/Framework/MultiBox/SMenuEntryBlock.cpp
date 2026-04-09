@@ -1020,7 +1020,7 @@ void SMenuEntryBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, const F
 		}
 		else
 		{
-			//UE_LOG(LogTemp, Warning, TEXT("Custom widget block will not be searched, could not find it's displayed STextBlock"));
+			//UE_LOGF(LogTemp, Warning, "Custom widget block will not be searched, could not find it's displayed STextBlock");
 		}
 	}
 	else

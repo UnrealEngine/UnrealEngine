@@ -140,7 +140,7 @@ namespace UE::Mass
 			bool bIsSubsystem = TypeInfo.Traits.IsType<FSubsystemTypeTraits>();
 			ensureAlways(bWasSubsystem == bIsSubsystem);
 
-			UE_LOG(LogMass, Verbose, TEXT("Re-registering type: %s"), *InType->GetName());
+			UE_LOGF(LogMass, Verbose, "Re-registering type: %ls", *InType->GetName());
 			*ExistingData = MoveTemp(TypeInfo);
 		}
 

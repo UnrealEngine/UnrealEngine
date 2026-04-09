@@ -379,7 +379,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StoreDestructionInfo(FNetRefHan
 	if (!FNetObjectFactoryRegistry::IsValidFactoryId(Parameters.NetFactoryId))
 	{
 		ensureMsgf(false, TEXT("StoreDestructionInfo received invalid NetFactoryId: %u for %s"), Parameters.NetFactoryId, *PrintObjectFromNetRefHandle(Handle));
-		UE_LOG(LogIris, Error, TEXT("StoreDestructionInfo received invalid NetFactoryID: %u for %s"), Parameters.NetFactoryId, *PrintObjectFromNetRefHandle(Handle));
+		UE_LOGF(LogIris, Error, "StoreDestructionInfo received invalid NetFactoryID: %u for %ls", Parameters.NetFactoryId, *PrintObjectFromNetRefHandle(Handle));
 
 		return FNetRefHandle::GetInvalid();
 	}
@@ -543,7 +543,7 @@ void UObjectReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicat
 		NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
 	}
 
-	UE_LOG(LogIris, VeryVerbose, TEXT("ReadAndExecuteDestructionInfoFromRemote on %s | %s | NetFactoryId: %u"), *ReferenceToDestroy.ToString(), *ReferenceToDestroy.GetRefHandle().ToString(), NetFactoryId);
+	UE_LOGF(LogIris, VeryVerbose, "ReadAndExecuteDestructionInfoFromRemote on %ls | %ls | NetFactoryId: %u", *ReferenceToDestroy.ToString(), *ReferenceToDestroy.GetRefHandle().ToString(), NetFactoryId);
 
 	// Old deprecated path
 	if (!UE::Net::IsUsingNewDetachAPI())
@@ -730,7 +730,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 		
 	if (!ReplicationProtocol)
 	{
-		UE_LOG(LogIris, Error, TEXT("StartReplicatingNetObject - Failed to create protocol for %s"), ToCStr(Instance->GetPathName()));
+		UE_LOGF(LogIris, Error, "StartReplicatingNetObject - Failed to create protocol for %ls", ToCStr(Instance->GetPathName()));
 		return FNetRefHandle::GetInvalid();
 	}
 
@@ -915,7 +915,7 @@ void UObjectReplicationBridge::AssignDynamicFilter(UObject* Instance, const FRoo
 		{
 			FilterHandle = ReplicationSystem->GetFilterHandle(Params.ExplicitDynamicFilterName);
 			
-			UE_CLOG(FilterHandle == InvalidNetObjectFilterHandle, LogIris, Error, TEXT("Could not assign explicit dynamic filter to %s. No filters named %s exist"), *GetPathNameSafe(Instance), *Params.ExplicitDynamicFilterName.ToString() );
+			UE_CLOGF(FilterHandle == InvalidNetObjectFilterHandle, LogIris, Error, "Could not assign explicit dynamic filter to %ls. No filters named %ls exist", *GetPathNameSafe(Instance), *Params.ExplicitDynamicFilterName.ToString() );
 			ensure(FilterHandle != InvalidNetObjectFilterHandle);
 		}
 	}
@@ -2153,7 +2153,7 @@ void UObjectReplicationBridge::PruneStaleObjects()
 				const FNetDebugName* DebugName = Protocol ? Protocol->DebugName : nullptr;
 
 				// Only log warning if pruned object is not marked as async stopping.
-				UE_CLOG(!ObjectData.bIsAsyncStopping, LogIris, Warning, TEXT("UObjectReplicationBridge::PruneStaleObjects ObjectInstance replicated as: %s of Type named:%s has been destroyed without notifying the ReplicationSystem %u"), *ObjectData.RefHandle.ToString(), ToCStr(DebugName), ObjectData.RefHandle.GetReplicationSystemId());						
+				UE_CLOGF(!ObjectData.bIsAsyncStopping, LogIris, Warning, "UObjectReplicationBridge::PruneStaleObjects ObjectInstance replicated as: %ls of Type named:%ls has been destroyed without notifying the ReplicationSystem %u", *ObjectData.RefHandle.ToString(), ToCStr(DebugName), ObjectData.RefHandle.GetReplicationSystemId());						
 
 				// If instance protocol is bound, we detach and destroy instance protocol without touching the instance
 				if (EnumHasAnyFlags(ObjectData.InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::IsBound))

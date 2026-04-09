@@ -69,14 +69,14 @@ bool FImageWriteTask::WriteToDisk()
 		FImageView Image = Data->GetImageView();
 		if ( Image.RawData == nullptr )
 		{
-			UE_LOG(LogImageWriteQueue, Error, TEXT("Failed to write image to '%s'. Couldn't get pixels."), *Filename);
+			UE_LOGF(LogImageWriteQueue, Error, "Failed to write image to '%ls'. Couldn't get pixels.", *Filename);
 			return false;
 		}
 
 		TArray64<uint8> CompressedFile;
 		if ( ! ImageWrapperModule.CompressImage(CompressedFile,Format,Image,CompressionQuality) )
 		{
-			UE_LOG(LogImageWriteQueue, Error, TEXT("Failed to write image to '%s'. CompressImage failed."), *Filename);
+			UE_LOGF(LogImageWriteQueue, Error, "Failed to write image to '%ls'. CompressImage failed.", *Filename);
 			return false;
 		}
 		
@@ -86,7 +86,7 @@ bool FImageWriteTask::WriteToDisk()
 			const uint64 HeadRoom = 1024*1024;
 			if (NumberOfFreeBytes < (uint64)CompressedFile.Num() + HeadRoom)
 			{
-				UE_LOG(LogImageWriteQueue, Error, TEXT("Failed to write image to '%s'. There is not enough free space on the disk."), *Filename);
+				UE_LOGF(LogImageWriteQueue, Error, "Failed to write image to '%ls'. There is not enough free space on the disk.", *Filename);
 				return false;
 			}
 		}
@@ -95,7 +95,7 @@ bool FImageWriteTask::WriteToDisk()
 			uint32 ErrorCode = FPlatformMisc::GetLastError();
 			TCHAR ErrorBuffer[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, ErrorCode);
-			UE_LOG(LogImageWriteQueue, Warning, TEXT("Failed to check free space for %s. Error: %u (%s)"), *FPaths::GetPath(Filename), ErrorCode, ErrorBuffer);
+			UE_LOGF(LogImageWriteQueue, Warning, "Failed to check free space for %ls. Error: %u (%ls)", *FPaths::GetPath(Filename), ErrorCode, ErrorBuffer);
 		}
 
 		bSuccess = FFileHelper::SaveArrayToFile(CompressedFile, *Filename);
@@ -103,7 +103,7 @@ bool FImageWriteTask::WriteToDisk()
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogImageWriteQueue, Error, TEXT("Failed to write image to '%s'. The pixel format may not be compatible with this image type, or there was an error writing to that filename."), *Filename);
+		UE_LOGF(LogImageWriteQueue, Error, "Failed to write image to '%ls'. The pixel format may not be compatible with this image type, or there was an error writing to that filename.", *Filename);
 	}
 
 	return bSuccess;
@@ -132,12 +132,12 @@ bool FImageWriteTask::EnsureWritableFile()
 	// We can't write to the file
 	else if (bOverwriteFile)
 	{
-		UE_LOG(LogImageWriteQueue, Error, TEXT("Failed to write image to '%s'. Should have overwritten the file, but we failed to delete it."), *Filename);
+		UE_LOGF(LogImageWriteQueue, Error, "Failed to write image to '%ls'. Should have overwritten the file, but we failed to delete it.", *Filename);
 		return false;
 	}
 	else
 	{
-		UE_LOG(LogImageWriteQueue, Error, TEXT("Failed to write image to '%s'. Shouldn't overwrite the file and it already exists so we can't replace it."), *Filename);
+		UE_LOGF(LogImageWriteQueue, Error, "Failed to write image to '%ls'. Shouldn't overwrite the file and it already exists so we can't replace it.", *Filename);
 		return false;
 	}
 }

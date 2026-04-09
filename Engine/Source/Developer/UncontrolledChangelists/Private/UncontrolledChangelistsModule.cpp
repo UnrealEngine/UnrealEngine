@@ -57,7 +57,7 @@ private:
 void FUncontrolledChangelistsDiscoverAssetsTask::DoWork()
 {
 	double StartTime = FPlatformTime::Seconds();
-	UE_LOG(LogSourceControl, Log, TEXT("Uncontrolled asset discovery started..."));
+	UE_LOGF(LogSourceControl, Log, "Uncontrolled asset discovery started...");
 
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
@@ -82,7 +82,7 @@ void FUncontrolledChangelistsDiscoverAssetsTask::DoWork()
 		Owner->OnAssetAddedInternal(AssetData, AddedAssetsCache, true);
 	}
 	
-	UE_LOG(LogSourceControl, Log, TEXT("Uncontrolled asset discovery finished in %s seconds (Found %d uncontrolled assets)"), *FString::SanitizeFloat(FPlatformTime::Seconds() - StartTime), AddedAssetsCache.Num());;
+	UE_LOGF(LogSourceControl, Log, "Uncontrolled asset discovery finished in %ls seconds (Found %d uncontrolled assets)", *FString::SanitizeFloat(FPlatformTime::Seconds() - StartTime), AddedAssetsCache.Num());;
 }
 
 FUncontrolledChangelistsModule::FUncontrolledChangelistsModule() = default;
@@ -517,7 +517,7 @@ static bool ExecuteRevertOperation(const TArray<FString>& InFilenames)
 
 	if (SourceControlProvider.GetState(InFilenames, UpdatedFilestates, EStateCacheUsage::ForceUpdate) != ECommandResult::Succeeded)
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to update the revision control files states for %s."), *BuildFileString(InFilenames));
+		UE_LOGF(LogSourceControl, Error, "Failed to update the revision control files states for %ls.", *BuildFileString(InFilenames));
 		return false;
 	}
 
@@ -544,7 +544,7 @@ static bool ExecuteRevertOperation(const TArray<FString>& InFilenames)
 
 		if (SourceControlProvider.Execute(ForceSyncOperation, FilesToRevert) != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Failed to sync the following files to a previous version: %s."), *BuildFileString(FilesToRevert));
+			UE_LOGF(LogSourceControl, Error, "Failed to sync the following files to a previous version: %ls.", *BuildFileString(FilesToRevert));
 			return false;
 		}
 	}
@@ -560,7 +560,7 @@ static bool ExecuteRevertOperation(const TArray<FString>& InFilenames)
 
 		if (!FileManager.Delete(*FileToDelete, bRequireExists, bEvenReadOnly, bQuiet))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Failed to delete %s."), *FileToDelete);
+			UE_LOGF(LogSourceControl, Error, "Failed to delete %ls.", *FileToDelete);
 			bSuccess = false;
 		}
 	}
@@ -795,7 +795,7 @@ TOptional<FUncontrolledChangelist> FUncontrolledChangelistsModule::CreateUncontr
 	{
 		if (InUncontrolledChangelist->IsDefault())
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Cannot use CreateUncontrolledChangelist with the Default Uncontrolled Changelist."));
+			UE_LOGF(LogSourceControl, Error, "Cannot use CreateUncontrolledChangelist with the Default Uncontrolled Changelist.");
 			return TOptional<FUncontrolledChangelist>();
 		}
 
@@ -824,7 +824,7 @@ void FUncontrolledChangelistsModule::EditUncontrolledChangelist(const FUncontrol
 
 	if (InUncontrolledChangelist.IsDefault())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Cannot edit Default Uncontrolled Changelist."));
+		UE_LOGF(LogSourceControl, Error, "Cannot edit Default Uncontrolled Changelist.");
 		return;
 	}
 
@@ -832,7 +832,7 @@ void FUncontrolledChangelistsModule::EditUncontrolledChangelist(const FUncontrol
 
 	if (UncontrolledChangelistState == nullptr)
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Cannot find Uncontrolled Changelist %s in cache."), *InUncontrolledChangelist.ToString());
+		UE_LOGF(LogSourceControl, Error, "Cannot find Uncontrolled Changelist %ls in cache.", *InUncontrolledChangelist.ToString());
 		return;
 	}
 
@@ -850,7 +850,7 @@ void FUncontrolledChangelistsModule::DeleteUncontrolledChangelist(const FUncontr
 
 	if (InUncontrolledChangelist.IsDefault())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Cannot delete Default Uncontrolled Changelist."));
+		UE_LOGF(LogSourceControl, Error, "Cannot delete Default Uncontrolled Changelist.");
 		return;
 	}
 
@@ -858,13 +858,13 @@ void FUncontrolledChangelistsModule::DeleteUncontrolledChangelist(const FUncontr
 
 	if (UncontrolledChangelistState == nullptr)
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Cannot find Uncontrolled Changelist %s in cache."), *InUncontrolledChangelist.ToString());
+		UE_LOGF(LogSourceControl, Error, "Cannot find Uncontrolled Changelist %ls in cache.", *InUncontrolledChangelist.ToString());
 		return;
 	}
 
 	if ((*UncontrolledChangelistState)->ContainsFiles())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Cannot delete Uncontrolled Changelist %s while it contains files."), *InUncontrolledChangelist.ToString());
+		UE_LOGF(LogSourceControl, Error, "Cannot delete Uncontrolled Changelist %ls while it contains files.", *InUncontrolledChangelist.ToString());
 		return;
 	}
 
@@ -956,7 +956,7 @@ void FUncontrolledChangelistsModule::StartAssetDiscovery()
 		// and so there would be nothing to find. We bail here as passing an empty filter would discover everything rather than nothing.
 		if (AssetFilter.PackagePaths.IsEmpty())
 		{
-			UE_LOG(LogSourceControl, Log, TEXT("Uncontrolled asset discovery was skipped due to having no custom project content paths"));
+			UE_LOGF(LogSourceControl, Log, "Uncontrolled asset discovery was skipped due to having no custom project content paths");
 			return;
 		}
 	}
@@ -971,16 +971,16 @@ void FUncontrolledChangelistsModule::StopAssetDiscovery()
 	{
 		if (DiscoverAssetsTask->Cancel())
 		{
-			UE_LOG(LogSourceControl, Log, TEXT("Uncontrolled asset discovery was cancelled by request"));
+			UE_LOGF(LogSourceControl, Log, "Uncontrolled asset discovery was cancelled by request");
 		}
 		else if (!DiscoverAssetsTask->IsDone())
 		{
 			const double StartTime = FPlatformTime::Seconds();
 			bStopAssetDiscoveryRequested = true;
 
-			UE_LOG(LogSourceControl, Log, TEXT("Waiting on uncontrolled asset discovery to stop..."));
+			UE_LOGF(LogSourceControl, Log, "Waiting on uncontrolled asset discovery to stop...");
 			DiscoverAssetsTask->EnsureCompletion();
-			UE_LOG(LogSourceControl, Log, TEXT("Uncontrolled asset discovery stopped after stalling for %.1f(s)"), FPlatformTime::Seconds() - StartTime);
+			UE_LOGF(LogSourceControl, Log, "Uncontrolled asset discovery stopped after stalling for %.1f(s)", FPlatformTime::Seconds() - StartTime);
 
 			bStopAssetDiscoveryRequested = false;
 		}
@@ -1121,7 +1121,7 @@ void FUncontrolledChangelistsModule::SaveState()
 
 		if (FFileHelper::SaveStringToFile(RootObjectStr, *PersistentFilePath))
 		{
-			UE_LOG(LogSourceControl, Display, TEXT("Uncontrolled Changelist persistency file saved %s"), *PersistentFilePath);
+			UE_LOGF(LogSourceControl, Display, "Uncontrolled Changelist persistency file saved %ls", *PersistentFilePath);
 		}
 	};
 
@@ -1161,27 +1161,27 @@ void FUncontrolledChangelistsModule::LoadState()
 		TSharedPtr<FJsonObject> RootObject;
 		if (!FJsonSerializer::Deserialize(JsonReader, RootObject))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Cannot deserialize RootObject."));
+			UE_LOGF(LogSourceControl, Error, "Cannot deserialize RootObject.");
 			return;
 		}
 
 		uint32 VersionNumber = 0;
 		if (!RootObject->TryGetNumberField(VERSION_NAME, VersionNumber))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Cannot get field %s."), VERSION_NAME);
+			UE_LOGF(LogSourceControl, Error, "Cannot get field %ls.", VERSION_NAME);
 			return;
 		}
 
 		if (VersionNumber > VERSION_NUMBER)
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Version number is invalid (file: %u, current: %u)."), VersionNumber, VERSION_NUMBER);
+			UE_LOGF(LogSourceControl, Error, "Version number is invalid (file: %u, current: %u).", VersionNumber, VERSION_NUMBER);
 			return;
 		}
 
 		const TArray<TSharedPtr<FJsonValue>>* UncontrolledChangelistsArray = nullptr;
 		if (!RootObject->TryGetArrayField(CHANGELISTS_NAME, UncontrolledChangelistsArray))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Cannot get field %s."), CHANGELISTS_NAME);
+			UE_LOGF(LogSourceControl, Error, "Cannot get field %ls.", CHANGELISTS_NAME);
 			return;
 		}
 
@@ -1192,7 +1192,7 @@ void FUncontrolledChangelistsModule::LoadState()
 
 			if (!TempKey.Deserialize(JsonObject))
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Cannot deserialize FUncontrolledChangelist."));
+				UE_LOGF(LogSourceControl, Error, "Cannot deserialize FUncontrolledChangelist.");
 				continue;
 			}
 
@@ -1201,7 +1201,7 @@ void FUncontrolledChangelistsModule::LoadState()
 			UncontrolledChangelistState->Deserialize(JsonObject);
 		}
 
-		UE_LOG(LogSourceControl, Display, TEXT("Uncontrolled Changelist persistency file loaded %s"), *PersistentFilePath);
+		UE_LOGF(LogSourceControl, Display, "Uncontrolled Changelist persistency file loaded %ls", *PersistentFilePath);
 	};
 
 	LoadedCustomProjects = ISourceControlModule::Get().GetCustomProjects();

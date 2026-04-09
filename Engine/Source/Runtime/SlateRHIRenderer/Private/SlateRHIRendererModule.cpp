@@ -28,7 +28,7 @@ public:
 				GConfig->GetInt(TEXT("SlateRenderer"), InConfigKey, OutAtlasSize, InConfigFilename);
 				if (GConfig->GetInt(TEXT("SlateRenderer"), TEXT("FontAtlasSize"), OutAtlasSize, InConfigFilename))
 				{
-					UE_LOG(LogCore, Warning, TEXT("The 'FontAtlasSize' setting for 'SlateRenderer' is deprecated. Use '%s' instead."), InConfigKey);
+					UE_LOGF(LogCore, Warning, "The 'FontAtlasSize' setting for 'SlateRenderer' is deprecated. Use '%ls' instead.", InConfigKey);
 				}
 			}
 			OutAtlasSize = FMath::Clamp(OutAtlasSize, 128, 2048);

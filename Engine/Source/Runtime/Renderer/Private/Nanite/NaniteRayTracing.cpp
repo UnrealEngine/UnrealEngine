@@ -974,8 +974,7 @@ namespace Nanite
 					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT(" Required max num vertices for update = %d, currently = %d"), NumVerticesHighWaterMark, GNaniteRayTracingMaxNumVertices)));
 					if (NumVerticesHighWaterMark > NumVerticesHighWaterMarkPrev)
 					{
-						UE_LOG(LogRenderer, Warning, TEXT("Nanite Ray Tracing vertex buffer overflow detected, increase 'r.RayTracing.Nanite.StreamOut.MaxNumVertices' to avoid rendering artifacts.\n")
-							TEXT(" Required max num vertices for update = %d, currently = %d"), NumVerticesHighWaterMark, GNaniteRayTracingMaxNumVertices);
+						UE_LOGF(LogRenderer, Warning, "Nanite Ray Tracing vertex buffer overflow detected, increase 'r.RayTracing.Nanite.StreamOut.MaxNumVertices' to avoid rendering artifacts.\n" " Required max num vertices for update = %d, currently = %d", NumVerticesHighWaterMark, GNaniteRayTracingMaxNumVertices);
 						NumVerticesHighWaterMarkPrev = NumVerticesHighWaterMark;
 					}
 				}
@@ -986,8 +985,7 @@ namespace Nanite
 					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT(" Required max num indices for update = %d, currently = %d"), NumIndicesHighWaterMark, GNaniteRayTracingMaxNumIndices)));
 					if (NumIndicesHighWaterMark > NumIndicesHighWaterMarkPrev)
 					{
-						UE_LOG(LogRenderer, Warning, TEXT("Nanite Ray Tracing index buffer overflow detected, increase 'r.RayTracing.Nanite.StreamOut.MaxNumIndices' to avoid rendering artifacts.\n")
-							TEXT(" Required max num indices for update = %d, currently = %d"), NumIndicesHighWaterMark, GNaniteRayTracingMaxNumIndices);
+						UE_LOGF(LogRenderer, Warning, "Nanite Ray Tracing index buffer overflow detected, increase 'r.RayTracing.Nanite.StreamOut.MaxNumIndices' to avoid rendering artifacts.\n" " Required max num indices for update = %d, currently = %d", NumIndicesHighWaterMark, GNaniteRayTracingMaxNumIndices);
 						NumIndicesHighWaterMarkPrev = NumIndicesHighWaterMark;
 					}
 				}
@@ -998,8 +996,7 @@ namespace Nanite
 					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT(" Required for update = %d, currently = %d"), StagingBufferSizeHighWaterMark / (1024ull * 1024ull), GNaniteRayTracingMaxStagingBufferSizeMB)));
 					if (StagingBufferSizeHighWaterMark > StagingBufferSizeHighWaterMarkPrev)
 					{
-						UE_LOG(LogRenderer, Warning, TEXT("Nanite Ray Tracing staging buffer overflow detected, increase 'r.RayTracing.Nanite.MaxStagingBufferSizeMB' to avoid rendering artifacts.\n")
-							TEXT(" Required for update = %d, currently = %d"), StagingBufferSizeHighWaterMark / (1024ull * 1024ull), GNaniteRayTracingMaxStagingBufferSizeMB);
+						UE_LOGF(LogRenderer, Warning, "Nanite Ray Tracing staging buffer overflow detected, increase 'r.RayTracing.Nanite.MaxStagingBufferSizeMB' to avoid rendering artifacts.\n" " Required for update = %d, currently = %d", StagingBufferSizeHighWaterMark / (1024ull * 1024ull), GNaniteRayTracingMaxStagingBufferSizeMB);
 						StagingBufferSizeHighWaterMarkPrev = StagingBufferSizeHighWaterMark;
 					}
 				}

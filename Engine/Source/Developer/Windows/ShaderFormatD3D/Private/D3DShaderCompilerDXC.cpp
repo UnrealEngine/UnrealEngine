@@ -111,18 +111,18 @@ static void LogFailedHRESULT(const TCHAR* FailedExpressionStr, HRESULT Result)
 	{
 		const FString ErrorReport = FString::Printf(TEXT("%s failed: Result=0x%08x (E_OUTOFMEMORY)"), FailedExpressionStr, (uint32)Result);
 		FSCWErrorCode::Report(FSCWErrorCode::OutOfMemory, ErrorReport);
-		UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("%s"), *ErrorReport);
+		UE_LOGF(LogD3DShaderCompiler, Fatal, "%ls", *ErrorReport);
 	}
 	else if (const TCHAR* ErrorCodeStr = DxcErrorCodeToString(Result))
 	{
-		UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("%s failed: Result=0x%08x (%s)"), FailedExpressionStr, Result, ErrorCodeStr);
+		UE_LOGF(LogD3DShaderCompiler, Fatal, "%ls failed: Result=0x%08x (%ls)", FailedExpressionStr, Result, ErrorCodeStr);
 	}
 	else
 	{
 		// Turn HRESULT into human readable string for error report
 		TCHAR ResultStr[4096] = {};
 		FPlatformMisc::GetSystemErrorMessage(ResultStr, UE_ARRAY_COUNT(ResultStr), Result);
-		UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("%s failed: Result=0x%08x (%s)"), FailedExpressionStr, Result, ResultStr);
+		UE_LOGF(LogD3DShaderCompiler, Fatal, "%ls failed: Result=0x%08x (%ls)", FailedExpressionStr, Result, ResultStr);
 	}
 }
 
@@ -1056,7 +1056,7 @@ bool CompileAndProcessD3DShaderDXC(
 			}
 			else
 			{
-				UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("Failed to find required points in the shader library."));
+				UE_LOGF(LogD3DShaderCompiler, Fatal, "Failed to find required points in the shader library.");
 				Output.bSucceeded = false;
 			}
 		}

@@ -224,25 +224,25 @@ void UMovieSceneDeferredComponentMovementSystem::OutputDeferredMovements()
 		}
 	}
 
-	UE_LOG(LogMovieScene, Log, TEXT("Outputting deferred movement updates for %d components from Sequencer:"), CollisionComponents.Num() + NonCollisionComponents.Num());
+	UE_LOGF(LogMovieScene, Log, "Outputting deferred movement updates for %d components from Sequencer:", CollisionComponents.Num() + NonCollisionComponents.Num());
 
 	if (CollisionComponents.Num() != 0)
 	{
-		UE_LOG(LogMovieScene, Log, TEXT("\t %d Components with collision enabled:"), CollisionComponents.Num());
+		UE_LOGF(LogMovieScene, Log, "\t %d Components with collision enabled:", CollisionComponents.Num());
 
 		for (USceneComponent* Component : CollisionComponents)
 		{
-			UE_LOG(LogMovieScene, Log, TEXT("\t\t %s.%s"), *Component->GetOwner()->GetName(), *Component->GetName());
+			UE_LOGF(LogMovieScene, Log, "\t\t %ls.%ls", *Component->GetOwner()->GetName(), *Component->GetName());
 		}
 	}
 
 	if (NonCollisionComponents.Num() != 0)
 	{
-		UE_LOG(LogMovieScene, Log, TEXT("\t %d Components without collision:"), NonCollisionComponents.Num());
+		UE_LOGF(LogMovieScene, Log, "\t %d Components without collision:", NonCollisionComponents.Num());
 
 		for (USceneComponent* Component : NonCollisionComponents)
 		{
-			UE_LOG(LogMovieScene, Log, TEXT("\t\t %s.%s"), *Component->GetOwner()->GetName(), *Component->GetName());
+			UE_LOGF(LogMovieScene, Log, "\t\t %ls.%ls", *Component->GetOwner()->GetName(), *Component->GetName());
 		}
 	}
 

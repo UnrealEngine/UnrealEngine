@@ -85,8 +85,8 @@ void UDiffAssetRegistriesCommandlet::PopulateChangelistMap(const FString &Branch
 
 int32 UDiffAssetRegistriesCommandlet::Main(const FString& FullCommandLine)
 {
-	UE_LOG(LogDiffAssets, Display, TEXT("--------------------------------------------------------------------------------------------"));
-	UE_LOG(LogDiffAssets, Display, TEXT("Running DiffAssetRegistries Commandlet"));
+	UE_LOGF(LogDiffAssets, Display, "--------------------------------------------------------------------------------------------");
+	UE_LOGF(LogDiffAssets, Display, "Running DiffAssetRegistries Commandlet");
 
 	TArray<FString> Tokens;
 	TArray<FString> Switches;
@@ -170,7 +170,7 @@ int32 UDiffAssetRegistriesCommandlet::Main(const FString& FullCommandLine)
 
 	if (TargetPlatform.IsEmpty())
 	{
-		UE_LOG(LogDiffAssets, Error, TEXT("No platform specified on the commandline use \"-platform=<platform>\"."));
+		UE_LOGF(LogDiffAssets, Error, "No platform specified on the commandline use \"-platform=<platform>\".");
 	}
 
 	TArray<FString> LocalSearchPaths = AssetRegistrySearchPath;
@@ -198,7 +198,7 @@ int32 UDiffAssetRegistriesCommandlet::Main(const FString& FullCommandLine)
 	}
 	else
 	{
-		UE_LOG(LogDiffAssets, Error, TEXT("No old path specified \"-oldpath=<>\", use full path to asset registry or build version."));
+		UE_LOGF(LogDiffAssets, Error, "No old path specified \"-oldpath=<>\", use full path to asset registry or build version.");
 		return -1;
 	}
 
@@ -220,7 +220,7 @@ int32 UDiffAssetRegistriesCommandlet::Main(const FString& FullCommandLine)
 	}
 	else
 	{
-		UE_LOG(LogDiffAssets, Error, TEXT("No new path specified \"-newpath=<>\", use full path to asset registry or build version."));
+		UE_LOGF(LogDiffAssets, Error, "No new path specified \"-newpath=<>\", use full path to asset registry or build version.");
 		return -1;
 	}
 
@@ -245,12 +245,12 @@ int32 UDiffAssetRegistriesCommandlet::Main(const FString& FullCommandLine)
 
 	if (OldPath.IsEmpty())
 	{
-		UE_LOG(LogDiffAssets, Error, TEXT("Unable to locate AssetRegistry.bin for supplied oldpath (%s), use full path to asset registry or build version."), **OldPathVal);
+		UE_LOGF(LogDiffAssets, Error, "Unable to locate AssetRegistry.bin for supplied oldpath (%ls), use full path to asset registry or build version.", **OldPathVal);
 		return -1;
 	}
 	if (NewPath.IsEmpty())
 	{
-		UE_LOG(LogDiffAssets, Error, TEXT("Unable to locate AssetRegistry.bin for supplied newpath (%s), use full path to asset registry or build version."), **NewPathVal);
+		UE_LOGF(LogDiffAssets, Error, "Unable to locate AssetRegistry.bin for supplied newpath (%ls), use full path to asset registry or build version.", **NewPathVal);
 		return -1;
 	}
 
@@ -282,8 +282,8 @@ int32 UDiffAssetRegistriesCommandlet::Main(const FString& FullCommandLine)
 	{
 		DiffAssetRegistries(OldPath, NewPath, bUseSourceGuid, bEnginePackages);
 	}
-	UE_LOG(LogDiffAssets, Display, TEXT("Successfully finished running DiffAssetRegistries Commandlet"));
-	UE_LOG(LogDiffAssets, Display, TEXT("--------------------------------------------------------------------------------------------"));
+	UE_LOGF(LogDiffAssets, Display, "Successfully finished running DiffAssetRegistries Commandlet");
+	UE_LOGF(LogDiffAssets, Display, "--------------------------------------------------------------------------------------------");
 	return 0;
 }
 
@@ -378,17 +378,17 @@ void UDiffAssetRegistriesCommandlet::ConsistencyCheck(const FString& OldPath, co
 
 		if (!IFileManager::Get().FileExists(*OldPath))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("File '%s' does not exist."), *OldPath);
+			UE_LOGF(LogDiffAssets, Error, "File '%ls' does not exist.", *OldPath);
 			return;
 		}
 		if (!FFileHelper::LoadFileToArray(SerializedAssetData, *OldPath))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("Failed to load file '%s'."), *OldPath);
+			UE_LOGF(LogDiffAssets, Error, "Failed to load file '%ls'.", *OldPath);
 			return;
 		}
 		if (!OldState.Load(SerializedAssetData))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("Failed to parse file '%s' as asset registry."), *OldPath);
+			UE_LOGF(LogDiffAssets, Error, "Failed to parse file '%ls' as asset registry.", *OldPath);
 			return;
 		}
 	}
@@ -397,26 +397,26 @@ void UDiffAssetRegistriesCommandlet::ConsistencyCheck(const FString& OldPath, co
 
 		if (!IFileManager::Get().FileExists(*NewPath))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("File '%s' does not exist."), *NewPath);
+			UE_LOGF(LogDiffAssets, Error, "File '%ls' does not exist.", *NewPath);
 			return;
 		}
 		if (!FFileHelper::LoadFileToArray(SerializedAssetData, *NewPath))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("Failed to load file '%s'."), *NewPath);
+			UE_LOGF(LogDiffAssets, Error, "Failed to load file '%ls'.", *NewPath);
 			return;
 		}
 
 		if (!NewState.Load(SerializedAssetData))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("Failed to parse file '%s' as asset registry."), *NewPath);
+			UE_LOGF(LogDiffAssets, Error, "Failed to parse file '%ls' as asset registry.", *NewPath);
 			return;
 		}
 	}
-	UE_LOG(LogDiffAssets, Display, TEXT("Comparing asset registries '%s' and '%s'."), *OldPath, *NewPath);
-	UE_LOG(LogDiffAssets, Display, TEXT("Source vs Cooked Consistency Diff"));
+	UE_LOGF(LogDiffAssets, Display, "Comparing asset registries '%ls' and '%ls'.", *OldPath, *NewPath);
+	UE_LOGF(LogDiffAssets, Display, "Source vs Cooked Consistency Diff");
 	if (bIsVerbose)
 	{
-		UE_LOG(LogDiffAssets, Display, TEXT("Cooked files that differ, where source guids do not:"));
+		UE_LOGF(LogDiffAssets, Display, "Cooked files that differ, where source guids do not:");
 	}
 	// We're looking for packages that the Cooked check says are modified, but that the Guid check says are not
 	// We're ignoring new packages for this, as those are obviously going to change
@@ -481,7 +481,7 @@ void UDiffAssetRegistriesCommandlet::ConsistencyCheck(const FString& OldPath, co
 			ChangeBytes += Data->DiskSize;
 			if (bIsVerbose)
 			{
-				UE_LOG(LogDiffAssets, Display, TEXT("%s : %d bytes"), *Package.ToString(), Data->DiskSize);
+				UE_LOGF(LogDiffAssets, Display, "%ls : %d bytes", *Package.ToString(), Data->DiskSize);
 			}
 		}
 	}
@@ -503,8 +503,8 @@ void UDiffAssetRegistriesCommandlet::ConsistencyCheck(const FString& OldPath, co
 
 	Rescale(ChangeBytes, ChangeValue, ChangeExp);
 
-	UE_LOG(LogDiffAssets, Display, TEXT("Summary:"));
-	UE_LOG(LogDiffAssets, Display, TEXT("%d nondeterministic cooks, %8.3f %cB"), Changes, ChangeValue, TCHAR(" KMGTP"[ChangeExp]));
+	UE_LOGF(LogDiffAssets, Display, "Summary:");
+	UE_LOGF(LogDiffAssets, Display, "%d nondeterministic cooks, %8.3f %cB", Changes, ChangeValue, TCHAR(" KMGTP"[ChangeExp]));
 }
 
 bool	UDiffAssetRegistriesCommandlet::IsInRelevantChunk(FAssetRegistryState& InRegistryState, FName InAssetPath)
@@ -548,7 +548,7 @@ FName UDiffAssetRegistriesCommandlet::GetClassName(FAssetRegistryState& InRegist
 
 		if (NewName == NAME_None)
 		{
-			UE_LOG(LogDiffAssets, Log, TEXT("Unable to find class type of asset %s"), *InAssetPath.ToString());
+			UE_LOGF(LogDiffAssets, Log, "Unable to find class type of asset %ls", *InAssetPath.ToString());
 		}
 		AssetPathToClassName.Add(InAssetPath) = NewName;
 	}
@@ -566,7 +566,7 @@ TArray<int32> UDiffAssetRegistriesCommandlet::GetAssetChunks(FAssetRegistryState
 		{
 			if (ChunkIDs.Num() > 1)
 			{
-				UE_LOG(LogDiffAssets, Log, TEXT("Multiple ChunkIds for asset %s"), *InAssetPath.ToString());
+				UE_LOGF(LogDiffAssets, Log, "Multiple ChunkIds for asset %ls", *InAssetPath.ToString());
 			}
 
 			for (int32 id : ChunkIDs)
@@ -577,7 +577,7 @@ TArray<int32> UDiffAssetRegistriesCommandlet::GetAssetChunks(FAssetRegistryState
 		}
 		else
 		{
-			UE_LOG(LogDiffAssets, Log, TEXT("Unable to find chunk ids of asset %s"), *InAssetPath.ToString());
+			UE_LOGF(LogDiffAssets, Log, "Unable to find chunk ids of asset %ls", *InAssetPath.ToString());
 			ChunkIdByAssetPath.Add(InAssetPath, -1);
 		}
 	}
@@ -814,7 +814,7 @@ void UDiffAssetRegistriesCommandlet::LogChangedFiles(FArchive *CSVFile, FString 
 
 		CSVFile->Logf(TEXT("Modification,Name,Class,NewSize,OldSize,Changelist,Chunk"));
 
-		UE_LOG(LogDiffAssets, Display, TEXT("Saving CSV results to %s"), *CSVFilename);
+		UE_LOGF(LogDiffAssets, Display, "Saving CSV results to %ls", *CSVFilename);
 	}
 
 	for (const FName& AssetPath : AssetPaths)
@@ -849,7 +849,7 @@ void UDiffAssetRegistriesCommandlet::LogChangedFiles(FArchive *CSVFile, FString 
 
 			if (bIsVerbose)
 			{
-				UE_LOG(LogDiffAssets, Display, TEXT("a %s : (Class=%s,NewSize=%d bytes)"), *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.AddedBytes);
+				UE_LOGF(LogDiffAssets, Display, "a %ls : (Class=%ls,NewSize=%d bytes)", *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.AddedBytes);
 			}
 		}
 		else if (ChangeInfo.Changes)
@@ -888,7 +888,7 @@ void UDiffAssetRegistriesCommandlet::LogChangedFiles(FArchive *CSVFile, FString 
 
 			if (bIsVerbose)
 			{
-				UE_LOG(LogDiffAssets, Display, TEXT("%c %s : (Class=%s,NewSize=%d bytes,OldSize=%d bytes)"), TCHAR(classification), *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.ChangedBytes, PrevData->DiskSize);
+				UE_LOGF(LogDiffAssets, Display, "%c %ls : (Class=%ls,NewSize=%d bytes,OldSize=%d bytes)", TCHAR(classification), *AssetPath.ToString(), *ClassName.ToString(), ChangeInfo.ChangedBytes, PrevData->DiskSize);
 			}
 		}
 		else if (ChangeInfo.Deletes)
@@ -902,7 +902,7 @@ void UDiffAssetRegistriesCommandlet::LogChangedFiles(FArchive *CSVFile, FString 
 
 			if (bIsVerbose)
 			{
-				UE_LOG(LogDiffAssets, Display, TEXT("r %s : (Class=%s,OldSize=%d bytes)"), *AssetPath.ToString(), *ClassName.ToString(), PrevData->DiskSize);
+				UE_LOGF(LogDiffAssets, Display, "r %ls : (Class=%ls,OldSize=%d bytes)", *AssetPath.ToString(), *ClassName.ToString(), PrevData->DiskSize);
 			}
 		}
 	}
@@ -1014,27 +1014,27 @@ void UDiffAssetRegistriesCommandlet::LogClassSummary(FArchive *CSVFile, const FS
 		}
 
 		// log summary & change
-		UE_LOG(LogDiffAssets, Display, TEXT("%s%sClass Summary: "), *HeaderPrefix, *HeaderSpacer);
+		UE_LOGF(LogDiffAssets, Display, "%ls%lsClass Summary: ", *HeaderPrefix, *HeaderSpacer);
 
-		UE_LOG(LogDiffAssets, Display, TEXT("%s: %.02f%% changes (%.02f MB Total)"),
+		UE_LOGF(LogDiffAssets, Display, "%ls: %.02f%% changes (%.02f MB Total)",
 			*ClassName.ToString(), Changes.GetChangePercentage() * 100.0, Changes.GetTotalChangeSize() * InvToMB);
 
 		if (Changes.Adds)
 		{
-			UE_LOG(LogDiffAssets, Display, TEXT("\t%d packages added,    %8.3f MB"), Changes.Adds, Changes.AddedBytes * InvToMB);
+			UE_LOGF(LogDiffAssets, Display, "\t%d packages added,    %8.3f MB", Changes.Adds, Changes.AddedBytes * InvToMB);
 		}
 
 		if (Changes.Changes)
 		{
-			UE_LOG(LogDiffAssets, Display, TEXT("\t%d packages modified, %8.3f MB"), Changes.Changes, Changes.ChangedBytes * InvToMB);
+			UE_LOGF(LogDiffAssets, Display, "\t%d packages modified, %8.3f MB", Changes.Changes, Changes.ChangedBytes * InvToMB);
 		}
 
 		if (Changes.Deletes)
 		{
-			UE_LOG(LogDiffAssets, Display, TEXT("\t%d packages removed,  %8.3f MB"), Changes.Deletes, Changes.DeletedBytes * InvToMB);
+			UE_LOGF(LogDiffAssets, Display, "\t%d packages removed,  %8.3f MB", Changes.Deletes, Changes.DeletedBytes * InvToMB);
 		}
 
-		UE_LOG(LogDiffAssets, Display, TEXT("\t%d packages unchanged,  %8.3f MB"), Changes.Unchanged, Changes.UnchangedBytes * InvToMB);
+		UE_LOGF(LogDiffAssets, Display, "\t%d packages unchanged,  %8.3f MB", Changes.Unchanged, Changes.UnchangedBytes * InvToMB);
 
 		// Warn on a certain % of changes if that's enabled
 		if (bDoWarnings 
@@ -1043,14 +1043,14 @@ void UDiffAssetRegistriesCommandlet::LogClassSummary(FArchive *CSVFile, const FS
 			&& Changes.ChangedBytes * InvToMB >= WarnSizeMinMB
 			&& Changes.GetChangePercentage() * 100.0 > WarnPercentage)
 		{
-			UE_LOG(LogDiffAssets, Warning, TEXT("\t%s Assets for %s are %.02f%% changed. (%.02f MB of data)"),
+			UE_LOGF(LogDiffAssets, Warning, "\t%ls Assets for %ls are %.02f%% changed. (%.02f MB of data)",
 				*TargetPlatform, *ClassName.ToString(), Changes.GetChangePercentage() * 100.0, Changes.ChangedBytes * InvToMB);
 		}
 	}
 
 	// log summary & change
-	UE_LOG(LogDiffAssets, Display, TEXT("%s%s FullSummary: "), *HeaderPrefix, *HeaderSpacer);
-	UE_LOG(LogDiffAssets, Display, TEXT("  : %.02f%% changes (%.02f MB Changed out of %.02f MB Total)"), TotalSize ? (float)TotalChangesSize / (float)TotalSize * 100.0 : 0.0f, TotalChangesSize * InvToMB, TotalSize * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "%ls%ls FullSummary: ", *HeaderPrefix, *HeaderSpacer);
+	UE_LOGF(LogDiffAssets, Display, "  : %.02f%% changes (%.02f MB Changed out of %.02f MB Total)", TotalSize ? (float)TotalChangesSize / (float)TotalSize * 100.0 : 0.0f, TotalChangesSize * InvToMB, TotalSize * InvToMB);
 
 	//If we didn't find any changes of sufficient size, note as much instead of the header
 	if (!bChangesPastThreshold)
@@ -1063,7 +1063,7 @@ void UDiffAssetRegistriesCommandlet::LogClassSummary(FArchive *CSVFile, const FS
 			CSVFile->Logf(TEXT("%sNo classes had changes past change threshold"), *SummaryName);
 		}
 
-		UE_LOG(LogDiffAssets, Display, TEXT("%sNo classes had changes past thresholds"), *SummaryName);
+		UE_LOGF(LogDiffAssets, Display, "%lsNo classes had changes past thresholds", *SummaryName);
 	}
 }
 
@@ -1074,17 +1074,17 @@ void UDiffAssetRegistriesCommandlet::DiffAssetRegistries(const FString& OldPath,
 
 		if (!IFileManager::Get().FileExists(*OldPath))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("File '%s' does not exist."), *OldPath);
+			UE_LOGF(LogDiffAssets, Error, "File '%ls' does not exist.", *OldPath);
 			return;
 		}
 		if (!FFileHelper::LoadFileToArray(SerializedAssetData, *OldPath))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("Failed to load file '%s'."), *OldPath);
+			UE_LOGF(LogDiffAssets, Error, "Failed to load file '%ls'.", *OldPath);
 			return;
 		}
 		if (!OldState.Load(SerializedAssetData))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("Failed to parse file '%s' as asset registry."), *OldPath);
+			UE_LOGF(LogDiffAssets, Error, "Failed to parse file '%ls' as asset registry.", *OldPath);
 			return;
 		}
 	}
@@ -1093,17 +1093,17 @@ void UDiffAssetRegistriesCommandlet::DiffAssetRegistries(const FString& OldPath,
 
 		if (!IFileManager::Get().FileExists(*NewPath))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("File '%s' does not exist."), *NewPath);
+			UE_LOGF(LogDiffAssets, Error, "File '%ls' does not exist.", *NewPath);
 			return;
 		}
 		if (!FFileHelper::LoadFileToArray(SerializedAssetData, *NewPath))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("Failed to load file '%s'."), *NewPath);
+			UE_LOGF(LogDiffAssets, Error, "Failed to load file '%ls'.", *NewPath);
 			return;
 		}
 		if (!NewState.Load(SerializedAssetData))
 		{
-			UE_LOG(LogDiffAssets, Error, TEXT("Failed to parse file '%s' as asset registry."), *NewPath);
+			UE_LOGF(LogDiffAssets, Error, "Failed to parse file '%ls' as asset registry.", *NewPath);
 			return;
 		}
 	}
@@ -1116,18 +1116,18 @@ void UDiffAssetRegistriesCommandlet::DiffAssetRegistries(const FString& OldPath,
 	int64 newassets = 0;
 	int64 oldassets = 0;
 
-	UE_LOG(LogDiffAssets, Display, TEXT("Comparing asset registries '%s' and '%s'."), *OldPath, *NewPath);
+	UE_LOGF(LogDiffAssets, Display, "Comparing asset registries '%ls' and '%ls'.", *OldPath, *NewPath);
 	if (bUseSourceGuid)
 	{
-		UE_LOG(LogDiffAssets, Display, TEXT("Source Package Diff"));
+		UE_LOGF(LogDiffAssets, Display, "Source Package Diff");
 	}
 	else
 	{
-		UE_LOG(LogDiffAssets, Display, TEXT("Cooked Package Diff"));
+		UE_LOGF(LogDiffAssets, Display, "Cooked Package Diff");
 	}
 	if (bIsVerbose)
 	{
-		UE_LOG(LogDiffAssets, Display, TEXT("Package changes:"));
+		UE_LOGF(LogDiffAssets, Display, "Package changes:");
 	}
 
 	TSet<FName> Modified;
@@ -1344,10 +1344,10 @@ void UDiffAssetRegistriesCommandlet::DiffAssetRegistries(const FString& OldPath,
 	LogChangedFiles(CSVFile, OldPath, NewPath);
 
 	// start summary
-	UE_LOG(LogDiffAssets, Display, TEXT("Summary:"));
-	UE_LOG(LogDiffAssets, Display, TEXT("Old AssetRegistry: %s"), *OldPath);
-	UE_LOG(LogDiffAssets, Display, TEXT("%d packages total, %d uncooked, %d cooked assets"), oldtotal, olduncooked, oldassets);
-	UE_LOG(LogDiffAssets, Display, TEXT("New AssetRegistry: %s"), *NewPath);
+	UE_LOGF(LogDiffAssets, Display, "Summary:");
+	UE_LOGF(LogDiffAssets, Display, "Old AssetRegistry: %ls", *OldPath);
+	UE_LOGF(LogDiffAssets, Display, "%d packages total, %d uncooked, %d cooked assets", oldtotal, olduncooked, oldassets);
+	UE_LOGF(LogDiffAssets, Display, "New AssetRegistry: %ls", *NewPath);
 
 	const float InvToMB = 1.0 / (1024 * 1024);
 
@@ -1398,47 +1398,47 @@ void UDiffAssetRegistriesCommandlet::DiffAssetRegistries(const FString& OldPath,
 		
 		if (Changelist)
 		{
-			UE_LOG(LogDiffAssets, Display, TEXT("%d: %.02f%% changes (%.02f MB Total)"),
+			UE_LOGF(LogDiffAssets, Display, "%d: %.02f%% changes (%.02f MB Total)",
 				   Changelist, Changes.GetChangePercentage() * 100.0, Changes.GetTotalChangeSize() * InvToMB);
 		}
 		else
 		{
-			UE_LOG(LogDiffAssets, Display, TEXT("Unattributable (nondeterministic?): %.02f%% changes (%.02f MB Total)"),
+			UE_LOGF(LogDiffAssets, Display, "Unattributable (nondeterministic?): %.02f%% changes (%.02f MB Total)",
 				   Changes.GetChangePercentage() * 100.0, Changes.GetTotalChangeSize() * InvToMB);
 		}
 		
 		if (Changes.Adds)
 		{
-			UE_LOG(LogDiffAssets, Display, TEXT("\t%d packages added,    %8.3f MB"), Changes.Adds, Changes.AddedBytes * InvToMB);
+			UE_LOGF(LogDiffAssets, Display, "\t%d packages added,    %8.3f MB", Changes.Adds, Changes.AddedBytes * InvToMB);
 		}
 		
 		if (Changes.Changes)
 		{
-			UE_LOG(LogDiffAssets, Display, TEXT("\t%d packages modified, %8.3f MB"), Changes.Changes, Changes.ChangedBytes * InvToMB);
+			UE_LOGF(LogDiffAssets, Display, "\t%d packages modified, %8.3f MB", Changes.Changes, Changes.ChangedBytes * InvToMB);
 		}
 		
 		if (Changes.Deletes)
 		{
-			UE_LOG(LogDiffAssets, Display, TEXT("\t%d packages removed,  %8.3f MB"), Changes.Deletes, Changes.DeletedBytes * InvToMB);
+			UE_LOGF(LogDiffAssets, Display, "\t%d packages removed,  %8.3f MB", Changes.Deletes, Changes.DeletedBytes * InvToMB);
 		}
 	}
 #endif
 	// these are parsed by scripts, so please don't modify :)
-	UE_LOG(LogDiffAssets, Display, TEXT("%d total packages, %d uncooked, %d cooked assets"), newtotal, newuncooked, newassets);
-	UE_LOG(LogDiffAssets, Display, TEXT("%d total unchanged,         %8.3f MB"), ChangeSummary.Unchanged, ChangeSummary.UnchangedBytes * InvToMB);
-	UE_LOG(LogDiffAssets, Display, TEXT("%d total packages added,    %8.3f MB"), ChangeSummary.Adds, ChangeSummary.AddedBytes * InvToMB);
-	UE_LOG(LogDiffAssets, Display, TEXT("%d total packages modified, %8.3f MB"), ChangeSummary.Changes, ChangeSummary.ChangedBytes * InvToMB);
-	UE_LOG(LogDiffAssets, Display, TEXT("%d total packages removed,  %8.3f MB"), ChangeSummary.Deletes, ChangeSummary.DeletedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "%d total packages, %d uncooked, %d cooked assets", newtotal, newuncooked, newassets);
+	UE_LOGF(LogDiffAssets, Display, "%d total unchanged,         %8.3f MB", ChangeSummary.Unchanged, ChangeSummary.UnchangedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "%d total packages added,    %8.3f MB", ChangeSummary.Adds, ChangeSummary.AddedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "%d total packages modified, %8.3f MB", ChangeSummary.Changes, ChangeSummary.ChangedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "%d total packages removed,  %8.3f MB", ChangeSummary.Deletes, ChangeSummary.DeletedBytes * InvToMB);
 
-	UE_LOG(LogDiffAssets, Display, TEXT("Nondeterministic summary:"));
-	UE_LOG(LogDiffAssets, Display, TEXT("direct   %d total packages modified, %8.3f MB"), NondeterministicSummary.Changes, NondeterministicSummary.ChangedBytes * InvToMB);
-	UE_LOG(LogDiffAssets, Display, TEXT("indirect %d total packages modified, %8.3f MB"), IndirectNondeterministicSummary.Changes, IndirectNondeterministicSummary.ChangedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "Nondeterministic summary:");
+	UE_LOGF(LogDiffAssets, Display, "direct   %d total packages modified, %8.3f MB", NondeterministicSummary.Changes, NondeterministicSummary.ChangedBytes * InvToMB);
+	UE_LOGF(LogDiffAssets, Display, "indirect %d total packages modified, %8.3f MB", IndirectNondeterministicSummary.Changes, IndirectNondeterministicSummary.ChangedBytes * InvToMB);
 
 	//Warn when meeting or exceeding a certain total changed size, if that's enabled
 	if (WarnTotalChangedSizeMB > 0
 		&& ChangeSummary.ChangedBytes * InvToMB >= WarnTotalChangedSizeMB)
 	{
-		UE_LOG(LogDiffAssets, Warning, TEXT("Total Changed Bytes exceeded %d MB! (%8.3f MB)"), WarnTotalChangedSizeMB, ChangeSummary.ChangedBytes * InvToMB);
+		UE_LOGF(LogDiffAssets, Warning, "Total Changed Bytes exceeded %d MB! (%8.3f MB)", WarnTotalChangedSizeMB, ChangeSummary.ChangedBytes * InvToMB);
 	}
 
 	if (CSVFile)
@@ -1486,7 +1486,7 @@ bool UDiffAssetRegistriesCommandlet::LaunchP4(const FString& Args, TArray<FStrin
 	}
 	else
 	{
-		UE_LOG(LogDiffAssets, Error, TEXT("Failed to launch p4."));
+		UE_LOGF(LogDiffAssets, Error, "Failed to launch p4.");
 	}
 
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);

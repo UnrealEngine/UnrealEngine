@@ -145,7 +145,7 @@ static void CollectSubDecomposition(
 
 	if (SpillSet.Num() > 0)
 	{
-		//UE_LOG(LogTemp, Warning, TEXT("SpillSet Size: %d"), SpillSet.Num());
+		//UE_LOGF(LogTemp, Warning, "SpillSet Size: %d", SpillSet.Num());
 
 		DecompLock.Lock();
 		int32 i = Decomp.AppendGroup();

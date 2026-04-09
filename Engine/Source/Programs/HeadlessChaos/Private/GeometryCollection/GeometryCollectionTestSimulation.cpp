@@ -146,7 +146,7 @@ namespace GeometryCollectionTest
 
 		{
 			EXPECT_EQ(Collection->DynamicCollection->GetNumTransforms(), 1);
-			//UE_LOG(LogTest, Verbose, TEXT("Position : (%3.5f,%3.5f,%3.5f)"), Transform[0].GetTranslation().X, Transform[0].GetTranslation().Y, Transform[0].GetTranslation().Z);
+			//UE_LOGF(LogTest, Verbose, "Position : (%3.5f,%3.5f,%3.5f)", Transform[0].GetTranslation().X, Transform[0].GetTranslation().Y, Transform[0].GetTranslation().Z);
 			EXPECT_EQ(Collection->DynamicCollection->GetTransform(0).GetTranslation().Z, 0.f);
 			EXPECT_EQ(Collection->DynamicCollection->DynamicState[0], (int32)EObjectStateTypeEnum::Chaos_Object_Kinematic);
 		}
@@ -171,7 +171,7 @@ namespace GeometryCollectionTest
 		for (int i = 0; i < 3; i++)
 		{
 			UnitTest.Advance();
-			//UE_LOG(LogTest, Verbose, TEXT("Position[0] : (%3.5f,%3.5f,%3.5f)"), Transform0.GetTranslation().X, Transform0.GetTranslation().Y, Transform0.GetTranslation().Z);
+			//UE_LOGF(LogTest, Verbose, "Position[0] : (%3.5f,%3.5f,%3.5f)", Transform0.GetTranslation().X, Transform0.GetTranslation().Y, Transform0.GetTranslation().Z);
 		}
 
 		{
@@ -210,8 +210,8 @@ namespace GeometryCollectionTest
 
 			//const auto& Transform0 = MovingCollection->DynamicCollection->GetTransform(0);
 			//const auto& Transform1 = SleepingCollection->DynamicCollection->GetTransform(0);
-			//UE_LOG(LogTest, Verbose, TEXT("Position[0] : (%3.5f,%3.5f,%3.5f)"), Transform0.GetTranslation().X, Transform0.GetTranslation().Y, Transform0.GetTranslation().Z);
-			//UE_LOG(LogTest, Verbose, TEXT("Position[1] : (%3.5f,%3.5f,%3.5f)"), Transform1.GetTranslation().X, Transform1.GetTranslation().Y, Transform1.GetTranslation().Z);
+			//UE_LOGF(LogTest, Verbose, "Position[0] : (%3.5f,%3.5f,%3.5f)", Transform0.GetTranslation().X, Transform0.GetTranslation().Y, Transform0.GetTranslation().Z);
+			//UE_LOGF(LogTest, Verbose, "Position[1] : (%3.5f,%3.5f,%3.5f)", Transform1.GetTranslation().X, Transform1.GetTranslation().Y, Transform1.GetTranslation().Z);
 		}
 
 		{

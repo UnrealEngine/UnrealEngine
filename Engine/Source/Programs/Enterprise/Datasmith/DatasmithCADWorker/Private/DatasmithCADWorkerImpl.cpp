@@ -29,16 +29,16 @@ FDatasmithCADWorkerImpl::FDatasmithCADWorkerImpl(int32 InServerPID, int32 InServ
 	, CachePath(InCachePath)
 	, PingStartCycle(0)
 {
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("connect to %d..."), ServerPort);
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "connect to %d...", ServerPort);
 	bool bConnected = NetworkInterface.Connect(TEXT("Datasmith CAD Worker"), ServerPort, Config::ConnectTimeout_s);
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("connected to %d %s"), ServerPort, bConnected ? TEXT("OK") : TEXT("FAIL"));
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "connected to %d %ls", ServerPort, bConnected ? TEXT("OK") : TEXT("FAIL"));
 	if (bConnected)
 	{
 		CommandIO.SetNetworkInterface(&NetworkInterface);
 	}
 	else
 	{
-		UE_LOG(LogDatasmithCADWorker, Error, TEXT("Server connection failure. exit"));
+		UE_LOGF(LogDatasmithCADWorker, Error, "Server connection failure. exit");
 		return;
 	}
 
@@ -76,7 +76,7 @@ bool FDatasmithCADWorkerImpl::Run()
 				break;
 
 			case ECommandId::Terminate:
-				UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("Terminate command received. Exiting."));
+				UE_LOGF(LogDatasmithCADWorker, Verbose, "Terminate command received. Exiting.");
 				bIsRunning = false;
 				break;
 
@@ -90,12 +90,12 @@ bool FDatasmithCADWorkerImpl::Run()
 			if (bIsRunning)
 			{
 				bIsRunning = ServerPID == 0 ? true : FPlatformProcess::IsApplicationRunning(ServerPID);
-				UE_CLOG(!bIsRunning, LogDatasmithCADWorker, Error, TEXT("Worker failure: server lost"));
+				UE_CLOGF(!bIsRunning, LogDatasmithCADWorker, Error, "Worker failure: server lost");
 			}
 		}
 	}
 
-	UE_CLOG(!bIsRunning, LogDatasmithCADWorker, Verbose, TEXT("Worker loop exit..."));
+	UE_CLOGF(!bIsRunning, LogDatasmithCADWorker, Verbose, "Worker loop exit...");
 	CommandIO.Disconnect(0);
 	return true;
 }
@@ -103,7 +103,7 @@ bool FDatasmithCADWorkerImpl::Run()
 void FDatasmithCADWorkerImpl::InitiatePing()
 {
 	PingStartCycle = FPlatformTime::Cycles64();
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("InitiatePing..."));
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "InitiatePing...");
 	FPingCommand Ping;
 	CommandIO.SendCommand(Ping, Config::SendCommandTimeout_s);
 }
@@ -119,7 +119,7 @@ void FDatasmithCADWorkerImpl::ProcessCommand(const FBackPingCommand& BackPingCom
 	if (PingStartCycle)
 	{
 		double ElapsedTime_s = FGenericPlatformTime::ToSeconds(FPlatformTime::Cycles64() - PingStartCycle);
-		UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("Ping %f s"), ElapsedTime_s);
+		UE_LOGF(LogDatasmithCADWorker, Verbose, "Ping %f s", ElapsedTime_s);
 	}
 	PingStartCycle = 0;
 }
@@ -158,7 +158,7 @@ uint64 DefineMaximumAllowedDuration(const CADLibrary::FFileDescriptor& FileDescr
 	}
 
 	constexpr int64 OneKiloBit = 1024;
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("    - File size %lld KB"), FileStatData.FileSize / OneKiloBit);
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "    - File size %lld KB", FileStatData.FileSize / OneKiloBit);
 
 	uint64 MaximumDuration = ((double)FileStatData.FileSize) * MaxTimePerMb * SafetyCoeficient;
 	return FMath::Max(MaximumDuration, (uint64)30);
@@ -168,7 +168,7 @@ void FDatasmithCADWorkerImpl::ProcessCommand(const FRunTaskCommand& RunTaskComma
 {
 	using namespace CADLibrary;
 	FFileDescriptor FileToProcess = RunTaskCommand.JobFileDescription;
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("Process %s %s"), *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration());
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "Process %ls %ls", *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration());
 
 	FCompletedTaskCommand CompletedTask;
 
@@ -205,23 +205,23 @@ void FDatasmithCADWorkerImpl::ProcessCommand(const FRunTaskCommand& RunTaskComma
 		CompletedTask.GeomFileName = CADFileData.GetMeshFileName();
 		CompletedTask.Messages = CADFileData.GetMessages();
 
-		UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("=> Process %s %s saved into %s%s and %s%s."), *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration(), *CompletedTask.SceneGraphFileName, TEXT(".sg"), *CompletedTask.GeomFileName, TEXT(".gm"));
-		UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("     It generates %d bodies"), CADFileData.GetBodyMeshes().Num());
+		UE_LOGF(LogDatasmithCADWorker, Verbose, "=> Process %ls %ls saved into %ls%ls and %ls%ls.", *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration(), *CompletedTask.SceneGraphFileName, TEXT(".sg"), *CompletedTask.GeomFileName, TEXT(".gm"));
+		UE_LOGF(LogDatasmithCADWorker, Verbose, "     It generates %d bodies", CADFileData.GetBodyMeshes().Num());
 		for (const FBodyMesh& BodyMesh : CADFileData.GetBodyMeshes())
 		{
 			FString BodyFileName = FString::Printf(TEXT("UEx%08x"), BodyMesh.MeshActorUId);
-			UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("     - Body %s"), *BodyFileName);
+			UE_LOGF(LogDatasmithCADWorker, Verbose, "     - Body %ls", *BodyFileName);
 		}
 	}
 	else if(CompletedTask.ProcessResult == ETaskState::FileNotFound)
 	{
-		UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("=> File not found %s"), *FileToProcess.GetFileName());
+		UE_LOGF(LogDatasmithCADWorker, Verbose, "=> File not found %ls", *FileToProcess.GetFileName());
 	}
 	else
 	{
-		UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("=> Process %s %s failed"), *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration());
+		UE_LOGF(LogDatasmithCADWorker, Verbose, "=> Process %ls %ls failed", *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration());
 	}
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("End of Process %s %s"), *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration());
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "End of Process %ls %ls", *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration());
 	
 	if(bRequestRestart)
 	{
@@ -241,12 +241,12 @@ void FDatasmithCADWorkerImpl::CheckDuration(const CADLibrary::FFileDescriptor& F
 		FPlatformProcess::Sleep(0.1f);
 		if (FPlatformTime::Cycles64() > MaxCycles)
 		{
-			UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("Time exceeded to process %s %s. The maximum allowed duration is %ld s"), *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration(), MaxDuration);
+			UE_LOGF(LogDatasmithCADWorker, Verbose, "Time exceeded to process %ls %ls. The maximum allowed duration is %ld s", *FileToProcess.GetFileName(), *FileToProcess.GetConfiguration(), MaxDuration);
 			FPlatformMisc::RequestExit(true);
 		}
 	}
 	double Duration = (FPlatformTime::Cycles64() - StartTime) * FPlatformTime::GetSecondsPerCycle64();
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("    - Processing Time: %f s"), Duration);
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "    - Processing Time: %f s", Duration);
 }
 
 void FDatasmithCADWorkerImpl::CheckMemory()
@@ -255,7 +255,7 @@ void FDatasmithCADWorkerImpl::CheckMemory()
 	constexpr uint64 GigaBit = 1024 * 1024 * 1024;
 
 	uint64 MaxMemoryUsed = FPlatformMemory::GetStats().UsedPhysical;
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("    - Start Ram used %llu MB"), MaxMemoryUsed / OneMegaBit);
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "    - Start Ram used %llu MB", MaxMemoryUsed / OneMegaBit);
 
 	while (bProcessIsRunning)
 	{
@@ -268,11 +268,11 @@ void FDatasmithCADWorkerImpl::CheckMemory()
 	}
 
 	uint64 EndMemoryUsed = FPlatformMemory::GetStats().UsedPhysical;
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("    - End Ram used %llu MB"), EndMemoryUsed / OneMegaBit);
-	UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("    - Max Ram used %llu MB"), MaxMemoryUsed / OneMegaBit);
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "    - End Ram used %llu MB", EndMemoryUsed / OneMegaBit);
+	UE_LOGF(LogDatasmithCADWorker, Verbose, "    - Max Ram used %llu MB", MaxMemoryUsed / OneMegaBit);
 	if(EndMemoryUsed > GigaBit)
 	{
-		UE_LOG(LogDatasmithCADWorker, Verbose, TEXT("    - Ram used (%llu MB) after cleanup exceeds limit to start new process. CADWorker restart is requested"), EndMemoryUsed / OneMegaBit);
+		UE_LOGF(LogDatasmithCADWorker, Verbose, "    - Ram used (%llu MB) after cleanup exceeds limit to start new process. CADWorker restart is requested", EndMemoryUsed / OneMegaBit);
 		bRequestRestart = true;
 	}
 

@@ -276,7 +276,7 @@ void FWorldPartitionClassDescRegistry::PrefetchClassDescsInternal(const TArray<F
 			FString DestinationObjectPath;
 			if (!AssetData.GetTagValue(TEXT("DestinationObject"), DestinationObjectPath))
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Failed to follow class redirector for '%s'"), *AssetData.ToSoftObjectPath().ToString());
+				UE_LOGF(LogWorldPartition, Warning, "Failed to follow class redirector for '%ls'", *AssetData.ToSoftObjectPath().ToString());
 				AssetData = FAssetData();
 				break;
 			}
@@ -288,7 +288,7 @@ void FWorldPartitionClassDescRegistry::PrefetchClassDescsInternal(const TArray<F
 
 			if (RedirectAssets.IsEmpty())
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Failed to find redirected assets for '%s' from '%s'"), *AssetData.ToSoftObjectPath().ToString(), *AssetClassPath.ToString());
+				UE_LOGF(LogWorldPartition, Warning, "Failed to find redirected assets for '%ls' from '%ls'", *AssetData.ToSoftObjectPath().ToString(), *AssetClassPath.ToString());
 				AssetData = FAssetData();
 				break;
 			}
@@ -300,7 +300,7 @@ void FWorldPartitionClassDescRegistry::PrefetchClassDescsInternal(const TArray<F
 			{
 				const FString ClassRedirectsLoop = FString::JoinBy(ClassRedirects, TEXT("\n"), [](const FTopLevelAssetPath& RedirectPath) { return FString::Printf(TEXT("  -> %s"), *RedirectPath.ToString()); })
 					+ FString::Printf(TEXT("\n  -> %s"), *FTopLevelAssetPath(AssetData.ToSoftObjectPath().ToString()).ToString());
-				UE_LOG(LogWorldPartition, Warning, TEXT("Redirector loop detected for '%s' from '%s':\n%s"), *AssetData.ToSoftObjectPath().ToString(), *AssetClassPath.ToString(), *ClassRedirectsLoop);
+				UE_LOGF(LogWorldPartition, Warning, "Redirector loop detected for '%ls' from '%ls':\n%ls", *AssetData.ToSoftObjectPath().ToString(), *AssetClassPath.ToString(), *ClassRedirectsLoop);
 				AssetData = FAssetData();
 				break;
 			}

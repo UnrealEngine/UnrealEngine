@@ -58,7 +58,7 @@ void SetComponentTransform(USceneComponent* SceneComponent, const FIntermediate3
 #if !NO_LOGGING
 		if (UE_LOG_ACTIVE(LogMovieScene, Warning))
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("SetComponentTransform: Trying to set new transform with bad data: %s"), *NewTransform.ToString());
+			UE_LOGF(LogMovieScene, Warning, "SetComponentTransform: Trying to set new transform with bad data: %ls", *NewTransform.ToString());
 		}
 #endif
 		return;

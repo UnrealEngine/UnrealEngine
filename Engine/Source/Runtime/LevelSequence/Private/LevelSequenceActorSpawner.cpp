@@ -106,14 +106,14 @@ UObject* FLevelSequenceActorSpawner::SpawnObject(FMovieSceneSpawnable& Spawnable
 			}
 			else
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("Can't find sublevel '%s' to spawn '%s' into, defaulting to Persistent level"), *DesiredLevelName.ToString(), *Spawnable.GetName());
+				UE_LOGF(LogMovieScene, Warning, "Can't find sublevel '%ls' to spawn '%ls' into, defaulting to Persistent level", *DesiredLevelName.ToString(), *Spawnable.GetName());
 			}
 		}
 	}
 
 	if (WorldContext == nullptr)
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("Can't find world to spawn '%s' into, defaulting to Persistent level"), *Spawnable.GetName());
+		UE_LOGF(LogMovieScene, Warning, "Can't find world to spawn '%ls' into, defaulting to Persistent level", *Spawnable.GetName());
 
 		WorldContext = GWorld;
 	}

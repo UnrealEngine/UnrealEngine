@@ -300,7 +300,7 @@ struct FDemoBudgetLogHelper
 						}
 					}
 
-					UE_LOG(LogDemo, Log, TEXT("%s"), *FString::Join(LogLines, TEXT("\n")));
+					UE_LOGF(LogDemo, Log, "%ls", *FString::Join(LogLines, TEXT("\n")));
 				}
 
 				ResetCounters();
@@ -318,7 +318,7 @@ struct FDemoBudgetLogHelper
 
 		if (DemoNetDriverRecordingPrivate::WarningTimeInterval == 0.f)
 		{
-			UE_LOG(LogDemo, Log, TEXT("%s"), *FString::Printf(Format, Args...));
+			UE_LOGF(LogDemo, Log, "%ls", *FString::Printf(Format, Args...));
 			return;
 		}
 
@@ -456,7 +456,7 @@ public:
 		{
 			if (bTimeExpired)
 			{
-				UE_LOG(LogDemo, Warning, TEXT("FJumpToLiveReplayTask::Tick: Too much time since last live update."));
+				UE_LOGF(LogDemo, Warning, "FJumpToLiveReplayTask::Tick: Too much time since last live update.");
 			}
 
 			// We're ready to jump to the end now
@@ -555,7 +555,7 @@ public:
 
 		if (!Result.WasSuccessful())
 		{
-			UE_LOG(LogDemo, Warning, TEXT("FGotoTimeInSecondsTask::CheckpointReady: Failed to go to checkpoint."));
+			UE_LOGF(LogDemo, Warning, "FGotoTimeInSecondsTask::CheckpointReady: Failed to go to checkpoint.");
 
 			// Restore old demo time
 			Driver->SetDemoCurrentTime(OldTimeInSeconds);
@@ -706,7 +706,7 @@ public:
 
 		if (!Result.WasSuccessful())
 		{
-			UE_LOG(LogDemo, Warning, TEXT("FFastForwardLevelsTask::CheckpointReady: Failed to get checkpoint."));
+			UE_LOGF(LogDemo, Warning, "FFastForwardLevelsTask::CheckpointReady: Failed to get checkpoint.");
 		}
 	}
 
@@ -762,7 +762,7 @@ UDemoNetDriver::~UDemoNetDriver()
 
 void UDemoNetDriver::AddReplayTask(FQueuedReplayTask* NewTask)
 {
-	UE_LOG(LogDemo, Verbose, TEXT("UDemoNetDriver::AddReplayTask. Name: %s"), *NewTask->GetName().ToString());
+	UE_LOGF(LogDemo, Verbose, "UDemoNetDriver::AddReplayTask. Name: %ls", *NewTask->GetName().ToString());
 
 	QueuedReplayTasks.Emplace(NewTask);
 
@@ -799,7 +799,7 @@ bool UDemoNetDriver::ProcessReplayTasks()
 		LocalActiveTask = ActiveReplayTask;
 		QueuedReplayTasks.RemoveAt(0);
 
-		UE_LOG(LogDemo, Verbose, TEXT("UDemoNetDriver::ProcessReplayTasks. Name: %s"), *ActiveReplayTask->GetName().ToString());
+		UE_LOGF(LogDemo, Verbose, "UDemoNetDriver::ProcessReplayTasks. Name: %ls", *ActiveReplayTask->GetName().ToString());
 
 		// Start the task
 		LocalActiveTask->StartTask();
@@ -1092,7 +1092,7 @@ bool UDemoNetDriver::InitConnectInternal(FString& Error)
 			if (WorldContext == nullptr)
 			{
 				Error = FString::Printf(TEXT("No world context"));
-				UE_LOG(LogDemo, Error, TEXT("UDemoNetDriver::InitConnect: %s"), *Error);
+				UE_LOGF(LogDemo, Error, "UDemoNetDriver::InitConnect: %ls", *Error);
 				ReplayHelper.NotifyReplayError(EReplayResult::InitConnect);
 				return false;
 			}
@@ -1368,7 +1368,7 @@ void UDemoNetDriver::TickFlushInternal(float DeltaSeconds)
 
 	if (FileAr == nullptr)
 	{
-		UE_LOG(LogDemo, Error, TEXT("UDemoNetDriver::TickFlush: FileAr == nullptr"));
+		UE_LOGF(LogDemo, Error, "UDemoNetDriver::TickFlush: FileAr == nullptr");
 		ReplayHelper.NotifyReplayError(EReplayResult::MissingArchive);
 		return;
 	}
@@ -1403,7 +1403,7 @@ void UDemoNetDriver::TickFlushInternal(float DeltaSeconds)
 
 		if (AvgTimeMS > 8.0f)//|| MaxRecordTimeMS > 6.0f )
 		{
-			UE_LOG(LogDemo, Verbose, TEXT("UDemoNetDriver::TickFlush: SLOW FRAME. Avg: %2.2f, Max: %2.2f, Actors: %i"), AvgTimeMS, MaxRecordTimeMS, GetNetworkObjectList().GetActiveObjects().Num());
+			UE_LOGF(LogDemo, Verbose, "UDemoNetDriver::TickFlush: SLOW FRAME. Avg: %2.2f, Max: %2.2f, Actors: %i", AvgTimeMS, MaxRecordTimeMS, GetNetworkObjectList().GetActiveObjects().Num());
 		}
 
 		LastRecordAvgFlush		= EndTime;
@@ -1442,7 +1442,7 @@ void UDemoNetDriver::TickDispatch(float DeltaSeconds)
 	FArchive* FileAr = GetReplayStreamer()->GetStreamingArchive();
 	if (FileAr == nullptr)
 	{
-		UE_LOG(LogDemo, Error, TEXT("UDemoNetDriver::TickDispatch: FileAr == nullptr"));
+		UE_LOGF(LogDemo, Error, "UDemoNetDriver::TickDispatch: FileAr == nullptr");
 		ReplayHelper.NotifyReplayError(EReplayResult::MissingArchive);
 		return;
 	}
@@ -1562,14 +1562,14 @@ void UDemoNetDriver::StopDemo()
 {
 	if (!IsRecording() && !IsPlaying())
 	{
-		UE_LOG(LogDemo, Log, TEXT("StopDemo: No demo is playing"));
+		UE_LOGF(LogDemo, Log, "StopDemo: No demo is playing");
 		ClearReplayTasks();
 		ReplayHelper.ActiveReplayName.Empty();
 		ResetDemoState();
 		return;
 	}
 
-	UE_LOG(LogDemo, Log, TEXT("StopDemo: Demo %s stopped at frame %d"), *ReplayHelper.DemoURL.Map, GetDemoFrameNum());
+	UE_LOGF(LogDemo, Log, "StopDemo: Demo %ls stopped at frame %d", *ReplayHelper.DemoURL.Map, GetDemoFrameNum());
 
 	if (!ServerConnection)
 	{
@@ -1931,7 +1931,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 
 				if (HasConsiderTimeBeenExhausted())
 				{
-					UE_LOG(LogDemo, Verbose, TEXT("Consider time exhaused prioritizing destruction infos."));
+					UE_LOGF(LogDemo, Verbose, "Consider time exhaused prioritizing destruction infos.");
 					break;
 				}
 			}
@@ -2023,7 +2023,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 
 					if (UE::Net::bNetReplicateOnlyBeginPlay && !Actor->HasActorBegunPlay())
 					{
-						UE_LOG(LogNet, Verbose, TEXT("DemoNetDriver::ReplicateActor ignored the Actor since he was not BeginPlay yet: %s"), *GetPathNameSafe(Actor));
+						UE_LOGF(LogNet, Verbose, "DemoNetDriver::ReplicateActor ignored the Actor since he was not BeginPlay yet: %ls", *GetPathNameSafe(Actor));
 						continue;
 					}
 
@@ -2095,7 +2095,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 
 				if (HasConsiderTimeBeenExhausted())
 				{
-					UE_LOG(LogDemo, Verbose, TEXT("Consider time exhaused while iterating the active object list [%d/%d]"), ProcessedCount, ActiveObjectSet.Num());
+					UE_LOGF(LogDemo, Verbose, "Consider time exhaused while iterating the active object list [%d/%d]", ProcessedCount, ActiveObjectSet.Num());
 					break;
 				}
 			}
@@ -2129,7 +2129,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 			}
 			else
 			{
-				UE_LOG(LogDemo, Verbose, TEXT("Consider time exhausted without processing destruction infos"));
+				UE_LOGF(LogDemo, Verbose, "Consider time exhausted without processing destruction infos");
 			}
 		}
 		else
@@ -2145,7 +2145,7 @@ void UDemoNetDriver::TickDemoRecordFrame(float DeltaSeconds)
 
 		if (bPrioritizeActors)
 		{
-			UE_LOG(LogDemo, Verbose, TEXT("bPrioritizeActors and HasLevelStreamingFixes are both enabled. This will undo some prioritization work."));
+			UE_LOGF(LogDemo, Verbose, "bPrioritizeActors and HasLevelStreamingFixes are both enabled. This will undo some prioritization work.");
 		}
 
 		// Sort by Level and priority, If the order of levels are relevant we need a second pass on the array to find the intervals of the levels and sort those on "level with netobject with highest priority"
@@ -2264,7 +2264,7 @@ bool UDemoNetDriver::ReplicatePrioritizedActor(const FActorPriority& ActorPriori
 			UActorChannel* Channel = (UActorChannel*)Params.Connection->CreateChannelByName(NAME_Actor, EChannelCreateFlags::OpenedLocally);
 			if (Channel)
 			{
-				UE_LOG(LogDemo, Verbose, TEXT("TickDemoRecord creating destroy channel for NetGUID <%s,%s> Priority: %d"), *DestructionInfo->NetGUID.ToString(), *DestructionInfo->PathName, ActorPriority.Priority);
+				UE_LOGF(LogDemo, Verbose, "TickDemoRecord creating destroy channel for NetGUID <%ls,%ls> Priority: %d", *DestructionInfo->NetGUID.ToString(), *DestructionInfo->PathName, ActorPriority.Priority);
 
 				SendDestructionInfo(Params.Connection, DestructionInfo);
 
@@ -2345,7 +2345,7 @@ bool UDemoNetDriver::ReplicatePrioritizedActor(const FActorPriority& ActorPriori
 	}
 	else
 	{
-		UE_LOG(LogDemo, Warning, TEXT("TickDemoRecord: prioritized actor entry should have either an actor or a destruction info"));
+		UE_LOGF(LogDemo, Warning, "TickDemoRecord: prioritized actor entry should have either an actor or a destruction info");
 	}
 
 	// Make sure we're under the desired recording time quota, if any.
@@ -2361,7 +2361,7 @@ bool UDemoNetDriver::ReplicatePrioritizedActor(const FActorPriority& ActorPriori
 
 		if ((ActorInfo && ActorInfo->Actor) && (RecordTimeSeconds > (Params.TimeLimitSeconds * 0.95f)))
 		{
-			UE_LOG(LogDemo, Verbose, TEXT("Actor %s took more than 95%% of maximum desired recording time. Actor: %.3fms. Max: %.3fms."),
+			UE_LOGF(LogDemo, Verbose, "Actor %ls took more than 95%% of maximum desired recording time. Actor: %.3fms. Max: %.3fms.",
 				*ActorInfo->Actor->GetName(), RecordTimeSeconds * 1000.f, MaxDesiredRecordTimeMS);
 		}
 
@@ -2434,7 +2434,7 @@ void UDemoNetDriver::PauseChannels(const bool bPause)
 
 	bChannelsArePaused = bPause;
 
-	UE_LOG(LogDemo, Verbose, TEXT("PauseChannels: %d"), bChannelsArePaused);
+	UE_LOGF(LogDemo, Verbose, "PauseChannels: %d", bChannelsArePaused);
 	FNetworkReplayDelegates::OnPauseChannelsChanged.Broadcast(World, bChannelsArePaused);
 }
 
@@ -2505,19 +2505,19 @@ void UDemoNetDriver::OnRefreshHeaderCompletePrivate(const FDownloadHeaderResult&
 			}
 			else
 			{
-				UE_LOG(LogDemo, Error, TEXT("UDemoNetDriver::OnDownloadHeaderComplete: LevelIndex %d not in range of level names of size: %d"), LevelIndex, ReplayHelper.PlaybackDemoHeader.LevelNamesAndTimes.Num());
+				UE_LOGF(LogDemo, Error, "UDemoNetDriver::OnDownloadHeaderComplete: LevelIndex %d not in range of level names of size: %d", LevelIndex, ReplayHelper.PlaybackDemoHeader.LevelNamesAndTimes.Num());
 				ReplayHelper.NotifyReplayError(EReplayResult::Corrupt);
 			}
 		}
 		else
 		{
-			UE_LOG(LogDemo, Error, TEXT("UDemoNetDriver::OnDownloadHeaderComplete: ReadPlaybackDemoHeader header failed with error %s."), *Error);
+			UE_LOGF(LogDemo, Error, "UDemoNetDriver::OnDownloadHeaderComplete: ReadPlaybackDemoHeader header failed with error %ls.", *Error);
 			// ReadPlaybackDemoHeader will have already called NotifyPlaybackError internally on failure
 		}
 	}
 	else
 	{
-		UE_LOG(LogDemo, Error, TEXT("UDemoNetDriver::OnDownloadHeaderComplete: Downloading header failed."));
+		UE_LOGF(LogDemo, Error, "UDemoNetDriver::OnDownloadHeaderComplete: Downloading header failed.");
 		ReplayHelper.NotifyReplayError(EReplayResult::Corrupt);
 	}
 }
@@ -2559,7 +2559,7 @@ bool UDemoNetDriver::ShouldSkipPlaybackPacket(const FPlaybackPacket& Packet)
 		}
 		else
 		{
-			UE_LOG(LogDemo, Warning, TEXT("ShouldSkipPlaybackPacket encountered a packet with an invalid seen level index."));
+			UE_LOGF(LogDemo, Warning, "ShouldSkipPlaybackPacket encountered a packet with an invalid seen level index.");
 		}
 	}
 
@@ -2628,7 +2628,7 @@ bool UDemoNetDriver::ProcessPacket(const uint8* Data, int32 Count)
 	if (ServerConnection == nullptr || ServerConnection->GetConnectionState() == USOCK_Closed)
 	{
 		// Something we received resulted in the demo being stopped
-		UE_LOG(LogDemo, Error, TEXT("UDemoNetDriver::ProcessPacket: ReceivedRawPacket closed connection"));
+		UE_LOGF(LogDemo, Error, "UDemoNetDriver::ProcessPacket: ReceivedRawPacket closed connection");
 		ReplayHelper.NotifyReplayError(EReplayResult::ConnectionClosed);
 		return false;
 	}
@@ -2679,14 +2679,14 @@ void UDemoNetDriver::GotoTimeInSeconds(const float TimeInSeconds, const FOnGotoT
 		return;		// Don't allow scrubbing if we already are
 	}
 
-	UE_LOG(LogDemo, Log, TEXT("GotoTimeInSeconds: %2.2f"), TimeInSeconds);
+	UE_LOGF(LogDemo, Log, "GotoTimeInSeconds: %2.2f", TimeInSeconds);
 
 	AddReplayTask(new FGotoTimeInSecondsTask(this, TimeInSeconds));
 }
 
 void UDemoNetDriver::JumpToEndOfLiveReplay()
 {
-	UE_LOG(LogDemo, Log, TEXT("UDemoNetDriver::JumpToEndOfLiveReplay."));
+	UE_LOGF(LogDemo, Log, "UDemoNetDriver::JumpToEndOfLiveReplay.");
 
 	const uint32 TotalDemoTimeInMS = GetReplayStreamer()->GetTotalDemoTime();
 
@@ -3105,7 +3105,7 @@ void UDemoNetDriver::FinalizeFastForward(const double StartTime)
 
 	NotifyGotoTimeFinished(true);
 
-	UE_LOG(LogDemo, Log, TEXT("Fast forward took %.2f seconds."), FastForwardTotalSeconds);
+	UE_LOGF(LogDemo, Log, "Fast forward took %.2f seconds.", FastForwardTotalSeconds);
 }
 
 void UDemoNetDriver::SpawnDemoRecSpectator(UNetConnection* Connection, const FURL& ListenURL)
@@ -3121,13 +3121,13 @@ bool UDemoNetDriver::SpawnSplitscreenViewer(ULocalPlayer* NewPlayer, UWorld* InW
 {
 	if (NewPlayer == nullptr || InWorld == nullptr)
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UDemoNetDriver::SpawnSplitscreenViewer: Local Player or World is invalid!"));
+		UE_LOGF(LogDemo, Warning, "UDemoNetDriver::SpawnSplitscreenViewer: Local Player or World is invalid!");
 		return false;
 	}
 
 	if (ClientConnections.Num() == 0 && ServerConnection == nullptr)
 	{
-		UE_LOG(LogDemo, Error, TEXT("UDemoNetDriver::SpawnSplitscreenViewer: This netdriver has no demo connection data"));
+		UE_LOGF(LogDemo, Error, "UDemoNetDriver::SpawnSplitscreenViewer: This netdriver has no demo connection data");
 		return false;
 	}
 
@@ -3136,7 +3136,7 @@ bool UDemoNetDriver::SpawnSplitscreenViewer(ULocalPlayer* NewPlayer, UWorld* InW
 	APlayerController* NewSplitscreenController = ReplayHelper.CreateSpectatorController(ChildConnection);
 	if (NewSplitscreenController == nullptr)
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UDemoNetDriver::SpawnSplitscreenViewer: Unable to create new splitscreen controller"));
+		UE_LOGF(LogDemo, Warning, "UDemoNetDriver::SpawnSplitscreenViewer: Unable to create new splitscreen controller");
 		return false;
 	}
 
@@ -3169,7 +3169,7 @@ bool UDemoNetDriver::SpawnSplitscreenViewer(ULocalPlayer* NewPlayer, UWorld* InW
 
 bool UDemoNetDriver::RemoveSplitscreenViewer(APlayerController* RemovePlayer, bool bMarkOwnerForDeletion)
 {
-	UE_LOG(LogDemo, Log, TEXT("Attempting to remove splitscreen viewer!"));
+	UE_LOGF(LogDemo, Log, "Attempting to remove splitscreen viewer!");
 
 	if (RemovePlayer && SpectatorControllers.Contains(RemovePlayer) && RemovePlayer != SpectatorController)
 	{
@@ -3209,7 +3209,7 @@ int32 UDemoNetDriver::CleanUpSplitscreenConnections(bool bDeleteOwner)
 		}
 	}
 
-	UE_LOG(LogDemo, Log, TEXT("Cleaned up %d splitscreen connections, owner deletion: %s"), NumSplitscreenConnectionsCleaned, bDeleteOwner ? TEXT("enabled") : TEXT("disabled"));
+	UE_LOGF(LogDemo, Log, "Cleaned up %d splitscreen connections, owner deletion: %ls", NumSplitscreenConnectionsCleaned, bDeleteOwner ? TEXT("enabled") : TEXT("disabled"));
 
 	return NumSplitscreenConnectionsCleaned;
 }
@@ -3268,7 +3268,7 @@ void UDemoNetDriver::ReplayStreamingReady(const FStartStreamingResult& Result)
 			}
 			else
 			{
-				UE_LOG(LogDemo, Warning, TEXT("ReplayStreamingReady: SkipToLevelIndex was invalid: %d"), Index);
+				UE_LOGF(LogDemo, Warning, "ReplayStreamingReady: SkipToLevelIndex was invalid: %d", Index);
 			}
 		}
 
@@ -3284,7 +3284,7 @@ void UDemoNetDriver::ReplayStreamingReady(const FStartStreamingResult& Result)
 				}
 				else
 				{
-					UE_LOG(LogDemo, Log, TEXT("UDemoNetDriver::ReplayStreamingReady: Deferring checkpoint until next available time."));
+					UE_LOGF(LogDemo, Log, "UDemoNetDriver::ReplayStreamingReady: Deferring checkpoint until next available time.");
 					AddReplayTask(new FJumpToLiveReplayTask(this));
 				}
 			}
@@ -3305,12 +3305,12 @@ void UDemoNetDriver::ReplayStreamingReady(const FStartStreamingResult& Result)
 				}
 			}
 
-			UE_LOG(LogDemo, Log, TEXT("ReplayStreamingReady: playing back replay [%s] %s, which was recorded on engine version %s with flags [%s]"),
+			UE_LOGF(LogDemo, Log, "ReplayStreamingReady: playing back replay [%ls] %ls, which was recorded on engine version %ls with flags [%ls]",
 				*ReplayHelper.GetPlaybackGuid().ToString(EGuidFormats::Digits), *ReplayHelper.DemoURL.Map, *ReplayHelper.PlaybackDemoHeader.EngineVersion.ToString(), *HeaderFlags);
 
 			if (GetPlaybackReplayVersion() >= FReplayCustomVersion::RecordingMetadata)
 			{
-				UE_LOG(LogDemo, Log, TEXT("ReplayStreamingReady: replay was recorded with: MinHz: %0.2f MaxHz: %0.2f FrameMS: %0.2f CheckpointMS: %0.2f Platform: [%s] Config: [%s] Target: [%s]"),
+				UE_LOGF(LogDemo, Log, "ReplayStreamingReady: replay was recorded with: MinHz: %0.2f MaxHz: %0.2f FrameMS: %0.2f CheckpointMS: %0.2f Platform: [%ls] Config: [%ls] Target: [%ls]",
 					ReplayHelper.PlaybackDemoHeader.MinRecordHz, ReplayHelper.PlaybackDemoHeader.MaxRecordHz,
 					ReplayHelper.PlaybackDemoHeader.FrameLimitInMS, ReplayHelper.PlaybackDemoHeader.CheckpointLimitInMS,
 					*ReplayHelper.PlaybackDemoHeader.Platform, LexToString(ReplayHelper.PlaybackDemoHeader.BuildConfig), LexToString(ReplayHelper.PlaybackDemoHeader.BuildTarget));
@@ -3436,7 +3436,7 @@ void UDemoNetDriver::RespawnNecessaryNetStartupActors(TArray<AActor*>& SpawnedAc
 		{
 			if (!ensure( Actor->GetFullName() == RollbackIt.Key()))
 			{
-				UE_LOG(LogDemo, Log, TEXT("RespawnNecessaryNetStartupActors: NetStartupRollbackActor name doesn't match original: %s, %s"), *Actor->GetFullName(), *RollbackIt.Key());
+				UE_LOGF(LogDemo, Log, "RespawnNecessaryNetStartupActors: NetStartupRollbackActor name doesn't match original: %ls, %ls", *Actor->GetFullName(), *RollbackIt.Key());
 			}
 
 			bool bValidObjReferences = true;
@@ -3446,7 +3446,7 @@ void UDemoNetDriver::RespawnNecessaryNetStartupActors(TArray<AActor*>& SpawnedAc
 				if (!IsValid(ObjRef))
 				{
 					bValidObjReferences = false;
-					UE_LOG(LogDemo, Warning, TEXT("RespawnNecessaryNetStartupActors: Rollback actor reference was gc'd, skipping state restore: %s"), *GetFullNameSafe(Actor));
+					UE_LOGF(LogDemo, Warning, "RespawnNecessaryNetStartupActors: Rollback actor reference was gc'd, skipping state restore: %ls", *GetFullNameSafe(Actor));
 					break;
 				}
 			}
@@ -3590,7 +3590,7 @@ void UDemoNetDriver::PrepFastForwardLevels()
 		{
 			if (!ensure(!ReplayHelper.LevelsPendingFastForward.Contains(Level)))
 			{
-				UE_LOG(LogDemo, Warning, TEXT("FastForwardLevels - NewStreamingLevel found in Pending list! %s"), *GetFullName(Level));
+				UE_LOGF(LogDemo, Warning, "FastForwardLevels - NewStreamingLevel found in Pending list! %ls", *GetFullName(Level));
 				continue;
 			}
 
@@ -3621,7 +3621,7 @@ bool UDemoNetDriver::ProcessFastForwardPackets(TArrayView<FPlaybackPacket> Packe
 		// Skip packets that aren't associated with levels.
 		if (Packet.SeenLevelIndex == 0)
 		{
-			UE_LOG(LogDemo, Warning, TEXT("ProcessFastForwardPackets: Skipping packet with no seen level index"));
+			UE_LOGF(LogDemo, Warning, "ProcessFastForwardPackets: Skipping packet with no seen level index");
 			continue;
 		}
 
@@ -3643,14 +3643,14 @@ bool UDemoNetDriver::ProcessFastForwardPackets(TArrayView<FPlaybackPacket> Packe
 				// ProcessPacket will have called StopDemo.
 				if (!ProcessPacket(Packet.Data.GetData(), Packet.Data.Num()))
 				{
-					UE_LOG(LogDemo, Warning, TEXT("FastForwardLevel failed to process packet"));
+					UE_LOGF(LogDemo, Warning, "FastForwardLevel failed to process packet");
 					return false;
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogDemo, Warning, TEXT("FastForwardLevel could not process packet with invalid seen level index"));
+			UE_LOGF(LogDemo, Warning, "FastForwardLevel could not process packet with invalid seen level index");
 		}
 	}
 
@@ -3814,7 +3814,7 @@ bool UDemoNetDriver::FastForwardLevels(const FGotoResult& GotoResult)
 
 				if (!ReadPacketsHelper.ReadPackets(*CheckpointArchive) && ReadPacketsHelper.IsError())
 				{
-					UE_LOG(LogDemo, Warning, TEXT("UDemoNetDriver::FastForwardLevels: Failed to read packets from Checkpoint."));
+					UE_LOGF(LogDemo, Warning, "UDemoNetDriver::FastForwardLevels: Failed to read packets from Checkpoint.");
 					ReplayHelper.NotifyReplayError(EReplayResult::Unknown);
 					return false;
 				}
@@ -3847,7 +3847,7 @@ bool UDemoNetDriver::FastForwardLevels(const FGotoResult& GotoResult)
 
 		if (ReadPacketsHelper.IsError())
 		{
-			UE_LOG(LogDemo, Warning, TEXT("UDemoNetDriver::FastForwardLevels: Failed to read packets from Stream."));
+			UE_LOGF(LogDemo, Warning, "UDemoNetDriver::FastForwardLevels: Failed to read packets from Stream.");
 			ReplayHelper.NotifyReplayError(EReplayResult::Serialization);
 			return false;
 		}
@@ -4301,7 +4301,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 	// going null, and we want catch these cases and investigate further.
 	if (!ensure(GetNetGuidCache()->NetGUIDLookup.FindRef(SpectatorController).IsValid() == (SpectatorController != nullptr)))
 	{
-		UE_LOG(LogDemo, Log, TEXT("LoadCheckpoint: SpectatorController is null and a valid GUID for null was found in the GuidCache. SpectatorController = %s"),
+		UE_LOGF(LogDemo, Log, "LoadCheckpoint: SpectatorController is null and a valid GUID for null was found in the GuidCache. SpectatorController = %ls",
 			*GetFullNameSafe(SpectatorController));
 	}
 
@@ -4444,7 +4444,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 					else
 					{
 						GotoCheckpointArchive->SetError();
-						UE_LOG(LogDemo, Error, TEXT("Invalid guid path table index while serializing checkpoint."));
+						UE_LOGF(LogDemo, Error, "Invalid guid path table index while serializing checkpoint.");
 						break;
 					}
 				}
@@ -4470,7 +4470,7 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 
 			if (GotoCheckpointArchive->IsError())
 			{
-				UE_LOG(LogDemo, Error, TEXT("Guid cache serialization error while loading checkpoint."));
+				UE_LOGF(LogDemo, Error, "Guid cache serialization error while loading checkpoint.");
 				return true;
 			}
 		}
@@ -4524,14 +4524,14 @@ bool UDemoNetDriver::LoadCheckpoint(const FGotoResult& GotoResult)
 				{
 					// Log and skip. We can't queue Rewindable actors and we can't destroy them.
 					// This actor may still get destroyed during cleanup.
-					UE_LOG(LogDemo, Warning, TEXT("Replay Rewindable Actor found in the DeletedNetStartupActors. Replay may show artifacts (%s)"), *FullName);
+					UE_LOGF(LogDemo, Warning, "Replay Rewindable Actor found in the DeletedNetStartupActors. Replay may show artifacts (%ls)", *FullName);
 					continue;
 				}
 
 				// Put this actor on the rollback list so we can undelete it during future scrubbing
 				QueueNetStartupActorForRollbackViaDeletion(CurrentActor);
 
-				UE_LOG(LogDemo, Verbose, TEXT("LoadCheckpoint: deleting startup actor %s"), *FullName);
+				UE_LOGF(LogDemo, Verbose, "LoadCheckpoint: deleting startup actor %ls", *FullName);
 
 				// Delete the actor
 				World->DestroyActor(CurrentActor, true);
@@ -4799,7 +4799,7 @@ bool UDemoNetDriver::ComparePropertyState(const FDemoSavedPropertyState& State) 
 			}
 			else
 			{
-				UE_LOG(LogDemo, Warning, TEXT("A replicated object was destroyed or marked pending kill since its state was saved!"));
+				UE_LOGF(LogDemo, Warning, "A replicated object was destroyed or marked pending kill since its state was saved!");
 				bWasDifferent = true;
 			}
 		}
@@ -4875,20 +4875,20 @@ void UDemoNetConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTra
 
 	if (CountBytes == 0)
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UDemoNetConnection::LowLevelSend: Ignoring empty packet."));
+		UE_LOGF(LogDemo, Warning, "UDemoNetConnection::LowLevelSend: Ignoring empty packet.");
 		return;
 	}
 
 	UDemoNetDriver* DemoDriver = GetDriver();
 	if (!DemoDriver)
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UDemoNetConnection::LowLevelSend: No driver found."));
+		UE_LOGF(LogDemo, Warning, "UDemoNetConnection::LowLevelSend: No driver found.");
 		return;
 	}
 
 	if (CountBytes > FReplayHelper::MAX_DEMO_READ_WRITE_BUFFER)
 	{
-		UE_LOG(LogDemo, Fatal, TEXT("UDemoNetConnection::LowLevelSend: CountBytes > MAX_DEMO_READ_WRITE_BUFFER."));
+		UE_LOGF(LogDemo, Fatal, "UDemoNetConnection::LowLevelSend: CountBytes > MAX_DEMO_READ_WRITE_BUFFER.");
 	}
 
 	TrackSendForProfiler(Data, CountBytes);
@@ -4903,7 +4903,7 @@ void UDemoNetConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTra
 	}
 	else
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UDemoNetConnection::LowLevelSend: Missing rep context."));
+		UE_LOGF(LogDemo, Warning, "UDemoNetConnection::LowLevelSend: Missing rep context.");
 	}
 }
 
@@ -5153,7 +5153,7 @@ void UDemoNetDriver::NotifyActorDestroyed(AActor* Actor, bool IsSeamlessTravel, 
 			// This may happen during playback due to new versions of code playing captures with old versions.
 			// but this should never happen during recording (otherwise it's likely a game code bug). 
 			// We catch that case below.
-			UE_LOG(LogDemo, Warning, TEXT("Replay Rewindable Actor destroyed during playback. Replay may show artifacts (%s)"), *Actor->GetFullName());
+			UE_LOGF(LogDemo, Warning, "Replay Rewindable Actor destroyed during playback. Replay may show artifacts (%ls)", *Actor->GetFullName());
 		}
 	}
 
@@ -5232,13 +5232,13 @@ void UDemoNetDriver::CleanupOutstandingRewindActors()
 				}
 				else
 				{
-					UE_LOG(LogDemo, Warning, TEXT("CleanupOutstandingRewindActors - Invalid object for %s, skipping."), *NetGUID.ToString());
+					UE_LOGF(LogDemo, Warning, "CleanupOutstandingRewindActors - Invalid object for %ls, skipping.", *NetGUID.ToString());
 					continue;
 				}
 			}	
 			else
 			{
-				UE_LOG(LogDemo, Warning, TEXT("CleanupOutstandingRewindActors - CacheObject not found for %s"), *NetGUID.ToString());
+				UE_LOGF(LogDemo, Warning, "CleanupOutstandingRewindActors - CacheObject not found for %ls", *NetGUID.ToString());
 			}
 		}
 	}
@@ -5329,7 +5329,7 @@ void UDemoNetDriver::QueueNetStartupActorForRollbackViaDeletion(AActor* Actor)
 
 	if (Actor->bReplayRewindable)
 	{
-		UE_LOG(LogDemo, Warning, TEXT("Attempted to queue a Replay Rewindable Actor for Rollback Via Deletion. Replay may have artifacts (%s)"), *GetFullNameSafe(Actor));
+		UE_LOGF(LogDemo, Warning, "Attempted to queue a Replay Rewindable Actor for Rollback Via Deletion. Replay may have artifacts (%ls)", *GetFullNameSafe(Actor));
 		return;
 	}
 
@@ -5432,7 +5432,7 @@ UChannel* UDemoNetDriver::InternalCreateChannelByName(const FName& ChName)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UDemoNetDriver::NotifyDemoPlaybackFailure(EDemoPlayFailure::Type FailureType)
 {
-	UE_LOG(LogDemo, Warning, TEXT("NotifyDemoPlaybackFailure: %s"), EDemoPlayFailure::ToString(FailureType));
+	UE_LOGF(LogDemo, Warning, "NotifyDemoPlaybackFailure: %ls", EDemoPlayFailure::ToString(FailureType));
 
 	const bool bIsPlaying = IsPlaying();
 
@@ -5569,12 +5569,12 @@ void UDemoNetDriver::AdjustConsiderTime(const float ReplicatedPercent)
 		if (ReplicatedPercent > IncreaseThreshold)
 		{
 			RecordBuildConsiderAndPrioritizeTimeSlice += 0.1f;
-			UE_LOG(LogDemo, Verbose, TEXT("AdjustConsiderTime: RecordBuildConsiderAndPrioritizeTimeSlice is now %0.1f"), RecordBuildConsiderAndPrioritizeTimeSlice)
+			UE_LOGF(LogDemo, Verbose, "AdjustConsiderTime: RecordBuildConsiderAndPrioritizeTimeSlice is now %0.1f", RecordBuildConsiderAndPrioritizeTimeSlice)
 		}
 		else if (ReplicatedPercent < DecreaseThreshold)
 		{
 			RecordBuildConsiderAndPrioritizeTimeSlice *= (1.f - ReplicatedPercent) * 0.5f;
-			UE_LOG(LogDemo, Verbose, TEXT("AdjustConsiderTime: RecordBuildConsiderAndPrioritizeTimeSlice is now %0.1f"), RecordBuildConsiderAndPrioritizeTimeSlice)
+			UE_LOGF(LogDemo, Verbose, "AdjustConsiderTime: RecordBuildConsiderAndPrioritizeTimeSlice is now %0.1f", RecordBuildConsiderAndPrioritizeTimeSlice)
 		}
 
 		RecordBuildConsiderAndPrioritizeTimeSlice = FMath::Clamp<float>(RecordBuildConsiderAndPrioritizeTimeSlice, MinRepTime, MaxRepTime);
@@ -5623,7 +5623,7 @@ bool UDemoPendingNetGame::LoadMapCompleted(UEngine* Engine, FWorldContext& Conte
 
 		GEngine->BrowseToDefaultMap(Context);
 
-		UE_LOG(LogDemo, Error, TEXT("UDemoPendingNetGame::HandlePostLoadMap: LoadMap failed: %s"), *LoadMapError);
+		UE_LOGF(LogDemo, Error, "UDemoPendingNetGame::HandlePostLoadMap: LoadMap failed: %ls", *LoadMapError);
 
 		if (Context.OwningGameInstance)
 		{

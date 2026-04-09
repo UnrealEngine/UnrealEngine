@@ -641,7 +641,7 @@ void FComponentTypeRegistryData::ForceRefreshComponentList()
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("Blueprint %s is missing %s asset tag"), *BPAsset.PackageName.ToString(), *FBlueprintTags::GeneratedClassPath.ToString());
+				UE_LOGF(LogBlueprint, Warning, "Blueprint %ls is missing %ls asset tag", *BPAsset.PackageName.ToString(), *FBlueprintTags::GeneratedClassPath.ToString());
 			}
 
 		}

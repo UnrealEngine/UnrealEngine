@@ -16,7 +16,7 @@ static FAutoConsoleCommand PersistentStorageCategoryStatsCommand
 {
 	for (auto& CategoryStat : FPersistentStorageManager::Get().GenerateCategoryStats())
 	{
-		UE_LOG(LogPlatformFileManagedStorage, Display, TEXT("%s"), *CategoryStat.Value.Print());
+		UE_LOGF(LogPlatformFileManagedStorage, Display, "%ls", *CategoryStat.Value.Print());
 	}
 })
 );
@@ -118,7 +118,7 @@ static FAutoConsoleCommand CreateDummyFileInPersistentStorageCommand(
 {
 	if (Args.Num() < 2)
 	{
-		UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Not enough parameters to run console command CreateDummyFileInPersistentStorage"));
+		UE_LOGF(LogPlatformFileManagedStorage, Error, "Not enough parameters to run console command CreateDummyFileInPersistentStorage");
 		return;
 	}
 
@@ -127,7 +127,7 @@ static FAutoConsoleCommand CreateDummyFileInPersistentStorageCommand(
 	const FString& DummyFilePath = Args[0];
 	if (!FPaths::IsUnderDirectory(DummyFilePath, TEXT("/download0")))
 	{
-		UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Failed to write dummy file %s.  File path is not under /download0"), *DummyFilePath);
+		UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to write dummy file %ls.  File path is not under /download0", *DummyFilePath);
 		return;
 	}
 
@@ -140,7 +140,7 @@ static FAutoConsoleCommand CreateDummyFileInPersistentStorageCommand(
 	TUniquePtr<FArchive> Ar = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*DummyFilePath, 0));
 	if (!Ar)
 	{
-		UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Failed to write dummy file %s."), *DummyFilePath);
+		UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to write dummy file %ls.", *DummyFilePath);
 		return;
 	}
 
@@ -154,7 +154,7 @@ static FAutoConsoleCommand CreateDummyFileInPersistentStorageCommand(
 
 	if(!Ar->Close())
 	{
-		UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("There was an error writing to file %s."), *DummyFilePath);
+		UE_LOGF(LogPlatformFileManagedStorage, Error, "There was an error writing to file %ls.", *DummyFilePath);
 	}
 }),
 ECVF_Default);
@@ -264,7 +264,7 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 		{
 			if (CategoryName.Len() == 0)
 			{
-				UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Found empty category in [PersistentStorageManager]:Categories"));
+				UE_LOGF(LogPlatformFileManagedStorage, Error, "Found empty category in [PersistentStorageManager]:Categories");
 				continue;
 			}
 
@@ -332,7 +332,7 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 	DefaultCategory = Algo::IndexOfBy(Categories, DefaultCategoryName, [](const FPersistentStorageCategory& Cat) { return Cat.GetCategoryName(); });
 	if (DefaultCategory == INDEX_NONE)
 	{
-		UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Default category %s doesn't exist"), *DefaultCategoryName);
+		UE_LOGF(LogPlatformFileManagedStorage, Error, "Default category %ls doesn't exist", *DefaultCategoryName);
 	}
 
 	return FCategoryInfo(MoveTemp(Categories), DefaultCategory);

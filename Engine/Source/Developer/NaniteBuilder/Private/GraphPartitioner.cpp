@@ -71,7 +71,7 @@ void FGraphPartitioner::Partition( FGraphData* Graph )
 
 		if (r == METIS_ERROR_MEMORY)
 		{
-			UE_LOG(LogStaticMesh, Error, TEXT("Call to METIS_PartGraphKway() failed - error code: %d, Graph->Num: %d"), r, Graph->Num);
+			UE_LOGF(LogStaticMesh, Error, "Call to METIS_PartGraphKway() failed - error code: %d, Graph->Num: %d", r, Graph->Num);
 			// We can't get the precise allocation size, but Metis logs an error that contains the actual error.
 			FPlatformMemory::OnOutOfMemory(0, 0);
 		}
@@ -187,7 +187,7 @@ void FGraphPartitioner::BisectGraph( FGraphData* Graph, FGraphData* ChildGraphs[
 
 	if (r == METIS_ERROR_MEMORY)
 	{
-		UE_LOG(LogStaticMesh, Error, TEXT("Call to METIS_PartGraphRecursive() failed - error code: %d, Graph->Num: %d"), r, Graph->Num);
+		UE_LOGF(LogStaticMesh, Error, "Call to METIS_PartGraphRecursive() failed - error code: %d, Graph->Num: %d", r, Graph->Num);
 		// We can't get the precise allocation size, but Metis logs an error that contains the actual error.
 		FPlatformMemory::OnOutOfMemory(0, 0);
 	}

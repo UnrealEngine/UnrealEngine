@@ -57,8 +57,8 @@ bool FTag::ParseTag(const FString& source)
 		StartPos = Regex.GetMatchBeginning();
 		LastSize = Regex.GetMatchEnding() - Regex.GetMatchBeginning();
 
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Start: %d"), Regex.GetMatchBeginning());
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Regex matched: %s"), *Regex.GetCaptureGroup(0));
+		UE_LOGF(LogSubmitToolDebug, Log, "Start: %d", Regex.GetMatchBeginning());
+		UE_LOGF(LogSubmitToolDebug, Log, "Regex matched: %ls", *Regex.GetCaptureGroup(0));
 
 		TagKeyValue = Regex.GetCaptureGroup(1).TrimStartAndEnd();
 		const FString Capture = Regex.GetCaptureGroup(2).TrimStart();
@@ -66,15 +66,15 @@ bool FTag::ParseTag(const FString& source)
 
 		for(const FString& Value : TagValues)
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Captured Value: %s"), *Value);
+			UE_LOGF(LogSubmitToolDebug, Log, "Captured Value: %ls", *Value);
 		}
 
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("End: %d"), Regex.GetMatchEnding());
+		UE_LOGF(LogSubmitToolDebug, Log, "End: %d", Regex.GetMatchEnding());
 	}
 	else
 	{
 		Reset();
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Tag %s not found in description"), *Definition.GetTagId());
+		UE_LOGF(LogSubmitToolDebug, Log, "Tag %ls not found in description", *Definition.GetTagId());
 	}
 
 	if(OnTagUpdated.IsBound())

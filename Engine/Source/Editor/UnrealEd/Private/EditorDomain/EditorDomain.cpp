@@ -96,7 +96,7 @@ public:
 
 		if (GIsEditor)
 		{
-			UE_LOG(LogEditorDomain, Display, TEXT("EditorDomain is %s"),
+			UE_LOGF(LogEditorDomain, Display, "EditorDomain is %ls",
 				(uint32)Enabled >= (uint32)EEditorDomainEnabled::PackageResourceManager ? TEXT("Enabled") : TEXT("Disabled"));
 		}
 		if ((uint32)Enabled >= (uint32)EEditorDomainEnabled::PackageResourceManager)
@@ -301,8 +301,8 @@ bool FEditorDomain::TryFindOrAddPackageSource(FScopeLock& ScopeLock, bool& bOutR
 	default:
 		if (bEditorDomainReadEnabled)
 		{
-			UE_LOG(LogEditorDomain, Warning,
-				TEXT("Could not load package %s from EditorDomain; it will be loaded from the WorkspaceDomain: %s"),
+			UE_LOGF(LogEditorDomain, Warning,
+				"Could not load package %ls from EditorDomain; it will be loaded from the WorkspaceDomain: %ls",
 				*WriteToString<256>(PackageName), *PackageDigest.GetStatusString());
 		}
 		PackageSource = new FPackageSource();
@@ -446,7 +446,7 @@ int64 FEditorDomain::FileSize(const FPackagePath& PackagePath, FBulkDataCookedIn
 			{
 				if (PackageSource->Source == FEditorDomain::EPackageSource::Editor)
 				{
-					UE_LOG(LogEditorDomain, Error, TEXT("%s was previously loaded from the EditorDomain but now is unavailable. This may cause failures during serialization due to changed FileSize and Format."),
+					UE_LOGF(LogEditorDomain, Error, "%ls was previously loaded from the EditorDomain but now is unavailable. This may cause failures during serialization due to changed FileSize and Format.",
 						*PackagePath.GetDebugName());
 				}
 				bLoadFromWorkspace = true;
@@ -470,7 +470,7 @@ int64 FEditorDomain::FileSize(const FPackagePath& PackagePath, FBulkDataCookedIn
 			FEditorDomain* EditorDomain = Locks->Owner;
 			if (!EditorDomain)
 			{
-				UE_LOG(LogEditorDomain, Warning, TEXT("%s size read after EditorDomain shutdown. Returning -1."),
+				UE_LOGF(LogEditorDomain, Warning, "%ls size read after EditorDomain shutdown. Returning -1.",
 					*PackagePath.GetDebugName());
 				FileSize = -1;
 			}

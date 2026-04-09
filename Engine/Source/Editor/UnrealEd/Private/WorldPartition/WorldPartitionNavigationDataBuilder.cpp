@@ -44,7 +44,7 @@ bool UWorldPartitionNavigationDataBuilder::PreRun(UWorld* World, FPackageSourceC
 			const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstance(DataLayer);
 			if (DataLayerInstance == nullptr)
 			{
-				UE_LOG(LogWorldPartitionNavigationDataBuilder, Error, TEXT("Missing UDataLayerInstance for %s."), *DataLayer->GetName());
+				UE_LOGF(LogWorldPartitionNavigationDataBuilder, Error, "Missing UDataLayerInstance for %ls.", *DataLayer->GetName());
 			}
 			else if (DataLayerInstance->IsRuntime())
 			{
@@ -68,20 +68,20 @@ bool UWorldPartitionNavigationDataBuilder::PreRun(UWorld* World, FPackageSourceC
 
 	bCleanBuilderPackages = HasParam("CleanPackages");
 
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("Starting NavigationDataBuilder"));
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("   ANavigationDataChunkActor GridSize: %8i"), GridSize);
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("   IterativeCellSize:                  %8i (%ix%i navigation datachunk partition actor per loaded cell)"), IterativeCellSize, IterativeCellSize/GridSize, IterativeCellSize/GridSize);
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("   IterativeCellOverlapSize:           %8i"), IterativeCellOverlapSize);
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "Starting NavigationDataBuilder");
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "   ANavigationDataChunkActor GridSize: %8i", GridSize);
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "   IterativeCellSize:                  %8i (%ix%i navigation datachunk partition actor per loaded cell)", IterativeCellSize, IterativeCellSize/GridSize, IterativeCellSize/GridSize);
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "   IterativeCellOverlapSize:           %8i", IterativeCellOverlapSize);
 	
 	return true;
 }
 
 bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCellInfo& InCellInfo, FPackageSourceControlHelper& PackageHelper)
 {
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT(" "));
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("============================================================================================================"));
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("RunInternal"));
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Bounds %s ."), *InCellInfo.Bounds.ToString());
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, " ");
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "============================================================================================================");
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "RunInternal");
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Bounds %ls .", *InCellInfo.Bounds.ToString());
 	
 	UWorldPartitionSubsystem* WorldPartitionSubsystem = World->GetSubsystem<UWorldPartitionSubsystem>();
 	check(WorldPartitionSubsystem);
@@ -109,17 +109,17 @@ bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCel
 				}
 				else
 				{
-					UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Skippping package file already deleted: %s"), *Package->GetName());
+					UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Skippping package file already deleted: %ls", *Package->GetName());
 				}
 			}
 		}
 
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Number of packages to clear: %i"), PackagesToClean.Num());
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Number of packages to clear: %i", PackagesToClean.Num());
 
 		// Just delete all ANavigationDataChunkActor packages
 		if (!DeletePackages(PackageHelper, PackagesToClean.Array()))
 		{
-			UE_LOG(LogWorldPartitionNavigationDataBuilder, Error, TEXT("Error deleting packages."));
+			UE_LOGF(LogWorldPartitionNavigationDataBuilder, Error, "Error deleting packages.");
 		}
 
 		// If we had packages to delete we need to notify the delete after the save. Else WP might try to load the deleted descriptors on the next iteration.
@@ -141,7 +141,7 @@ bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCel
 	// Destroy any existing navigation data chunk actors within bounds we are generating, we will make new ones.
 	int32 Count = 0;
 	const FBox GeneratingBounds = InCellInfo.Bounds.ExpandBy(-IterativeCellOverlapSize);
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   GeneratingBounds %s"), *GeneratingBounds.ToString());
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   GeneratingBounds %ls", *GeneratingBounds.ToString());
 	
 	for (TActorIterator<ANavigationDataChunkActor> It(World); It; ++It)
 	{
@@ -155,20 +155,20 @@ bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCel
 			return ((In.X >= Bounds.Min.X) && (In.X < Bounds.Max.X) && (In.Y >= Bounds.Min.Y) && (In.Y < Bounds.Max.Y));
 		};
 
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Location %s %s (%s %s)"),
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Location %ls %ls (%ls %ls)",
 			*Location.ToCompactString(), IsInside2D(GeneratingBounds, Location) ? TEXT("inside") : TEXT("outside"), *Actor->GetName(), *Actor->GetPackage()->GetName());
 		
 		if (IsInside2D(GeneratingBounds, Location))
 		{
-			UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Destroy actor %s in package %s."), *Actor->GetName(), *Actor->GetPackage()->GetName());
+			UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Destroy actor %ls in package %ls.", *Actor->GetName(), *Actor->GetPackage()->GetName());
 			const bool bDestroyed = World->DestroyActor(Actor);
 			if (!bDestroyed)
 			{
-				UE_LOG(LogWorldPartitionNavigationDataBuilder, Warning, TEXT("      Could not be destroy %s."), *Actor->GetName());
+				UE_LOGF(LogWorldPartitionNavigationDataBuilder, Warning, "      Could not be destroy %ls.", *Actor->GetName());
 			}
 		}
 	}
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Number of ANavigationDataChunkActor: %i"), Count);
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Number of ANavigationDataChunkActor: %i", Count);
 
 	// Make sure static meshes have compiled before generating navigation data
 	FStaticMeshCompilingManager::Get().FinishAllCompilation();
@@ -189,7 +189,7 @@ bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCel
 			String += UPackage::IsEmptyPackage(ItActor->GetPackage()) ? " empty" : " ";
 			String += ItActor->GetPackage()->IsDirty() ? " dirty" : " ";
 		}
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Adding package %s (from actor %s)."), *String, *ItActor->GetName());
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Adding package %ls (from actor %ls).", *String, *ItActor->GetName());
 	}
 
 	TArray<UPackage*> PackagesToSave;
@@ -211,7 +211,7 @@ bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCel
 				}
 				else
 				{
-					UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Skippping package file already deleted: %s"), *ActorPackage->GetName());
+					UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Skippping package file already deleted: %ls", *ActorPackage->GetName());
 				}
 			}
 			else
@@ -225,7 +225,7 @@ bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCel
 	// Delete packages
 	if (!DeletePackages(PackageHelper, PackagesToDelete))
 	{
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Error, TEXT("Error deleting packages."));
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Error, "Error deleting packages.");
 		return true;
 	}
 
@@ -235,7 +235,7 @@ bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCel
 		{
 			// Checkout or remove read-only for packages to add
 			TRACE_CPUPROFILER_EVENT_SCOPE(CheckoutPackages);
-			UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("Checking out %d packages."), PackagesToAdd.Num());
+			UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "Checking out %d packages.", PackagesToAdd.Num());
 
 			if (PackageHelper.UseSourceControl())
 			{
@@ -251,7 +251,7 @@ bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCel
 					{
 						if (!IPlatformFile::GetPlatformPhysical().SetReadOnly(*PackageFilename, /*bNewReadOnlyValue*/false))
 						{
-							UE_LOG(LogWorldPartitionNavigationDataBuilder, Error, TEXT("Error setting %s writable"), *PackageFilename);
+							UE_LOGF(LogWorldPartitionNavigationDataBuilder, Error, "Error setting %ls writable", *PackageFilename);
 							return true;
 						}
 					}
@@ -276,11 +276,11 @@ bool UWorldPartitionNavigationDataBuilder::RunInternal(UWorld* World, const FCel
 			{
 				// Add new packages to source control
 				TRACE_CPUPROFILER_EVENT_SCOPE(AddingToSourceControl);
-				UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("Adding packages to revision control."));
+				UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "Adding packages to revision control.");
 
 				if (!PackageHelper.AddToSourceControl(PackagesToAdd))
 				{
-					UE_LOG(LogWorldPartitionNavigationDataBuilder, Error, TEXT("Error adding packages."));
+					UE_LOGF(LogWorldPartitionNavigationDataBuilder, Error, "Error adding packages.");
 					return true;
 				}
 			}
@@ -361,7 +361,7 @@ bool UWorldPartitionNavigationDataBuilder::PostRun(UWorld* World, FPackageSource
 
 	if (!OnFilesModified(PackagesToSubmit, ChangeDescription))
 	{
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Error, TEXT("Error auto-submitting packages."));
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Error, "Error auto-submitting packages.");
 		return true;
 	}
 
@@ -381,7 +381,7 @@ bool UWorldPartitionNavigationDataBuilder::GenerateNavigationData(UWorldPartitio
 
 	static int32 CallCount = 0;
 	CallCount++;
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("Iteration %i. GenerateNavigationData for LoadedBounds %s"), CallCount, *LoadedBounds.ToString());
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "Iteration %i. GenerateNavigationData for LoadedBounds %ls", CallCount, *LoadedBounds.ToString());
 
 	UWorld* World = WorldPartition->GetWorld();
 
@@ -392,7 +392,7 @@ bool UWorldPartitionNavigationDataBuilder::GenerateNavigationData(UWorldPartitio
 	UNavigationSystemBase* NavSystem = World->GetNavigationSystem();
 	if (NavSystem == nullptr)
 	{
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("No navigation system to generate navigation data."));
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "No navigation system to generate navigation data.");
 		return false;
 	}
 
@@ -401,7 +401,7 @@ bool UWorldPartitionNavigationDataBuilder::GenerateNavigationData(UWorldPartitio
 	if (!LoadedBounds.Intersect(NavBounds))
 	{
 		// No intersections, early out
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("GenerateNavigationData finished (no intersection with nav bounds)."));
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "GenerateNavigationData finished (no intersection with nav bounds).");
 		return true;
 	}
 
@@ -414,7 +414,7 @@ bool UWorldPartitionNavigationDataBuilder::GenerateNavigationData(UWorldPartitio
 	if (!LoadedBounds.Intersect(NavDataBounds))
 	{
 		// No intersections, early out
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("GenerateNavigationData finished (no intersection with generated navigation data)."));
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "GenerateNavigationData finished (no intersection with generated navigation data).");
 		return true;
 	}
 
@@ -442,7 +442,7 @@ bool UWorldPartitionNavigationDataBuilder::GenerateNavigationData(UWorldPartitio
 			if (CellBounds.GetExtent().X < 1.f || CellBounds.GetExtent().Y < 1.f)
 			{
 				// Safety, since we reduce by 1.f below.
-				UE_LOG(LogWorldPartitionNavigationDataBuilder, Warning, TEXT("%s: grid cell too small."), ANSI_TO_TCHAR(__FUNCTION__));
+				UE_LOGF(LogWorldPartitionNavigationDataBuilder, Warning, "%ls: grid cell too small.", ANSI_TO_TCHAR(__FUNCTION__));
 				return false;
 			}
 
@@ -472,18 +472,18 @@ bool UWorldPartitionNavigationDataBuilder::GenerateNavigationData(UWorldPartitio
 
 			FBox ChunkActorBounds(FVector(QueryBounds.Min.X, QueryBounds.Min.Y, TilesBounds.Min.Z), FVector(QueryBounds.Max.X, QueryBounds.Max.Y, TilesBounds.Max.Z));
 			ChunkActorBounds = ChunkActorBounds.ExpandBy(FVector(-1.f, -1.f, 1.f)); //reduce XY by 1cm to avoid precision issues causing potential overflow on neighboring cell, add 1cm in Z to have a minimum of volume.
-			UE_LOG(LogWorldPartitionNavigationDataBuilder, VeryVerbose, TEXT("Setting ChunkActorBounds to %s"), *ChunkActorBounds.ToString());
+			UE_LOGF(LogWorldPartitionNavigationDataBuilder, VeryVerbose, "Setting ChunkActorBounds to %ls", *ChunkActorBounds.ToString());
 			DataChunkActor->SetDataChunkActorBounds(ChunkActorBounds);
 
 			const FName CellName = GetCellName(WorldPartition, InCellCoord);
 			DataChunkActor->SetActorLabel(FString::Printf(TEXT("NavDataChunkActor_%s"), *CellName.ToString()));
 
-			UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("%i) %s added."), ActorCount, *DataChunkActor->GetName());
+			UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "%i) %ls added.", ActorCount, *DataChunkActor->GetName());
 
 			return true;
 		});
 
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("GenerateNavigationData finished (%i actors added)."), ActorCount);
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "GenerateNavigationData finished (%i actors added).", ActorCount);
 	return true;
 }
 
@@ -491,18 +491,18 @@ bool UWorldPartitionNavigationDataBuilder::SavePackages(const TArray<UPackage*>&
 {
 	// Save packages
 	TRACE_CPUPROFILER_EVENT_SCOPE(SavingPackages);
-	UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("Saving %d packages."), PackagesToSave.Num());
+	UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "Saving %d packages.", PackagesToSave.Num());
 
 	for (UPackage* Package : PackagesToSave)
 	{
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Saving package  %s."), *Package->GetName());
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Saving package  %ls.", *Package->GetName());
 		FString PackageFileName = SourceControlHelpers::PackageFilename(Package);
 		FSavePackageArgs SaveArgs;
 		SaveArgs.TopLevelFlags = RF_Standalone;
 		SaveArgs.SaveFlags = SAVE_Async;
 		if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 		{
-			UE_LOG(LogWorldPartitionNavigationDataBuilder, Error, TEXT("   Error saving package %s."), *Package->GetName());
+			UE_LOGF(LogWorldPartitionNavigationDataBuilder, Error, "   Error saving package %ls.", *Package->GetName());
 			return false;
 		}
 	}
@@ -518,10 +518,10 @@ bool UWorldPartitionNavigationDataBuilder::DeletePackages(const FPackageSourceCo
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DeletePackages);
 		
-		UE_LOG(LogWorldPartitionNavigationDataBuilder, Log, TEXT("Deleting %d packages."), PackagesToDelete.Num());
+		UE_LOGF(LogWorldPartitionNavigationDataBuilder, Log, "Deleting %d packages.", PackagesToDelete.Num());
 		for (const UPackage* Package : PackagesToDelete)
 		{
-			UE_LOG(LogWorldPartitionNavigationDataBuilder, Verbose, TEXT("   Deleting package  %s."), *Package->GetName());
+			UE_LOGF(LogWorldPartitionNavigationDataBuilder, Verbose, "   Deleting package  %ls.", *Package->GetName());
 		}
 		
 		if (!PackageHelper.Delete(PackagesToDelete))

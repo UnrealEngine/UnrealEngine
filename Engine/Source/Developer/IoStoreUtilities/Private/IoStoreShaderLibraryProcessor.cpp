@@ -241,7 +241,7 @@ public:
 		FLargeMemoryReader LibraryAr(LibraryBuffer.GetData(), LibraryBuffer.GetSize());
 		if (!FSerializedShaderArchive::SerializeHeaderVersion(LibraryAr))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed to serialize header version from ShaderCodeArchive"));
+			UE_LOGF(LogIoStore, Error, "Failed to serialize header version from ShaderCodeArchive");
 			return false;
 		}
 		LibraryAr << *this;
@@ -263,8 +263,8 @@ public:
 			TIoStatusOr<FIoBuffer> ReadChunkResult = PackageStore->ReadChunk(InTargetFile->ChunkId);
 			if (!ReadChunkResult.IsOk())
 			{
-				UE_LOG(LogIoStore, Error,
-					TEXT("Missing shader code libary ChunkId. ChunkId = '%s'. InFilename = '%s'. IOStatus = '%s'."),
+				UE_LOGF(LogIoStore, Error,
+					"Missing shader code libary ChunkId. ChunkId = '%ls'. InFilename = '%ls'. IOStatus = '%ls'.",
 					*LexToString(InTargetFile->ChunkId), InFilename ? InFilename : TEXT("<nullptr>"),
 					*ReadChunkResult.Status().ToString());
 				return false;
@@ -277,7 +277,7 @@ public:
 			TUniquePtr<FArchive> LibraryAr(IFileManager::Get().CreateFileReader(InFilename));
 			if (!LibraryAr)
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Missing shader code library file '%s'."), InFilename);
+				UE_LOGF(LogIoStore, Error, "Missing shader code library file '%ls'.", InFilename);
 				return false;
 			}
 
@@ -374,8 +374,8 @@ static void ValidateAndLogShaderGroupStats(
 		TotalUncompressedSizeViaGroups, TotalUncompressedSizeViaShaders
 	);
 
-	UE_LOG(LogIoStore, Display,
-		TEXT("%s(%s): Recompressed %d shaders as %d groups. Library size changed from %lld KB (%.2f : 1 ratio) to %lld KB (%.2f : 1 ratio), %.2f%% of previous."),
+	UE_LOGF(LogIoStore, Display,
+		"%ls(%ls): Recompressed %d shaders as %d groups. Library size changed from %lld KB (%.2f : 1 ratio) to %lld KB (%.2f : 1 ratio), %.2f%% of previous.",
 		*LibraryNameInfo.GetLibraryName(),
 		*LibraryNameInfo.ShaderPlatformName.ToString(),
 		SerializedShaders.ShaderEntries.Num(),
@@ -392,7 +392,7 @@ static bool ParseIoStoreShaderLibraryName(FShaderLibraryNameInfo& OutLibraryName
 {
 	if (!OutLibraryNameInfo.ParseFromFilename(InFilename))
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Invalid shader code library filename '%s'."), InFilename);
+		UE_LOGF(LogIoStore, Error, "Invalid shader code library filename '%ls'.", InFilename);
 		return false;
 	}
 	return true;
@@ -449,7 +449,7 @@ bool FIoStoreShaderLibraryProcessor::LoadSerializedShaders(
 		const FString AssetInfoFilename = FPaths::GetPath(InFilename) / LibraryNameInfo.GetAssetInfoFilename();
 		if (!LoadShaderAssetInfo(AssetInfoFilename, CurrentPackageStore, OutSerializedShaders.GetShaderMapAssetAssociations()))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed loading shader asset info file '%s'"), *AssetInfoFilename);
+			UE_LOGF(LogIoStore, Error, "Failed loading shader asset info file '%ls'", *AssetInfoFilename);
 			return false;
 		}
 	}
@@ -461,7 +461,7 @@ bool FIoStoreShaderLibraryProcessor::LoadSerializedShaders(
 		const FString TypeInfoFilename = FPaths::GetPath(InFilename) / LibraryNameInfo.GetTypeInfoFilename();
 		if (!LoadShaderTypeInfo(TypeInfoFilename, CurrentPackageStore, OutSerializedShaders.ShaderTypes))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed loading shader type info file '%s'"), *TypeInfoFilename);
+			UE_LOGF(LogIoStore, Error, "Failed loading shader type info file '%ls'", *TypeInfoFilename);
 			return false;
 		}
 	}
@@ -638,7 +638,7 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 		TargetFile.SourceBuffer.Emplace(FIoBuffer(FIoBuffer::AssumeOwnership, IoStoreLibraryAr.ReleaseOwnership(), TargetFile.SourceSize));
 
 		// Log the shader code archive name with its ChunkId and its target filename, so we can match it with the shader library at runtime if needed.
-		UE_LOG(LogIoStore, Display, TEXT("Save IoStoreShaderCodeArchive '%s-%s' with ChunkId '%s' for target file '%s'"),
+		UE_LOGF(LogIoStore, Display, "Save IoStoreShaderCodeArchive '%ls-%ls' with ChunkId '%ls' for target file '%ls'",
 			*LibraryNameInfo.ChunkName, *LibraryNameInfo.GetFormatAndPlatformName(), *LexToString(TargetFile.ChunkId), *TargetFile.NormalizedSourcePath);
 	}
 
@@ -734,7 +734,7 @@ public:
 				return FString(OutString);
 			};
 
-		UE_LOG(LogIoStore, Verbose, TEXT("SortByChunkDependency: Target files *before* sorting:%s"), *PrintCachedTargetFiles());
+		UE_LOGF(LogIoStore, Verbose, "SortByChunkDependency: Target files *before* sorting:%ls", *PrintCachedTargetFiles());
 
 		if (UChunkDependencyInfo* DependencyInfo = GetMutableDefault<UChunkDependencyInfo>())
 		{
@@ -767,7 +767,7 @@ public:
 					return LhsTreeDepth < RhsTreeDepth;
 				});
 
-				UE_LOG(LogIoStore, Verbose, TEXT("SortByChunkDependency: Target files *after* sorting:%s"), *PrintCachedTargetFiles());
+				UE_LOGF(LogIoStore, Verbose, "SortByChunkDependency: Target files *after* sorting:%ls", *PrintCachedTargetFiles());
 			}
 		}
 	}
@@ -881,7 +881,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 	if (IsChunkOverrideEnabled())
 	{
 #if WITH_EDITORONLY_DATA
-		UE_LOG(LogIoStore, Display, TEXT("Shader library chunk override is enabled"));
+		UE_LOGF(LogIoStore, Display, "Shader library chunk override is enabled");
 
 		//@lh-todo:
 		//  We need to generate all target files for ShaderCodeLibrary chunks. The shader library headers for both IAD and non-IAD
@@ -907,7 +907,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 						{
 							// Add new proxy target file for shader library, since it doesn't have one in the current container target for this format.
 							FContainerTargetFile* ProxyTargetFile = AddShaderLibraryHeaderToContainerTarget(ContainerTarget, ContainerTarget->Name.ToString(), *ProjectName, *FormatAndPlatformName);
-							UE_LOG(LogIoStore, Display, TEXT("Add shader library proxy target file '%s' to container '%s'"), *ProxyTargetFile->NormalizedSourcePath, *ContainerTarget->Name.ToString());
+							UE_LOGF(LogIoStore, Display, "Add shader library proxy target file '%ls' to container '%ls'", *ProxyTargetFile->NormalizedSourcePath, *ContainerTarget->Name.ToString());
 						}
 					}
 				}
@@ -916,7 +916,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 			{
 				// If no other container had any shader libraries we could obtain the shader formats from,
 				// skip creating proxy targets as there is nothing to re-assign shaders to (e.g. when packaging a Server).
-				UE_LOG(LogIoStore, Display, TEXT("Skipped shader library proxy targets due to missing shader format information from other containers (%d total)"), ContainerTargets.Num());
+				UE_LOGF(LogIoStore, Display, "Skipped shader library proxy targets due to missing shader format information from other containers (%d total)", ContainerTargets.Num());
 			}
 		}
 
@@ -937,7 +937,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 			TargetFileIterator.ForEachTargetFile([this, &Arguments, &Output](FContainerTargetFile& TargetFile) -> void {
 				if (!IsTargetFileExcludedFromChunkReassignment(TargetFile) && !PreloadShaderArchive(TargetFile))
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Failed preloading shader library '%s'"), *TargetFile.NormalizedSourcePath);
+					UE_LOGF(LogIoStore, Warning, "Failed preloading shader library '%ls'", *TargetFile.NormalizedSourcePath);
 				}
 			});
 		}
@@ -948,17 +948,17 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 			TargetFileIterator.ForEachTargetFile([this, &Arguments, &Output](FContainerTargetFile& TargetFile) -> void {
 				if (!IsTargetFileExcludedFromChunkReassignment(TargetFile) && !AssignShaderArchives(TargetFile))
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Failed assigning shader archives for target library '%s'"), *TargetFile.NormalizedSourcePath);
+					UE_LOGF(LogIoStore, Warning, "Failed assigning shader archives for target library '%ls'", *TargetFile.NormalizedSourcePath);
 				}
 			});
 		}
 #else
-		UE_LOG(LogIoStore, Warning, TEXT("Shader library chunk override is enabled, but not supported (WITH_EDITORONLY_DATA=0)"));
+		UE_LOGF(LogIoStore, Warning, "Shader library chunk override is enabled, but not supported (WITH_EDITORONLY_DATA=0)");
 #endif // WITH_EDITORONLY_DATA
 	}
 	else
 	{
-		UE_LOG(LogIoStore, Display, TEXT("Shader library chunk override is disabled"));
+		UE_LOGF(LogIoStore, Display, "Shader library chunk override is disabled");
 
 		TargetFileIterator.ResetCache(ContainerTargets, EContainerChunkType::ShaderCodeLibrary);
 	}
@@ -968,7 +968,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		TargetFileIterator.ForEachTargetFile([this, &Arguments, &Output](FContainerTargetFile& TargetFile) -> void {
 			if (!ProcessShaderLibraryFromTargetFile(Arguments, TargetFile, Output))
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Failed converting shader library '%s'"), *TargetFile.NormalizedSourcePath);
+				UE_LOGF(LogIoStore, Warning, "Failed converting shader library '%ls'", *TargetFile.NormalizedSourcePath);
 			}
 		});
 	}
@@ -1070,14 +1070,14 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 						if (FContainerTargetSpec* NewContainerTarget = FindNonOnDemandContainerTarget(*ContainerTarget, ChunkId))
 						{
 							// Move the target file into the regular container.
-							UE_LOG(LogIoStore, Display, TEXT("Moved ShaderCodeLibrary header '%s' (ChunkId='%s') out of OnDemand container '%s' into regular container '%s'"),
+							UE_LOGF(LogIoStore, Display, "Moved ShaderCodeLibrary header '%ls' (ChunkId='%ls') out of OnDemand container '%ls' into regular container '%ls'",
 								*Iter->NormalizedSourcePath, *LexToString(Iter->ChunkId), *ContainerTarget->Name.ToString(), *NewContainerTarget->Name.ToString());
 							NewContainerTarget->TargetFiles.Add(MoveTemp(*Iter));
 							Iter.RemoveCurrent();
 						}
 						else
 						{
-							UE_LOG(LogIoStore, Error, TEXT("Failed to move ShaderCodeLibrary header '%s' (ChunkId='%s') out of OnDemand container '%s'"),
+							UE_LOGF(LogIoStore, Error, "Failed to move ShaderCodeLibrary header '%ls' (ChunkId='%ls') out of OnDemand container '%ls'",
 								*Iter->NormalizedSourcePath, *LexToString(Iter->ChunkId), *ContainerTarget->Name.ToString());
 						}
 					}
@@ -1101,7 +1101,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 			{
 				if (!DumpChunkOverrideDebugInfo(FName(FormatAndPlatformName), *DebugFileWriter))
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Failed to save debug output: '%s'"), *DebugFilename);
+					UE_LOGF(LogIoStore, Warning, "Failed to save debug output: '%ls'", *DebugFilename);
 				}
 			}
 		}
@@ -1109,7 +1109,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 #endif
 
 	const double LibraryEnd = FPlatformTime::Seconds();
-	UE_LOG(LogIoStore, Display, TEXT("Shaders processed in %.2f seconds"), LibraryEnd - LibraryStart);
+	UE_LOGF(LogIoStore, Display, "Shaders processed in %.2f seconds", LibraryEnd - LibraryStart);
 }
 
 bool FIoStoreShaderLibraryProcessor::ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output)
@@ -1209,7 +1209,7 @@ void FIoStoreShaderLibraryProcessor::BuildContainerTargetChunkDependencies(const
 			ContainerChunkDependency.bIsExternalContainer = !ContainerTargetChunkIdSuffix.IsEmpty();
 
 			// Log information about chunk dependencies for shader library
-			UE_LOG(LogIoStore, Display, TEXT("Processing chunk dependency for container '%s': ChunkId=%d, bIsExternalContainer=%s, ChunkDependencies=(%s)"),
+			UE_LOGF(LogIoStore, Display, "Processing chunk dependency for container '%ls': ChunkId=%d, bIsExternalContainer=%ls, ChunkDependencies=(%ls)",
 				*ContainerTarget->Name.ToString(), ContainerChunkDependency.ChunkId, ContainerChunkDependency.bIsExternalContainer ? TEXT("Yes") : TEXT("No"),
 				*PrintChunkDependenciesToString(ContainerChunkDependency.ChunkDependencies));
 		}
@@ -1280,11 +1280,8 @@ void FIoStoreShaderLibraryProcessor::LogChunkOverrideStats(FName FormatAndPlatfo
 			NumShaderMapCopiesInNewChunks += Pair.Value.NewPakChunks.Num();
 		}
 
-		UE_LOG(LogIoStore, Display,
-			TEXT("Shader library collection %s shadermap stats:\n")
-			TEXT("  Unique shader maps:              %d\n")
-			TEXT("  Shader map copies in old chunks: %d (%.3f : 1 ratio)\n")
-			TEXT("  Shader map copies in new chunks: %d (%.3f : 1 ratio)"),
+		UE_LOGF(LogIoStore, Display,
+			"Shader library collection %ls shadermap stats:\n" "  Unique shader maps:              %d\n" "  Shader map copies in old chunks: %d (%.3f : 1 ratio)\n" "  Shader map copies in new chunks: %d (%.3f : 1 ratio)",
 			*FormatAndPlatformName.ToString(),
 			NumUniqueShaderMaps,
 			NumShaderMapCopiesInOldChunks,
@@ -1479,7 +1476,7 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 			}
 			else
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Could not serialize shaders from monolithic archive '%s'"), *LibraryNameInfo.GetLibraryName());
+				UE_LOGF(LogIoStore, Error, "Could not serialize shaders from monolithic archive '%ls'", *LibraryNameInfo.GetLibraryName());
 				return false;
 			}
 
@@ -1502,7 +1499,7 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 	}
 	else
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Could not find monolithic shader archive for format '%s'"), *FormatAndPlatformName);
+		UE_LOGF(LogIoStore, Error, "Could not find monolithic shader archive for format '%ls'", *FormatAndPlatformName);
 		return false;
 	}
 	return true;
@@ -1530,7 +1527,7 @@ void FIoStoreShaderLibraryProcessor::FlushCodeIoChunks(FContainerTargetSpec* Con
 			// first, make sure that the code is exactly the same
 			if (ShaderInfo->ShaderGroupChunk.CodeIoBuffer != CodeChunk.CodeIoBuffer)
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Collision of two shader code chunks, same Id (%s), different code. Packaged game will likely crash, not being able to decompress the shaders."), *LexToString(ShaderChunkId));
+				UE_LOGF(LogIoStore, Error, "Collision of two shader code chunks, same Id (%ls), different code. Packaged game will likely crash, not being able to decompress the shaders.", *LexToString(ShaderChunkId));
 			}
 
 			// If we already exist, then we have two separate LoadOrderFactors,
@@ -1587,7 +1584,7 @@ void FIoStoreShaderLibraryProcessor::UpdatePackageStoreShaders(FCookedPackage* P
 			const TArray<FIoChunkId>* FindChunkIds = ShaderMapToGroupChunkIds.Find(ShaderMapHash);
 			if (!FindChunkIds)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Package '%s' in '%s' referencing missing shader map '%s'"), *Package->PackageName.ToString(), *ContainerTargetName.ToString(), *ShaderMapHash.ToString());
+				UE_LOGF(LogIoStore, Warning, "Package '%ls' in '%ls' referencing missing shader map '%ls'", *Package->PackageName.ToString(), *ContainerTargetName.ToString(), *ShaderMapHash.ToString());
 				continue;
 			}
 			Package->ShaderMapHashes.Add(ShaderMapHash);
@@ -1597,7 +1594,7 @@ void FIoStoreShaderLibraryProcessor::UpdatePackageStoreShaders(FCookedPackage* P
 				FShaderInfo* ShaderInfo = ChunkIdToShaderInfoMap.FindRef(ShaderChunkId);
 				if (!ShaderInfo)
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Package '%s' in '%s' referencing missing shader with chunk id '%s'"), *Package->PackageName.ToString(), *ContainerTargetName.ToString(), *LexToString(ShaderChunkId));
+					UE_LOGF(LogIoStore, Warning, "Package '%ls' in '%ls' referencing missing shader with chunk id '%ls'", *Package->PackageName.ToString(), *ContainerTargetName.ToString(), *LexToString(ShaderChunkId));
 					continue;
 				}
 

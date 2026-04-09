@@ -121,7 +121,7 @@ void FXmppStropheThread::SendQueuedStanza()
 
 			if (!StropheConnection.SendStanza(*StanzaPtr))
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Unable to send stanza %s"), *StanzaPtr->GetAttribute(CorrelationId));
+				UE_LOGF(LogXmpp, Warning, "Unable to send stanza %ls", *StanzaPtr->GetAttribute(CorrelationId));
 			}
 		}
 	}

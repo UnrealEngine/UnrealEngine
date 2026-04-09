@@ -106,7 +106,7 @@ void FStructProperty::LinkInternal(FArchive& Ar)
 	}
 	else
 	{
-		UE_LOG(LogProperty, Error, TEXT("Struct type unknown for property '%s'; perhaps the USTRUCT() was renamed or deleted?"), *GetFullName());
+		UE_LOGF(LogProperty, Error, "Struct type unknown for property '%ls'; perhaps the USTRUCT() was renamed or deleted?", *GetFullName());
 		Struct = GetFallbackStruct();
 	}
 	PreloadInnerStructMembers(this);
@@ -185,12 +185,12 @@ bool FStructProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<
 		bool bMapped = CppStructOps->NetSerialize(Ar, Map, bSuccess, Data);
 		if (!bSuccess)
 		{
-			UE_LOG(LogProperty, Warning, TEXT("Native NetSerialize %s (%s) failed."), *GetFullName(), *Struct->GetFullName() );
+			UE_LOGF(LogProperty, Warning, "Native NetSerialize %ls (%ls) failed.", *GetFullName(), *Struct->GetFullName() );
 		}
 		return bMapped;
 	}
 
-	UE_LOG( LogProperty, Fatal, TEXT( "Deprecated code path" ) );
+	UE_LOGF( LogProperty, Fatal, "Deprecated code path" );
 
 	return 1;
 }
@@ -224,12 +224,12 @@ void FStructProperty::Serialize( FArchive& Ar )
 	{
 		if (!Struct && Ar.IsLoading())
 		{
-			UE_LOG(LogProperty, Error, TEXT("FStructProperty::Serialize Loading: Property '%s'. Unknown structure."), *GetFullName());
+			UE_LOGF(LogProperty, Error, "FStructProperty::Serialize Loading: Property '%ls'. Unknown structure.", *GetFullName());
 			Struct = FallbackStruct;
 		}
 		else if ((FallbackStruct == Struct) && Ar.IsSaving())
 		{
-			UE_LOG(LogProperty, Error, TEXT("FStructProperty::Serialize Saving: Property '%s'. FallbackStruct structure."), *GetFullName());
+			UE_LOGF(LogProperty, Error, "FStructProperty::Serialize Saving: Property '%ls'. FallbackStruct structure.", *GetFullName());
 		}
 	}
 #endif // WITH_EDITOR
@@ -368,7 +368,7 @@ bool FStructProperty::ContainsClearOnFinishDestroyInternal(TArray<const FStructP
 
 	if (!Struct)
 	{
-		UE_LOG(LogGarbage, Warning, TEXT("Broken FStructProperty does not have a UStruct: %s"), *GetFullName() );
+		UE_LOGF(LogGarbage, Warning, "Broken FStructProperty does not have a UStruct: %ls", *GetFullName() );
 		return false;
 	}
 
@@ -517,7 +517,7 @@ EConvertFromTypeResult FStructProperty::ConvertFromType(const FPropertyTag& Tag,
 				}
 				else
 				{
-					UE_LOG(LogClass, Warning, TEXT("SerializeFromMismatchedTag failed: Type mismatch in %s - Previous (%s) Current(%s) in package: %s"),
+					UE_LOGF(LogClass, Warning, "SerializeFromMismatchedTag failed: Type mismatch in %ls - Previous (%ls) Current(%ls) in package: %ls",
 						*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType()), *WriteToString<64>(UE::FPropertyTypeName(this)), *UnderlyingArchive.GetArchiveName());
 					return EConvertFromTypeResult::CannotConvert;
 				}
@@ -526,7 +526,7 @@ EConvertFromTypeResult FStructProperty::ConvertFromType(const FPropertyTag& Tag,
 
 		if (Tag.Type == NAME_StructProperty && !bCanSerialize && (UnderlyingArchive.UEVer() >= VER_UE4_STRUCT_GUID_IN_PROPERTY_TAG || !UseBinaryOrNativeSerialization(UnderlyingArchive)))
 		{
-			UE_LOG(LogClass, Warning, TEXT("Struct Property %s has a struct type mismatch (tag %s != prop %s) in package: %s. If that struct got renamed, add an entry to ActiveStructRedirects."),
+			UE_LOGF(LogClass, Warning, "Struct Property %ls has a struct type mismatch (tag %ls != prop %ls) in package: %ls. If that struct got renamed, add an entry to ActiveStructRedirects.",
 				*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType().GetParameter(0)), *WriteToString<64>(UE::FPropertyTypeName(this).GetParameter(0)), *UnderlyingArchive.GetArchiveName());
 			return EConvertFromTypeResult::CannotConvert;
 		}

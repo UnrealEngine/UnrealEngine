@@ -940,7 +940,7 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*>
 
 bool FMapProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
-	UE_LOG( LogProperty, Error, TEXT( "Replicated TMaps are not supported." ) );
+	UE_LOGF( LogProperty, Error, "Replicated TMaps are not supported." );
 	return 1;
 }
 
@@ -1736,8 +1736,8 @@ EConvertFromTypeResult FMapProperty::ConvertFromType(const FPropertyTag& Tag, FS
 	// if we could not convert the property ourself, then indicate that calling code needs to advance the property
 	if (!bConversionSucceeded)
 	{
-		UE_LOG(LogClass, Warning,
-			TEXT("Map Element Type mismatch in %s - Previous (%s to %s) Current (%s to %s) for package: %s"),
+		UE_LOGF(LogClass, Warning,
+			"Map Element Type mismatch in %ls - Previous (%ls to %ls) Current (%ls to %ls) for package: %ls",
 			*WriteToString<32>(Tag.Name),
 			*WriteToString<32>(KeyPropertyTag.GetType()),
 			*WriteToString<32>(ValuePropertyTag.GetType()),

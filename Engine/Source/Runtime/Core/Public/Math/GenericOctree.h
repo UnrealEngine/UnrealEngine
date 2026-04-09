@@ -968,17 +968,17 @@ public:
 			NodeElementDistribution[CurrentNodeElementCount]++;
 		});
 
-		UE_LOG(LogGenericOctree, Log, TEXT("Octree overview:"));
-		UE_LOG(LogGenericOctree, Log, TEXT("\t%i nodes"), NumNodes);
-		UE_LOG(LogGenericOctree, Log, TEXT("\t%i leaves"), NumLeaves);
-		UE_LOG(LogGenericOctree, Log, TEXT("\t%i elements"), NumElements);
-		UE_LOG(LogGenericOctree, Log, TEXT("\t%i >= elements per node"), MaxElementsPerNode);
-		UE_LOG(LogGenericOctree, Log, TEXT("Octree node element distribution:"));
+		UE_LOGF(LogGenericOctree, Log, "Octree overview:");
+		UE_LOGF(LogGenericOctree, Log, "\t%i nodes", NumNodes);
+		UE_LOGF(LogGenericOctree, Log, "\t%i leaves", NumLeaves);
+		UE_LOGF(LogGenericOctree, Log, "\t%i elements", NumElements);
+		UE_LOGF(LogGenericOctree, Log, "\t%i >= elements per node", MaxElementsPerNode);
+		UE_LOGF(LogGenericOctree, Log, "Octree node element distribution:");
 		for (int32 i = 0; i < NodeElementDistribution.Num(); i++)
 		{
 			if (NodeElementDistribution[i] > 0)
 			{
-				UE_LOG(LogGenericOctree, Log, TEXT("\tElements: %3i, Nodes: %3i"), i, NodeElementDistribution[i]);
+				UE_LOGF(LogGenericOctree, Log, "\tElements: %3i, Nodes: %3i", i, NodeElementDistribution[i]);
 			}
 		}
 	}
@@ -1587,17 +1587,17 @@ public:
 			}
 		}
 
-		UE_LOG(LogGenericOctree, Log, TEXT("Octree overview:"));
-		UE_LOG(LogGenericOctree, Log, TEXT("\t%i nodes"), NumNodes);
-		UE_LOG(LogGenericOctree, Log, TEXT("\t%i leaves"), NumLeaves);
-		UE_LOG(LogGenericOctree, Log, TEXT("\t%i elements"), NumElements);
-		UE_LOG(LogGenericOctree, Log, TEXT("\t%i >= elements per node"), MaxElementsPerNode);
-		UE_LOG(LogGenericOctree, Log, TEXT("Octree node element distribution:"));
+		UE_LOGF(LogGenericOctree, Log, "Octree overview:");
+		UE_LOGF(LogGenericOctree, Log, "\t%i nodes", NumNodes);
+		UE_LOGF(LogGenericOctree, Log, "\t%i leaves", NumLeaves);
+		UE_LOGF(LogGenericOctree, Log, "\t%i elements", NumElements);
+		UE_LOGF(LogGenericOctree, Log, "\t%i >= elements per node", MaxElementsPerNode);
+		UE_LOGF(LogGenericOctree, Log, "Octree node element distribution:");
 		for (int32 i = 0; i < NodeElementDistribution.Num(); i++)
 		{
 			if (NodeElementDistribution[i] > 0)
 			{
-				UE_LOG(LogGenericOctree, Log, TEXT("\tElements: %3i, Nodes: %3i"), i, NodeElementDistribution[i]);
+				UE_LOGF(LogGenericOctree, Log, "\tElements: %3i, Nodes: %3i", i, NodeElementDistribution[i]);
 			}
 		}
 	}
@@ -1792,8 +1792,8 @@ private:
 			}
 		}
 
-		UE_LOG(LogGenericOctree, Fatal,
-			TEXT("Failed to find an octree node for an element with bounds (%f,%f,%f) +/- (%f,%f,%f)!"),
+		UE_LOGF(LogGenericOctree, Fatal,
+			"Failed to find an octree node for an element with bounds (%f,%f,%f) +/- (%f,%f,%f)!",
 			ElementBounds.Center.X,
 			ElementBounds.Center.Y,
 			ElementBounds.Center.Z,

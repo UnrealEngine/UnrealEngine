@@ -47,7 +47,7 @@ public:
 
 		if (!TStructNetTokenDataStore<T>::NetSerializerRegistryDelegates.HasPostFreezeBeenCalled())
 		{
-			UE_LOG(LogNetToken, Warning, TEXT("NetSerializer registries have not been initialized for %s"), *DataStoreType::GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, Warning, "NetSerializer registries have not been initialized for %ls", *DataStoreType::GetTokenStoreName().ToString());
 		}
 		
 		if (Ar.IsSaving())
@@ -192,7 +192,7 @@ public:
 
 		NetFieldExport = FNetFieldExport(StateToken.GetIndex(),0,NAME_None,*TempAr.GetBuffer());
 		NetFieldExportGroup->bDirtyForReplay = true;
-		UE_LOG(LogNetToken, Verbose, TEXT("Replay> Exported for %s as NetFieldIndex %u"), *DataStoreType::GetTokenStoreName().ToString(), StateToken.GetIndex());
+		UE_LOGF(LogNetToken, Verbose, "Replay> Exported for %ls as NetFieldIndex %u", *DataStoreType::GetTokenStoreName().ToString(), StateToken.GetIndex());
 		return true;
 	}
 

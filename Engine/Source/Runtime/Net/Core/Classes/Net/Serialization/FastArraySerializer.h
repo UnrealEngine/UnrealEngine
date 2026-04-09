@@ -561,7 +561,7 @@ struct FFastArraySerializer
 		}
 		else
 		{
-			UE_LOG(LogNetFastTArray, Log, TEXT("FFastArraySerializer::SetDeltaSerializationEnabled - Called after array has been serialized. Ignoring"));
+			UE_LOGF(LogNetFastTArray, Log, "FFastArraySerializer::SetDeltaSerializationEnabled - Called after array has been serialized. Ignoring");
 		}
 	}
 
@@ -750,7 +750,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Cond
 	if ((Parms.bUpdateUnmappedObjects || Parms.Writer == NULL) && ArraySerializer.ItemMap.Num() != Items.Num())
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NetSerializeFastArray_BuildMap);
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize: Recreating Items map. Struct: %s, Items.Num: %d Map.Num: %d"), *Struct->GetOwnerStruct()->GetName(), Items.Num(), ArraySerializer.ItemMap.Num());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize: Recreating Items map. Struct: %ls, Items.Num: %d Map.Num: %d", *Struct->GetOwnerStruct()->GetName(), Items.Num(), ArraySerializer.ItemMap.Num());
 		ArraySerializer.ItemMap.Empty();
 		for (int32 i = 0; i < Items.Num(); ++i)
 		{
@@ -758,7 +758,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Cond
 			{
 				if (Parms.Writer)
 				{
-					UE_LOG(LogNetFastTArray, Warning, TEXT("FastArrayDeltaSerialize: Item with uninitialized ReplicationID. Struct: %s, ItemIndex: %i"), *Struct->GetOwnerStruct()->GetName(), i);
+					UE_LOGF(LogNetFastTArray, Warning, "FastArrayDeltaSerialize: Item with uninitialized ReplicationID. Struct: %ls, ItemIndex: %i", *Struct->GetOwnerStruct()->GetName(), i);
 				}
 				else
 				{
@@ -800,7 +800,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Cond
 		{
 			CurrentState += FString::Printf(TEXT("[%d/%d], "), Item.ReplicationID, Item.ReplicationKey);
 		}
-		UE_LOG(LogNetFastTArray, Log, TEXT("%s"), *CurrentState);
+		UE_LOGF(LogNetFastTArray, Log, "%ls", *CurrentState);
 
 
 		FString ClientStateStr = FString::Printf(TEXT("Client: %d "), Parms.OldState ? ((FNetFastTArrayBaseState*)Parms.OldState)->ArrayReplicationKey : 0);
@@ -811,7 +811,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Cond
 				ClientStateStr += FString::Printf(TEXT("[%d/%d], "), KeyValuePair.Key, KeyValuePair.Value);
 			}
 		}
-		UE_LOG(LogNetFastTArray, Log, TEXT("%s"), *ClientStateStr);
+		UE_LOGF(LogNetFastTArray, Log, "%ls", *ClientStateStr);
 	}
 }
 
@@ -831,7 +831,7 @@ bool FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Cond
 
 		if (UNLIKELY(OldIDToKeyMap.Num() != ArraySerializer.CachedNumItemsToConsiderForWriting))
 		{
-			UE_LOG(LogNetFastTArray, Warning, TEXT("OldMap size (%d) does not match item count (%d) for struct (%s), missing a MarkArrayDirty on element add/remove?"), OldIDToKeyMap.Num(), ArraySerializer.CachedNumItemsToConsiderForWriting, *Struct->GetOwnerStruct()->GetName());
+			UE_LOGF(LogNetFastTArray, Warning, "OldMap size (%d) does not match item count (%d) for struct (%ls), missing a MarkArrayDirty on element add/remove?", OldIDToKeyMap.Num(), ArraySerializer.CachedNumItemsToConsiderForWriting, *Struct->GetOwnerStruct()->GetName());
 		}
 
 		if (Parms.OldState)
@@ -870,7 +870,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Buil
 	{
 		Type& Item = Items[i];
 
-		UE_LOG(LogNetFastTArray, Log, TEXT("    Array[%d] - ID %d. CL %d."), i, Item.ReplicationID, Item.ReplicationKey);
+		UE_LOGF(LogNetFastTArray, Log, "    Array[%d] - ID %d. CL %d.", i, Item.ReplicationID, Item.ReplicationKey);
 		if (!ArraySerializer.template ShouldWriteFastArrayItem<Type, SerializerType>(Item, Parms.bIsWritingOnClient))
 		{
 			// On clients, this will skip items that were added predictively.
@@ -880,13 +880,13 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Buil
 		// When initializing from the CDO or archetype we do not allow the state to be modified as this will potentially lead to mismatch in ID assignment
 		if (Item.ReplicationID == INDEX_NONE)
 		{
-			UE_LOG(LogNetFastTArray, Log, TEXT("    FastArraySerializer::BuildChangedAndDeletedBuffersFromDefault Item with uninitialized ReplicationID detected in. Struct: %s, ItemIndex: %i"), *Parms.DebugName, i);
+			UE_LOGF(LogNetFastTArray, Log, "    FastArraySerializer::BuildChangedAndDeletedBuffersFromDefault Item with uninitialized ReplicationID detected in. Struct: %ls, ItemIndex: %i", *Parms.DebugName, i);
 			continue;
 		}
 
 		NewIDToKeyMap.Add(Item.ReplicationID, Item.ReplicationKey);
 
-		UE_LOG(LogNetFastTArray, Log, TEXT("       New! Element ID: %d. %s"), Item.ReplicationID, *Item.GetDebugString());
+		UE_LOGF(LogNetFastTArray, Log, "       New! Element ID: %d. %ls", Item.ReplicationID, *Item.GetDebugString());
 		// New
 		ChangedElements.Add(FFastArraySerializer_FastArrayDeltaSerialize_FIdxIDPair(i, Item.ReplicationID));
 	}
@@ -904,7 +904,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Buil
 	const int32 NumConsideredItems = CalcNumItemsForConsideration();
 
 	int32 DeleteCount = (OldIDToKeyMap ? OldIDToKeyMap->Num() : 0) - NumConsideredItems; // Note: this is incremented when we add new items below.
-	UE_LOG(LogNetFastTArray, Log, TEXT("NetSerializeItemDeltaFast: %s. DeleteCount: %d"), *Parms.DebugName, DeleteCount);
+	UE_LOGF(LogNetFastTArray, Log, "NetSerializeItemDeltaFast: %ls. DeleteCount: %d", *Parms.DebugName, DeleteCount);
 
 	//--------------------------------------------
 	// Find out what is new or what has changed
@@ -913,7 +913,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Buil
 	{
 		Type& Item = Items[i];
 
-		UE_LOG(LogNetFastTArray, Log, TEXT("    Array[%d] - ID %d. CL %d."), i, Item.ReplicationID, Item.ReplicationKey);
+		UE_LOGF(LogNetFastTArray, Log, "    Array[%d] - ID %d. CL %d.", i, Item.ReplicationID, Item.ReplicationKey);
 		if (!ArraySerializer.template ShouldWriteFastArrayItem<Type, SerializerType>(Item, Parms.bIsWritingOnClient))
 		{
 			// On clients, this will skip items that were added predictively.
@@ -934,14 +934,14 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Buil
 		{
 			if (*OldValuePtr == Item.ReplicationKey)
 			{
-				UE_LOG(LogNetFastTArray, Log, TEXT("       Stayed The Same - Skipping"));
+				UE_LOGF(LogNetFastTArray, Log, "       Stayed The Same - Skipping");
 
 				// Stayed the same, it might have moved but we dont care
 				continue;
 			}
 			else
 			{
-				UE_LOG(LogNetFastTArray, Log, TEXT("       Changed! Was: %d. Element ID: %d. %s"), *OldValuePtr, Item.ReplicationID, *Item.GetDebugString());
+				UE_LOGF(LogNetFastTArray, Log, "       Changed! Was: %d. Element ID: %d. %ls", *OldValuePtr, Item.ReplicationID, *Item.GetDebugString());
 
 				// Changed
 				ChangedElements.Add(FFastArraySerializer_FastArrayDeltaSerialize_FIdxIDPair(i, Item.ReplicationID));
@@ -949,7 +949,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Buil
 		}
 		else
 		{
-			UE_LOG(LogNetFastTArray, Log, TEXT("       New! Element ID: %d. %s"), Item.ReplicationID, *Item.GetDebugString());
+			UE_LOGF(LogNetFastTArray, Log, "       New! Element ID: %d. %ls", Item.ReplicationID, *Item.GetDebugString());
 
 			// New
 			ChangedElements.Add(FFastArraySerializer_FastArrayDeltaSerialize_FIdxIDPair(i, Item.ReplicationID));
@@ -964,7 +964,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Buil
 		{
 			if (!NewIDToKeyMap.Contains(It.Key()))
 			{
-				UE_LOG(LogNetFastTArray, Log, TEXT("   Deleting ID: %d"), It.Key());
+				UE_LOGF(LogNetFastTArray, Log, "   Deleting ID: %d", It.Key());
 
 				DeletedElements.Add(It.Key());
 				if (--DeleteCount <= 0)
@@ -989,7 +989,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Writ
 
 	Writer << Header.NumChanged;
 
-	UE_LOG(LogNetFastTArray, Log, TEXT("   Writing Bunch. NumChange: %d. NumDel: %d [%d/%d]"),
+	UE_LOGF(LogNetFastTArray, Log, "   Writing Bunch. NumChange: %d. NumDel: %d [%d/%d]",
 		Header.NumChanged, Header.DeletedIndices.Num(), Header.ArrayReplicationKey, Header.BaseReplicationKey);
 
 	const int32 MaxNumDeleted = FFastArraySerializer::GetMaxNumberOfAllowedDeletionsPerUpdate();
@@ -997,15 +997,15 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Writ
 	
 	// TODO: We should consider propagating this error in the same way we handle
 	// array overflows in RepLayout SendProperties / CompareProperties.
-	UE_CLOG(NumDeletes > MaxNumDeleted, LogNetFastTArray, Warning, TEXT("NumDeletes > GetMaxNumberOfAllowedDeletionsPerUpdate: %d > %d. (Write)"), NumDeletes, MaxNumDeleted);
-	UE_CLOG(Header.NumChanged > MaxNumChanged, LogNetFastTArray, Warning, TEXT("NumChanged > GetMaxNumberOfAllowedChangesPerUpdate: %d > %d. (Write)"), Header.NumChanged, MaxNumChanged);
+	UE_CLOGF(NumDeletes > MaxNumDeleted, LogNetFastTArray, Warning, "NumDeletes > GetMaxNumberOfAllowedDeletionsPerUpdate: %d > %d. (Write)", NumDeletes, MaxNumDeleted);
+	UE_CLOGF(Header.NumChanged > MaxNumChanged, LogNetFastTArray, Warning, "NumChanged > GetMaxNumberOfAllowedChangesPerUpdate: %d > %d. (Write)", Header.NumChanged, MaxNumChanged);
 
 	// Serialize deleted items, just by their ID
 	for (auto It = Header.DeletedIndices.CreateIterator(); It; ++It)
 	{
 		int32 ID = *It;
 		Writer << ID;
-		UE_LOG(LogNetFastTArray, Log, TEXT("   Deleted ElementID: %d"), ID);
+		UE_LOGF(LogNetFastTArray, Log, "   Deleted ElementID: %d", ID);
 	}
 }
 
@@ -1024,12 +1024,12 @@ bool FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Read
 	int32 NumDeletes = 0;
 	Reader << NumDeletes;
 
-	UE_LOG(LogNetFastTArray, Log, TEXT("Received [%d/%d]."), Header.ArrayReplicationKey, Header.BaseReplicationKey);
+	UE_LOGF(LogNetFastTArray, Log, "Received [%d/%d].", Header.ArrayReplicationKey, Header.BaseReplicationKey);
 
 	const int32 MaxNumDeleted = FFastArraySerializer::GetMaxNumberOfAllowedDeletionsPerUpdate();
 	if (NumDeletes > MaxNumDeleted)
 	{
-		UE_LOG(LogNetFastTArray, Warning, TEXT("NumDeletes > GetMaxNumberOfAllowedDeletionsPerUpdate: %d > %d. (Read)"), NumDeletes, MaxNumDeleted);
+		UE_LOGF(LogNetFastTArray, Warning, "NumDeletes > GetMaxNumberOfAllowedDeletionsPerUpdate: %d > %d. (Read)", NumDeletes, MaxNumDeleted);
 		Reader.SetError();
 		return false;
 	}
@@ -1039,12 +1039,12 @@ bool FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Read
 	const int32 MaxNumChanged = FFastArraySerializer::GetMaxNumberOfAllowedChangesPerUpdate();
 	if (Header.NumChanged > MaxNumChanged)
 	{
-		UE_LOG(LogNetFastTArray, Warning, TEXT("NumChanged > GetMaxNumberOfAllowedChangesPerUpdate: %d > %d. (Read)"), Header.NumChanged, MaxNumChanged);
+		UE_LOGF(LogNetFastTArray, Warning, "NumChanged > GetMaxNumberOfAllowedChangesPerUpdate: %d > %d. (Read)", Header.NumChanged, MaxNumChanged);
 		Reader.SetError();
 		return false;
 	}
 
-	UE_LOG(LogNetFastTArray, Log, TEXT("Read NumChanged: %d NumDeletes: %d."), Header.NumChanged, NumDeletes);
+	UE_LOGF(LogNetFastTArray, Log, "Read NumChanged: %d NumDeletes: %d.", Header.NumChanged, NumDeletes);
 
 	//---------------
 	// Read deleted elements
@@ -1061,11 +1061,11 @@ bool FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Read
 			{
 				int32 DeleteIndex = *ElementIndexPtr;
 				Header.DeletedIndices.Add(DeleteIndex);
-				UE_LOG(LogNetFastTArray, Log, TEXT("   Adding ElementID: %d for deletion"), ElementID);
+				UE_LOGF(LogNetFastTArray, Log, "   Adding ElementID: %d for deletion", ElementID);
 			}
 			else
 			{
-				UE_LOG(LogNetFastTArray, Log, TEXT("   Couldn't find ElementID: %d for deletion!"), ElementID);
+				UE_LOGF(LogNetFastTArray, Log, "   Couldn't find ElementID: %d for deletion!", ElementID);
 			}
 		}
 	}
@@ -1099,7 +1099,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Post
 				if (!Header.DeletedIndices.Contains(idx))
 				{
 					// This will happen in normal conditions in network replays.
-					UE_LOG(LogNetFastTArray, Log, TEXT("Adding implicit delete for ElementID: %d. MostRecentArrayReplicationKey: %d. Current Payload: [%d/%d]"),
+					UE_LOGF(LogNetFastTArray, Log, "Adding implicit delete for ElementID: %d. MostRecentArrayReplicationKey: %d. Current Payload: [%d/%d]",
 						Item.ReplicationID, Item.MostRecentArrayReplicationKey, Header.ArrayReplicationKey, Header.BaseReplicationKey);
 
 					Header.DeletedIndices.Add(idx);
@@ -1150,7 +1150,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Post
 
 	if (PreRemoveSize != Items.Num())
 	{
-		UE_LOG(LogNetFastTArray, Error, TEXT("Item size changed after PreReplicatedRemove! PremoveSize: %d  Item.Num: %d"),
+		UE_LOGF(LogNetFastTArray, Error, "Item size changed after PreReplicatedRemove! PremoveSize: %d  Item.Num: %d",
 			PreRemoveSize, Items.Num());
 	}
 
@@ -1178,7 +1178,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Post
 
 	if (PreRemoveSize != Items.Num())
 	{
-		UE_LOG(LogNetFastTArray, Error, TEXT("Item size changed after PostReplicatedAdd/PostReplicatedChange! PremoveSize: %d  Item.Num: %d"),
+		UE_LOGF(LogNetFastTArray, Error, "Item size changed after PostReplicatedAdd/PostReplicatedChange! PremoveSize: %d  Item.Num: %d",
 			PreRemoveSize, Items.Num());
 	}
 
@@ -1192,7 +1192,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Post
 			{
 				Items.RemoveAtSwap(DeleteIndex, EAllowShrinking::No);
 
-				UE_LOG(LogNetFastTArray, Log, TEXT("   Deleting: %d"), DeleteIndex);
+				UE_LOGF(LogNetFastTArray, Log, "   Deleting: %d", DeleteIndex);
 			}
 		}
 
@@ -1218,7 +1218,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 	CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_NetSerializeFastArray, GUseDetailedScopeCounters);
 	class UScriptStruct* InnerStruct = Type::StaticStruct();
 
-	UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize for %s. %s. %s"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName(), Parms.Reader ? TEXT("Reading") : TEXT("Writing"));
+	UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize for %ls. %ls. %ls", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName(), Parms.Reader ? TEXT("Reading") : TEXT("Writing"));
 
 	TFastArraySerializeHelper<Type, SerializerType> Helper{
 		InnerStruct,
@@ -1234,7 +1234,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 
 	if ( Parms.GatherGuidReferences )
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize for %s. %s. GatherGuidReferences"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize for %ls. %ls. GatherGuidReferences", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 
 		// Loop over all tracked guids, and return what we have
 		for ( const auto& GuidReferencesPair : ArraySerializer.GuidReferencesMap )
@@ -1255,7 +1255,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 
 	if ( Parms.MoveGuidToUnmapped )
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize for %s. %s. MovedGuidToUnmapped"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize for %ls. %ls. MovedGuidToUnmapped", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 
 		bool bFound = false;
 
@@ -1279,7 +1279,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 
 	if ( Parms.bUpdateUnmappedObjects )
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize for %s. %s. UpdateUnmappedObjects"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize for %ls. %ls. UpdateUnmappedObjects", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 
 		TArray<int32, TInlineAllocator<8>> ChangedIndices;
 
@@ -1309,7 +1309,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 				if ( Parms.Map->IsGUIDBroken( GUID, false ) )
 				{
 					// Stop trying to load broken guids
-					UE_LOG( LogNetFastTArray, Warning, TEXT( "FastArrayDeltaSerialize: Broken GUID. NetGuid: %s" ), *GUID.ToString() );
+					UE_LOGF( LogNetFastTArray, Warning, "FastArrayDeltaSerialize: Broken GUID. NetGuid: %ls", *GUID.ToString() );
 					UnmappedIt.RemoveCurrent();
 					continue;
 				}
@@ -1404,7 +1404,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 
 	if (Parms.Writer)
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize for %s. %s. Writing"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize for %ls. %ls. Writing", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 
 		//-----------------------------
 		// Saving
@@ -1478,7 +1478,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 			uint32 ID = It->ID;
 			Writer << ID;
 
-			UE_LOG(LogNetFastTArray, Log, TEXT("   Changed ElementID: %d"), ID);
+			UE_LOGF(LogNetFastTArray, Log, "   Changed ElementID: %d", ID);
 
 			Parms.Struct = InnerStruct;
 			Parms.Data = ThisElement;
@@ -1487,7 +1487,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 	}
 	else
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize for %s. %s. Reading"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize for %ls. %ls. Reading", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 
 		//-----------------------------
 		// Loading
@@ -1519,7 +1519,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 		
 			if (!ElementIndexPtr)
 			{
-				UE_LOG(LogNetFastTArray, Log, TEXT("   New. ID: %d. New Element!"), ElementID);
+				UE_LOGF(LogNetFastTArray, Log, "   New. ID: %d. New Element!", ElementID);
 
 				ThisElement = &Items.AddDefaulted_GetRef();
 				ThisElement->ReplicationID = ElementID;
@@ -1531,7 +1531,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 			}
 			else
 			{
-				UE_LOG(LogNetFastTArray, Log, TEXT("   Changed. ID: %d -> Idx: %d"), ElementID, *ElementIndexPtr);
+				UE_LOGF(LogNetFastTArray, Log, "   Changed. ID: %d -> Idx: %d", ElementID, *ElementIndexPtr);
 				ElementIndex = *ElementIndexPtr;
 				ThisElement = &Items[ElementIndex];
 				ChangedIndices.Add(ElementIndex);
@@ -1605,7 +1605,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 
 			if ( Reader.IsError() )
 			{
-				UE_LOG( LogNetFastTArray, Warning, TEXT( "Parms.NetSerializeCB->NetSerializeStruct: Reader.IsError() == true" ) );
+				UE_LOGF( LogNetFastTArray, Warning, "Parms.NetSerializeCB->NetSerializeStruct: Reader.IsError() == true" );
 				return false;
 			}
 		}
@@ -1707,18 +1707,18 @@ bool FFastArraySerializer::FastArrayDeltaSerialize_DeltaSerializeStructs(TArray<
 
 	if (Parms.GatherGuidReferences)
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize_DeltaSerializeStruct for %s. %s. GatherGuidReferences"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize_DeltaSerializeStruct for %ls. %ls. GatherGuidReferences", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 		Parms.NetSerializeCB->GatherGuidReferencesForFastArray(DeltaSerializeParams);
 		return true;
 	}
 	else if (Parms.MoveGuidToUnmapped)
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize_DeltaSerializeStruct for %s. %s. MoveGuidToUnmapped"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize_DeltaSerializeStruct for %ls. %ls. MoveGuidToUnmapped", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 		return Parms.NetSerializeCB->MoveGuidToUnmappedForFastArray(DeltaSerializeParams);
 	}
 	else if (Parms.bUpdateUnmappedObjects)
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize_DeltaSerializeStruct for %s. %s. UpdateUnmappedObjects"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize_DeltaSerializeStruct for %ls. %ls. UpdateUnmappedObjects", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 
 		TArray<int32, TInlineAllocator<8>> ChangedIndices;
 
@@ -1741,7 +1741,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize_DeltaSerializeStructs(TArray<
 	}
 	else if (Parms.Writer)
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize_DeltaSerializeStruct for %s. %s. Writing"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize_DeltaSerializeStruct for %ls. %ls. Writing", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 
 		//-----------------------------
 		// Saving
@@ -1823,7 +1823,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize_DeltaSerializeStructs(TArray<
 	}
 	else
 	{
-		UE_LOG(LogNetFastTArray, Log, TEXT("FastArrayDeltaSerialize_DeltaSerializeStruct for %s. %s. Reading"), *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
+		UE_LOGF(LogNetFastTArray, Log, "FastArrayDeltaSerialize_DeltaSerializeStruct for %ls. %ls. Reading", *InnerStruct->GetName(), *InnerStruct->GetOwnerStruct()->GetName());
 
 		//-----------------------------
 		// Loading

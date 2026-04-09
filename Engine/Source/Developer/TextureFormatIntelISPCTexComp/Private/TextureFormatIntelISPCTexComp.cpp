@@ -481,7 +481,7 @@ static EPixelFormat GetASTCQualityFormat(int& BlockWidth, int& BlockHeight, cons
 		case 2:	Format = PF_ASTC_8x8; BlockWidth = BlockHeight = 8; break;
 		case 3:	Format = PF_ASTC_6x6; BlockWidth = BlockHeight = 6; break;
 		case 4:	Format = PF_ASTC_4x4; BlockWidth = BlockHeight = 4; break;
-		default: UE_LOG(LogTemp, Fatal, TEXT("Max quality higher than expected"));
+		default: UE_LOGF(LogTemp, Fatal, "Max quality higher than expected");
 	}
 
 	return Format;
@@ -704,11 +704,11 @@ public:
 		if (DLLPath.Len() > 0)
 		{
 			mDllHandle = FPlatformProcess::GetDllHandle(*DLLPath);
-			UE_CLOG(mDllHandle == nullptr, LogTextureFormatIntelISPCTexComp, Error, TEXT("Unable to load %s"), *DLLPath);
+			UE_CLOGF(mDllHandle == nullptr, LogTextureFormatIntelISPCTexComp, Error, "Unable to load %ls", *DLLPath);
 		}
 		else
 		{
-			UE_LOG(LogTextureFormatIntelISPCTexComp, Error, TEXT("Platform does not have an ispc_texcomp DLL/library"));
+			UE_LOGF(LogTextureFormatIntelISPCTexComp, Error, "Platform does not have an ispc_texcomp DLL/library");
 		}
 	}
 

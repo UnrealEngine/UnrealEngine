@@ -128,7 +128,7 @@ UKismetSystemLibrary::UKismetSystemLibrary(const FObjectInitializer& ObjectIniti
 void UKismetSystemLibrary::StackTraceImpl(const FFrame& StackFrame)
 {
 	const FString Trace = StackFrame.GetStackTrace();
-	UE_LOG(LogBlueprintUserMessages, Log, TEXT("\n%s"), *Trace);
+	UE_LOGF(LogBlueprintUserMessages, Log, "\n%ls", *Trace);
 }
 
 void UKismetSystemLibrary::RaiseScriptError(const FString& ErrorMessage)
@@ -141,7 +141,7 @@ void UKismetSystemLibrary::RaiseScriptError(const FString& ErrorMessage)
 		const FBlueprintExceptionInfo ExceptionInfo(EBlueprintExceptionType::UserRaisedError, FText::FromString(ErrorMessage));
 		FBlueprintCoreDelegates::ThrowScriptException(TopFrame->Object, *TopFrame, ExceptionInfo);
 	#else
-		UE_LOG(LogBlueprintUserMessages, Error, TEXT("%s:\n%s"), *ErrorMessage, *TopFrame->GetStackTrace());
+		UE_LOGF(LogBlueprintUserMessages, Error, "%ls:\n%ls", *ErrorMessage, *TopFrame->GetStackTrace());
 	#endif	// WITH_EDITOR
 	}
 #endif	// !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
@@ -444,11 +444,11 @@ void UKismetSystemLibrary::LogString(const FString& InString, bool bPrintToLog)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING // Do not Print in Shipping or Test unless explictly enabled.
 	if(bPrintToLog)
 	{
-		UE_LOG(LogBlueprintUserMessages, Log, TEXT("%s"), *InString);
+		UE_LOGF(LogBlueprintUserMessages, Log, "%ls", *InString);
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Verbose, TEXT("%s"), *InString);
+		UE_LOGF(LogBlueprintUserMessages, Verbose, "%ls", *InString);
 	}	
 #endif
 }
@@ -503,7 +503,7 @@ void UKismetSystemLibrary::PrintString(const UObject* WorldContextObject, const 
 
 	if (bPrintToLog)
 	{
-		UE_LOG(LogBlueprintUserMessages, Log, TEXT("%s"), *FinalLogString);
+		UE_LOGF(LogBlueprintUserMessages, Log, "%ls", *FinalLogString);
 		
 		APlayerController* PC = (WorldContextObject ? UGameplayStatics::GetPlayerController(WorldContextObject, 0) : NULL);
 		ULocalPlayer* LocalPlayer = (PC ? Cast<ULocalPlayer>(PC->Player) : NULL);
@@ -514,7 +514,7 @@ void UKismetSystemLibrary::PrintString(const UObject* WorldContextObject, const 
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Verbose, TEXT("%s"), *FinalLogString);
+		UE_LOGF(LogBlueprintUserMessages, Verbose, "%ls", *FinalLogString);
 	}
 
 	// Also output to the screen, if possible
@@ -535,7 +535,7 @@ void UKismetSystemLibrary::PrintString(const UObject* WorldContextObject, const 
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, VeryVerbose, TEXT("Screen messages disabled (!GAreScreenMessagesEnabled).  Cannot print to screen."));
+			UE_LOGF(LogBlueprint, VeryVerbose, "Screen messages disabled (!GAreScreenMessagesEnabled).  Cannot print to screen.");
 		}
 	}
 #endif
@@ -601,7 +601,7 @@ FString UKismetSystemLibrary::GetConsoleVariableStringValue(const FString& Varia
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Failed to find console variable '%s'."), *VariableName);
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Failed to find console variable '%ls'.", *VariableName);
 	}
 	
 	return Value;
@@ -618,7 +618,7 @@ float UKismetSystemLibrary::GetConsoleVariableFloatValue(const FString& Variable
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Failed to find console variable '%s'."), *VariableName);
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Failed to find console variable '%ls'.", *VariableName);
 	}
 
 	return Value;
@@ -635,7 +635,7 @@ int32 UKismetSystemLibrary::GetConsoleVariableIntValue(const FString& VariableNa
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Failed to find console variable '%s'."), *VariableName);
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Failed to find console variable '%ls'.", *VariableName);
 	}
 
 	return Value;
@@ -700,7 +700,7 @@ FTimerHandle UKismetSystemLibrary::K2_SetTimer(UObject* Object, FString Function
 			// User passed in a valid function, but one that takes parameters
 			// FTimerDynamicDelegate expects zero parameters and will choke on execution if it tries
 			// to execute a mismatched function
-			UE_LOG(LogBlueprintUserMessages, Warning, TEXT("SetTimer passed a function (%s) that expects parameters."), *FunctionName);
+			UE_LOGF(LogBlueprintUserMessages, Warning, "SetTimer passed a function (%ls) that expects parameters.", *FunctionName);
 			return FTimerHandle();
 		}
 	}
@@ -722,7 +722,7 @@ FTimerHandle UKismetSystemLibrary::K2_SetTimerForNextTick(UObject* Object, FStri
 			// User passed in a valid function, but one that takes parameters
 			// FTimerDynamicDelegate expects zero parameters and will choke on execution if it tries
 			// to execute a mismatched function
-			UE_LOG(LogBlueprintUserMessages, Warning, TEXT("SetTimerForNextTick passed a function (%s) that expects parameters."), *FunctionName);
+			UE_LOGF(LogBlueprintUserMessages, Warning, "SetTimerForNextTick passed a function (%ls) that expects parameters.", *FunctionName);
 			return FTimerHandle();
 		}
 	}
@@ -755,8 +755,8 @@ FTimerHandle UKismetSystemLibrary::K2_SetTimerDelegate(FTimerDynamicDelegate Del
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, 
-			TEXT("SetTimer passed a bad function (%s) or object (%s)"),
+		UE_LOGF(LogBlueprintUserMessages, Warning, 
+			"SetTimer passed a bad function (%ls) or object (%ls)",
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 
@@ -777,8 +777,8 @@ FTimerHandle UKismetSystemLibrary::K2_SetTimerForNextTickDelegate(FTimerDynamicD
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning,
-			TEXT("SetTimerForNextTick passed a bad function (%s) or object (%s)"),
+		UE_LOGF(LogBlueprintUserMessages, Warning,
+			"SetTimerForNextTick passed a bad function (%ls) or object (%ls)",
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 
@@ -807,8 +807,8 @@ void UKismetSystemLibrary::K2_ClearTimerDelegate(FTimerDynamicDelegate Delegate)
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, 
-			TEXT("ClearTimer passed a bad function (%s) or object (%s)"),
+		UE_LOGF(LogBlueprintUserMessages, Warning, 
+			"ClearTimer passed a bad function (%ls) or object (%ls)",
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 }
@@ -859,8 +859,8 @@ void UKismetSystemLibrary::K2_PauseTimerDelegate(FTimerDynamicDelegate Delegate)
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, 
-			TEXT("PauseTimer passed a bad function (%s) or object (%s)"),
+		UE_LOGF(LogBlueprintUserMessages, Warning, 
+			"PauseTimer passed a bad function (%ls) or object (%ls)",
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 }
@@ -899,8 +899,8 @@ void UKismetSystemLibrary::K2_UnPauseTimerDelegate(FTimerDynamicDelegate Delegat
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning,
-			TEXT("UnPauseTimer passed a bad function (%s) or object (%s)"),
+		UE_LOGF(LogBlueprintUserMessages, Warning,
+			"UnPauseTimer passed a bad function (%ls) or object (%ls)",
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 }
@@ -940,8 +940,8 @@ bool UKismetSystemLibrary::K2_IsTimerActiveDelegate(FTimerDynamicDelegate Delega
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, 
-			TEXT("IsTimerActive passed a bad function (%s) or object (%s)"),
+		UE_LOGF(LogBlueprintUserMessages, Warning, 
+			"IsTimerActive passed a bad function (%ls) or object (%ls)",
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 
@@ -986,8 +986,8 @@ bool UKismetSystemLibrary::K2_IsTimerPausedDelegate(FTimerDynamicDelegate Delega
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, 
-			TEXT("IsTimerPaused passed a bad function (%s) or object (%s)"),
+		UE_LOGF(LogBlueprintUserMessages, Warning, 
+			"IsTimerPaused passed a bad function (%ls) or object (%ls)",
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 	return bIsPaused;
@@ -1031,8 +1031,8 @@ bool UKismetSystemLibrary::K2_TimerExistsDelegate(FTimerDynamicDelegate Delegate
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning,
-			TEXT("TimerExists passed a bad function (%s) or object (%s)"),
+		UE_LOGF(LogBlueprintUserMessages, Warning,
+			"TimerExists passed a bad function (%ls) or object (%ls)",
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 	return bTimerExists;
@@ -1076,8 +1076,8 @@ float UKismetSystemLibrary::K2_GetTimerElapsedTimeDelegate(FTimerDynamicDelegate
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, 
-			TEXT("GetTimerElapsedTime passed a bad function (%s) or object (%s)"), 
+		UE_LOGF(LogBlueprintUserMessages, Warning, 
+			"GetTimerElapsedTime passed a bad function (%ls) or object (%ls)", 
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 	return ElapsedTime;
@@ -1121,8 +1121,8 @@ float UKismetSystemLibrary::K2_GetTimerRemainingTimeDelegate(FTimerDynamicDelega
 	}
 	else
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, 
-			TEXT("GetTimerRemainingTime passed a bad function (%s) or object (%s)"), 
+		UE_LOGF(LogBlueprintUserMessages, Warning, 
+			"GetTimerRemainingTime passed a bad function (%ls) or object (%ls)", 
 			*Delegate.GetFunctionName().ToString(), *GetNameSafe(Delegate.GetUObject()));
 	}
 	return RemainingTime;
@@ -2040,7 +2040,7 @@ bool UKismetSystemLibrary::LineTraceSingleForObjects(const UObject* WorldContext
 	FCollisionObjectQueryParams ObjectParams = ConfigureCollisionObjectParams(ObjectTypes);
 	if (ObjectParams.IsValid() == false)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Invalid object types"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Invalid object types");
 		return false;
 	}
 
@@ -2062,7 +2062,7 @@ bool UKismetSystemLibrary::LineTraceMultiForObjects(const UObject* WorldContextO
 	FCollisionObjectQueryParams ObjectParams = ConfigureCollisionObjectParams(ObjectTypes);
 	if (ObjectParams.IsValid() == false)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Invalid object types"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Invalid object types");
 		return false;
 	}
 
@@ -2084,7 +2084,7 @@ bool UKismetSystemLibrary::SphereTraceSingleForObjects(const UObject* WorldConte
 	FCollisionObjectQueryParams ObjectParams = ConfigureCollisionObjectParams(ObjectTypes);
 	if (ObjectParams.IsValid() == false)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Invalid object types"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Invalid object types");
 		return false;
 	}
 
@@ -2106,7 +2106,7 @@ bool UKismetSystemLibrary::SphereTraceMultiForObjects(const UObject* WorldContex
 	FCollisionObjectQueryParams ObjectParams = ConfigureCollisionObjectParams(ObjectTypes);
 	if (ObjectParams.IsValid() == false)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Invalid object types"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Invalid object types");
 		return false;
 	}
 
@@ -2131,7 +2131,7 @@ bool UKismetSystemLibrary::BoxTraceSingleForObjects(const UObject* WorldContextO
 	FCollisionObjectQueryParams ObjectParams = ConfigureCollisionObjectParams(ObjectTypes);
 	if (ObjectParams.IsValid() == false)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Invalid object types"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Invalid object types");
 		return false;
 	}
 
@@ -2153,7 +2153,7 @@ bool UKismetSystemLibrary::BoxTraceMultiForObjects(const UObject* WorldContextOb
 	FCollisionObjectQueryParams ObjectParams = ConfigureCollisionObjectParams(ObjectTypes);
 	if (ObjectParams.IsValid() == false)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Invalid object types"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Invalid object types");
 		return false;
 	}
 
@@ -2175,7 +2175,7 @@ bool UKismetSystemLibrary::CapsuleTraceSingleForObjects(const UObject* WorldCont
 	FCollisionObjectQueryParams ObjectParams = ConfigureCollisionObjectParams(ObjectTypes);
 	if (ObjectParams.IsValid() == false)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Invalid object types"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Invalid object types");
 		return false;
 	}
 
@@ -2197,7 +2197,7 @@ bool UKismetSystemLibrary::CapsuleTraceMultiForObjects(const UObject* WorldConte
 	FCollisionObjectQueryParams ObjectParams = ConfigureCollisionObjectParams(ObjectTypes);
 	if (ObjectParams.IsValid() == false)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Invalid object types"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "Invalid object types");
 		return false;
 	}
 
@@ -2601,7 +2601,7 @@ void UKismetSystemLibrary::GetComponentBounds(const USceneComponent* Component, 
 		Origin = FVector::ZeroVector;
 		BoxExtent = FVector::ZeroVector;
 		SphereRadius = 0.0f;
-		UE_LOG(LogBlueprintUserMessages, Verbose, TEXT("GetComponentBounds passed a bad component"));
+		UE_LOGF(LogBlueprintUserMessages, Verbose, "GetComponentBounds passed a bad component");
 	}
 }
 
@@ -2618,7 +2618,7 @@ void UKismetSystemLibrary::GetActorBounds(const AActor* Actor, FVector& Origin, 
 	{
 		Origin = FVector::ZeroVector;
 		BoxExtent = FVector::ZeroVector;
-		UE_LOG(LogBlueprintUserMessages, Verbose, TEXT("GetActorBounds passed a bad actor"));
+		UE_LOGF(LogBlueprintUserMessages, Verbose, "GetActorBounds passed a bad actor");
 	}
 }
 
@@ -3941,7 +3941,7 @@ FARFilter UKismetSystemLibrary::MakeARFilter(
 		{
 			FString ShortClassName = ClassName.ToString();
 			ClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(*ShortClassName, ELogVerbosity::Warning, TEXT("MakeARFilter should use ClassPaths, ClassNames is deprecated."));
-			UE_CLOG(ClassPathName.IsNull(), LogClass, Error, TEXT("Failed to convert short class name %s to class path name."), *ShortClassName);
+			UE_CLOGF(ClassPathName.IsNull(), LogClass, Error, "Failed to convert short class name %ls to class path name.", *ShortClassName);
 		}
 		
 		NewFilter.ClassPaths.Add(ClassPathName);
@@ -3953,7 +3953,7 @@ FARFilter UKismetSystemLibrary::MakeARFilter(
 		{
 			FString ShortClassName = RecursiveClassToExclude.ToString();
 			ClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(*ShortClassName, ELogVerbosity::Warning, TEXT("MakeARFilter should use RecursiveClassPathsExclusionSet, RecursiveClassesExclusionSet is deprecated."));
-			UE_CLOG(ClassPathName.IsNull(), LogClass, Error, TEXT("Failed to convert short class name %s to class path name."), *ShortClassName);
+			UE_CLOGF(ClassPathName.IsNull(), LogClass, Error, "Failed to convert short class name %ls to class path name.", *ShortClassName);
 		}
 		
 		NewFilter.RecursiveClassPathsExclusionSet.Add(ClassPathName);

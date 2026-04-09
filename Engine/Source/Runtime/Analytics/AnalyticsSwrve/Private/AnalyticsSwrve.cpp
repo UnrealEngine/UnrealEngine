@@ -118,7 +118,7 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsSwrve::CreateAnalyticsProvider(const FA
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider called with an unbound delegate"));
+		UE_LOGF(LogAnalytics, Warning, "CreateAnalyticsProvider called with an unbound delegate");
 	}
 	return NULL;
 }
@@ -128,7 +128,7 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsSwrve::CreateAnalyticsProvider(const Co
 	// If we didn't have a proper APIKey, return NULL
 	if (ConfigValues.APIKeySwrve.IsEmpty())
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider config did not contain required parameter %s"), *Config::GetKeyNameForAPIKey());
+		UE_LOGF(LogAnalytics, Warning, "CreateAnalyticsProvider config did not contain required parameter %ls", *Config::GetKeyNameForAPIKey());
 		return NULL;
 	}
 	return TSharedPtr<IAnalyticsProvider>(new FAnalyticsProviderSwrve(ConfigValues));
@@ -156,14 +156,14 @@ static void ApplyABTestDiffs(const FString& ResourceDiffPayload)
 			IniKey.ParseIntoArray(IniTokens, TEXT("."), false);
 			if (IniTokens.Num() < 2)
 			{
-				UE_LOG(LogAnalytics, Warning, TEXT("Failed to parse resource name %s into an INI file and section"), *IniKey);
+				UE_LOGF(LogAnalytics, Warning, "Failed to parse resource name %ls into an INI file and section", *IniKey);
 				continue;
 			}
 			TSharedPtr<FJsonObject> TestDiff = TestObj->GetObjectField(TEXT("diff"));
 			for (TMap<UE::FSharedString, TSharedPtr<FJsonValue> >::TConstIterator ResIt(TestDiff->Values); ResIt; ++ResIt)
 			{
 				FString NewValue = TestDiff->GetObjectField(ResIt.Key())->GetStringField(TEXT("new"));
-				UE_LOG(LogAnalytics, VeryVerbose, TEXT("Got an ABTtest resource for Engine[%s]%s=%s"), *IniTokens[1], *ResIt.Key(), *NewValue);
+				UE_LOGF(LogAnalytics, VeryVerbose, "Got an ABTtest resource for Engine[%ls]%ls=%ls", *IniTokens[1], *ResIt.Key(), *NewValue);
 				if (IniTokens[0] == TEXT("Engine"))
 				{
 					GConfig->SetString(*IniTokens[1], *ResIt.Key(), *NewValue, GEngineIni);
@@ -174,14 +174,14 @@ static void ApplyABTestDiffs(const FString& ResourceDiffPayload)
 				}
 				else
 				{
-					UE_LOG(LogAnalytics, Warning, TEXT("Didn't understand INI resource name %s for ABTest resource"), *IniTokens[0]);
+					UE_LOGF(LogAnalytics, Warning, "Didn't understand INI resource name %ls for ABTest resource", *IniTokens[0]);
 				}
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("Failed to parse Swrve AB test resource diff payload '%s'. Errors: %s"), *ResourceDiffPayload, *Reader->GetErrorMessage());
+		UE_LOGF(LogAnalytics, Warning, "Failed to parse Swrve AB test resource diff payload '%ls'. Errors: %ls", *ResourceDiffPayload, *Reader->GetErrorMessage());
 	}
 }
 
@@ -193,12 +193,12 @@ FAnalyticsProviderSwrve::FAnalyticsProviderSwrve(const FAnalyticsSwrve::Config& 
 	,NextEventRateDetectionWindowTimeSec(FPlatformTime::Seconds() + kEventRateDetectionWindowTimeSec)
 	,EventRateDetectionWindowCount(0)
 {
-	UE_LOG(LogAnalytics, Verbose, TEXT("Initializing Swrve Analytics provider"));
+	UE_LOGF(LogAnalytics, Verbose, "Initializing Swrve Analytics provider");
 
 	APIKey = ConfigValues.APIKeySwrve;
 	if (APIKey.IsEmpty())
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("AnalyticsSwrve missing APIKey. No events will be processed."));
+		UE_LOGF(LogAnalytics, Warning, "AnalyticsSwrve missing APIKey. No events will be processed.");
 	}
 	// allow the APIServer value to be empty and use defaults.
 	APIServer = ConfigValues.APIServerSwrve.IsEmpty() 
@@ -212,7 +212,7 @@ FAnalyticsProviderSwrve::FAnalyticsProviderSwrve(const FAnalyticsSwrve::Config& 
 		? FString::Printf(TEXT("%d"), FEngineVersion::Current().GetChangelist())
 		: FString::Printf(TEXT("%s.%d"), *ConfigValues.AppVersionSwrve, FEngineVersion::Current().GetChangelist());
 
-	UE_LOG(LogAnalytics, Log, TEXT("Swrve APIKey = %s. APIServer = %s. AppVersion = %s"), *APIKey, *APIServer, *AppVersion);
+	UE_LOGF(LogAnalytics, Log, "Swrve APIKey = %ls. APIServer = %ls. AppVersion = %ls", *APIKey, *APIServer, *AppVersion);
 
 	// see if there is a cmdline supplied UserID.
 #if !UE_BUILD_SHIPPING
@@ -226,18 +226,18 @@ FAnalyticsProviderSwrve::FAnalyticsProviderSwrve(const FAnalyticsSwrve::Config& 
 
 FAnalyticsProviderSwrve::~FAnalyticsProviderSwrve()
 {
-	UE_LOG(LogAnalytics, Verbose, TEXT("Destroying Swrve Analytics provider"));
+	UE_LOGF(LogAnalytics, Verbose, "Destroying Swrve Analytics provider");
 	EndSession();
 }
 
 /** Sends a request to SWRVE (helper func). */
 bool FAnalyticsProviderSwrve::SendToSwrve(const FString& MethodName, const FString& OptionalParams, const FString& Payload)
 {
-	UE_LOG(LogAnalytics, VeryVerbose, TEXT("Swrve Method: %s. Params: %s. Payload:\n%s"), *MethodName, *OptionalParams, *Payload);
+	UE_LOGF(LogAnalytics, VeryVerbose, "Swrve Method: %ls. Params: %ls. Payload:\n%ls", *MethodName, *OptionalParams, *Payload);
 
 	if (UserID.IsEmpty())
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("%s called without a valid UserID. Ignoring."), *MethodName);
+		UE_LOGF(LogAnalytics, Warning, "%ls called without a valid UserID. Ignoring.", *MethodName);
 		return false;
 	}
 
@@ -257,7 +257,7 @@ bool FAnalyticsProviderSwrve::SendToSwrve(const FString& MethodName, const FStri
 			// if the actual rate exceeds the limit rate, then warn the user.
 			if (ActualRate >= LimitRate)
 			{
-				UE_LOG(LogAnalytics, Warning, TEXT("Sending too many events to Swrve (%d) in the past %.2lf seconds (Rate of %.2lf / sec, Max Rate is %.2lf / sec). You may be exceeding Swrve quotas."), EventRateDetectionWindowCount, TimePassedSec, ActualRate, LimitRate);
+				UE_LOGF(LogAnalytics, Warning, "Sending too many events to Swrve (%d) in the past %.2lf seconds (Rate of %.2lf / sec, Max Rate is %.2lf / sec). You may be exceeding Swrve quotas.", EventRateDetectionWindowCount, TimePassedSec, ActualRate, LimitRate);
 			}
 			// reset teh time window.
 			EventRateDetectionWindowCount = 0;
@@ -285,7 +285,7 @@ bool FAnalyticsProviderSwrve::SendToSwrve(const FString& MethodName, const FStri
  */
 bool FAnalyticsProviderSwrve::StartSession(const TArray<FAnalyticsEventAttribute>& Attributes)
 {
-	UE_LOG(LogAnalytics, Log, TEXT("AnalyticsSwrve::StartSession [%s]"),*APIKey);
+	UE_LOGF(LogAnalytics, Log, "AnalyticsSwrve::StartSession [%ls]",*APIKey);
 
 	bSessionInProgress = SendToSwrve(TEXT("1/session_start"));
 
@@ -324,12 +324,12 @@ void FAnalyticsProviderSwrve::SetUserID(const FString& InUserID)
 	// command-line specified user ID overrides all attempts to reset it.
 	if (!FParse::Value(FCommandLine::Get(), TEXT("ANALYTICSUSERID="), UserID, false))
 	{
-		UE_LOG(LogAnalytics, Log, TEXT("SetUserId %s"), *InUserID);
+		UE_LOGF(LogAnalytics, Log, "SetUserId %ls", *InUserID);
 		UserID = InUserID;
 	}
 	else if (UserID != InUserID)
 	{
-		UE_LOG(LogAnalytics, Log, TEXT("Overriding SetUserId %s with cmdline UserId of %s."), *InUserID, *UserID);
+		UE_LOGF(LogAnalytics, Log, "Overriding SetUserId %ls with cmdline UserId of %ls.", *InUserID, *UserID);
 	}
 }
 
@@ -408,12 +408,12 @@ void FAnalyticsProviderSwrve::EventRequestComplete(
 	if (bSucceeded &&
 		HttpResponse.IsValid())
 	{
-		UE_LOG(LogAnalytics, VeryVerbose, TEXT("Swrve response for [%s]. Code: %d. Payload: %s"), 
+		UE_LOGF(LogAnalytics, VeryVerbose, "Swrve response for [%ls]. Code: %d. Payload: %ls", 
 			*HttpRequest->GetURL(), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, VeryVerbose, TEXT("Swrve response for [%s]. No response"), 
+		UE_LOGF(LogAnalytics, VeryVerbose, "Swrve response for [%ls]. No response", 
 			*HttpRequest->GetURL());
 	}
 }
@@ -424,7 +424,7 @@ void FAnalyticsProviderSwrve::ABTestRequestComplete(
 	if (bSucceeded &&
 		HttpResponse.IsValid())
 	{
-		UE_LOG(LogAnalytics, VeryVerbose, TEXT("Swrve ABTest response for [%s]. Code: %d. Payload: %s"), 
+		UE_LOGF(LogAnalytics, VeryVerbose, "Swrve ABTest response for [%ls]. Code: %d. Payload: %ls", 
 			*HttpRequest->GetURL(), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 
 		if (HttpResponse->GetResponseCode() == EHttpResponseCodes::Ok)
@@ -433,13 +433,13 @@ void FAnalyticsProviderSwrve::ABTestRequestComplete(
 		}
 		else
 		{
-			UE_LOG(LogAnalytics, Warning, TEXT("Swrve returned failure for AB test resources request [%s]. Code: %d. Payload: %s"), 
+			UE_LOGF(LogAnalytics, Warning, "Swrve returned failure for AB test resources request [%ls]. Code: %d. Payload: %ls", 
 				*HttpRequest->GetURL(), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("Swrve ABTest response for [%s]. No response"), 
+		UE_LOGF(LogAnalytics, Warning, "Swrve ABTest response for [%ls]. No response", 
 			*HttpRequest->GetURL());
 	}
 }

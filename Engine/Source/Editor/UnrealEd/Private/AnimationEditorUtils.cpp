@@ -487,7 +487,7 @@ namespace AnimationEditorUtils
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Invalid skeleton or skeletal mesh passed to CreateAnimationAssets. No asset will be generated."));
+					UE_LOGF(LogAnimation, Warning, "Invalid skeleton or skeletal mesh passed to CreateAnimationAssets. No asset will be generated.");
 				}
 			}
 
@@ -881,7 +881,7 @@ namespace AnimationEditorUtils
 
 		if(ChildGraphs != GraphToFix->SubGraphs)
 		{
-			UE_LOG(LogAnimation, Log, TEXT("Fixed missing or duplicated graph entries in SubGraph array for graph %s in AnimBP %s"), *GraphToFix->GetName(), *OwningBlueprint->GetName());
+			UE_LOGF(LogAnimation, Log, "Fixed missing or duplicated graph entries in SubGraph array for graph %ls in AnimBP %ls", *GraphToFix->GetName(), *OwningBlueprint->GetName());
 			GraphToFix->SubGraphs = ChildGraphs;
 		}
 	}

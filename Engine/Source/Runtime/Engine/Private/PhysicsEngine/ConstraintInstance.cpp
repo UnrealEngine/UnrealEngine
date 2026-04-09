@@ -544,7 +544,7 @@ bool FConstraintInstance::CreateJoint_AssumesLocked(Chaos::FPhysicsObject* Body1
 	}
 	if(!ConstraintHandle.IsValid())
 	{
-		UE_LOG(LogPhysics, Log, TEXT("FConstraintInstance::CreatePxJoint_AssumesLocked - Invalid 6DOF joint (%s)"), *JointName.ToString());
+		UE_LOGF(LogPhysics, Log, "FConstraintInstance::CreatePxJoint_AssumesLocked - Invalid 6DOF joint (%ls)", *JointName.ToString());
 		return false;
 	}
 
@@ -804,7 +804,7 @@ FTransform FConstraintInstance::GetRefFrame(EConstraintFrame::Type Frame) const
 	float Error = FMath::Abs( Result.GetDeterminant() - 1.0f );
 	if(Error > 0.01f)
 	{
-		UE_LOG(LogPhysics, Warning,  TEXT("FConstraintInstance::GetRefFrame : Contained scale."));
+		UE_LOGF(LogPhysics, Warning,  "FConstraintInstance::GetRefFrame : Contained scale.");
 	}
 
 	return Result;

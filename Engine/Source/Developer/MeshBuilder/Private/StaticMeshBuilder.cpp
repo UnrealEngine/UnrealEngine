@@ -189,12 +189,12 @@ static bool PrepareNaniteStaticMeshBuild(
 	const FMeshDescription* LOD0MeshDescription = LOD0SourceModel.GetOrCacheMeshDescription();
 	if (LOD0MeshDescription == nullptr)
 	{
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Invalid mesh description during Nanite build [%s]."), *StaticMesh->GetFullName());
+		UE_LOGF(LogStaticMeshBuilder, Error, "Invalid mesh description during Nanite build [%ls].", *StaticMesh->GetFullName());
 		return false;
 	}
 	if (LOD0MeshDescription->IsEmpty())
 	{
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Empty mesh description during Nanite build [%s]."), *StaticMesh->GetFullName());
+		UE_LOGF(LogStaticMeshBuilder, Error, "Empty mesh description during Nanite build [%ls].", *StaticMesh->GetFullName());
 		return false;
 	}
 
@@ -210,9 +210,8 @@ static bool PrepareNaniteStaticMeshBuild(
 		{
 			if (HiResMeshDescription->IsEmpty())
 			{
-				UE_LOG(LogStaticMeshBuilder, Display,
-					TEXT("Invalid hi-res mesh description during Nanite build [%s]. The hi-res mesh is empty. ")
-					TEXT("This is not supported and LOD 0 will be used as a fallback to build Nanite data."),
+				UE_LOGF(LogStaticMeshBuilder, Display,
+					"Invalid hi-res mesh description during Nanite build [%ls]. The hi-res mesh is empty. " "This is not supported and LOD 0 will be used as a fallback to build Nanite data.",
 					*StaticMesh->GetFullName());
 			}
 			else
@@ -222,19 +221,16 @@ static bool PrepareNaniteStaticMeshBuild(
 				const int32 NumLOD0PolyGroups = LOD0MeshDescription->PolygonGroups().Num();
 				if (HiResMeshDescription->PolygonGroups().Num() > NumLOD0PolyGroups)
 				{
-					UE_LOG(LogStaticMeshBuilder, Display,
-						TEXT("Invalid hi-res mesh description during Nanite build [%s]. ")
-						TEXT("The number of sections from the hires mesh is higher than LOD 0 section count. ")
-						TEXT("This is not supported and LOD 0 will be used as a fallback to build Nanite data."),
+					UE_LOGF(LogStaticMeshBuilder, Display,
+						"Invalid hi-res mesh description during Nanite build [%ls]. " "The number of sections from the hires mesh is higher than LOD 0 section count. " "This is not supported and LOD 0 will be used as a fallback to build Nanite data.",
 						*StaticMesh->GetFullName());
 				}
 				else
 				{
 					if (HiResMeshDescription->PolygonGroups().Num() < NumLOD0PolyGroups)
 					{
-						UE_LOG(LogStaticMeshBuilder, Display,
-							TEXT("Nanite hi-res mesh description for [%s] has fewer sections than lod 0. ")
-							TEXT("Verify you have the proper material id result when Nanite is turned on."),
+						UE_LOGF(LogStaticMeshBuilder, Display,
+							"Nanite hi-res mesh description for [%ls] has fewer sections than lod 0. " "Verify you have the proper material id result when Nanite is turned on.",
 							*StaticMesh->GetFullName());
 					}
 					bUseHiResSourceModel = true;
@@ -255,10 +251,8 @@ static bool PrepareNaniteStaticMeshBuild(
 	// Disable voxelization and warn about it if voxels are not supported
 	if (OutContext.Settings.ShapePreservation == ENaniteShapePreservation::Voxelize && !NaniteVoxelsSupported())
 	{
-		UE_LOG(LogStaticMeshBuilder, Warning,
-			TEXT("Static mesh %s has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. ")
-			TEXT("Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure ")
-			TEXT("r.Nanite.AllowVoxels=1 to enable support."),
+		UE_LOGF(LogStaticMeshBuilder, Warning,
+			"Static mesh %ls has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. " "Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure " "r.Nanite.AllowVoxels=1 to enable support.",
 			*StaticMesh->GetFullName());
 		OutContext.Settings.ShapePreservation = ENaniteShapePreservation::None;
 	}
@@ -282,16 +276,16 @@ static bool InitNaniteBuildInput(
 	FMeshDescription MeshDescription; 
 	if (!Context.SourceModel->CloneMeshDescription(MeshDescription))
 	{
-		UE_LOG(LogStaticMeshBuilder, Error,
-			TEXT("Failed to clone mesh description during Nanite build [%s]."),
+		UE_LOGF(LogStaticMeshBuilder, Error,
+			"Failed to clone mesh description during Nanite build [%ls].",
 			*Context.StaticMesh->GetFullName());
 		return false;
 	}
 
 	if (MeshDescription.IsEmpty())
 	{
-		UE_LOG(LogStaticMeshBuilder, Error,
-			TEXT("Cannot build an empty mesh description during Nanite build [%s]."),
+		UE_LOGF(LogStaticMeshBuilder, Error,
+			"Cannot build an empty mesh description during Nanite build [%ls].",
 			*Context.StaticMesh->GetFullName());
 		return false;
 	}
@@ -804,7 +798,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 {
 	if (BuildParameters.TargetPlatform == nullptr)
 	{
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Provided FStaticMeshBuildParameters must have a valid TargetPlatform."));
+		UE_LOGF(LogStaticMeshBuilder, Error, "Provided FStaticMeshBuildParameters must have a valid TargetPlatform.");
 		return false;
 	}
 
@@ -819,7 +813,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	if (!StaticMesh->IsMeshDescriptionValid(0))
 	{
 		//Warn the user that there is no mesh description data
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Cannot find a valid mesh description to build the asset."));
+		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot find a valid mesh description to build the asset.");
 		return false;
 	}
 
@@ -831,7 +825,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 	if (StaticMeshRenderData.LODResources.Num() > 0)
 	{
 		//At this point the render data is suppose to be empty
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Cannot build static mesh render data twice [%s]."), *StaticMesh->GetFullName());
+		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build static mesh render data twice [%ls].", *StaticMesh->GetFullName());
 		
 		//Crash in debug
 		checkSlow(StaticMeshRenderData.LODResources.Num() == 0);
@@ -919,7 +913,7 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		constexpr double ThresholdForAbnormalGrowthOfBBox = UE_DOUBLE_SQRT_3; // the reduced mesh must stay in the bounding sphere 
 		if (BBoxReducedMeshSize > BBoxInitMeshSize * ThresholdForAbnormalGrowthOfBBox)
 		{
-			UE_LOG(LogStaticMeshBuilder, Warning, TEXT("The generation of LOD could have generated spikes on the mesh for %s"), *StaticMesh->GetName());
+			UE_LOGF(LogStaticMeshBuilder, Warning, "The generation of LOD could have generated spikes on the mesh for %ls", *StaticMesh->GetName());
 		}
 	};
 
@@ -1419,7 +1413,7 @@ bool FStaticMeshBuilder::BuildMeshVertexPositions(
 	if (!SourceModel.IsMeshDescriptionValid())
 	{
 		//Warn the user that there is no mesh description data
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Cannot find a valid mesh description to build the asset."));
+		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot find a valid mesh description to build the asset.");
 		return false;
 	}
 
@@ -1428,7 +1422,7 @@ bool FStaticMeshBuilder::BuildMeshVertexPositions(
 
 	if (MeshDescription.IsEmpty())
 	{
-		UE_LOG(LogStaticMeshBuilder, Error, TEXT("Cannot build the asset from an empty mesh description."));
+		UE_LOGF(LogStaticMeshBuilder, Error, "Cannot build the asset from an empty mesh description.");
 		return false;
 	}
 

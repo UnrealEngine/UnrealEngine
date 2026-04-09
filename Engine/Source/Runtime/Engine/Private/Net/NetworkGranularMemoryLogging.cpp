@@ -196,7 +196,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 			Rows.Append(TopLevelKBRows);
 
 			// TODO: Replace \r\n with some platform specific newline macro.
-			UE_LOG(LogNet, Warning, TEXT("\r\n%s"), *FString::Join(Rows, TEXT("\r\n\r\n")));
+			UE_LOGF(LogNet, Warning, "\r\n%ls", *FString::Join(Rows, TEXT("\r\n\r\n")));
 
 			FTSTicker::RemoveTicker(ScopeStack->TickHandle);
 			ScopeStack.Reset();
@@ -253,7 +253,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 	{
 		if (ScopeStack)
 		{
-			// UE_LOG(LogNet, Log, TEXT("%s: %s is %llu bytes"), *ScopeName, *WorkName, Bytes);
+			// UE_LOGF(LogNet, Log, "%ls: %ls is %llu bytes", *ScopeName, *WorkName, Bytes);
 			ScopeStack->TrackWork(WorkName, Bytes);
 		}
 	}

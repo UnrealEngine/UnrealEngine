@@ -688,7 +688,7 @@ bool UTransformGizmo::VerifyPartIdentifier(uint32 InPartIdentifier) const
 {
 	if (InPartIdentifier >= GetMaxPartIdentifier())
 	{
-		UE_LOG(LogTransformGizmo, Warning, TEXT("Unrecognized transform gizmo part identifier %d, valid identifiers are between 0-%d."), 
+		UE_LOGF(LogTransformGizmo, Warning, "Unrecognized transform gizmo part identifier %d, valid identifiers are between 0-%d.", 
 			InPartIdentifier, GetMaxPartIdentifier());
 		return false;
 	}
@@ -3003,7 +3003,7 @@ FVector2D UTransformGizmo::GetWorldToScreenRotateAxisDir(const FInputDeviceRay& 
 	{
 		if (DebugData.bDebugRotate && GizmoLocals::bDebugDraw)
 		{
-			UE_LOG(LogTransformGizmo, Warning, TEXT("%s"), InMessage);
+			UE_LOGF(LogTransformGizmo, Warning, "%ls", InMessage);
 		}
 	};
 	

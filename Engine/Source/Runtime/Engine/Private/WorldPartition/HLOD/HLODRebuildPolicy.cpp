@@ -31,12 +31,12 @@ TArray<TSubclassOf<UHLODRebuildPolicy>> UHLODRebuildPolicy::GetRebuildPoliciesCl
 			}
 			else
 			{
-				UE_LOG(LogHLODBuilder, Warning, TEXT("Invalid rebuild policy class specified: %s"), *ObjectPath.ToString());
+				UE_LOGF(LogHLODBuilder, Warning, "Invalid rebuild policy class specified: %ls", *ObjectPath.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogHLODBuilder, Warning, TEXT("Rebuild policy class not found: %s"), *ObjectPath.ToString());
+			UE_LOGF(LogHLODBuilder, Warning, "Rebuild policy class not found: %ls", *ObjectPath.ToString());
 		}
 	};
 
@@ -87,7 +87,7 @@ EHLODRebuildPolicyDecision UHLODRebuildPolicy::Evaluate(const AWorldPartitionHLO
 {
 	EHLODRebuildPolicyDecision FinalDecision = EHLODRebuildPolicyDecision::None;
 
-	UE_LOG(LogHLODBuilder, Display, TEXT("Evaluating HLOD rebuild policies..."));
+	UE_LOGF(LogHLODBuilder, Display, "Evaluating HLOD rebuild policies...");
 
 	for (TSubclassOf<UHLODRebuildPolicy> HLODRebuildPolicyClass : GetRebuildPoliciesClasses())
 	{
@@ -121,8 +121,8 @@ EHLODRebuildPolicyDecision UHLODRebuildPolicy::Evaluate(const AWorldPartitionHLO
 		FString PolicyName = UHLODRebuildPolicyCDO->GetClass()->GetName();
 		FString DecisionString = StaticEnum<EHLODRebuildPolicyDecision>()->GetNameStringByValue(static_cast<int64>(Decision));
 		
-		UE_CLOG( Reason.IsEmpty(), LogHLODBuilder, Display, TEXT(" * %s -> %s"), *PolicyName, *DecisionString);
-		UE_CLOG(!Reason.IsEmpty(), LogHLODBuilder, Display, TEXT(" * %s -> %s (%s)"), *PolicyName, *DecisionString, *Reason);
+		UE_CLOGF( Reason.IsEmpty(), LogHLODBuilder, Display, " * %ls -> %ls", *PolicyName, *DecisionString);
+		UE_CLOGF(!Reason.IsEmpty(), LogHLODBuilder, Display, " * %ls -> %ls (%ls)", *PolicyName, *DecisionString, *Reason);
 		
 		if (Decision != EHLODRebuildPolicyDecision::None)
 		{
@@ -137,7 +137,7 @@ EHLODRebuildPolicyDecision UHLODRebuildPolicy::Evaluate(const AWorldPartitionHLO
 	}
 
 	FString FinalDecisionString = StaticEnum<EHLODRebuildPolicyDecision>()->GetNameStringByValue(static_cast<int64>(FinalDecision));
-	UE_LOG(LogHLODBuilder, Display, TEXT("Evaluated HLOD rebuild policies, final decision: %s"), *FinalDecisionString);
+	UE_LOGF(LogHLODBuilder, Display, "Evaluated HLOD rebuild policies, final decision: %ls", *FinalDecisionString);
 
 	return FinalDecision;
 }

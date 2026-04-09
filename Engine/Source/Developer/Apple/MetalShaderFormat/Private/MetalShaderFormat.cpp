@@ -269,7 +269,7 @@ public:
 				UniqueShaders.Add(Shader);
 			}
 
-			UE_LOG(LogShaders, Display, TEXT("Metallib %s has %d shaders (%d unique)"), *LibraryName, AllShaders.Num(), UniqueShaders.Num());
+			UE_LOGF(LogShaders, Display, "Metallib %ls has %d shaders (%d unique)", *LibraryName, AllShaders.Num(), UniqueShaders.Num());
 			AllShaders.Empty();
 		}
 
@@ -378,7 +378,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogShaders, Error, TEXT("Failed to create Metal debug .zip output file \"%s\". Debug .zip export will be disabled."), *CompressedPath);
+					UE_LOGF(LogShaders, Error, "Failed to create Metal debug .zip output file \"%ls\". Debug .zip export will be disabled.", *CompressedPath);
 				}
 			}, TStatId(), NULL, ENamedThreads::AnyThread);
 		Tasks.Add(DebugDataCompletionFence);
@@ -597,9 +597,9 @@ static FMetalCompilerToolchain::EMetalToolchainStatus ParseCompilerVersionAndTar
 #endif
 		if (NumResults != 4)
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Metal version string format unrecoginzed"));
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Expecting: Apple LLVM version 902.11 (metalfe-902.11.1)"));
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Obtained: %s"), *Version);
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Metal version string format unrecoginzed");
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Expecting: Apple LLVM version 902.11 (metalfe-902.11.1)");
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Obtained: %ls", *Version);
 		}
 		
 		OutPackedVersionNumber.Major = Major;
@@ -780,7 +780,7 @@ void FMetalCompilerToolchain::Init()
 	{
 		if (GCheckCompilerToolChainSetup > 0)
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Metal compiler not found. Shaders will be stored as text."));
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Metal compiler not found. Shaders will be stored as text.");
 		}
 		bToolchainAvailable = false;
 	}
@@ -790,14 +790,14 @@ void FMetalCompilerToolchain::Init()
 
 		if (Result != EMetalToolchainStatus::Success)
 		{
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Could not parse compiler version."));
+			UE_LOGF(LogMetalCompilerSetup, Log, "Could not parse compiler version.");
 		}
 
 		Result = FetchMetalStandardLibraryPath();
 
 		if (Result != EMetalToolchainStatus::Success)
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Could not parse metal_stdlib path. Will not use PCH."));
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Could not parse metal_stdlib path. Will not use PCH.");
 			bSkipPCH = true;
 			// This is not really an error since we can compile without the PCH just fine.
 			Result = EMetalToolchainStatus::Success;
@@ -816,22 +816,22 @@ void FMetalCompilerToolchain::Init()
 		if (Result == EMetalToolchainStatus::Success)
 		{
 			check(IsCompilerAvailable());
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Metal toolchain setup complete."));
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Using Local Metal compiler"));
+			UE_LOGF(LogMetalCompilerSetup, Log, "Metal toolchain setup complete.");
+			UE_LOGF(LogMetalCompilerSetup, Log, "Using Local Metal compiler");
 			if (!MetalFrontendBinaryCommand[AppleSDKMac].IsEmpty())
 			{
-				UE_LOG(LogMetalCompilerSetup, Log, TEXT("Mac metalfe found at %s"), *MetalFrontendBinaryCommand[AppleSDKMac]);
+				UE_LOGF(LogMetalCompilerSetup, Log, "Mac metalfe found at %ls", *MetalFrontendBinaryCommand[AppleSDKMac]);
 			}
 			if (!MetalFrontendBinaryCommand[AppleSDKMobile].IsEmpty())
 			{
-				UE_LOG(LogMetalCompilerSetup, Log, TEXT("Mobile metalfe found at %s"), *MetalFrontendBinaryCommand[AppleSDKMobile]);
+				UE_LOGF(LogMetalCompilerSetup, Log, "Mobile metalfe found at %ls", *MetalFrontendBinaryCommand[AppleSDKMobile]);
 			}
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Mac metalfe version %s"), *MetalCompilerVersionString[AppleSDKMac]);
-			UE_LOG(LogMetalCompilerSetup, Log, TEXT("Mobile metalfe version %s"), *MetalCompilerVersionString[AppleSDKMobile]);
+			UE_LOGF(LogMetalCompilerSetup, Log, "Mac metalfe version %ls", *MetalCompilerVersionString[AppleSDKMac]);
+			UE_LOGF(LogMetalCompilerSetup, Log, "Mobile metalfe version %ls", *MetalCompilerVersionString[AppleSDKMobile]);
 		}
 		else
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Failed to set up Metal toolchain. See log above. Shaders will not be compiled offline."));
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Failed to set up Metal toolchain. See log above. Shaders will not be compiled offline.");
 		}
 	}
 }
@@ -852,7 +852,7 @@ void FMetalCompilerToolchain::Teardown()
 	bool bSuccess = IFileManager::Get().DeleteDirectory(*this->LocalTempFolder, false, true);
 	if (!bSuccess)
 	{
-		UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Could not delete temporary %s"), *this->LocalTempFolder);
+		UE_LOGF(LogMetalCompilerSetup, Warning, "Could not delete temporary %ls", *this->LocalTempFolder);
 	}
 }
 
@@ -944,7 +944,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 			const bool bIsFrontendPresent = FPaths::FileExists(MetalFrontendBinaryCommand[AppleSDKMac]) && FPaths::FileExists(MetalFrontendBinaryCommand[AppleSDKMobile]);
 			if (!bIsFrontendPresent)
 			{
-				UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing Metal frontend in %s."), *ToolchainBase);
+				UE_LOGF(LogMetalCompilerSetup, Warning, "Missing Metal frontend in %ls.", *ToolchainBase);
 				return EMetalToolchainStatus::ToolchainNotFound;
 			}
 
@@ -970,7 +970,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 				!FPaths::FileExists(MetalStripBinaryCommand[AppleSDKMac]) ||
 				!FPaths::FileExists(MetalStripBinaryCommand[AppleSDKMobile]))
 			{
-				UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing toolchain binaries in %s."), *ToolchainBase);
+				UE_LOGF(LogMetalCompilerSetup, Warning, "Missing toolchain binaries in %ls.", *ToolchainBase);
 				return EMetalToolchainStatus::ToolchainNotFound;
 			}
 
@@ -986,7 +986,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 	bSuccess |= FPaths::FileExists(StdOut);
 	if(!bSuccess || ReturnCode > 0)
 	{
-		UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing Mac Metal toolchain (macos SDK not found)."));
+		UE_LOGF(LogMetalCompilerSetup, Warning, "Missing Mac Metal toolchain (macos SDK not found).");
 		return EMetalToolchainStatus::ToolchainNotFound;
 	}
 	
@@ -994,7 +994,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoMacNat
 	bSuccess |= FPaths::FileExists(StdOut);
 	if(!bSuccess || ReturnCode > 0)
 	{
-		UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing Mobile Metal toolchain (iphoneos SDK not found)."));
+		UE_LOGF(LogMetalCompilerSetup, Warning, "Missing Mobile Metal toolchain (iphoneos SDK not found).");
 		return EMetalToolchainStatus::ToolchainNotFound;
 	}
 
@@ -1073,8 +1073,8 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoWindow
 	{
 		if (GCheckCompilerToolChainSetup > 0)
 		{
-			UE_LOG(LogMetalCompilerSetup, Display, TEXT("Searching for Metal toolchain, but it doesn't appear to be installed."));
-			UE_LOG(LogMetalCompilerSetup, Display, TEXT("Searched for %s and %s"), *MetalFrontendBinaryCommand[AppleSDKMac], *MetalFrontendBinaryCommand[AppleSDKMobile]);
+			UE_LOGF(LogMetalCompilerSetup, Display, "Searching for Metal toolchain, but it doesn't appear to be installed.");
+			UE_LOGF(LogMetalCompilerSetup, Display, "Searched for %ls and %ls", *MetalFrontendBinaryCommand[AppleSDKMac], *MetalFrontendBinaryCommand[AppleSDKMobile]);
 		}
 		return EMetalToolchainStatus::ToolchainNotFound;
 	}
@@ -1102,7 +1102,7 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoWindow
 	{
 		if (GCheckCompilerToolChainSetup > 0)
 		{
-			UE_LOG(LogMetalCompilerSetup, Warning, TEXT("Missing toolchain binaries."))
+			UE_LOGF(LogMetalCompilerSetup, Warning, "Missing toolchain binaries.")
 		}
 		return EMetalToolchainStatus::ToolchainNotFound;
 	}
@@ -1181,8 +1181,8 @@ bool FMetalCompilerToolchain::ExecMetalAr(EAppleSDKType SDK, const TCHAR* Script
 #endif
 	if (!bSuccess)
 	{
-		UE_LOG(LogMetalShaderCompiler, Error, TEXT("Error creating .metalar. %s."), **OutStdOut);
-		UE_LOG(LogMetalShaderCompiler, Error, TEXT("Error creating .metalar. %s."), **OutStdErr);
+		UE_LOGF(LogMetalShaderCompiler, Error, "Error creating .metalar. %ls.", **OutStdOut);
+		UE_LOGF(LogMetalShaderCompiler, Error, "Error creating .metalar. %ls.", **OutStdErr);
 	}
 	return bSuccess;
 }

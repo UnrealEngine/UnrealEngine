@@ -13,7 +13,7 @@ void FMallocVerify::Malloc(void* Ptr)
 {
 	if (Ptr)
 	{
-		UE_CLOG(AllocatedPointers.Contains(Ptr), LogMemory, Fatal, TEXT("Malloc allocated pointer that's already been allocated: 0x%016llx"), (int64)(PTRINT)Ptr);
+		UE_CLOGF(AllocatedPointers.Contains(Ptr), LogMemory, Fatal, "Malloc allocated pointer that's already been allocated: 0x%016llx", (int64)(PTRINT)Ptr);
 
 		AllocatedPointers.Add(Ptr);			
 	}
@@ -25,20 +25,20 @@ void FMallocVerify::Realloc(void* OldPtr, void* NewPtr)
 	{			
 		if (OldPtr)
 		{
-			UE_CLOG(!AllocatedPointers.Contains(OldPtr), LogMemory, Fatal, TEXT("Realloc entered with old pointer that hasn't been allocated yet: 0x%016llx"), (int64)(PTRINT)OldPtr);
+			UE_CLOGF(!AllocatedPointers.Contains(OldPtr), LogMemory, Fatal, "Realloc entered with old pointer that hasn't been allocated yet: 0x%016llx", (int64)(PTRINT)OldPtr);
 
 			AllocatedPointers.Remove(OldPtr);
 		}
 		if (NewPtr)
 		{
-			UE_CLOG(AllocatedPointers.Contains(NewPtr), LogMemory, Fatal, TEXT("Realloc allocated new pointer that has already been allocated: 0x%016llx"), (int64)(PTRINT)NewPtr);
+			UE_CLOGF(AllocatedPointers.Contains(NewPtr), LogMemory, Fatal, "Realloc allocated new pointer that has already been allocated: 0x%016llx", (int64)(PTRINT)NewPtr);
 
 			AllocatedPointers.Add(NewPtr);
 		}
 	}
 	else if (OldPtr)
 	{
-		UE_CLOG(!AllocatedPointers.Contains(OldPtr), LogMemory, Fatal, TEXT("Realloc entered with old pointer that hasn't been allocated yet: 0x%016llx"), (int64)(PTRINT)OldPtr);
+		UE_CLOGF(!AllocatedPointers.Contains(OldPtr), LogMemory, Fatal, "Realloc entered with old pointer that hasn't been allocated yet: 0x%016llx", (int64)(PTRINT)OldPtr);
 	}
 }
 
@@ -46,7 +46,7 @@ void FMallocVerify::Free(void* Ptr)
 {
 	if (Ptr)
 	{
-		UE_CLOG(!AllocatedPointers.Contains(Ptr), LogMemory, Fatal, TEXT("Free attempts to free a pointer that hasn't been allocated yet: 0x%016llx"), (int64)(PTRINT)Ptr);
+		UE_CLOGF(!AllocatedPointers.Contains(Ptr), LogMemory, Fatal, "Free attempts to free a pointer that hasn't been allocated yet: 0x%016llx", (int64)(PTRINT)Ptr);
 
 		AllocatedPointers.Remove(Ptr);
 	}

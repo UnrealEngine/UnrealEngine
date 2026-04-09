@@ -88,8 +88,8 @@ void FNetAnalyticsAggregator::InitConfig()
 
 	// If the config is hotfixed, make sure no data holders are currently active, as they can't be selectively hotfixed if loaded
 	// (this does seem to happen, frequently - so limits the hotfixability of Net Analytics)
-	UE_CLOG(AnalyticsDataMap.Num() > 0, LogNetCore, Warning,
-			TEXT("Net Analytics hotfixed while already active. Analytics hotfix changes may not be applied correctly."));
+	UE_CLOGF(AnalyticsDataMap.Num() > 0, LogNetCore, Warning,
+			"Net Analytics hotfixed while already active. Analytics hotfix changes may not be applied correctly.");
 
 	if (CurConfig != nullptr)
 	{
@@ -97,7 +97,7 @@ void FNetAnalyticsAggregator::InitConfig()
 		{
 			AnalyticsDataConfigMap.Add(CurEntry.DataName, CurEntry.bEnabled);
 
-			UE_LOG(LogNetCore, Log, TEXT("Adding NetAnalyticsData: %s, bEnabled: %i"), *CurEntry.DataName.ToString(),
+			UE_LOGF(LogNetCore, Log, "Adding NetAnalyticsData: %ls, bEnabled: %i", *CurEntry.DataName.ToString(),
 					CurEntry.bEnabled);
 		}
 	}
@@ -130,7 +130,7 @@ TNetAnalyticsDataPtr<> FNetAnalyticsAggregator::RegisterAnalyticsData_Internal(T
 	}
 	else if (bEnabled == nullptr)
 	{
-		UE_LOG(LogNetCore, Error, TEXT("NetAnalyticsData type '%s' must be added to NetAnalyticsAggregatorConfig, for NetDriverName: %s."),
+		UE_LOGF(LogNetCore, Error, "NetAnalyticsData type '%ls' must be added to NetAnalyticsAggregatorConfig, for NetDriverName: %ls.",
 				*InDataName.ToString(), *NetDriverName.ToString());
 	}
 

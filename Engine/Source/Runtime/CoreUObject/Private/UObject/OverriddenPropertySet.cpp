@@ -1192,11 +1192,11 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 						// This happens when we receive multiple time the same event from subobject to owner and so on
 						if (ArrayProperty->Identical(SubValuePtr, PreEditArray, 0))
 						{
-							UE_LOG(LogOverridableObject, Verbose, TEXT("This owner:%s(0x%p) has already handled this property:%s"), 
+							UE_LOGF(LogOverridableObject, Verbose, "This owner:%ls(0x%p) has already handled this property:%ls", 
 								*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 							return;
 						}
-						UE_LOG(LogOverridableObject, Warning, TEXT("This owner:%s(0x%p) has already a saved value for property(%s) and it is expected be identical, this is an indication of a missing post edit"),
+						UE_LOGF(LogOverridableObject, Warning, "This owner:%ls(0x%p) has already a saved value for property(%ls) and it is expected be identical, this is an indication of a missing post edit",
 							*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 					}
 
@@ -1220,7 +1220,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				uint8* SavedPreEditArray = SavedPreEditContainers.Find(Owner, ArrayProperty);
 				if (!SavedPreEditArray)
 				{
-					UE_LOG(LogOverridableObject, Verbose, TEXT("Owner:%s(0x%p) The property(%s) seem to already be handled, skipping this post edit notification"), 
+					UE_LOGF(LogOverridableObject, Verbose, "Owner:%ls(0x%p) The property(%ls) seem to already be handled, skipping this post edit notification", 
 						*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 					return;
 				}
@@ -1297,7 +1297,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 								{
 									if (AddedSubObjectNode->GetOperation() != EOverriddenPropertyOperation::Add)
 									{
-										UE_LOG(LogOverridableObject, Warning, TEXT("This removed object:%s(0x%p) was not tracked as an add in the overridden properties"), *GetNameSafe(RemovedSubObject), RemovedSubObject);
+										UE_LOGF(LogOverridableObject, Warning, "This removed object:%ls(0x%p) was not tracked as an add in the overridden properties", *GetNameSafe(RemovedSubObject), RemovedSubObject);
 									}
 
 									// An add then a remove becomes no opt
@@ -1312,7 +1312,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 								}
 								else
 								{
-									UE_LOG(LogOverridableObject, Log, TEXT("This removed object:%s(0x%p) was not tracked in the overridden properties"), *GetNameSafe(RemovedSubObject), RemovedSubObject);
+									UE_LOGF(LogOverridableObject, Log, "This removed object:%ls(0x%p) was not tracked in the overridden properties", *GetNameSafe(RemovedSubObject), RemovedSubObject);
 								}
 							}
 						}
@@ -1368,11 +1368,11 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			
 				if (ChangeType & EPropertyChangeType::ArrayMove)
 				{
-					UE_LOG(LogOverridableObject, Log, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
+					UE_LOGF(LogOverridableObject, Log, "ArrayMove change type is not going to change anything as ordering of object isn't supported yet");
 					return;
 				}
 
-				UE_LOG(LogOverridableObject, Verbose, TEXT("Property change type is not supported will default to full array override"));
+				UE_LOGF(LogOverridableObject, Verbose, "Property change type is not supported will default to full array override");
 			}
 			// Can only forward to subobject if we have a valid index
 			else if (ArrayHelper.IsValidIndex(ArrayIndex))
@@ -1386,7 +1386,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			}
 			else
 			{
-				UE_LOG(LogOverridableObject, Warning, TEXT("Owner:%s(0x%p) Information is suggesting a subobject path but we are unable to forward the notification because we do not know the array index of %s, we might end up with missed match pre/post edit"),
+				UE_LOGF(LogOverridableObject, Warning, "Owner:%ls(0x%p) Information is suggesting a subobject path but we are unable to forward the notification because we do not know the array index of %ls, we might end up with missed match pre/post edit",
 					*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 			}
 		}
@@ -1437,12 +1437,12 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					// This happens when we receive multiple time the same event from subobject to owner and so on
 					if (MapProperty->Identical(SubValuePtr, PreEditMap, 0))
 					{
-						UE_LOG(LogOverridableObject, Verbose, TEXT("This owner:%s(0x%p) has already handled this property:%s"),
+						UE_LOGF(LogOverridableObject, Verbose, "This owner:%ls(0x%p) has already handled this property:%ls",
 							*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 						return;
 					}
 
-					UE_LOG(LogOverridableObject, Warning, TEXT("This owner:%s(0x%p) has already a saved value for property(%s) and it is expected be identical, this is an indication of a missing post edit"),
+					UE_LOGF(LogOverridableObject, Warning, "This owner:%ls(0x%p) has already a saved value for property(%ls) and it is expected be identical, this is an indication of a missing post edit",
 						*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 				}
 				FScriptMapHelper PreEditMapHelper(MapProperty, PreEditMap);
@@ -1457,7 +1457,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			uint8* SavedPreEditMap = SavedPreEditContainers.Find(Owner, MapProperty);
 			if (!SavedPreEditMap)
 			{
-				UE_LOG(LogOverridableObject, Verbose, TEXT("Owner:%s(0x%p) The property(%s) seem to already be handled, skipping this post edit notification"),
+				UE_LOGF(LogOverridableObject, Verbose, "Owner:%ls(0x%p) The property(%ls) seem to already be handled, skipping this post edit notification",
 					*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 				return;
 			}
@@ -1616,7 +1616,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			
 			if (ChangeType & EPropertyChangeType::ArrayMove)
 			{
-				UE_LOG(LogOverridableObject, Log, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
+				UE_LOGF(LogOverridableObject, Log, "ArrayMove change type is not going to change anything as ordering of object isn't supported yet");
 				return;
 			}
 
@@ -1626,7 +1626,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				return;
 			}
 
-			UE_LOG(LogOverridableObject, Verbose, TEXT("Property change type is not supported will default to full array override"));;
+			UE_LOGF(LogOverridableObject, Verbose, "Property change type is not supported will default to full array override");;
 		}
 		// Can only forward to subobject if we have a valid index
 		else if (MapHelper.IsValidIndex(InternalMapIndex))
@@ -1649,7 +1649,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 		}
 		else
 		{
-			UE_LOG(LogOverridableObject, Warning, TEXT("Owner:%s(0x%p) Information is suggesting a subobject path but we are unable to forward the notification because we do not know the map index of %s, we might end up with missed match pre/post edit"),
+			UE_LOGF(LogOverridableObject, Warning, "Owner:%ls(0x%p) Information is suggesting a subobject path but we are unable to forward the notification because we do not know the map index of %ls, we might end up with missed match pre/post edit",
 				*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 		}
 	}
@@ -1688,12 +1688,12 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					// This happens when we receive multiple time the same event from subobject to owner and so on
 					if (ObjectProperty->Identical(SubValuePtr, PreEditValuePtr, 0))
 					{
-						UE_LOG(LogOverridableObject, Verbose, TEXT("This owner:%s(0x%p) has already handled this property:%s"),
+						UE_LOGF(LogOverridableObject, Verbose, "This owner:%ls(0x%p) has already handled this property:%ls",
 							*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 						return;
 					}
 
-					UE_LOG(LogOverridableObject, Warning, TEXT("This owner:%s(0x%p) has already a saved value for property(%s) and it is expected be identical, this is an indication of a missing post edit"),
+					UE_LOGF(LogOverridableObject, Warning, "This owner:%ls(0x%p) has already a saved value for property(%ls) and it is expected be identical, this is an indication of a missing post edit",
 						*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 				}
 
@@ -1719,7 +1719,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				if (!PreEditValuePtr)
 				{
 					// PreEditValuePtr might be null on an unset TOptional<UObject*> as we never did a pre-edit on the inner object property as it was unset.
-					UE_LOG(LogOverridableObject, Verbose, TEXT("Owner:%s(0x%p) The property(%s) didn't have saved memory, might have inconsistent behavior"),
+					UE_LOGF(LogOverridableObject, Verbose, "Owner:%ls(0x%p) The property(%ls) didn't have saved memory, might have inconsistent behavior",
 						*GetNameSafe(Owner), Owner.Get(), *Property->GetName());
 				}
 				UObject* OldSubObject = PreEditValuePtr ? TryGetInstancedSubObjectValue(ObjectProperty, PreEditValuePtr) : nullptr;
@@ -1759,7 +1759,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 		return;
 	}
 
-	UE_CLOG(NextPropertyIterator, LogOverridableObject, Verbose, TEXT("Unsupported property type(%s), fallback to overriding entire property"), *Property->GetName());
+	UE_CLOGF(NextPropertyIterator, LogOverridableObject, Verbose, "Unsupported property type(%ls), fallback to overriding entire property", *Property->GetName());
 	if (Notification == EPropertyNotificationType::PostEdit)
 	{
 		if (SubPropertyNode)

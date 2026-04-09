@@ -12,7 +12,7 @@ FSocketSubsystemIOS* FSocketSubsystemIOS::SocketSingleton = NULL;
 
 class FSocketBSD* FSocketSubsystemIOS::InternalBSDSocketFactory(SOCKET Socket, ESocketType SocketType, const FString& SocketDescription, const FName& SocketProtocol)
 {
-	UE_LOG(LogIOS, Log, TEXT(" FSocketSubsystemIOS::InternalBSDSocketFactory"));
+	UE_LOGF(LogIOS, Log, " FSocketSubsystemIOS::InternalBSDSocketFactory");
 	return new FSocketBSDIOS(Socket, SocketType, SocketDescription, SocketProtocol, this);
 }
 
@@ -204,7 +204,7 @@ bool FSocketSubsystemIOS::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAd
 				}
 
 				NewAddress.InterfaceName = ANSI_TO_TCHAR(Travel->ifa_name);
-				UE_LOG(LogIOS, Verbose, TEXT("Added address %s with interface %s"), *NewAddress.ToString(), *NewAddress.InterfaceName);
+				UE_LOGF(LogIOS, Verbose, "Added address %ls with interface %ls", *NewAddress.ToString(), *NewAddress.InterfaceName);
 				SortedAddresses.Add(NewAddress);
 			}
 		}
@@ -218,7 +218,7 @@ bool FSocketSubsystemIOS::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAd
 		// With the now sorted list, add them to our output addresses.
 		for (const auto& AddressInterface : SortedAddresses)
 		{
-			UE_LOG(LogIOS, Verbose, TEXT("Ordered Address: %s"), *AddressInterface.ToString());
+			UE_LOGF(LogIOS, Verbose, "Ordered Address: %ls", *AddressInterface.ToString());
 			OutAddresses.Add(AddressInterface.Address);
 		}
 
@@ -242,7 +242,7 @@ TArray<TSharedRef<FInternetAddr>> FSocketSubsystemIOS::GetLocalBindAddresses()
 		}
 		else
 		{
-			UE_LOG(LogIOS, Warning, TEXT("Unable to grab the local adapters on this device in order to write scope id on binding addreesses!"));
+			UE_LOGF(LogIOS, Warning, "Unable to grab the local adapters on this device in order to write scope id on binding addreesses!");
 		}
 	}
 	else
@@ -250,7 +250,7 @@ TArray<TSharedRef<FInternetAddr>> FSocketSubsystemIOS::GetLocalBindAddresses()
 		AdapterScopeId = StaticCastSharedRef<FInternetAddrBSDIOS>(MultihomeAddr)->GetScopeId();
 	}
 
-	UE_LOG(LogIOS, Verbose, TEXT("Using scope id %u for binding addresses"), AdapterScopeId);
+	UE_LOGF(LogIOS, Verbose, "Using scope id %u for binding addresses", AdapterScopeId);
 
 	// For iOS, we pull the best scope id that we know of and use that to bind with.
 	for (auto& BindAddress : BindingAddresses)

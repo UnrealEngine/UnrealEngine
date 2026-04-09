@@ -15,11 +15,11 @@ static FAutoConsoleCommand CFramePace(
 	{
 		int32 RequestFramePace = (int32)FCString::Atod(*Args[0]);
 		int32 ResultFramePace = FPlatformRHIFramePacer::SetFramePace(RequestFramePace);
-		UE_LOG(LogFramePacer, Display, TEXT("r.FramePace : requesting %d, set as %d"), RequestFramePace, ResultFramePace);
+		UE_LOGF(LogFramePacer, Display, "r.FramePace : requesting %d, set as %d", RequestFramePace, ResultFramePace);
 	}
 	else
 	{
-		UE_LOG(LogFramePacer, Display, TEXT("r.FramePace : current frame pace is %d"), FPlatformRHIFramePacer::GetFramePace());
+		UE_LOGF(LogFramePacer, Display, "r.FramePace : current frame pace is %d", FPlatformRHIFramePacer::GetFramePace());
 	}
 }),
 ECVF_Default);

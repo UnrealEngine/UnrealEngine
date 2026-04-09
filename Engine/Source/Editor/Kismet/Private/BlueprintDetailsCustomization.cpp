@@ -1706,7 +1706,7 @@ void FBlueprintVarActionDetails::PopulateCategories(SMyBlueprint* MyBlueprint, T
 	check(Blueprint != NULL);
 	if (Blueprint->SkeletonGeneratedClass == NULL)
 	{
-		UE_LOG(LogBlueprint, Error, TEXT("Blueprint %s has NULL SkeletonGeneratedClass in FBlueprintVarActionDetails::PopulateCategories().  Cannot Populate Categories."), *GetNameSafe(Blueprint));
+		UE_LOGF(LogBlueprint, Error, "Blueprint %ls has NULL SkeletonGeneratedClass in FBlueprintVarActionDetails::PopulateCategories().  Cannot Populate Categories.", *GetNameSafe(Blueprint));
 		return;
 	}
 

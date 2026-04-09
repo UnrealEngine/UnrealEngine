@@ -442,7 +442,7 @@ static bool isPolyIntersectingSegment(const dtMeshTile* tile, int polyIdx,
 
 static void addSegmentIntersections(const dtOffMeshSegmentIntersection* isec, dtOffMeshSegmentIntersection* list, int& nlist)
 {
-	UE_LOG(LogSegmentLink, Log, TEXT("         %hs"), __FUNCTION__);
+	UE_LOGF(LogSegmentLink, Log, "         %s", __FUNCTION__);
 	
 	int minIdx = -1;
 	int maxIdx = -1;
@@ -458,21 +458,21 @@ static void addSegmentIntersections(const dtOffMeshSegmentIntersection* isec, dt
 	// min = overwrite if exists or add new one
 	if (minIdx < 0)
 	{
-		UE_LOG(LogSegmentLink, Log, TEXT("            %hs minIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f"),
+		UE_LOGF(LogSegmentLink, Log, "            %s minIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f",
 			__FUNCTION__, minIdx, isec[0].tile->header->x, isec[0].tile->header->y, isec[0].tile->header->layer, isec[0].poly, isec[0].t);
 		list[nlist] = isec[0];
 		nlist++;
 	}
 	else
 	{
-		UE_LOG(LogSegmentLink, Log, TEXT("            %hs override"), __FUNCTION__);
+		UE_LOGF(LogSegmentLink, Log, "            %s override", __FUNCTION__);
 		list[minIdx] = isec[0];
 	}
 
 	// max = skip if exists or add new one
 	if (maxIdx < 0 && nlist < DT_MAX_OFFMESH_SEGMENT_POINTS)
 	{
-		UE_LOG(LogSegmentLink, Log, TEXT("            %hs maxIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f"),
+		UE_LOGF(LogSegmentLink, Log, "            %s maxIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f",
 			__FUNCTION__, maxIdx, isec[1].tile->header->x, isec[1].tile->header->y, isec[1].tile->header->layer, isec[1].poly, isec[1].t);
 		list[nlist] = isec[1];
 		nlist++;
@@ -493,7 +493,7 @@ static void gatherSegmentIntersections(dtMeshTile* tile,
 {
 	// get all polys intersecting with segment
 	
-	UE_LOG(LogSegmentLink, Log, TEXT("      %hs for (%i,%i,%i) segment: start (%0.2f, %0.2f, %0.2f) end (%0.2f, %0.2f, %0.2f)"),
+	UE_LOGF(LogSegmentLink, Log, "      %s for (%i,%i,%i) segment: start (%0.2f, %0.2f, %0.2f) end (%0.2f, %0.2f, %0.2f)",
 		__FUNCTION__, tile->header->x, tile->header->y, tile->header->layer,
 		spos[0], spos[1], spos[2], epos[0], epos[1], epos[2]);
 
@@ -558,7 +558,7 @@ static dtOffMeshSegmentData* initSegmentIntersection(const dtNavMesh& navMesh, d
 	if (segs == nullptr)
 		return nullptr;
 
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs for tile (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	UE_LOGF(LogSegmentLink, Log, "   %s for tile (%i,%i,%i)", __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
 	
 	memset(segs, 0, sizeof(dtOffMeshSegmentData)*segCount);
 	for (int i = 0; i < segCount; i++)
@@ -758,7 +758,7 @@ static void createSegmentParts(const dtMeshTile* tile, const dtOffMeshSegmentDat
 	if (segData.listA.npoints <= 0 && segData.listB.npoints <= 0)
 		return;
 
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	UE_LOGF(LogSegmentLink, Log, "   %s (%i,%i,%i)", __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
 	
 	// Create dtOffMeshSegmentIntersectionLinkPair list.
 	const int maxLinkPairs = DT_MAX_OFFMESH_SEGMENT_POINTS - 1;
@@ -773,7 +773,7 @@ static void createSegmentParts(const dtMeshTile* tile, const dtOffMeshSegmentDat
 		return;
 	}
 
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs %i nlinkPairs"), __FUNCTION__, nlinkPairs);
+	UE_LOGF(LogSegmentLink, Log, "   %s %i nlinkPairs", __FUNCTION__, nlinkPairs);
 
 	qsort(linkPairs, nlinkPairs, sizeof(dtOffMeshSegmentIntersectionLinkPair), segmentIntersectionLinkPairSorter);
 
@@ -802,7 +802,7 @@ static void createSegmentParts(const dtMeshTile* tile, const dtOffMeshSegmentDat
 
 			nparts++;
 			
-			UE_LOG(LogSegmentLink, Log, TEXT("   %hs seg part %i created tA: %f, %f, tb: %f, %f, tileA (%i,%i,%i), tileB (%i,%i,%i), tile=%p, tileA=%p, tileB=%p"),
+			UE_LOGF(LogSegmentLink, Log, "   %s seg part %i created tA: %f, %f, tb: %f, %f, tileA (%i,%i,%i), tileB (%i,%i,%i), tile=%p, tileA=%p, tileB=%p",
 				__FUNCTION__, nparts,
 				part.tA0, part.tA1,
 				part.tB0, part.tB1,
@@ -842,7 +842,7 @@ static void createSegmentParts(const dtMeshTile* tile, const dtOffMeshSegmentDat
 
 	nverts = (nPos + nPosB) * 2;
 	
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs %i nparts created"), __FUNCTION__, nparts);
+	UE_LOGF(LogSegmentLink, Log, "   %s %i nparts created", __FUNCTION__, nparts);
 }
 
 static void createSegmentPolys(dtNavMesh* nav, dtMeshTile* tile, dtOffMeshSegmentConnection* con,
@@ -902,7 +902,7 @@ static void createSegmentLinks(dtNavMesh* nav, dtOffMeshSegmentData* seg, dtMesh
 	if (seg == nullptr)
 		return;
 
-	UE_LOG(LogSegmentLink, Log, TEXT("%hs (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	UE_LOGF(LogSegmentLink, Log, "%s (%i,%i,%i)", __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
 
 	unsigned short vertBase = tile->header->offMeshSegVertBase;
 	int polyBase = tile->header->offMeshSegPolyBase;
@@ -1857,7 +1857,7 @@ int dtNavMesh::queryPolygonsInTile(const dtMeshTile* tile, const dtReal* qmin, c
 
 		// Quantize
 		const dtReal bvQuantFactor = m_params.resolutionParams[tile->header->resolution].bvQuantFactor; 	//@UE
-		UE_CLOG(bvQuantFactor == 0.f, LogDetour, Warning, TEXT("dtNavMesh::queryPolygonsInTile bounding volume quantization factor is zero! The query might not return the right result"));
+		UE_CLOGF(bvQuantFactor == 0.f, LogDetour, Warning, "dtNavMesh::queryPolygonsInTile bounding volume quantization factor is zero! The query might not return the right result");
 		bmin[0] = (unsigned short)(bvQuantFactor * minx) & 0xfffe;
 		bmin[1] = (unsigned short)(bvQuantFactor * miny) & 0xfffe;
 		bmin[2] = (unsigned short)(bvQuantFactor * minz) & 0xfffe;
@@ -2238,7 +2238,7 @@ void dtNavMesh::processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSk
 	const int tileY = tile->header->y;
 	const unsigned short tileL = tile->header->layer;
 	
-	UE_LOG(LogSegmentLink, Log, TEXT("%hs (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	UE_LOGF(LogSegmentLink, Log, "%s (%i,%i,%i)", __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
 	
 	// Find list of intersections with tile polys.
 	dtOffMeshSegmentData* segList = initSegmentIntersection(*this, tile);
@@ -2254,13 +2254,13 @@ void dtNavMesh::processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSk
 	ReadTilesHelper TileArray;
 
 	// Connect with layers in current tile.
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs Connect with layers in current tile."), __FUNCTION__);
+	UE_LOGF(LogSegmentLink, Log, "   %s Connect with layers in current tile.", __FUNCTION__);
 
 	int nneis = getTileCountAt(tileX, tileY);
 	dtMeshTile** neis = TileArray.PrepareArray(nneis);
 	if (neis == nullptr)
 	{
-		UE_LOG(LogSegmentLink, Error, TEXT("   %hs Out of memory."), __FUNCTION__);
+		UE_LOGF(LogSegmentLink, Error, "   %s Out of memory.", __FUNCTION__);
 		dtFree(segList, DT_ALLOC_TEMP);
 		return;
 	}
@@ -2289,14 +2289,14 @@ void dtNavMesh::processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSk
 	}
 
 	// Connect with neighbour tiles.
-	UE_LOG(LogSegmentLink, Log, TEXT("   %hs Connect with neighbour tiles."), __FUNCTION__);
+	UE_LOGF(LogSegmentLink, Log, "   %s Connect with neighbour tiles.", __FUNCTION__);
 	for (int i = 0; i < 8; ++i)
 	{
 		nneis = getNeighbourTilesCountAt(tileX, tileY, i);
 		neis = TileArray.PrepareArray(nneis);
 		if (neis == nullptr)
 		{
-			UE_LOG(LogSegmentLink, Error, TEXT("   %hs Out of memory."), __FUNCTION__);
+			UE_LOGF(LogSegmentLink, Error, "   %s Out of memory.", __FUNCTION__);
 			dtFree(segList, DT_ALLOC_TEMP);
 			return;
 		}

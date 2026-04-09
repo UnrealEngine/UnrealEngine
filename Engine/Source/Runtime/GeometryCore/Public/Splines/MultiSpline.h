@@ -329,7 +329,7 @@ public:
             	}
 
             	// Log warning about implementation type mismatch
-            	UE_LOG(LogSpline, Warning, TEXT("Failed to fetch attribute channel '%s': Channel exists with implementation type '%s', but requested type is '%s'."),
+            	UE_LOGF(LogSpline, Warning, "Failed to fetch attribute channel '%ls': Channel exists with implementation type '%ls', but requested type is '%ls'.",
 					   *Name.ToString(), *ExistingImplName, *RequestedImplName);
             }
         }
@@ -357,7 +357,7 @@ public:
 			    }
 
 			    // Channel exists but with a different type
-			    UE_LOG(LogSpline, Warning, TEXT("Failed to fetch attribute channel '%s': Channel already exists with type '%s', but requested type is '%s'."),
+			    UE_LOGF(LogSpline, Warning, "Failed to fetch attribute channel '%ls': Channel already exists with type '%ls', but requested type is '%ls'.",
 					    *Name.ToString(), *ExistingTypeName, *TypeName);
 		    }
         }
@@ -425,7 +425,7 @@ public:
 	    // Check if destination already exists
 	    if (Children.Contains(DestName))
 	    {
-	        UE_LOG(LogSpline, Warning, TEXT("Cannot clone channel: Destination channel '%s' already exists."), 
+	        UE_LOGF(LogSpline, Warning, "Cannot clone channel: Destination channel '%ls' already exists.", 
 	               *DestName.ToString());
 	        return false;
 	    }
@@ -434,7 +434,7 @@ public:
 	    TSplineInterface<AttrType>* SourceChannel = GetAttributeChannel<AttrType>(SourceName);
 	    if (!SourceChannel)
 	    {
-	        UE_LOG(LogSpline, Warning, TEXT("Cannot clone channel: Source channel '%s' not found or type mismatch."), 
+	        UE_LOGF(LogSpline, Warning, "Cannot clone channel: Source channel '%ls' not found or type mismatch.", 
 	               *SourceName.ToString());
 	        return false;
 	    }
@@ -445,7 +445,7 @@ public:
 	    // Create new destination channel with same implementation
 	    if (!CreateAttributeChannelInternal<AttrType>(DestName, ImplName))
 	    {
-	        UE_LOG(LogSpline, Error, TEXT("Failed to create destination channel '%s'."), 
+	        UE_LOGF(LogSpline, Error, "Failed to create destination channel '%ls'.", 
 	               *DestName.ToString());
 	        return false;
 	    }
@@ -455,7 +455,7 @@ public:
 	    if (!DestChannel)
 	    {
 	        // This should not happen, but just in case
-	        UE_LOG(LogSpline, Error, TEXT("Internal error: Unable to retrieve just-created channel '%s'."), 
+	        UE_LOGF(LogSpline, Error, "Internal error: Unable to retrieve just-created channel '%ls'.", 
 	               *DestName.ToString());
 	        return false;
 	    }
@@ -557,7 +557,7 @@ public:
         
     		if (!bSuccess)
     		{
-    			UE_LOG(LogSpline, Error, TEXT("Failed to register spline type '%s' with value type '%s'"),
+    			UE_LOGF(LogSpline, Error, "Failed to register spline type '%ls' with value type '%ls'",
 					  *ImplName, *ValueName);
     			return nullptr;
     		}
@@ -715,7 +715,7 @@ private:
         // Check if channel already exists
         if (Children.Contains(Name))
         {
-            UE_LOG(LogSpline, Warning, TEXT("Failed to create attribute channel '%s': Channel already exists."), *Name.ToString());
+            UE_LOGF(LogSpline, Warning, "Failed to create attribute channel '%ls': Channel already exists.", *Name.ToString());
             return false;
         }
 
@@ -723,7 +723,7 @@ private:
         uint32 TypeId = FSplineTypeRegistry::GetTypeId(ImplName, TSplineValueTypeTraits<AttrType>::Name);
         if (TypeId == 0)
         {
-            UE_LOG(LogSpline, Error, TEXT("Failed to find type ID for implementation '%s' with value type '%s'."),
+            UE_LOGF(LogSpline, Error, "Failed to find type ID for implementation '%ls' with value type '%ls'.",
                    *ImplName, *TSplineValueTypeTraits<AttrType>::Name);
             return false;
         }
@@ -732,7 +732,7 @@ private:
         TUniquePtr<ISplineInterface> NewSpline = FSplineTypeRegistry::CreateSpline(TypeId);
         if (!NewSpline)
         {
-                UE_LOG(LogSpline, Error, TEXT("Failed to create spline of type '%s'/'%s' (ID: 0x%08X) for attribute channel '%s'."),
+                UE_LOGF(LogSpline, Error, "Failed to create spline of type '%ls'/'%ls' (ID: 0x%08X) for attribute channel '%ls'.",
                *ImplName, *TSplineValueTypeTraits<AttrType>::Name, TypeId, *Name.ToString());
             return false;
         }
@@ -740,7 +740,7 @@ private:
         // Verify that the created spline is of the expected value type
         if (NewSpline->GetValueTypeName() != TSplineValueTypeTraits<AttrType>::Name)
         {
-            UE_LOG(LogSpline, Error, TEXT("Created spline has incorrect value type. Expected '%s', got '%s'."),
+            UE_LOGF(LogSpline, Error, "Created spline has incorrect value type. Expected '%ls', got '%ls'.",
                    *TSplineValueTypeTraits<AttrType>::Name, *NewSpline->GetValueTypeName());
             return false;
         }

@@ -49,7 +49,7 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderCmd(
 #if !UE_BUILD_SHIPPING
 			if (!CVarEnableShaderMapTracking.GetValueOnGameThread())
 			{
-				UE_LOG(LogShaders, Warning, TEXT("Enable r.TrackShaderMaps in ini config to enable the functionality"));
+				UE_LOGF(LogShaders, Warning, "Enable r.TrackShaderMaps in ini config to enable the functionality");
 				return;
 			}
 			Out.Logf(TEXT("FriendlyName,OwnerName,ShaderMapHash,VertexFactoryName,ShaderTypeName,ShaderPermutation,UncompressedSizeKb,Hash,UsedForRenderingRHIPtr"));
@@ -90,7 +90,7 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderMapsCmd(
 		{
 			if (!CVarEnableShaderMapTracking.GetValueOnGameThread())
 			{
-				UE_LOG(LogShaders, Warning, TEXT("Enable r.TrackShaderMaps in ini config to enable the functionality"));
+				UE_LOGF(LogShaders, Warning, "Enable r.TrackShaderMaps in ini config to enable the functionality");
 				return;
 			}
 			Out.Logf(TEXT("ShaderMapName,OwnerName,NumShaders,NumPipelines,SizeKb,bUsedForRendering"));
@@ -360,7 +360,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 				// also do not warn for shader platforms other than current (if the game targets more than one RHI)
 				if (FApp::CanEverRender() && ShaderPlatform == GMaxRHIShaderPlatform)
 				{
-					UE_LOG(LogShaders, Error, TEXT("Missing shader resource for hash '%s' for shader platform '%s' in the shader library while serializing asset %s"), *ResourceHash.ToString(),
+					UE_LOGF(LogShaders, Error, "Missing shader resource for hash '%ls' for shader platform '%ls' in the shader library while serializing asset %ls", *ResourceHash.ToString(),
 						*LexToString(ShaderPlatform),
 						*Ctx.SerializingAsset.ToString());
 				}

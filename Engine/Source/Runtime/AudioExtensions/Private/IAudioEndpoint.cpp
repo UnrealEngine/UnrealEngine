@@ -176,7 +176,7 @@ IAudioEndpointFactory* IAudioEndpointFactory::Get(const FName& InName)
 	}
 
 	//If we got here, we're probably dealing with a platform-specific endpoint on a platform its not enabled for, so we'll want to mute it
-	UE_LOG(LogAudioEndpoints, Display, TEXT("No endpoint implementation for %s found for this platform. Endpoint Submixes set to this type will not do anything."), *InName.ToString());
+	UE_LOGF(LogAudioEndpoints, Display, "No endpoint implementation for %ls found for this platform. Endpoint Submixes set to this type will not do anything.", *InName.ToString());
 	return GetDummyFactory();
 }
 

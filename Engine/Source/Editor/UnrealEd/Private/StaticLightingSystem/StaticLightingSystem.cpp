@@ -442,7 +442,7 @@ void FStaticLightingManager::FailLightingBuild( FText ErrorText)
 			LightBuildNotification.Pin()->SetCompletionState(SNotificationItem::CS_Fail);
 		}
 
-		UE_LOG(LogStaticLightingSystem, Warning, TEXT("Failed to build lighting!!! %s"),*ErrorText.ToString());
+		UE_LOGF(LogStaticLightingSystem, Warning, "Failed to build lighting!!! %ls",*ErrorText.ToString());
 
 		FMessageLog("LightingResults").Open();
 	}
@@ -475,7 +475,7 @@ void FStaticLightingManager::FinishLightingBuild()
 		{
 			if (LODInfo.bMapBuildDataChanged)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("MapBuildDataID for %s was updated during the static lighting build, marking package dirty (%s)"), *StaticMeshComponent->GetOwner()->GetActorNameOrLabel(), *StaticMeshComponent->GetFullName());
+				UE_LOGF(LogEngine, Warning, "MapBuildDataID for %ls was updated during the static lighting build, marking package dirty (%ls)", *StaticMeshComponent->GetOwner()->GetActorNameOrLabel(), *StaticMeshComponent->GetFullName());
 				StaticMeshComponent->MarkPackageDirty();
 			}
 		}
@@ -693,7 +693,7 @@ bool FStaticLightingSystem::BeginLightmassProcess()
 		}
 		else
 		{
-			UE_LOG(LogStaticLightingSystem, Warning, TEXT("WorldSettings.bForceNoPrecomputedLighting is true, Skipping Lighting Build!"));
+			UE_LOGF(LogStaticLightingSystem, Warning, "WorldSettings.bForceNoPrecomputedLighting is true, Skipping Lighting Build!");
 		}
 		
 		FConfigContext::ForceReloadIntoGConfig().Load(TEXT("Lightmass"), GLightmassIni);
@@ -811,7 +811,7 @@ bool FStaticLightingSystem::BeginLightmassProcess()
 					(CheckGuid.D >= (uint32)(Mappings.Num()))
 					)
 				{
-					UE_LOG(LogStaticLightingSystem, Warning, TEXT("Lightmass: Error in deterministic lighting for %s:%s"),
+					UE_LOGF(LogStaticLightingSystem, Warning, "Lightmass: Error in deterministic lighting for %ls:%ls",
 						*(Mappings[CheckMapIdx]->Mesh->Guid.ToString()), *(Mappings[CheckMapIdx]->GetDescription()));
 				}
 			}
@@ -1092,11 +1092,11 @@ void FStaticLightingSystem::GatherStaticLightingInfo(bool bRebuildDirtyGeometryF
 		// If the geometry is dirty and we're allowed to automatically clean it up, do so
 		if (Level->bGeometryDirtyForLighting)
 		{
-			UE_LOG(LogStaticLightingSystem, Warning, TEXT("WARNING: Lighting build detected that geometry needs to be rebuilt to avoid incorrect lighting (due to modifying a lighting property)."));
+			UE_LOGF(LogStaticLightingSystem, Warning, "WARNING: Lighting build detected that geometry needs to be rebuilt to avoid incorrect lighting (due to modifying a lighting property).");
 			if (bRebuildDirtyGeometryForLighting)
 			{
 				// This will go ahead and clean up lighting on all dirty levels (not just this one)
-				UE_LOG(LogStaticLightingSystem, Warning, TEXT("WARNING: Lighting build automatically rebuilding geometry.") );
+				UE_LOGF(LogStaticLightingSystem, Warning, "WARNING: Lighting build automatically rebuilding geometry." );
 				GEditor->Exec(LightingContext.World, TEXT("MAP REBUILD ALLDIRTYFORLIGHTING"));
 			}
 		}
@@ -1590,7 +1590,7 @@ void FStaticLightingSystem::ApplyNewLightingData(bool bLightingSuccessful)
 					const FString StatsString = FString::Printf(TEXT("%s storing lightmap data for %u meshes in %u LightmapResourceClusters (%.1f Meshes per cluster)."),
 						*Registry->GetName(), NumMeshes, NumClusters, Ratio);
 
-					UE_LOG(LogStaticLightingSystem, Log, TEXT("%s"), *StatsString);
+					UE_LOGF(LogStaticLightingSystem, Log, "%ls", *StatsString);
 				}
 			}
 
@@ -1652,25 +1652,14 @@ void FStaticLightingSystem::ReportStatistics()
 			+ LightmassStatistics.InvalidationTime
 			+ LightmassStatistics.FinishingTime;
 		double UntrackedTime = LightmassStatistics.TotalTime - TrackedTime;
-		UE_LOG(LogStaticLightingSystem, Log,
-			TEXT("Illumination: %s total\n")
-			TEXT("   %3.1f%%\t%8.1fs    Untracked time\n")
+		UE_LOGF(LogStaticLightingSystem, Log,
+			"Illumination: %ls total\n" "   %3.1f%%\t%8.1fs    Untracked time\n"
 			, *FPlatformTime::PrettyTime(LightmassStatistics.TotalTime)
 			, UntrackedTime / LightmassStatistics.TotalTime * 100.0
 			, UntrackedTime
 		);
-		UE_LOG(LogStaticLightingSystem, Log,
-			TEXT("Breakdown of Illumination time\n")
-			TEXT("   %3.1f%%\t%8.1fs \tStarting up\n")
-			TEXT("   %3.1f%%\t%8.1fs \tCollecting\n")
-			TEXT("   %3.1f%%\t%8.1fs \t--> Preparing lights\n")
-			TEXT("   %3.1f%%\t%8.1fs \t--> Gathering lighting info\n")
-			TEXT("   %3.1f%%\t%8.1fs \tProcessing\n")
-			TEXT("   %3.1f%%\t%8.1fs \tImporting\n")
-			TEXT("   %3.1f%%\t%8.1fs \tApplying\n")
-			TEXT("   %3.1f%%\t%8.1fs \tEncoding\n")
-			TEXT("   %3.1f%%\t%8.1fs \tInvalidating\n")
-			TEXT("   %3.1f%%\t%8.1fs \tFinishing\n")
+		UE_LOGF(LogStaticLightingSystem, Log,
+			"Breakdown of Illumination time\n" "   %3.1f%%\t%8.1fs \tStarting up\n" "   %3.1f%%\t%8.1fs \tCollecting\n" "   %3.1f%%\t%8.1fs \t--> Preparing lights\n" "   %3.1f%%\t%8.1fs \t--> Gathering lighting info\n" "   %3.1f%%\t%8.1fs \tProcessing\n" "   %3.1f%%\t%8.1fs \tImporting\n" "   %3.1f%%\t%8.1fs \tApplying\n" "   %3.1f%%\t%8.1fs \tEncoding\n" "   %3.1f%%\t%8.1fs \tInvalidating\n" "   %3.1f%%\t%8.1fs \tFinishing\n"
 			, LightmassStatistics.StartupTime / LightmassStatistics.TotalTime * 100.0
 			, LightmassStatistics.StartupTime
 			, LightmassStatistics.CollectTime / LightmassStatistics.TotalTime * 100.0
@@ -1692,17 +1681,8 @@ void FStaticLightingSystem::ReportStatistics()
 			, LightmassStatistics.FinishingTime / LightmassStatistics.TotalTime * 100.0
 			, LightmassStatistics.FinishingTime
 			);
-		UE_LOG(LogStaticLightingSystem, Log,
-			TEXT("Breakdown of Processing time\n")
-			TEXT("   %3.1f%%\t%8.1fs \tCollecting Lightmass scene\n")
-			TEXT("   %3.1f%%\t%8.1fs \tExporting\n")
-			TEXT("   %3.1f%%\t%8.1fs \tLightmass\n")
-			TEXT("   %3.1f%%\t%8.1fs \tSwarm startup\n")
-			TEXT("   %3.1f%%\t%8.1fs \tSwarm callback\n")
-			TEXT("   %3.1f%%\t%8.1fs \tSwarm job open\n")
-			TEXT("   %3.1f%%\t%8.1fs \tSwarm job close\n")
-			TEXT("   %3.1f%%\t%8.1fs \tImporting\n")
-			TEXT("   %3.1f%%\t%8.1fs \tApplying\n")
+		UE_LOGF(LogStaticLightingSystem, Log,
+			"Breakdown of Processing time\n" "   %3.1f%%\t%8.1fs \tCollecting Lightmass scene\n" "   %3.1f%%\t%8.1fs \tExporting\n" "   %3.1f%%\t%8.1fs \tLightmass\n" "   %3.1f%%\t%8.1fs \tSwarm startup\n" "   %3.1f%%\t%8.1fs \tSwarm callback\n" "   %3.1f%%\t%8.1fs \tSwarm job open\n" "   %3.1f%%\t%8.1fs \tSwarm job close\n" "   %3.1f%%\t%8.1fs \tImporting\n" "   %3.1f%%\t%8.1fs \tApplying\n"
 			, LightmassStatistics.CollectLightmassSceneTime / LightmassStatistics.TotalTime * 100.0
 			, LightmassStatistics.CollectLightmassSceneTime
 			, LightmassStatistics.ExportTime / LightmassStatistics.TotalTime * 100.0
@@ -1723,17 +1703,8 @@ void FStaticLightingSystem::ReportStatistics()
 			, LightmassStatistics.ApplyTimeInProcessing
 		);
 
-		UE_LOG(LogStaticLightingSystem, Log,
-			TEXT("Breakdown of Export Times\n")
-			TEXT("   %8.1fs\tVisibility Data\n")
-			TEXT("   %8.1fs\tVolumetricLightmap Data\n")
-			TEXT("   %8.1fs\tLights\n")
-			TEXT("   %8.1fs\tModels\n")
-			TEXT("   %8.1fs\tStatic Meshes\n")
-			TEXT("   %8.1fs\tMaterials\n")
-			TEXT("   %8.1fs\tMesh Instances\n")
-			TEXT("   %8.1fs\tLandscape Instances\n")
-			TEXT("   %8.1fs\tMappings\n")
+		UE_LOGF(LogStaticLightingSystem, Log,
+			"Breakdown of Export Times\n" "   %8.1fs\tVisibility Data\n" "   %8.1fs\tVolumetricLightmap Data\n" "   %8.1fs\tLights\n" "   %8.1fs\tModels\n" "   %8.1fs\tStatic Meshes\n" "   %8.1fs\tMaterials\n" "   %8.1fs\tMesh Instances\n" "   %8.1fs\tLandscape Instances\n" "   %8.1fs\tMappings\n"
 			, LightmassStatistics.ExportVisibilityDataTime
 			, LightmassStatistics.ExportVolumetricLightmapDataTime
 			, LightmassStatistics.ExportLightsTime
@@ -1745,12 +1716,8 @@ void FStaticLightingSystem::ReportStatistics()
 			, LightmassStatistics.ExportMappingsTime
 		);
 
-		UE_LOG(LogStaticLightingSystem, Log,
-			TEXT("Scratch counters\n")
-			TEXT("   %3.1f%%\tScratch0\n")
-			TEXT("   %3.1f%%\tScratch1\n")
-			TEXT("   %3.1f%%\tScratch2\n")
-			TEXT("   %3.1f%%\tScratch3\n")
+		UE_LOGF(LogStaticLightingSystem, Log,
+			"Scratch counters\n" "   %3.1f%%\tScratch0\n" "   %3.1f%%\tScratch1\n" "   %3.1f%%\tScratch2\n" "   %3.1f%%\tScratch3\n"
 			, LightmassStatistics.Scratch0
 			, LightmassStatistics.Scratch1
 			, LightmassStatistics.Scratch2
@@ -1761,7 +1728,7 @@ void FStaticLightingSystem::ReportStatistics()
 		float NumShadowmapTotalTexels = float(FMath::Max<uint64>(GNumShadowmapTotalTexels,1));
 		float LightmapTexelsToMT = float(NUM_HQ_LIGHTMAP_COEF)/float(NUM_STORED_LIGHTMAP_COEF)/1024.0f/1024.0f;	// Strip out the SimpleLightMap
 		float ShadowmapTexelsToMT = 1.0f/1024.0f/1024.0f;
-		UE_LOG(LogStaticLightingSystem, Log, TEXT("Lightmap textures: %.1f M texels (%.1f%% mapped, %.1f%% unmapped, %.1f%% wasted by packing, %.1f M non-pow2 texels)")
+		UE_LOGF(LogStaticLightingSystem, Log, "Lightmap textures: %.1f M texels (%.1f%% mapped, %.1f%% unmapped, %.1f%% wasted by packing, %.1f M non-pow2 texels)"
 			, NumLightmapTotalTexels * LightmapTexelsToMT
 			, 100.0f * float(GNumLightmapMappedTexels) / NumLightmapTotalTexels
 			, 100.0f * float(GNumLightmapUnmappedTexels) / NumLightmapTotalTexels
@@ -1769,7 +1736,7 @@ void FStaticLightingSystem::ReportStatistics()
 			, GNumLightmapTotalTexelsNonPow2 * LightmapTexelsToMT
 			);
 
-		UE_LOG(LogStaticLightingSystem, Log, TEXT("Shadowmap textures: %.1f M texels (%.1f%% mapped, %.1f%% unmapped, %.1f%% wasted by packing)")
+		UE_LOGF(LogStaticLightingSystem, Log, "Shadowmap textures: %.1f M texels (%.1f%% mapped, %.1f%% unmapped, %.1f%% wasted by packing)"
 			, NumShadowmapTotalTexels * ShadowmapTexelsToMT
 			, 100.0f * float(GNumShadowmapMappedTexels) / NumShadowmapTotalTexels
 			, 100.0f * float(GNumShadowmapUnmappedTexels) / NumShadowmapTotalTexels
@@ -1779,20 +1746,20 @@ void FStaticLightingSystem::ReportStatistics()
 		for ( int32 LevelIndex=0; LevelIndex < LightingContext.World->GetNumLevels(); LevelIndex++ )
 		{
 			ULevel* Level = LightingContext.World->GetLevel(LevelIndex);
-			UE_LOG(LogStaticLightingSystem, Log,  TEXT("Level %2d - Lightmaps: %.1f MB. Shadowmaps: %.1f MB."), LevelIndex, Level->LightmapTotalSize/1024.0f, Level->ShadowmapTotalSize/1024.0f );
+			UE_LOGF(LogStaticLightingSystem, Log,  "Level %2d - Lightmaps: %.1f MB. Shadowmaps: %.1f MB.", LevelIndex, Level->LightmapTotalSize/1024.0f, Level->ShadowmapTotalSize/1024.0f );
 		}
 	}
 	else	//if ( GLightmassStatsMode)
 	{
-		UE_LOG(LogStaticLightingSystem, Log, TEXT("Illumination: %s (%s encoding lightmaps, %s encoding shadowmaps)"), *FPlatformTime::PrettyTime(LightmassStatistics.TotalTime), *FPlatformTime::PrettyTime(LightmassStatistics.EncodingLightmapsTime), *FPlatformTime::PrettyTime(LightmassStatistics.EncodingShadowMapsTime));
+		UE_LOGF(LogStaticLightingSystem, Log, "Illumination: %ls (%ls encoding lightmaps, %ls encoding shadowmaps)", *FPlatformTime::PrettyTime(LightmassStatistics.TotalTime), *FPlatformTime::PrettyTime(LightmassStatistics.EncodingLightmapsTime), *FPlatformTime::PrettyTime(LightmassStatistics.EncodingShadowMapsTime));
 	}
-	UE_LOG(LogStaticLightingSystem, Log, TEXT("Lightmap texture memory:  %.1f MB (%.1f MB streaming, %.1f MB non-streaming), %d textures"),
+	UE_LOGF(LogStaticLightingSystem, Log, "Lightmap texture memory:  %.1f MB (%.1f MB streaming, %.1f MB non-streaming), %d textures",
 		GLightmapTotalSize/1024.0f/1024.0f,
 		GLightmapTotalStreamingSize/1024.0f/1024.0f,
 		(GLightmapTotalSize - GLightmapTotalStreamingSize)/1024.0f/1024.0f,
 		GNumLightmapTextures);
 
-	UE_LOG(LogStaticLightingSystem, Log, TEXT("Shadowmap texture memory: %.1f MB (%.1f MB streaming, %.1f MB non-streaming), %d textures"),
+	UE_LOGF(LogStaticLightingSystem, Log, "Shadowmap texture memory: %.1f MB (%.1f MB streaming, %.1f MB non-streaming), %d textures",
 		GShadowmapTotalSize/1024.0f/1024.0f,
 		GShadowmapTotalStreamingSize/1024.0f/1024.0f,
 		(GShadowmapTotalSize - GShadowmapTotalStreamingSize)/1024.0f/1024.0f,
@@ -1822,7 +1789,7 @@ void FStaticLightingSystem::CompleteDeterministicMappings(class FLightmassProces
 		FStaticLightingTextureMapping* TextureMapping = Mappings[MappingIndex]->GetTextureMapping();
 		if (TextureMapping)
 		{
-			//UE_LOG(LogStaticLightingSystem, Log, TEXT("%32s Completed - %s"), *(TextureMapping->GetDescription()), *(TextureMapping->GetLightingGuid().ToString()));
+			//UE_LOGF(LogStaticLightingSystem, Log, "%32ls Completed - %ls", *(TextureMapping->GetDescription()), *(TextureMapping->GetLightingGuid().ToString()));
 
 			if (!GLightmassDebugOptions.bUseImmediateImport)
 			{
@@ -2188,11 +2155,11 @@ void FStaticLightingSystem::AddPrimitiveStaticLightingInfo(FStaticLightingPrimit
 			FStaticLightingMesh* SLMesh = CurrentMapping->Mesh;
 			if (SLMesh)
 			{
-				//UE_LOG(LogStaticLightingSystem, Log, TEXT("Adding %32s: 0x%08p - %s"), *(CurrentMapping->GetDescription()), (PTRINT)(SLMesh->Component), *(SLMesh->Guid.ToString()));
+				//UE_LOGF(LogStaticLightingSystem, Log, "Adding %32ls: 0x%08p - %ls", *(CurrentMapping->GetDescription()), (PTRINT)(SLMesh->Component), *(SLMesh->Guid.ToString()));
 			}
 			else
 			{
-				//UE_LOG(LogStaticLightingSystem, Log, TEXT("Adding %32s: 0x%08x - %s"), *(CurrentMapping->GetDescription()), 0, TEXT("NO MESH????"));
+				//UE_LOGF(LogStaticLightingSystem, Log, "Adding %32ls: 0x%08x - %ls", *(CurrentMapping->GetDescription()), 0, TEXT("NO MESH????"));
 			}
 		}
 
@@ -2231,7 +2198,7 @@ bool FStaticLightingSystem::CreateLightmassProcessor()
 
 	if (NSwarm::FSwarmInterface::Initialize(*(FPaths::EngineDir() / TEXT("Binaries/DotNET/SwarmInterface.dll"))) == false)
 	{
-		UE_LOG(LogStaticLightingSystem, Warning, TEXT("Failed to initialize Swarm."));
+		UE_LOGF(LogStaticLightingSystem, Warning, "Failed to initialize Swarm.");
 		FMessageDialog::Open(EAppMsgType::Ok,
 #if USE_LOCAL_SWARM_INTERFACE
 			LOCTEXT("FailedToInitializeSwarmDialogMessage_CheckNetwork", "Failed to initialize Swarm. Check to make sure you have the right version of Swarm installed.")
@@ -2255,7 +2222,7 @@ bool FStaticLightingSystem::CreateLightmassProcessor()
 
 	if (LightmassProcessor->IsSwarmConnectionIsValid() == false)
 	{
-		UE_LOG(LogStaticLightingSystem, Warning, TEXT("Failed to connect to Swarm."));
+		UE_LOGF(LogStaticLightingSystem, Warning, "Failed to connect to Swarm.");
 		FMessageDialog::Open( EAppMsgType::Ok, 
 #if USE_LOCAL_SWARM_INTERFACE
 			LOCTEXT("FailedToConnectToSwarmDialogMessage_CheckNetwork", "Failed to connect to Swarm. Check that your network interface supports multicast.")
@@ -2385,7 +2352,7 @@ void FStaticLightingSystem::GatherScene()
 		{
 			// The scene isn't too big, so we'll use the scene's bounds as a synthetic importance volume
 			// NOTE: We don't want to pop up a message log for this common case when creating a new level, so we just spray a log message.  It's not very important to a user.
-			UE_LOG(LogStaticLightingSystem, Warning, TEXT("No importance volume found, so the scene bounding box was used.  You can optimize your scene's quality and lighting build times by adding importance volumes."));
+			UE_LOGF(LogStaticLightingSystem, Warning, "No importance volume found, so the scene bounding box was used.  You can optimize your scene's quality and lighting build times by adding importance volumes.");
 
 			float AutomaticImportanceVolumeExpandBy = 0.0f;
 			verify(GConfig->GetFloat(TEXT("DevOptions.StaticLightingSceneConstants"), TEXT("AutomaticImportanceVolumeExpandBy"), AutomaticImportanceVolumeExpandBy, GLightmassIni));
@@ -2441,12 +2408,12 @@ bool FStaticLightingSystem::InitiateLightmassProcessor()
 	bool bOpenJobSuccessful = false;
 	if ( !GEditor->GetMapBuildCancelled() )
 	{
-		UE_LOG(LogStaticLightingSystem, Log, TEXT("Running Lightmass w/ ImmediateImport mode %s"), GLightmassDebugOptions.bUseImmediateImport ? TEXT("ENABLED") : TEXT("DISABLED"));
+		UE_LOGF(LogStaticLightingSystem, Log, "Running Lightmass w/ ImmediateImport mode %ls", GLightmassDebugOptions.bUseImmediateImport ? TEXT("ENABLED") : TEXT("DISABLED"));
 		LightmassProcessor->SetImportCompletedMappingsImmediately(GLightmassDebugOptions.bUseImmediateImport);
-		UE_LOG(LogStaticLightingSystem, Log, TEXT("Running Lightmass w/ ImmediateProcess mode %s"), GLightmassDebugOptions.bImmediateProcessMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
-		UE_LOG(LogStaticLightingSystem, Log, TEXT("Running Lightmass w/ Sorting mode %s"), GLightmassDebugOptions.bSortMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
-		UE_LOG(LogStaticLightingSystem, Log, TEXT("Running Lightmass w/ Mapping paddings %s"), GLightmassDebugOptions.bPadMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
-		UE_LOG(LogStaticLightingSystem, Log, TEXT("Running Lightmass w/ Mapping debug paddings %s"), GLightmassDebugOptions.bDebugPaddings ? TEXT("ENABLED") : TEXT("DISABLED"));
+		UE_LOGF(LogStaticLightingSystem, Log, "Running Lightmass w/ ImmediateProcess mode %ls", GLightmassDebugOptions.bImmediateProcessMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
+		UE_LOGF(LogStaticLightingSystem, Log, "Running Lightmass w/ Sorting mode %ls", GLightmassDebugOptions.bSortMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
+		UE_LOGF(LogStaticLightingSystem, Log, "Running Lightmass w/ Mapping paddings %ls", GLightmassDebugOptions.bPadMappings ? TEXT("ENABLED") : TEXT("DISABLED"));
+		UE_LOGF(LogStaticLightingSystem, Log, "Running Lightmass w/ Mapping debug paddings %ls", GLightmassDebugOptions.bDebugPaddings ? TEXT("ENABLED") : TEXT("DISABLED"));
 
 		{
 			FLightmassStatistics::FScopedGather OpenJobStatScope(LightmassProcessStatistics.SwarmJobOpenTime);

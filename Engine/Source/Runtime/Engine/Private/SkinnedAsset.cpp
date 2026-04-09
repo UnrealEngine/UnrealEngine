@@ -382,12 +382,12 @@ void USkinnedAsset::WaitUntilAsyncPropertyReleasedInternal(uint64 AsyncPropertie
 
 				if (IsInGameThread())
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogSkinnedAsset,
 						Verbose,
-						TEXT("Accessing property %s of the SkinnedAsset while it is still being built asynchronously will force it to be compiled before continuing. "
+						"Accessing property %ls of the SkinnedAsset while it is still being built asynchronously will force it to be compiled before continuing. "
 							"For better performance, consider making the caller async aware so it can wait until the static mesh is ready to access this property."
-							"To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console."),
+							"To better understand where those calls are coming from, you can use Editor.AsyncAssetDumpStallStacks on the console.",
 						*PropertyName
 					);
 
@@ -436,11 +436,11 @@ static bool IsISPCEnabled()
 		static bool bWarningLogged = false;
 		if (!bWarningLogged)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogSkinnedAsset,
 				Warning,
-				TEXT("ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT and CVar 'a.SkeletalMesh.ISPC' are deprecated and will be removed in future releases."
-					"Please switch to ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT and 'a.SkinnedAsset.ISPC'")
+				"ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT and CVar 'a.SkeletalMesh.ISPC' are deprecated and will be removed in future releases."
+					"Please switch to ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT and 'a.SkinnedAsset.ISPC'"
 			);
 			bWarningLogged = true;
 		}

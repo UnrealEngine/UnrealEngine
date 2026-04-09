@@ -52,7 +52,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// GlobalDefinitions.Add("LLM_ENABLED_IN_CONFIG=1");
 	// GlobalDefinitions.Add("UE_MEMORY_TAGS_TRACE_ENABLED=1");
 
-	UE_LOG(LogBlankProgram, Display, TEXT("Hello World"));
+	UE_LOGF(LogBlankProgram, Display, "Hello World");
 
 	return 0;
 }

@@ -187,8 +187,8 @@ void FSubsystemCollectionBase::RemoveSubsystemsInPackages(TConstArrayView<UPacka
 	// safety first
 	for (TPair<UClass*, TUniquePtr<FSubsystemArray>>& Pair : SubsystemArrayMap)
 	{
-		UE_CLOG(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal,
-			TEXT("FSubsystemCollectionBase::RemoveSubsystemsInPackages called while iterating subsystems of type %s"), *Pair.Key->GetPathName());
+		UE_CLOGF(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal,
+			"FSubsystemCollectionBase::RemoveSubsystemsInPackages called while iterating subsystems of type %ls", *Pair.Key->GetPathName());
 	}
 
 	// release any subsystem class & instances that matches the packages being unloaded
@@ -198,7 +198,7 @@ void FSubsystemCollectionBase::RemoveSubsystemsInPackages(TConstArrayView<UPacka
 
 		if (Packages.Contains(KeyClass->GetPackage()))
 		{
-			UE_LOG(LogSubsystemCollection, Verbose, TEXT("FSubsystemCollectionBase::RemoveSubsystemsInPackages: removing %s"), *KeyClass->GetFullName());
+			UE_LOGF(LogSubsystemCollection, Verbose, "FSubsystemCollectionBase::RemoveSubsystemsInPackages: removing %ls", *KeyClass->GetFullName());
 			
 			for (USubsystem* Subsystem : Iter.Value()->Subsystems)
 			{
@@ -237,7 +237,7 @@ void FSubsystemCollectionBase::Initialize(UObject* NewOuter)
 			FSubsystemModuleWatcher::InitializeModuleWatcher();
 		}
 
-		UE_LOG(LogSubsystemCollection, Verbose, TEXT("Initializing subsystem collection for %s with type %s"), *GetNameSafe(NewOuter), *GetNameSafe(BaseType));
+		UE_LOGF(LogSubsystemCollection, Verbose, "Initializing subsystem collection for %ls with type %ls", *GetNameSafe(NewOuter), *GetNameSafe(BaseType));
 		
 		TArray<UClass*> SubsystemClasses;
 		if (BaseType->IsChildOf(UDynamicSubsystem::StaticClass()))
@@ -314,7 +314,7 @@ void FSubsystemCollectionBase::Deinitialize()
 	// Check not iterating any lists
 	for (TPair<UClass*, TUniquePtr<FSubsystemArray>>& Pair : SubsystemArrayMap)
 	{
-		UE_CLOG(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal, TEXT("FSubsystemCollectionBase::Deinitialize called while iterating subsystems of type %s"), *Pair.Key->GetPathName());
+		UE_CLOGF(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal, "FSubsystemCollectionBase::Deinitialize called while iterating subsystems of type %ls", *Pair.Key->GetPathName());
 	}
 
 	// Deinit and clean up existing systems
@@ -341,7 +341,7 @@ USubsystem* FSubsystemCollectionBase::InitializeDependency(TSubclassOf<USubsyste
 	if (ensureMsgf(SubsystemClass, TEXT("Attempting to add invalid subsystem as dependency."))
 		&& ensureMsgf(SubsystemClass->IsChildOf(BaseType), TEXT("ClassType (%s) must be a subclass of BaseType(%s)."), *SubsystemClass->GetPathName(), *BaseType->GetPathName()))
 	{
-		UE_LOG(LogSubsystemCollection, VeryVerbose, TEXT("Attempting to initialize subsystem dependency (%s)"), *SubsystemClass->GetName());
+		UE_LOGF(LogSubsystemCollection, VeryVerbose, "Attempting to initialize subsystem dependency (%ls)", *SubsystemClass->GetName());
 
 		if (ensureMsgf(Initialization != nullptr, TEXT("InitializeDependency() should only be called from System USubsystem::Initialization() implementations.")))
 		{
@@ -361,7 +361,7 @@ USubsystem* FSubsystemCollectionBase::InitializeDependency(TSubclassOf<USubsyste
 			Subsystem = AddAndInitializeSubsystem(ConcreteClass); 
 		}
 
-		UE_CLOG(!Subsystem, LogSubsystemCollection, Log, TEXT("Failed to initialize subsystem dependency (%s)"), *SubsystemClass->GetName());
+		UE_CLOGF(!Subsystem, LogSubsystemCollection, Log, "Failed to initialize subsystem dependency (%ls)", *SubsystemClass->GetName());
 	}
 
 	return Subsystem;
@@ -474,12 +474,12 @@ USubsystem* FSubsystemCollectionBase::AddAndInitializeSubsystem(UClass* Subsyste
 				return AddAndInitializeValidatedSubsystem(SubsystemClass);
 			}
 
-			UE_LOG(LogSubsystemCollection, VeryVerbose, TEXT("Subsystem does not exist, but CDO choose to not create (%s)"), *SubsystemClass->GetName());
+			UE_LOGF(LogSubsystemCollection, VeryVerbose, "Subsystem does not exist, but CDO choose to not create (%ls)", *SubsystemClass->GetName());
 		}
 		return nullptr;
 	}
 
-	UE_LOG(LogSubsystemCollection, VeryVerbose, TEXT("Subsystem already exists (%s)"), *SubsystemClass->GetName());
+	UE_LOGF(LogSubsystemCollection, VeryVerbose, "Subsystem already exists (%ls)", *SubsystemClass->GetName());
 	return SubsystemMap.FindRef(SubsystemClass);
 }
 
@@ -534,7 +534,7 @@ void FSubsystemCollectionBase::RemoveAndDeinitializeSubsystem(USubsystem* Subsys
 		if ((!bIsInterface && SubsystemClass->IsChildOf(Pair.Key)) || 
 			(bIsInterface && SubsystemClass->ImplementsInterface(Pair.Key)))
 		{
-			UE_CLOG(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal, TEXT("Attempted to deinitialize subsystem %s while iterating subsystems of type %s"),
+			UE_CLOGF(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal, "Attempted to deinitialize subsystem %ls while iterating subsystems of type %ls",
 				*Subsystem->GetPathName(),
 				*Pair.Key->GetPathName());
 			Pair.Value->Subsystems.Remove(Subsystem);

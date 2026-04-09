@@ -930,7 +930,7 @@ void GameProjectUtils::CheckForOutOfDateGameProjectFile()
 			if ( ProjectStatus.bRequiresUpdate )
 			{
 				bRequiresUpdate = true;
-				UE_LOG(LogGameProjectGeneration, Log, TEXT("Project %s requires update. Determined from QueryStatusForCurrentProject"), *ProjectStatus.Name);
+				UE_LOGF(LogGameProjectGeneration, Log, "Project %ls requires update. Determined from QueryStatusForCurrentProject", *ProjectStatus.Name);
 			}
 		}
 
@@ -947,7 +947,7 @@ void GameProjectUtils::CheckForOutOfDateGameProjectFile()
 					const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
 					if(Reference.MarketplaceURL != Descriptor.MarketplaceURL)
 					{
-						UE_LOG(LogGameProjectGeneration, Log, TEXT("Project %s requires update. Plugin %s MarketplaceURL value in project descriptor (%s) differs from value in plugin descriptor (%s) "),
+						UE_LOGF(LogGameProjectGeneration, Log, "Project %ls requires update. Plugin %ls MarketplaceURL value in project descriptor (%ls) differs from value in plugin descriptor (%ls) ",
 							*ProjectStatus.Name, *Plugin->GetName(), *Reference.MarketplaceURL, *Descriptor.MarketplaceURL);
 
 						Reference.MarketplaceURL = Descriptor.MarketplaceURL;
@@ -970,7 +970,7 @@ void GameProjectUtils::CheckForOutOfDateGameProjectFile()
 								return FString(Output);
 							};
 
-						UE_LOG(LogGameProjectGeneration, Log, TEXT("Project %s requires update. Plugin %s SupportedTargetPlatforms value in project descriptor (%s) differs from value in plugin descriptor (%s) "),
+						UE_LOGF(LogGameProjectGeneration, Log, "Project %ls requires update. Plugin %ls SupportedTargetPlatforms value in project descriptor (%ls) differs from value in plugin descriptor (%ls) ",
 							*ProjectStatus.Name, *Plugin->GetName(), *CombineStrings(Reference.SupportedTargetPlatforms), *CombineStrings(Descriptor.SupportedTargetPlatforms));
 
 						Reference.SupportedTargetPlatforms = Descriptor.SupportedTargetPlatforms;
@@ -1409,7 +1409,7 @@ UTemplateProjectDefs* GameProjectUtils::LoadTemplateDefs(const FString& ProjectD
 			}
 			else
 			{
-				UE_LOG(LogGameProjectGeneration, Error, TEXT("Failed to find template project defs class '%s', using default."), *ClassName);
+				UE_LOGF(LogGameProjectGeneration, Error, "Failed to find template project defs class '%ls', using default.", *ClassName);
 			}
 		}
 
@@ -1418,7 +1418,7 @@ UTemplateProjectDefs* GameProjectUtils::LoadTemplateDefs(const FString& ProjectD
 
 		if (TemplateDefs->HiddenSettings.Num() > 1 && TemplateDefs->HiddenSettings.Contains(ETemplateSetting::All))
 		{
-			UE_LOG(LogGameProjectGeneration, Warning, TEXT("Template '%s' contains 'All' in HiddenSettings in addition to other entries. This is a mistake, and means that all settings will be hidden."), *ProjectDirectory);
+			UE_LOGF(LogGameProjectGeneration, Warning, "Template '%ls' contains 'All' in HiddenSettings in addition to other entries. This is a mistake, and means that all settings will be hidden.", *ProjectDirectory);
 		}
 		
 		if (TemplateDefs->Variants.Num() > 0) // We make sure the Variants are valid
@@ -1429,11 +1429,11 @@ UTemplateProjectDefs* GameProjectUtils::LoadTemplateDefs(const FString& ProjectD
 				const FTemplateVariant& Variant = *It;
 				if (VariantNames.Contains(Variant.Name))
 				{
-					UE_LOG(LogGameProjectGeneration, Warning, TEXT("Template '%s' contains multiple Variants with the name '%s', only the first one will be kept."), *ProjectDirectory, *Variant.Name.ToString());
+					UE_LOGF(LogGameProjectGeneration, Warning, "Template '%ls' contains multiple Variants with the name '%ls', only the first one will be kept.", *ProjectDirectory, *Variant.Name.ToString());
 				}
 				else if (Variant.Name.IsNone()) // NAME_None is used to represent no Variant selected
 				{
-					UE_LOG(LogGameProjectGeneration, Error, TEXT("Template '%s' contains a Variant with the name '%s' which is not allowed, it will be discarded."), *ProjectDirectory, *Variant.Name.ToString());
+					UE_LOGF(LogGameProjectGeneration, Error, "Template '%ls' contains a Variant with the name '%ls' which is not allowed, it will be discarded.", *ProjectDirectory, *Variant.Name.ToString());
 				}
 				else
 				{
@@ -1558,7 +1558,7 @@ TOptional<FGuid> GameProjectUtils::GenerateProjectFromScratch(const FProjectInfo
 
 	SlowTask.EnterProgressFrame();
 
-	UE_LOG(LogGameProjectGeneration, Log, TEXT("Created new project with %d files (plus project files)"), CreatedFiles.Num());
+	UE_LOGF(LogGameProjectGeneration, Log, "Created new project with %d files (plus project files)", CreatedFiles.Num());
 	return ProjectID;
 }
 
@@ -1768,7 +1768,7 @@ TOptional<FGuid> GameProjectUtils::CreateProjectFromTemplate(const FProjectInfor
 			if ( const FString* IgnoredFolder = TemplateDefs->FoldersToIgnore.FindByPredicate([&SrcFileSubpath](const FString& Ignore){ return SrcFileSubpath.StartsWith(Ignore + TEXT("/")); }) )
 			{
 				// This folder was marked as "ignored"
-				UE_LOG(LogGameProjectGeneration, Verbose, TEXT("'%s': Skipping as it is in an ignored folder '%s'"), *SrcFilename, **IgnoredFolder);
+				UE_LOGF(LogGameProjectGeneration, Verbose, "'%ls': Skipping as it is in an ignored folder '%ls'", *SrcFilename, **IgnoredFolder);
 				continue;
 			}
 
@@ -1780,7 +1780,7 @@ TOptional<FGuid> GameProjectUtils::CreateProjectFromTemplate(const FProjectInfor
 				{
 					// This was a file in a renamed folder. Retarget to the new location
 					DestFileSubpathWithoutFilename = FolderRename.To / DestFileSubpathWithoutFilename.RightChop( FolderRename.From.Len() );
-					UE_LOG(LogGameProjectGeneration, Verbose, TEXT("'%s': Moving to '%s' as it matched folder rename ('%s'->'%s')"), *SrcFilename, *DestFileSubpathWithoutFilename, *FolderRename.From, *FolderRename.To);
+					UE_LOGF(LogGameProjectGeneration, Verbose, "'%ls': Moving to '%ls' as it matched folder rename ('%ls'->'%ls')", *SrcFilename, *DestFileSubpathWithoutFilename, *FolderRename.From, *FolderRename.To);
 				}
 			}
 
@@ -1797,7 +1797,7 @@ TOptional<FGuid> GameProjectUtils::CreateProjectFromTemplate(const FProjectInfor
 
 					if (LastDestBaseFilename != DestBaseFilename)
 					{
-						UE_LOG(LogGameProjectGeneration, Verbose, TEXT("'%s': Renaming to '%s/%s' as it matched file rename ('%s'->'%s')"), *SrcFilename, *DestFileSubpathWithoutFilename, *DestBaseFilename, *Replacement.From, *Replacement.To);
+						UE_LOGF(LogGameProjectGeneration, Verbose, "'%ls': Renaming to '%ls/%ls' as it matched file rename ('%ls'->'%ls')", *SrcFilename, *DestFileSubpathWithoutFilename, *DestBaseFilename, *Replacement.From, *Replacement.To);
 					}
 				}
 			}

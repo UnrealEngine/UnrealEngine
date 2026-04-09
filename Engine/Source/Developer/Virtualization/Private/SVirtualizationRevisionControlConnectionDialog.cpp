@@ -29,23 +29,23 @@ SRevisionControlConnectionDialog::FResult SRevisionControlConnectionDialog::RunD
 {
 	if (FApp::IsUnattended())
 	{
-		UE_LOG(LogVirtualization, Warning, TEXT("Skipping attempt to show SRevisionControlConnectionDialog as the application is unattended"));
+		UE_LOGF(LogVirtualization, Warning, "Skipping attempt to show SRevisionControlConnectionDialog as the application is unattended");
 		return FResult();
 	}
 
 	if (!IsInGameThread())
 	{
-		UE_LOG(LogVirtualization, Warning, TEXT("Attempting to show SRevisionControlConnectionDialog on a worker thread!"));
+		UE_LOGF(LogVirtualization, Warning, "Attempting to show SRevisionControlConnectionDialog on a worker thread!");
 		return FResult();
 	}
 
 	if (!FSlateApplication::IsInitialized() || FSlateApplication::Get().GetRenderer() == nullptr)
 	{
-		UE_LOG(LogVirtualization, Warning, TEXT("Attempting to show SRevisionControlConnectionDialog before slate is initialized"));
+		UE_LOGF(LogVirtualization, Warning, "Attempting to show SRevisionControlConnectionDialog before slate is initialized");
 		return FResult();
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Creating dialog"));
+	UE_LOGF(LogVirtualization, Display, "Creating dialog");
 
 	FText WindowTitle = FText::Format(LOCTEXT("VASCSettings", "Virtualized Assets - {0} Revision Control Settings"), FText::FromStringView(RevisionControlName));
 
@@ -75,7 +75,7 @@ SRevisionControlConnectionDialog::FResult SRevisionControlConnectionDialog::RunD
 
 	DialogWindow->SetContent(DialogWrapper.ToSharedRef());
 
-	UE_LOG(LogVirtualization, Display, TEXT("Connection to revision control for virtualized assets failed. Offering the user the choice to retry or continue anyway"));
+	UE_LOGF(LogVirtualization, Display, "Connection to revision control for virtualized assets failed. Offering the user the choice to retry or continue anyway");
 
 	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().GetActiveTopLevelWindow();
 	FSlateApplication::Get().AddModalWindow(DialogWindow.ToSharedRef(), ParentWindow);
@@ -305,7 +305,7 @@ void SRevisionControlConnectionDialog::CloseModalDialog()
 
 FReply SRevisionControlConnectionDialog::OnResetToDefaults()
 {
-	UE_LOG(LogVirtualization, Display, TEXT("User opted to clear the ini file settings and connect using the revision control defaults"));
+	UE_LOGF(LogVirtualization, Display, "User opted to clear the ini file settings and connect using the revision control defaults");
 	GConfig->EmptySection(*ConfigSectionName, SourceControlHelpers::GetSettingsIni());
 
 	Result = EResult::Retry;
@@ -320,7 +320,7 @@ FReply SRevisionControlConnectionDialog::OnResetToDefaults()
 
 FReply SRevisionControlConnectionDialog::OnRetryConnection()
 {
-	UE_LOG(LogVirtualization, Display, TEXT("User opted to retry connecting to revision control"));
+	UE_LOGF(LogVirtualization, Display, "User opted to retry connecting to revision control");
 
 	Result = EResult::Retry;
 
@@ -334,7 +334,7 @@ FReply SRevisionControlConnectionDialog::OnRetryConnection()
 
 FReply SRevisionControlConnectionDialog::OnSkip()
 {
-	UE_LOG(LogVirtualization, Warning, TEXT("User opted not to connect to revision control. Virtualized data may not be accessible!"));
+	UE_LOGF(LogVirtualization, Warning, "User opted not to connect to revision control. Virtualized data may not be accessible!");
 
 	Result = EResult::Skip;
 

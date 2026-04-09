@@ -11,8 +11,8 @@
 
 static void ShowUsage()
 {
-	UE_LOG( LogInit, Error, TEXT( "UnrealAtoS - not enough parameters." ) );
-	UE_LOG( LogInit, Error, TEXT( " ... usage: UnrealAtoS <binary-image> [-s <binary-signature>] [-d <usymbol-path>] [-l <module-load-address>] <program-counter>" ) );
+	UE_LOGF( LogInit, Error, "UnrealAtoS - not enough parameters." );
+	UE_LOGF( LogInit, Error, " ... usage: UnrealAtoS <binary-image> [-s <binary-signature>] [-d <usymbol-path>] [-l <module-load-address>] <program-counter>" );
 }
 
 int32 RunUnrealAtoS(int32 ArgC, TCHAR* Argv[])
@@ -118,13 +118,13 @@ int32 RunUnrealAtoS(int32 ArgC, TCHAR* Argv[])
 		}
 		else
 		{
-			UE_LOG( LogInit, Error, TEXT( "UnrealAtoS - no such symbol." ) );
+			UE_LOGF( LogInit, Error, "UnrealAtoS - no such symbol." );
 			return 1;
 		}
 	}
 	else
 	{
-		UE_LOG( LogInit, Error, TEXT( "UnrealAtoS - invalid arguments." ) );
+		UE_LOGF( LogInit, Error, "UnrealAtoS - invalid arguments." );
 		return 1;
 	}
 }

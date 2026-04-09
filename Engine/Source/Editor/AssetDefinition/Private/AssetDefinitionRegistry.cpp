@@ -105,7 +105,7 @@ void UAssetDefinitionRegistry::RegisterAssetDefinition(UAssetDefinition* AssetDe
 		else
 		{
 			UAssetDefinition* ExistingDefinition = AssetDefinitions[SupportedClass];
-			//UE_LOG(LogTemp, Warning, TEXT("Unable to register %s for (%s), %s is already registered"),  *GetPathNameSafe(AssetDefinition), *SupportedClass.ToString(), *GetPathNameSafe(ExistingDefinition));
+			//UE_LOGF(LogTemp, Warning, "Unable to register %ls for (%ls), %ls is already registered",  *GetPathNameSafe(AssetDefinition), *SupportedClass.ToString(), *GetPathNameSafe(ExistingDefinition));
 		}
 	}
 }

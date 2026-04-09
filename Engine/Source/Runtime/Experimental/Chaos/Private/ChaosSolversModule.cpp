@@ -262,7 +262,7 @@ void FChaosSolversModule::DestroySolver(Chaos::FPhysicsSolverBase* InSolver)
 	}
 	else if(InSolver)
 	{
-		UE_LOG(LogChaosGeneral, Warning, TEXT("Passed valid solver state to DestroySolverState but it wasn't in the solver storage list! Make sure it was created using the Chaos module."));
+		UE_LOGF(LogChaosGeneral, Warning, "Passed valid solver state to DestroySolverState but it wasn't in the solver storage list! Make sure it was created using the Chaos module.");
 	}
 
 	if(InSolver)
@@ -455,7 +455,7 @@ void FChaosSolversModule::DumpHierarchyStats(int32* OutOptMaxCellElements)
 
 			OutputString += TEXT("\n--------------------------------------------------");
 			
-			UE_LOG(LogChaos, Warning, TEXT("%s"), *OutputString);
+			UE_LOGF(LogChaos, Warning, "%ls", *OutputString);
 		}
 #endif
 
@@ -556,7 +556,7 @@ void FChaosSolversModule::UpdateStats()
 void FChaosSolversModule::PauseSolvers()
 {
 	bPauseSolvers = true;
-	UE_LOG(LogChaosDebug, Verbose, TEXT("Pausing solvers."));
+	UE_LOGF(LogChaosDebug, Verbose, "Pausing solvers.");
 	// Sync physics to allow last minute updates
 	if(IsPersistentTaskRunning())
 	{
@@ -567,14 +567,14 @@ void FChaosSolversModule::PauseSolvers()
 void FChaosSolversModule::ResumeSolvers()
 {
 	bPauseSolvers = false;
-	UE_LOG(LogChaosDebug, Verbose, TEXT("Resuming solvers."));
+	UE_LOGF(LogChaosDebug, Verbose, "Resuming solvers.");
 }
 
 void FChaosSolversModule::SingleStepSolvers()
 {
 	bPauseSolvers = true;
 	SingleStepCounter.Increment();
-	UE_LOG(LogChaosDebug, Verbose, TEXT("Single-stepping solvers."));
+	UE_LOGF(LogChaosDebug, Verbose, "Single-stepping solvers.");
 	// Sync physics to allow last minute updates
 	if(IsPersistentTaskRunning())
 	{

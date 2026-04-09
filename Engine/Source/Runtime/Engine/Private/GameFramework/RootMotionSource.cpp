@@ -54,7 +54,7 @@ void RootMotionSourceDebug::PrintOnScreen(const ACharacter& InCharacter, const F
 			const FColor DebugColor = (InCharacter.IsLocallyControlled()) ? FColor::Green : FColor::Purple;
 			GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.f, DebugColor, AdjustedDebugString, false, FVector2D::UnitVector * 1.5f);
 
-			UE_LOG(LogRootMotion, Verbose, TEXT("%s"), *AdjustedDebugString);
+			UE_LOGF(LogRootMotion, Verbose, "%ls", *AdjustedDebugString);
 		}
 	}
 }
@@ -64,7 +64,7 @@ void RootMotionSourceDebug::PrintOnScreenServerMsg(const FString& InString)
 	const FColor DebugColor = FColor::Red;
 	GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.f, DebugColor, InString, false, FVector2D::UnitVector * 1.5f);
 
-	UE_LOG(LogRootMotion, Verbose, TEXT("%s"), *InString);
+	UE_LOGF(LogRootMotion, Verbose, "%ls", *InString);
 }
 
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1229,7 +1229,7 @@ void FRootMotionSource_JumpForce::PrepareRootMotion
 			}
 			if (FVector::DistSquared(SavedHalfwayLocation, HalfwayLocation) > 50.f*50.f)
 			{
-				UE_LOG(LogRootMotion, Verbose, TEXT("RootMotion JumpForce drifted from saved halfway calculation!"));
+				UE_LOGF(LogRootMotion, Verbose, "RootMotion JumpForce drifted from saved halfway calculation!");
 				SavedHalfwayLocation = HalfwayLocation;
 			}
 			DrawDebugCapsule(Character.GetWorld(), HalfwayLocation + LocDiff, Character.GetSimpleCollisionHalfHeight(), Character.GetSimpleCollisionRadius(), FQuat::Identity, FColor::White, true, DebugLifetime);
@@ -1402,7 +1402,7 @@ void FRootMotionSourceGroup::CleanUpInvalidRootMotion(float DeltaTime, const ACh
 				}
 			}
 
-			UE_LOG(LogRootMotion, VeryVerbose, TEXT("RootMotionSource being removed: %s"), *RootSource->ToSimpleString());
+			UE_LOGF(LogRootMotion, VeryVerbose, "RootMotionSource being removed: %ls", *RootSource->ToSimpleString());
 
 #if ROOT_MOTION_DEBUG
 			if (RootMotionSourceDebug::CVarDebugRootMotionSources.GetValueOnAnyThread() == 1)
@@ -1427,7 +1427,7 @@ void FRootMotionSourceGroup::CleanUpInvalidRootMotion(float DeltaTime, const ACh
 				return false;
 			}
 
-			UE_LOG(LogRootMotion, VeryVerbose, TEXT("Pending RootMotionSource being removed: %s"), *RootSource->ToSimpleString());
+			UE_LOGF(LogRootMotion, VeryVerbose, "Pending RootMotionSource being removed: %ls", *RootSource->ToSimpleString());
 
 #if ROOT_MOTION_DEBUG
 			if (RootMotionSourceDebug::CVarDebugRootMotionSources.GetValueOnAnyThread() == 1)
@@ -1510,7 +1510,7 @@ void FRootMotionSourceGroup::PrepareRootMotion(float DeltaTime, const ACharacter
 
 							SimulationTime += CorrectionDelta;
 
-							UE_LOG(LogRootMotion, VeryVerbose, TEXT("Adjusting SimulationTime due to bNeedsSimulatedCatchup before Preparing RootMotionSource %s from %f to %f"), 
+							UE_LOGF(LogRootMotion, VeryVerbose, "Adjusting SimulationTime due to bNeedsSimulatedCatchup before Preparing RootMotionSource %ls from %f to %f", 
 								*RootMotionSource->ToSimpleString(), PreviousSimulationTime, SimulationTime);
 						}
 					}
@@ -1565,7 +1565,7 @@ void FRootMotionSourceGroup::PrepareRootMotion(float DeltaTime, const ACharacter
 									{
 										// We won't reach the StartTime this frame at all, so we don't need any SimulationTime done
 										SimulationTime = 0.f;
-										UE_LOG(LogRootMotion, VeryVerbose, TEXT("Adjusting SimulationTime due to StartTime not reachable this tick before Preparing RootMotionSource %s from %f to %f"), 
+										UE_LOGF(LogRootMotion, VeryVerbose, "Adjusting SimulationTime due to StartTime not reachable this tick before Preparing RootMotionSource %ls from %f to %f", 
 											*RootMotionSource->ToSimpleString(), PreviousSimulationTime, SimulationTime);
 									}
 									else
@@ -1575,7 +1575,7 @@ void FRootMotionSourceGroup::PrepareRootMotion(float DeltaTime, const ACharacter
 										// should have been active (need to do this because root motions are either
 										// on for an entire movement tick or not at all)
 										SimulationTime = EndCharacterMovementTime - RootMotionSource->GetStartTime();
-										UE_LOG(LogRootMotion, VeryVerbose, TEXT("Adjusting SimulationTime due to StartTime reachable partway through tick before Preparing RootMotionSource %s from %f to %f"), 
+										UE_LOGF(LogRootMotion, VeryVerbose, "Adjusting SimulationTime due to StartTime reachable partway through tick before Preparing RootMotionSource %ls from %f to %f", 
 											*RootMotionSource->ToSimpleString(), PreviousSimulationTime, SimulationTime);
 									}
 								}
@@ -1594,7 +1594,7 @@ void FRootMotionSourceGroup::PrepareRootMotion(float DeltaTime, const ACharacter
 								// SimulationTime unchanged we would get more movement than was
 								// intended so we clamp it to duration
 								SimulationTime = Duration - RootMotionSource->GetTime() + UE_KINDA_SMALL_NUMBER; // Plus a little to make sure we push it over Duration
-								UE_LOG(LogRootMotion, VeryVerbose, TEXT("Adjusting SimulationTime due to Duration reachable partway through tick before Preparing RootMotionSource %s from %f to %f"), 
+								UE_LOGF(LogRootMotion, VeryVerbose, "Adjusting SimulationTime due to Duration reachable partway through tick before Preparing RootMotionSource %ls from %f to %f", 
 									*RootMotionSource->ToSimpleString(), PreviousSimulationTime, SimulationTime);
 							}
 						}
@@ -1775,7 +1775,7 @@ void FRootMotionSourceGroup::SetPendingRootMotionSourceMinStartTimes(float NewSt
 			RootMotionSource->StartTime = FMath::Max(PreviousStartTime, NewStartTime);
 			if (PreviousStartTime != RootMotionSource->StartTime)
 			{
-				UE_LOG(LogRootMotion, VeryVerbose, TEXT("Pending RootMotionSource %s starting time modification: previous: %f new: %f"), *RootMotionSource->ToSimpleString(), PreviousStartTime, RootMotionSource->StartTime);
+				UE_LOGF(LogRootMotion, VeryVerbose, "Pending RootMotionSource %ls starting time modification: previous: %f new: %f", *RootMotionSource->ToSimpleString(), PreviousStartTime, RootMotionSource->StartTime);
 			}
 		}
 	}
@@ -1791,7 +1791,7 @@ void FRootMotionSourceGroup::ApplyTimeStampReset(float DeltaTime)
 		{
 			const float PreviousStartTime = RootMotionSource->StartTime;
 			RootMotionSource->StartTime -= DeltaTime;
-			UE_LOG(LogRootMotion, VeryVerbose, TEXT("Applying time stamp reset to RootMotionSource %s StartTime: previous(%f), new(%f)"), *RootMotionSource->ToSimpleString(), PreviousStartTime, RootMotionSource->StartTime);
+			UE_LOGF(LogRootMotion, VeryVerbose, "Applying time stamp reset to RootMotionSource %ls StartTime: previous(%f), new(%f)", *RootMotionSource->ToSimpleString(), PreviousStartTime, RootMotionSource->StartTime);
 		}
 	}
 
@@ -1801,7 +1801,7 @@ void FRootMotionSourceGroup::ApplyTimeStampReset(float DeltaTime)
 		{
 			const float PreviousStartTime = RootMotionSource->StartTime;
 			RootMotionSource->StartTime -= DeltaTime;
-			UE_LOG(LogRootMotion, VeryVerbose, TEXT("Applying time stamp reset to PendingAddRootMotionSource %s StartTime: previous(%f), new(%f)"), *RootMotionSource->ToSimpleString(), PreviousStartTime, RootMotionSource->StartTime);
+			UE_LOGF(LogRootMotion, VeryVerbose, "Applying time stamp reset to PendingAddRootMotionSource %ls StartTime: previous(%f), new(%f)", *RootMotionSource->ToSimpleString(), PreviousStartTime, RootMotionSource->StartTime);
 		}
 	}
 }
@@ -1826,7 +1826,7 @@ uint16 FRootMotionSourceGroup::ApplyRootMotionSource(TSharedPtr<FRootMotionSourc
 
 		// Apply to pending so that next Prepare it gets added to "active"
 		PendingAddRootMotionSources.Add(SourcePtr);
-		UE_LOG(LogRootMotion, VeryVerbose, TEXT("RootMotionSource added to Pending: [%u] %s"), LocalID, *SourcePtr->ToSimpleString());
+		UE_LOGF(LogRootMotion, VeryVerbose, "RootMotionSource added to Pending: [%u] %ls", LocalID, *SourcePtr->ToSimpleString());
 
 		return LocalID;
 	}
@@ -1937,7 +1937,7 @@ void FRootMotionSourceGroup::UpdateStateFrom(const FRootMotionSourceGroup& Group
 						if (TakeFromRootMotionSource.IsValid() && (RootSource->LocalID == TakeFromRootMotionSource->LocalID))
 						{
 							// Matches, move to active and remove from pending
-							UE_LOG(LogRootMotion, VeryVerbose, TEXT("UpdateStateFream moving PendingAdd RMS to active: %s"), *RootSource->ToSimpleString());
+							UE_LOGF(LogRootMotion, VeryVerbose, "UpdateStateFream moving PendingAdd RMS to active: %ls", *RootSource->ToSimpleString());
 							RootMotionSources.Add(RootSource);
 							return true;
 						}
@@ -1966,25 +1966,25 @@ void FRootMotionSourceGroup::UpdateStateFrom(const FRootMotionSourceGroup& Group
 							*RootMotionSource->ToSimpleString(), RootMotionSource->LocalID, *TakeFromRootMotionSource->ToSimpleString());
 						
 						// See if multiple local sources match this ServerRootMotionSource by rules
-						UE_LOG(LogRootMotion, Warning, TEXT("Finding Matches by rules for TakeFromRootMotionSource(%s)"), *TakeFromRootMotionSource->ToSimpleString());
+						UE_LOGF(LogRootMotion, Warning, "Finding Matches by rules for TakeFromRootMotionSource(%ls)", *TakeFromRootMotionSource->ToSimpleString());
 						for (int32 Index=0; Index<RootMotionSources.Num(); Index++)
 						{
 							const TSharedPtr<FRootMotionSource>& TestRootMotionSource = RootMotionSources[Index];
 							if (TestRootMotionSource.IsValid())
 							{
-								UE_LOG(LogRootMotion, Warning, TEXT("[%d/%d] Matches(%s) ? (%d)"),
+								UE_LOGF(LogRootMotion, Warning, "[%d/%d] Matches(%ls) ? (%d)",
 									Index + 1, RootMotionSources.Num(), *TestRootMotionSource->ToSimpleString(), TestRootMotionSource->Matches(TakeFromRootMotionSource.Get()));
 							}
 						}
 
 						// See if multiple local sources match this ServerRootMotionSource by ID
-						UE_LOG(LogRootMotion, Warning, TEXT("Finding Matches by ID for TakeFromRootMotionSource(%s)"), *TakeFromRootMotionSource->ToSimpleString());
+						UE_LOGF(LogRootMotion, Warning, "Finding Matches by ID for TakeFromRootMotionSource(%ls)", *TakeFromRootMotionSource->ToSimpleString());
 						for (int32 Index = 0; Index < RootMotionSources.Num(); Index++)
 						{
 							const TSharedPtr<FRootMotionSource>& TestRootMotionSource = RootMotionSources[Index];
 							if (TestRootMotionSource.IsValid())
 							{
-								UE_LOG(LogRootMotion, Warning, TEXT("[%d/%d] Matches(%s) ? (%d)"),
+								UE_LOGF(LogRootMotion, Warning, "[%d/%d] Matches(%ls) ? (%d)",
 									Index + 1, RootMotionSources.Num(), *TestRootMotionSource->ToSimpleString(), TestRootMotionSource->LocalID == TakeFromRootMotionSource->LocalID);
 							}
 						}
@@ -1998,12 +1998,12 @@ void FRootMotionSourceGroup::UpdateStateFrom(const FRootMotionSourceGroup& Group
 						// If we've updated state, we'll need prepared before being able to contribute
 						RootMotionSource->Status.UnSetFlag(ERootMotionSourceStatusFlags::Prepared);
 
-						UE_LOG(LogRootMotion, VeryVerbose, TEXT("RootMotionSource UpdatedState: %s"), *RootMotionSource->ToSimpleString());
+						UE_LOGF(LogRootMotion, VeryVerbose, "RootMotionSource UpdatedState: %ls", *RootMotionSource->ToSimpleString());
 					}
 					else
 					{
 						RootMotionSource->Status.SetFlag(ERootMotionSourceStatusFlags::MarkedForRemoval);
-						UE_LOG(LogRootMotion, Warning,  TEXT("RootMotionSource failed to be updated from matching Source, marking for removal"));
+						UE_LOGF(LogRootMotion, Warning,  "RootMotionSource failed to be updated from matching Source, marking for removal");
 					}
 				}
 			}
@@ -2028,7 +2028,7 @@ void FRootMotionSourceGroup::NetSerializeRMSArray(FArchive& Ar, class UPackageMa
 	uint8 SourcesNum;
 	if (Ar.IsSaving())
 	{
-		UE_CLOG(RootMotionSourceArray.Num() > MaxNumRootMotionSourcesToSerialize, LogRootMotion, Warning, TEXT("Too many root motion sources (%d!) to net serialize. Clamping to %d"),
+		UE_CLOGF(RootMotionSourceArray.Num() > MaxNumRootMotionSourcesToSerialize, LogRootMotion, Warning, "Too many root motion sources (%d!) to net serialize. Clamping to %d",
 			RootMotionSourceArray.Num(), MaxNumRootMotionSourcesToSerialize);
 		SourcesNum = FMath::Min<int32>(RootMotionSourceArray.Num(), MaxNumRootMotionSourcesToSerialize);
 	}
@@ -2097,14 +2097,14 @@ void FRootMotionSourceGroup::NetSerializeRMSArray(FArchive& Ar, class UPackageMa
 			}
 			else
 			{
-				UE_LOG(LogRootMotion, Error, TEXT("FRootMotionSourceGroup::NetSerialize: ScriptStruct not derived from FRootMotionSource attempted to serialize."));
+				UE_LOGF(LogRootMotion, Error, "FRootMotionSourceGroup::NetSerialize: ScriptStruct not derived from FRootMotionSource attempted to serialize.");
 				Ar.SetError();
 				break;
 			}
 		}
 		else if (ScriptStruct.IsError())
 		{
-			UE_LOG(LogRootMotion, Error, TEXT("FRootMotionSourceGroup::NetSerialize: Invalid ScriptStruct serialized."));
+			UE_LOGF(LogRootMotion, Error, "FRootMotionSourceGroup::NetSerialize: Invalid ScriptStruct serialized.");
 			Ar.SetError();
 			break;
 		}
@@ -2161,7 +2161,7 @@ void FRootMotionSourceGroup::CullInvalidSources()
 				{
 					return false;
 				}
-				UE_LOG(LogRootMotion, VeryVerbose, TEXT("RootMotionSource being culled as invalid: %s"), *RootSource->ToSimpleString());
+				UE_LOGF(LogRootMotion, VeryVerbose, "RootMotionSource being culled as invalid: %ls", *RootSource->ToSimpleString());
 			}
 			return true;
 		});
@@ -2194,7 +2194,7 @@ FRootMotionSourceGroup& FRootMotionSourceGroup::operator=(const FRootMotionSourc
 			}
 			else
 			{
-				UE_LOG(LogRootMotion, Warning, TEXT("RootMotionSourceGroup::operator= trying to copy bad Other RMS"));
+				UE_LOGF(LogRootMotion, Warning, "RootMotionSourceGroup::operator= trying to copy bad Other RMS");
 			}
 		}
 
@@ -2209,7 +2209,7 @@ FRootMotionSourceGroup& FRootMotionSourceGroup::operator=(const FRootMotionSourc
 			}
 			else
 			{
-				UE_LOG(LogRootMotion, Warning, TEXT("RootMotionSourceGroup::operator= trying to copy bad Other PendingAdd"));
+				UE_LOGF(LogRootMotion, Warning, "RootMotionSourceGroup::operator= trying to copy bad Other PendingAdd");
 			}
 		}
 

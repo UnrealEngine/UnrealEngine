@@ -741,17 +741,17 @@ FReply FSceneViewport::OnMouseButtonUp( const FGeometry& InGeometry, const FPoin
 		if (bCursorVisible)
 		{
 			bReleaseMouseCapture = true;
-			UE_LOG(LogViewport, Verbose, TEXT("Releasing Mouse Capture; Cursor is visible"));
+			UE_LOGF(LogViewport, Verbose, "Releasing Mouse Capture; Cursor is visible");
 		}
 		else if (ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown)
 		{
 			bReleaseMouseCapture = true;
-			UE_LOG(LogViewport, Verbose, TEXT("Releasing Mouse Capture; EMouseCaptureMode::CaptureDuringMouseDown - Mouse Button Released"));
+			UE_LOGF(LogViewport, Verbose, "Releasing Mouse Capture; EMouseCaptureMode::CaptureDuringMouseDown - Mouse Button Released");
 		}
 		else if (ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringRightMouseDown && InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
 			bReleaseMouseCapture = true;
-			UE_LOG(LogViewport, Verbose, TEXT("Releasing Mouse Capture; EMouseCaptureMode::CaptureDuringRightMouseDown - Right Mouse Button Released"));
+			UE_LOGF(LogViewport, Verbose, "Releasing Mouse Capture; EMouseCaptureMode::CaptureDuringRightMouseDown - Right Mouse Button Released");
 		}
 		else
 		{
@@ -1833,7 +1833,7 @@ void FSceneViewport::ResizeViewport(uint32 NewSizeX, uint32 NewSizeY, EWindowMod
 		default: WindowModeName = TEXT("INVALID"); break;
 		}
 
-		UE_LOG(LogViewport, Verbose, TEXT("Scene viewport resized to %dx%d, mode %s."), NewSizeX, NewSizeY, WindowModeName);
+		UE_LOGF(LogViewport, Verbose, "Scene viewport resized to %dx%d, mode %ls.", NewSizeX, NewSizeY, WindowModeName);
 
 		bIsResizing = true;
 

@@ -478,7 +478,7 @@ APlayerController* UGameplayStatics::CreatePlayerFromPlatformUser(const UObject*
 
 	if (Error.Len() > 0)
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("Failed to Create Player: %s"), *Error);
+		UE_LOGF(LogPlayerManagement, Error, "Failed to Create Player: %ls", *Error);
 	}
 
 	return (LocalPlayer ? LocalPlayer->PlayerController : nullptr);
@@ -563,7 +563,7 @@ void UGameplayStatics::SetGlobalTimeDilation(const UObject* WorldContextObject, 
 			float const ActualTimeDilation = WorldSettings->SetTimeDilation(TimeDilation);
 			if (TimeDilation != ActualTimeDilation)
 			{
-				UE_LOG(LogBlueprintUserMessages, Warning, TEXT("Time Dilation must be between %f and %f.  Clamped value to that range."), WorldSettings->MinGlobalTimeDilation, WorldSettings->MaxGlobalTimeDilation);
+				UE_LOGF(LogBlueprintUserMessages, Warning, "Time Dilation must be between %f and %f.  Clamped value to that range.", WorldSettings->MinGlobalTimeDilation, WorldSettings->MaxGlobalTimeDilation);
 			}
 		}
 	}
@@ -700,14 +700,14 @@ static bool ComponentIsDamageableFrom(UPrimitiveComponent* VictimComp, FVector c
 			else
 			{
 				// if we hit something else blocking, it's not
-				UE_LOG(LogDamage, Log, TEXT("Radial Damage to %s blocked by %s (%s)"), *GetNameSafe(VictimComp), *OutHitResult.GetHitObjectHandle().GetName(), *GetNameSafe(OutHitResult.Component.Get()));
+				UE_LOGF(LogDamage, Log, "Radial Damage to %ls blocked by %ls (%ls)", *GetNameSafe(VictimComp), *OutHitResult.GetHitObjectHandle().GetName(), *GetNameSafe(OutHitResult.Component.Get()));
 				return false;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogDamage, Warning, TEXT("ECollisionChannel::ECC_MAX is not valid! No falloff is added to damage"));
+		UE_LOGF(LogDamage, Warning, "ECollisionChannel::ECC_MAX is not valid! No falloff is added to damage");
 	}
 
 	// didn't hit anything, assume nothing blocking the damage and victim is consequently visible
@@ -817,19 +817,19 @@ UObject* UGameplayStatics::SpawnObject(TSubclassOf<UObject> ObjectClass, UObject
 {
 	if (*ObjectClass == nullptr)
 	{
-		UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::SpawnObject no class specified"));
+		UE_LOGF(LogScript, Warning, "UGameplayStatics::SpawnObject no class specified");
 		return nullptr;
 	}
 
 	if (!Outer)
 	{
-		UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::SpawnObject null outer"));
+		UE_LOGF(LogScript, Warning, "UGameplayStatics::SpawnObject null outer");
 		return nullptr;
 	}
 
 	if (ObjectClass->ClassWithin && !Outer->IsA(ObjectClass->ClassWithin))
 	{
-		UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::SpawnObject outer %s is not %s"), *GetPathNameSafe(Outer), *GetPathNameSafe(ObjectClass->ClassWithin));
+		UE_LOGF(LogScript, Warning, "UGameplayStatics::SpawnObject outer %ls is not %ls", *GetPathNameSafe(Outer), *GetPathNameSafe(ObjectClass->ClassWithin));
 		return nullptr;
 	}
 
@@ -847,7 +847,7 @@ class AActor* UGameplayStatics::BeginSpawningActorFromBlueprint(const UObject* W
 		}
 		else
 		{
-			UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::BeginSpawningActorFromBlueprint: %s is not an actor class"), *Blueprint->GeneratedClass->GetName() );
+			UE_LOGF(LogScript, Warning, "UGameplayStatics::BeginSpawningActorFromBlueprint: %ls is not an actor class", *Blueprint->GeneratedClass->GetName() );
 		}
 	}
 	return nullptr;
@@ -878,12 +878,12 @@ class AActor* UGameplayStatics::BeginDeferredActorSpawnFromClass(const UObject* 
 		else
 		{
 			//@TODO: RuntimeErrors: Overlogging
-			UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::BeginDeferredActorSpawnFromClass: %s can not be spawned in NULL world"), *Class->GetName());		
+			UE_LOGF(LogScript, Warning, "UGameplayStatics::BeginDeferredActorSpawnFromClass: %ls can not be spawned in NULL world", *Class->GetName());		
 		}
 	}
 	else
 	{
-		UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::BeginDeferredActorSpawnFromClass: can not spawn an actor from a NULL class"));
+		UE_LOGF(LogScript, Warning, "UGameplayStatics::BeginDeferredActorSpawnFromClass: can not spawn an actor from a NULL class");
 	}
 	return nullptr;
 }
@@ -999,7 +999,7 @@ void UGameplayStatics::OpenLevel(const UObject* WorldContextObject, FName LevelN
 		// make sure the file exists if we are opening a local file
 		if (!GEngine->MakeSureMapNameIsValid(TestURL.Map))
 		{
-			UE_LOG(LogLevel, Warning, TEXT("WARNING: The map '%s' does not exist."), *TestURL.Map);
+			UE_LOGF(LogLevel, Warning, "WARNING: The map '%ls' does not exist.", *TestURL.Map);
 		}
 	}
 
@@ -1278,7 +1278,7 @@ UParticleSystemComponent* UGameplayStatics::InternalSpawnEmitterAtLocation(UWorl
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (PSC->Template && PSC->Template->IsImmortal())
 		{
-			UE_LOG(LogParticles, Warning, TEXT("GameplayStatics::SpawnEmitterAtLocation spawned potentially immortal particle system! %s (%s) may stay in world despite never spawning particles after burst spawning is over."),
+			UE_LOGF(LogParticles, Warning, "GameplayStatics::SpawnEmitterAtLocation spawned potentially immortal particle system! %ls (%ls) may stay in world despite never spawning particles after burst spawning is over.",
 				*(PSC->GetPathName()), *(PSC->Template->GetPathName())
 			);
 		}
@@ -1325,7 +1325,7 @@ UParticleSystemComponent* UGameplayStatics::SpawnEmitterAttached(UParticleSystem
 	{
 		if (AttachToComponent == nullptr)
 		{
-			UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::SpawnEmitterAttached: NULL AttachComponent specified!"));
+			UE_LOGF(LogScript, Warning, "UGameplayStatics::SpawnEmitterAttached: NULL AttachComponent specified!");
 		}
 		else
 		{
@@ -1379,7 +1379,7 @@ UParticleSystemComponent* UGameplayStatics::SpawnEmitterAttached(UParticleSystem
 					{
 						const FString OnScreenMessage = FString::Printf(TEXT("SpawnEmitterAttached spawned potentially immortal particle system! %s (%s) may stay in world despite never spawning particles after burst spawning is over."), *(PSC->GetPathName()), *(PSC->Template->GetName()));
 						GEngine->AddOnScreenDebugMessage((uint64)((PTRINT)AttachToComponent), 3.f, FColor::Red, OnScreenMessage);
-						UE_LOG(LogParticles, Log, TEXT("GameplayStatics::SpawnEmitterAttached spawned potentially immortal particle system! %s (%s) may stay in world despite never spawning particles after burst spawning is over."),
+						UE_LOGF(LogParticles, Log, "GameplayStatics::SpawnEmitterAttached spawned potentially immortal particle system! %ls (%ls) may stay in world despite never spawning particles after burst spawning is over.",
 							*(PSC->GetPathName()), *(PSC->Template->GetPathName())
 						);
 					}
@@ -1787,7 +1787,7 @@ UAudioComponent* UGameplayStatics::SpawnSoundAttached(USoundBase* Sound, USceneC
 
 	if (!AttachToComponent)
 	{
-		UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::SpawnSoundAttached: NULL AttachComponent specified! Trying to spawn sound [%s],"), *Sound->GetName());
+		UE_LOGF(LogScript, Warning, "UGameplayStatics::SpawnSoundAttached: NULL AttachComponent specified! Trying to spawn sound [%ls],", *Sound->GetName());
 		return nullptr;
 	}
 
@@ -2270,7 +2270,7 @@ UDecalComponent* UGameplayStatics::SpawnDecalAttached(class UMaterialInterface* 
 	{
 		if (!AttachToComponent)
 		{
-			UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::SpawnDecalAttached: NULL AttachComponent specified!"));
+			UE_LOGF(LogScript, Warning, "UGameplayStatics::SpawnDecalAttached: NULL AttachComponent specified!");
 		}
 		else
 		{

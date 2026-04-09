@@ -66,7 +66,7 @@ void FApplePlatformBackgroundHttpRequest::UpdateProgress()
 				{
 					// time up, still no metrics? report 0s
 					MetricsWaitCounter = -1;
-					UE_LOG(LogBackgroundHttpRequest, Error, TEXT("OptionalMetricsInfo still missing after waiting for 30 cycles: RequestID:%s"), *GetRequestID());
+					UE_LOGF(LogBackgroundHttpRequest, Error, "OptionalMetricsInfo still missing after waiting for 30 cycles: RequestID:%ls", *GetRequestID());
 					OptionalMetricsInfo = {
 						.TotalBytesDownloaded = 0,
 						.DownloadDuration = 0.0f

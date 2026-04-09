@@ -716,7 +716,7 @@ public:
 		// Check neither level is locked
 		if (FLevelUtils::IsLevelLocked(SrcLevel))
 		{
-			UE_LOG(LogEditorActor, Warning, TEXT("DuplicateActorsToLevel: The requested operation could not be completed because the level is locked."));
+			UE_LOGF(LogEditorActor, Warning, "DuplicateActorsToLevel: The requested operation could not be completed because the level is locked.");
 			return;
 		}
 
@@ -923,7 +923,7 @@ bool UUnrealEdEngine::CanDeleteSelectedActors( const UWorld* InWorld, const bool
 				Arguments.Add(TEXT("Reason"), CannotDeleteReason);
 				LogText = FText::Format(LOCTEXT("CannotDeleteActorWithReason", "Cannot delete actor {Name} - {Reason}"), Arguments);
 			}
-			UE_LOG(LogEditorActor, Log, TEXT("%s"), *LogText.ToString());
+			UE_LOGF(LogEditorActor, Log, "%ls", *LogText.ToString());
 		}
 	}
 	return bContainsDeletable;
@@ -1037,7 +1037,7 @@ bool UUnrealEdEngine::DeleteComponents(const TArray<UActorComponent*>& InCompone
 		FText ErrorMsg;
 		if (!CanDeleteComponent(ComponentToDelete, &ErrorMsg))
 		{
-			UE_LOG(LogEditorActor, Log, TEXT("Cannot delete component %s: %s"), *ComponentToDelete->GetFullName(), *ErrorMsg.ToString());
+			UE_LOGF(LogEditorActor, Log, "Cannot delete component %ls: %ls", *ComponentToDelete->GetFullName(), *ErrorMsg.ToString());
 			continue;
 		}
 
@@ -1100,7 +1100,7 @@ bool UUnrealEdEngine::DeleteComponents(const TArray<UActorComponent*>& InCompone
 	LegacySyncBatch.Reset();
 	NoteSelectionChange();
 
-	UE_LOG(LogEditorActor, Log, TEXT("Deleted %d Components (%3.3f secs)"), NumDeletedComponents, FPlatformTime::Seconds() - StartSeconds);
+	UE_LOGF(LogEditorActor, Log, "Deleted %d Components (%3.3f secs)", NumDeletedComponents, FPlatformTime::Seconds() - StartSeconds);
 	return NumDeletedComponents > 0;
 }
 
@@ -1143,7 +1143,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 			}
 			else
 			{
-				UE_LOG(LogEditorActor, Log, TEXT("Cannot delete actor %s: %s"), *ActorToDelete->GetFullName(), *ErrorMsg.ToString());
+				UE_LOGF(LogEditorActor, Log, "Cannot delete actor %ls: %ls", *ActorToDelete->GetFullName(), *ErrorMsg.ToString());
 			}
 			continue;
 		}
@@ -1287,7 +1287,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 							FText::FromString(Actor->GetActorLabel()),
 							FText::FromString(ReferencingActor->GetActorLabel())
 						);
-						UE_LOG(LogEditorActor, Log, TEXT("%s"), *ActorReferencedMessage.ToString());
+						UE_LOGF(LogEditorActor, Log, "%ls", *ActorReferencedMessage.ToString());
 					}
 				}
 			}
@@ -1423,7 +1423,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 							FText::FromString(Actor->GetActorLabel()),
 							FText::FromString(ReferencingActor->GetActorLabel())
 						);
-						UE_LOG(LogEditorActor, Log, TEXT("%s"), *SubActorRemovedMessage.ToString());
+						UE_LOGF(LogEditorActor, Log, "%ls", *SubActorRemovedMessage.ToString());
 					}
 				}
 			}
@@ -1480,7 +1480,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 			Level->Modify(bShouldDirty);
 		}
 
-		UE_LOG(LogEditorActor, Log, TEXT("Deleted Actor: %s"), *Actor->GetClass()->GetName());
+		UE_LOGF(LogEditorActor, Log, "Deleted Actor: %ls", *Actor->GetClass()->GetName());
 
 		// Destroy actor and clear references.
 		LayersSubsystem->DisassociateActorFromLayers(Actor);
@@ -1527,7 +1527,7 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 		ULevel::LevelDirtiedEvent.Broadcast();
 	}
 
-	UE_LOG(LogEditorActor, Log, TEXT("Deleted %d Actors (%3.3f secs)"), DeleteCount, (FPlatformTime::Seconds() - StartSeconds) - DialogWaitingSeconds);
+	UE_LOGF(LogEditorActor, Log, "Deleted %d Actors (%3.3f secs)", DeleteCount, (FPlatformTime::Seconds() - StartSeconds) - DialogWaitingSeconds);
 	return true;
 }
 
@@ -2783,7 +2783,7 @@ void UUnrealEdEngine::edactSelectMatchingStaticMesh( bool bAllClasses )
 	}
 	if( SelectedWorlds.Num() == 0 )
 	{
-		UE_LOG(LogEditorActor, Log, TEXT("No worlds found in edactSelectMatchingStaticMesh") );
+		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingStaticMesh" );
 		return;
 	}
 	// Make sure we have only 1 valid world 
@@ -2865,7 +2865,7 @@ void UUnrealEdEngine::edactSelectMatchingSkeletalMesh(bool bAllClasses)
 	}
 	if( SelectedWorlds.Num() == 0 )
 	{
-		UE_LOG(LogEditorActor, Log, TEXT("No worlds found in edactSelectMatchingSkeletalMesh") );
+		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingSkeletalMesh" );
 		return;
 	}
 	// Make sure we have only 1 valid world 
@@ -2954,7 +2954,7 @@ void UUnrealEdEngine::edactSelectMatchingMaterial()
 
 	if( SelectedWorlds.Num() == 0 )
 	{
-		UE_LOG(LogEditorActor, Log, TEXT("No worlds found in edactSelectMatchingMaterial") );
+		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingMaterial" );
 		return;
 	}
 	// Make sure we have only 1 valid world 
@@ -3028,7 +3028,7 @@ void UUnrealEdEngine::edactSelectMatchingEmitter()
 
 	if( SelectedWorlds.Num() == 0 )
 	{
-		UE_LOG(LogEditorActor, Log, TEXT("No worlds found in edactSelectMatchingEmitter") );
+		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingEmitter" );
 		return;
 	}
 	// Make sure we have only 1 valid world 
@@ -3096,14 +3096,14 @@ void UUnrealEdEngine::edactSelectRelevantLights( UWorld* InWorld )
 
 	SelectNone( false, true );
 
-	UE_LOG(LogEditorActor, Log, TEXT("Found %d relevant lights!"), RelevantLightList.Num());
+	UE_LOGF(LogEditorActor, Log, "Found %d relevant lights!", RelevantLightList.Num());
 	for (int32 LightIdx = 0; LightIdx < RelevantLightList.Num(); LightIdx++)
 	{
 		ALight* Light = RelevantLightList[LightIdx];
 		if (Light)
 		{
 			SelectActor(Light, true, false);
-			UE_LOG(LogEditorActor, Log, TEXT("\t%s"), *(Light->GetPathName()));
+			UE_LOGF(LogEditorActor, Log, "\t%ls", *(Light->GetPathName()));
 		}
 	}
 

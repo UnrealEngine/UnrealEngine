@@ -661,7 +661,7 @@ bool FAnimTrack::IsValidToAdd(const UAnimSequenceBase* SequenceBase, FText* OutR
 		const float PlayLength = SequenceBase->GetPlayLength();
 		if (PlayLength <= 0.f)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Remove Empty Sequence (%s)"), *SequenceBase->GetFullName());
+			UE_LOGF(LogAnimation, Warning, "Remove Empty Sequence (%ls)", *SequenceBase->GetFullName());
 
 			if (OutReason)
 			{
@@ -673,7 +673,7 @@ bool FAnimTrack::IsValidToAdd(const UAnimSequenceBase* SequenceBase, FText* OutR
 
 		if (!SequenceBase->CanBeUsedInComposition())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Remove Invalid Sequence (%s)"), *SequenceBase->GetFullName());
+			UE_LOGF(LogAnimation, Warning, "Remove Invalid Sequence (%ls)", *SequenceBase->GetFullName());
 			if (OutReason)
 			{
 				*OutReason = FText::FromString(FString::Printf(TEXT("Animation Asset %s cannot be used in an Animation Composite/Montage"), *SequenceBase->GetName()));
@@ -712,7 +712,7 @@ void UAnimCompositeBase::ExtractRootMotionFromTrack(const FAnimTrack& SlotAnimTr
 	TArray<FRootMotionExtractionStep> RootMotionExtractionSteps;
 	SlotAnimTrack.GetRootMotionExtractionStepsForTrackRange(RootMotionExtractionSteps, StartTrackPosition, EndTrackPosition);
 
-	UE_LOG(LogRootMotion, Verbose, TEXT("\tUAnimCompositeBase::ExtractRootMotionFromTrack, NumSteps: %d, StartTrackPosition: %.3f, EndTrackPosition: %.3f"),
+	UE_LOGF(LogRootMotion, Verbose, "\tUAnimCompositeBase::ExtractRootMotionFromTrack, NumSteps: %d, StartTrackPosition: %.3f, EndTrackPosition: %.3f",
 		RootMotionExtractionSteps.Num(), StartTrackPosition, EndTrackPosition);
 
 	// Go through steps sequentially, extract root motion, and accumulate it.
@@ -725,7 +725,7 @@ void UAnimCompositeBase::ExtractRootMotionFromTrack(const FAnimTrack& SlotAnimTr
 			FTransform DeltaTransform = CurrentStep.AnimSequence->ExtractRootMotionFromRange(CurrentStep.StartPosition, CurrentStep.EndPosition, Context);
 			RootMotion.Accumulate(DeltaTransform);
 		
-			UE_LOG(LogRootMotion, Log, TEXT("\t\tCurrentStep: %d, StartPos: %.3f, EndPos: %.3f, Anim: %s DeltaTransform Translation: %s, Rotation: %s"),
+			UE_LOGF(LogRootMotion, Log, "\t\tCurrentStep: %d, StartPos: %.3f, EndPos: %.3f, Anim: %ls DeltaTransform Translation: %ls, Rotation: %ls",
 				StepIndex, CurrentStep.StartPosition, CurrentStep.EndPosition, *CurrentStep.AnimSequence->GetName(),
 				*DeltaTransform.GetTranslation().ToCompactString(), *DeltaTransform.GetRotation().Rotator().ToCompactString());
 		}

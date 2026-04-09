@@ -69,18 +69,18 @@ static void SetCanaryInternal(T& PoolInfo, typename T::ECanary ShouldBe, bool bP
 	{
 		if (bGuarnteedToBeNew)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense."), int32(PoolInfo.Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned3 Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense.", int32(PoolInfo.Canary), int32(ShouldBe));
 		}
 		if (ShouldBe == T::ECanary::Unassigned)
 		{
 			if (PoolInfo.Canary != T::ECanary::Assigned)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use."), int32(PoolInfo.Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinned3 Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use.", int32(PoolInfo.Canary), int32(ShouldBe));
 			}
 		}
 		else if (PoolInfo.Canary != ShouldBe)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting."), int32(PoolInfo.Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned3 Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting.", int32(PoolInfo.Canary), int32(ShouldBe));
 		}
 	}
 	else
@@ -89,12 +89,12 @@ static void SetCanaryInternal(T& PoolInfo, typename T::ECanary ShouldBe, bool bP
 		{
 			if (PoolInfo.Canary != T::ECanary::Unassigned)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned."), int32(PoolInfo.Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinned3 Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned.", int32(PoolInfo.Canary), int32(ShouldBe));
 			}
 		}
 		else if (PoolInfo.Canary != ShouldBe && PoolInfo.Canary != T::ECanary::Unassigned)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x does not have an expected value."), int32(PoolInfo.Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned3 Corruption Canary was 0x%x, will be 0x%x does not have an expected value.", int32(PoolInfo.Canary), int32(ShouldBe));
 		}
 	}
 	PoolInfo.Canary = ShouldBe;
@@ -139,7 +139,7 @@ struct FFreeBlock
 
 	FORCEINLINE void CanaryFail() const
 	{
-		UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned3 Attempt to realloc an unrecognized pointer %p   canary == 0x%x != 0x%x"), (void*)this, (int32)Canary, (int32)CANARY_VALUE);
+		UE_LOGF(LogMemory, Fatal, "FMallocBinned3 Attempt to realloc an unrecognized pointer %p   canary == 0x%x != 0x%x", (void*)this, (int32)Canary, (int32)CANARY_VALUE);
 	}
 
 	FORCEINLINE void* AllocateBin()
@@ -189,7 +189,7 @@ struct FMallocBinned3::FPoolInfoSmall		//This is more like BlockInfoSmall as it 
 	{
 		if (Canary != ShouldBe)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x"), int32(Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned3 Corruption Canary was 0x%x, should be 0x%x", int32(Canary), int32(ShouldBe));
 		}
 	}
 
@@ -242,7 +242,7 @@ void FMallocBinned3::FPoolInfo::CheckCanary(ECanary ShouldBe) const
 {
 	if (Canary != ShouldBe)
 	{
-		UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x"), int32(Canary), int32(ShouldBe));
+		UE_LOGF(LogMemory, Fatal, "MallocBinned3 Corruption Canary was 0x%x, should be 0x%x", int32(Canary), int32(ShouldBe));
 	}
 }
 
@@ -334,7 +334,7 @@ struct FMallocBinned3::Private
 			FPoolInfoSmall* NodePoolBlock = Allocator.SmallPoolTables[InPoolIndex].PoolInfos[OutBlockIndex / Allocator.SmallPoolInfosPerPlatformPage];
 			if (!NodePoolBlock)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned3 Attempt to free an unrecognized small block %p"), Node);
+				UE_LOGF(LogMemory, Fatal, "FMallocBinned3 Attempt to free an unrecognized small block %p", Node);
 			}
 			FPoolInfoSmall* NodePool = &NodePoolBlock[OutBlockIndex % Allocator.SmallPoolInfosPerPlatformPage];
 
@@ -754,7 +754,7 @@ void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 	MemoryRangeReserveTotalCount++;
 #endif
 
-	UE_CLOG(!IsAligned(Result, Alignment) ,LogMemory, Fatal, TEXT("FMallocBinned3 alignment was too large for OS. Alignment=%d Ptr=%p"), Alignment, Result);
+	UE_CLOGF(!IsAligned(Result, Alignment) ,LogMemory, Fatal, "FMallocBinned3 alignment was too large for OS. Alignment=%d Ptr=%p", Alignment, Result);
 	check(IsOSAllocation(Result));
 
 #if UE_MB3_ALLOCATOR_STATS
@@ -881,7 +881,7 @@ void* FMallocBinned3::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 	FPoolInfo* Pool = Internal::FindPoolInfo(*this, Ptr);
 	if (!Pool)
 	{
-		UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned3 Attempt to realloc an unrecognized pointer %p"), Ptr);
+		UE_LOGF(LogMemory, Fatal, "FMallocBinned3 Attempt to realloc an unrecognized pointer %p", Ptr);
 	}
 	const uint32 PoolOsBytes = Pool->GetOsCommittedBytes();
 	const uint32 PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
@@ -957,7 +957,7 @@ void FMallocBinned3::FreeExternal(void* Ptr, uint64 PoolIndex)
 
 		if (!Pool)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned3 Attempt to free an unrecognized pointer %p"), Ptr);
+			UE_LOGF(LogMemory, Fatal, "FMallocBinned3 Attempt to free an unrecognized pointer %p", Ptr);
 		}
 		const uint32 PoolOsBytes = Pool->GetOsCommittedBytes();
 		const uint32 PoolOSRequestedBytes = Pool->GetOSRequestedBytes();

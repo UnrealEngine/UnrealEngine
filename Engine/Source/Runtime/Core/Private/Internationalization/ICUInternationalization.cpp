@@ -149,7 +149,7 @@ bool FICUInternationalization::Initialize()
 			return Result;
 		};
 
-		UE_LOG(LogICUInternationalization, Fatal, TEXT("ICU data directory was not discovered:\n%s"), *GetPrioritizedDataDirectoriesString());
+		UE_LOGF(LogICUInternationalization, Fatal, "ICU data directory was not discovered:\n%ls", *GetPrioritizedDataDirectoriesString());
 	}
 
 	udata_setFileAccess(UDATA_FILES_FIRST, &ICUStatus); // We always need to load loose ICU data files
@@ -181,7 +181,7 @@ bool FICUInternationalization::Initialize()
 	}
 	else
 	{
-		UE_LOG(LogICUInternationalization, Log, TEXT("OS requested locale '%s' is not supported. Using the OS requested language of '%s' as the locale."), *DefaultLocaleName, *I18N->DefaultLanguage->GetName());
+		UE_LOGF(LogICUInternationalization, Log, "OS requested locale '%ls' is not supported. Using the OS requested language of '%ls' as the locale.", *DefaultLocaleName, *I18N->DefaultLanguage->GetName());
 		I18N->DefaultLocale = I18N->DefaultLanguage;
 	}
 	I18N->CurrentLanguage = I18N->DefaultLanguage;
@@ -213,7 +213,7 @@ void FICUInternationalization::Terminate()
 	FScopeLock Lock(&PathToCachedFileDataMapCS);
 	for (auto& PathToCachedFileDataPair : PathToCachedFileDataMap)
 	{
-		UE_LOG(LogICUInternationalization, Warning, TEXT("ICU data file '%s' (ref count %d) was still referenced after ICU shutdown. This will likely lead to a crash."), *PathToCachedFileDataPair.Key, PathToCachedFileDataPair.Value.ReferenceCount);
+		UE_LOGF(LogICUInternationalization, Warning, "ICU data file '%ls' (ref count %d) was still referenced after ICU shutdown. This will likely lead to a crash.", *PathToCachedFileDataPair.Key, PathToCachedFileDataPair.Value.ReferenceCount);
 	}
 	PathToCachedFileDataMap.Empty();
 
@@ -447,7 +447,7 @@ void FICUInternationalization::ConditionalInitializeCultureMappings()
 			}
 			else
 			{
-				UE_LOG(LogICUInternationalization, Warning, TEXT("Culture mapping '%s' contains an unknown culture and has been ignored."), *CultureMappingStr);
+				UE_LOGF(LogICUInternationalization, Warning, "Culture mapping '%ls' contains an unknown culture and has been ignored.", *CultureMappingStr);
 			}
 		}
 	}
@@ -722,7 +722,7 @@ void FICUInternationalization::InitializeTimeZone()
 	const int32 DefaultTzOffsetMinutes = ICUDefaultTz->getRawOffset() / 60000;
 	const int32 RawOffsetHours = DefaultTzOffsetMinutes / 60;
 	const int32 RawOffsetMinutes = DefaultTzOffsetMinutes % 60;
-	UE_LOG(LogICUInternationalization, Log, TEXT("ICU TimeZone Detection - Raw Offset: %+d:%02d, Platform Override: '%s'"), RawOffsetHours, RawOffsetMinutes, *TimeZoneId);
+	UE_LOGF(LogICUInternationalization, Log, "ICU TimeZone Detection - Raw Offset: %+d:%02d, Platform Override: '%ls'", RawOffsetHours, RawOffsetMinutes, *TimeZoneId);
 }
 
 void FICUInternationalization::InitializeInvariantGregorianCalendar()

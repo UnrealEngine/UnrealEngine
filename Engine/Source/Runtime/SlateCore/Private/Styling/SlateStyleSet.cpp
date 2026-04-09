@@ -550,23 +550,23 @@ void FSlateStyleSet::Log(ISlateStyle::EStyleMessageSeverity Severity, const FTex
 {
 	if ( Severity == EStyleMessageSeverity::Error )
 	{
-		UE_LOG(LogSlateStyle, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogSlateStyle, Error, "%ls", *Message.ToString());
 	}
 	else if ( Severity == EStyleMessageSeverity::PerformanceWarning )
 	{
-		UE_LOG(LogSlateStyle, Warning, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogSlateStyle, Warning, "%ls", *Message.ToString());
 	}
 	else if ( Severity == EStyleMessageSeverity::Warning )
 	{
-		UE_LOG(LogSlateStyle, Warning, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogSlateStyle, Warning, "%ls", *Message.ToString());
 	}
 	else if ( Severity == EStyleMessageSeverity::Info )
 	{
-		UE_LOG(LogSlateStyle, Log, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogSlateStyle, Log, "%ls", *Message.ToString());
 	}
 	else
 	{
-		UE_LOG(LogSlateStyle, Fatal, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogSlateStyle, Fatal, "%ls", *Message.ToString());
 	}
 }
 

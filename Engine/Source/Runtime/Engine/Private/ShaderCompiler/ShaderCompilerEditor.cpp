@@ -87,7 +87,7 @@ static void PrepareGlobalShaderCompileJob(EShaderPlatform Platform,
 
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
-	UE_LOG(LogShaders, Verbose, TEXT("	%s (permutation %d)"), ShaderType->GetName(), Key.PermutationId);
+	UE_LOGF(LogShaders, Verbose, "	%ls (permutation %d)", ShaderType->GetName(), Key.PermutationId);
 	COOK_STAT(GlobalShaderCookStats::ShadersCompiled++);
 
 	// Allow the shader type to modify the compile environment.
@@ -127,7 +127,7 @@ void FGlobalShaderTypeCompiler::BeginCompileShader(const FGlobalShaderType* Shad
 void FGlobalShaderTypeCompiler::BeginCompileShaderPipeline(EShaderPlatform Platform, EShaderPermutationFlags PermutationFlags, const FShaderPipelineType* ShaderPipeline, TArray<FShaderCommonCompileJobPtr>& NewJobs)
 {
 	check(ShaderPipeline);
-	UE_LOG(LogShaders, Verbose, TEXT("	Pipeline: %s"), ShaderPipeline->GetName());
+	UE_LOGF(LogShaders, Verbose, "	Pipeline: %ls", ShaderPipeline->GetName());
 
 	// Add all the jobs as individual first, then add the dependencies into a pipeline job
 	FShaderPipelineCompileJob* NewPipelineJob = GShaderCompilingManager->PreparePipelineCompileJob(GlobalShaderMapId, FShaderPipelineCompileJobKey(ShaderPipeline, Platform, nullptr, kUniqueShaderPermutationId), EShaderCompileJobPriority::High);
@@ -229,7 +229,7 @@ static void CompileGlobalShaderMapForRemote(
 	TArray<uint8>* OutArray,
 	const FShaderCompilerFlags& InExtraCompilerFlags = {})
 {
-	UE_LOG(LogShaders, Display, TEXT("Recompiling global shaders."));
+	UE_LOGF(LogShaders, Display, "Recompiling global shaders.");
 
 	// Kick off global shader recompiles
 	BeginRecompileGlobalShaders(OutdatedShaderTypes, OutdatedShaderPipelineTypes, ShaderPlatform, TargetPlatform, InExtraCompilerFlags);
@@ -324,15 +324,15 @@ void RecompileShadersForRemote(
 	ITargetPlatform* TargetPlatform = TPM->FindTargetPlatform(Args.PlatformName);
 	if (TargetPlatform == nullptr)
 	{
-		UE_LOG(LogShaders, Display, TEXT("Failed to find target platform module for %s"), *Args.PlatformName);
+		UE_LOGF(LogShaders, Display, "Failed to find target platform module for %ls", *Args.PlatformName);
 		return;
 	}
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogShaders, Display, TEXT(""));
-	UE_LOG(LogShaders, Display, TEXT("********************************"));
-	UE_LOG(LogShaders, Display, TEXT("Received compile shader request %s."), ODSCCmdEnumToString(Args.CommandType));
+	UE_LOGF(LogShaders, Display, "");
+	UE_LOGF(LogShaders, Display, "********************************");
+	UE_LOGF(LogShaders, Display, "Received compile shader request %ls.", ODSCCmdEnumToString(Args.CommandType));
 
 	const bool bPreviousState = GShaderCompilingManager->IsShaderCompilationSkipped();
 	GShaderCompilingManager->SkipShaderCompilation(false);
@@ -340,17 +340,17 @@ void RecompileShadersForRemote(
 	TArray<FName> DesiredShaderFormats;
 	TargetPlatform->GetAllTargetedShaderFormats(DesiredShaderFormats);
 
-	UE_LOG(LogShaders, Verbose, TEXT("Loading %d materials..."), Args.MaterialsToLoad.Num());
+	UE_LOGF(LogShaders, Verbose, "Loading %d materials...", Args.MaterialsToLoad.Num());
 	// make sure all materials the client has loaded will be processed
 	TArray<UMaterialInterface*> MaterialsToCompile;
 
 	for (int32 Index = 0; Index < Args.MaterialsToLoad.Num(); Index++)
 	{
-		UE_LOG(LogShaders, Verbose, TEXT("   --> %s"), *Args.MaterialsToLoad[Index]);
+		UE_LOGF(LogShaders, Verbose, "   --> %ls", *Args.MaterialsToLoad[Index]);
 		MaterialsToCompile.Add(LoadObject<UMaterialInterface>(nullptr, *Args.MaterialsToLoad[Index]));
 	}
 
-	UE_LOG(LogShaders, Verbose, TEXT("  Done!"));
+	UE_LOGF(LogShaders, Verbose, "  Done!");
 
 	const uint32 StartTotalShadersCompiled = GShaderCompilerStats->GetTotalShadersCompiled();
 
@@ -364,7 +364,7 @@ void RecompileShadersForRemote(
 		{
 			if (!GShaderCompilingManager->AllowForIncompleteShaderMaps())
 			{
-				UE_LOG(LogShaders, Warning, TEXT("AllowForIncompleteShaderMaps is not set to true, ODSC shaders will most likely not be recompiled"));
+				UE_LOGF(LogShaders, Warning, "AllowForIncompleteShaderMaps is not set to true, ODSC shaders will most likely not be recompiled");
 			}
 
 			// UMaterial::CompileODSCMaterialsForRemoteRecompile will call LoadObjects on the material names but doesn't keep them around. Add a GC guard to ensure we can still get them
@@ -393,7 +393,7 @@ void RecompileShadersForRemote(
 					}
 					else
 					{
-						UE_LOG(LogShaders, Warning, TEXT("Failed to find Material %s. Reloading on the client will be skipped"), *Iter.Key);
+						UE_LOGF(LogShaders, Warning, "Failed to find Material %ls. Reloading on the client will be skipped", *Iter.Key);
 					}
 				}
 			}
@@ -419,7 +419,7 @@ void RecompileShadersForRemote(
 
 					for (const FShaderType* ShaderType : ShaderTypes)
 					{
-						UE_LOG(LogShaders, Display, TEXT("\t%s..."), ShaderType->GetName());
+						UE_LOGF(LogShaders, Display, "\t%ls...", ShaderType->GetName());
 					}
 
 					UpdateReferencedUniformBufferNames(ShaderTypes, {}, ShaderPipelineTypes);
@@ -441,7 +441,7 @@ void RecompileShadersForRemote(
 						ShaderMap->GetOutdatedTypes(OutdatedShaderTypes, OutdatedShaderPipelineTypes, OutdatedFactoryTypes);
 					}
 
-					UE_LOG(LogShaders, Display, TEXT("\tFound %d outdated shader types."), OutdatedShaderTypes.Num() + OutdatedShaderPipelineTypes.Num());
+					UE_LOGF(LogShaders, Display, "\tFound %d outdated shader types.", OutdatedShaderTypes.Num() + OutdatedShaderPipelineTypes.Num());
 
 					UpdateReferencedUniformBufferNames(OutdatedShaderTypes, OutdatedFactoryTypes, OutdatedShaderPipelineTypes);
 
@@ -487,8 +487,8 @@ void RecompileShadersForRemote(
 	}
 	GEngine->ForceGarbageCollection(true);
 
-	UE_LOG(LogShaders, Display, TEXT(""));
-	UE_LOG(LogShaders, Display, TEXT("Compiled %u shaders in %.2f seconds."), GShaderCompilerStats->GetTotalShadersCompiled() - StartTotalShadersCompiled, FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogShaders, Display, "");
+	UE_LOGF(LogShaders, Display, "Compiled %u shaders in %.2f seconds.", GShaderCompilerStats->GetTotalShadersCompiled() - StartTotalShadersCompiled, FPlatformTime::Seconds() - StartTime);
 
 	// Restore compilation state.
 	GShaderCompilingManager->SkipShaderCompilation(bPreviousState);
@@ -583,7 +583,7 @@ void ProcessCompiledGlobalShaders(const TArray<FShaderCommonCompileJobPtr>& Comp
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ProcessCompiledGlobalShaders);
 
-	UE_LOG(LogShaders, Verbose, TEXT("Compiled %u global shaders"), CompilationResults.Num());
+	UE_LOGF(LogShaders, Verbose, "Compiled %u global shaders", CompilationResults.Num());
 
 	FShaderDiagnosticInfo ShaderDiagInfo(CompilationResults);
 

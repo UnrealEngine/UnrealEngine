@@ -140,7 +140,7 @@ void UMovieSceneEventSystem::TriggerEvents(TArrayView<const FMovieSceneEventTrig
 #if !NO_LOGGING
 	UMovieSceneSequence* PlayerSequence = SharedPlaybackState->GetRootSequence();
 	FString SequenceName = PlayerSequence->GetName();
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("%s: Triggering %d events"), *SequenceName, Events.Num());
+	UE_LOGF(LogMovieScene, VeryVerbose, "%ls: Triggering %d events", *SequenceName, Events.Num());
 #endif
 
 	// Auto-add the director playback capability, which is just really a cache for director instances after
@@ -174,13 +174,13 @@ void UMovieSceneEventSystem::TriggerEvents(TArrayView<const FMovieSceneEventTrig
 		if (!DirectorInstance)
 		{
 #if !NO_LOGGING
-			UE_LOG(LogMovieScene, Warning, TEXT("Failed to trigger event '%s' because no director instance was available."), *Event.Ptrs.Function->GetName());
+			UE_LOGF(LogMovieScene, Warning, "Failed to trigger event '%ls' because no director instance was available.", *Event.Ptrs.Function->GetName());
 #endif
 			continue;
 		}
 
 #if !NO_LOGGING
-		UE_LOG(LogMovieScene, VeryVerbose, TEXT("%s: - Triggering event at frame %d, subframe %f"), *SequenceName, Event.RootTime.FrameNumber.Value, Event.RootTime.GetSubFrame());
+		UE_LOGF(LogMovieScene, VeryVerbose, "%ls: - Triggering event at frame %d, subframe %f", *SequenceName, Event.RootTime.FrameNumber.Value, Event.RootTime.GetSubFrame());
 #endif
 
 #if WITH_EDITOR
@@ -195,13 +195,13 @@ void UMovieSceneEventSystem::TriggerEvents(TArrayView<const FMovieSceneEventTrig
 #if WITH_EDITOR
 		if (!bIsGameWorld && !Event.Ptrs.Function->HasMetaData(NAME_CallInEditor))
 		{
-			UE_LOG(LogMovieScene, Verbose, TEXT("Refusing to trigger event '%s' in editor world when 'Call in Editor' is false."), *Event.Ptrs.Function->GetName());
+			UE_LOGF(LogMovieScene, Verbose, "Refusing to trigger event '%ls' in editor world when 'Call in Editor' is false.", *Event.Ptrs.Function->GetName());
 			continue;
 		}
 #endif // WITH_EDITOR
 
 
-		UE_LOG(LogMovieScene, VeryVerbose, TEXT("Triggering event '%s'."), *Event.Ptrs.Function->GetName());
+		UE_LOGF(LogMovieScene, VeryVerbose, "Triggering event '%ls'.", *Event.Ptrs.Function->GetName());
 
 		if (Event.Ptrs.Function->NumParms == 0 && !Event.ObjectBindingID.IsValid())
 		{

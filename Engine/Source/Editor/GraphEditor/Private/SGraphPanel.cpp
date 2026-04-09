@@ -2481,7 +2481,7 @@ void SGraphPanel::Update()
 				}
 				else
 				{
-					UE_LOG(LogGraphPanel, Error, TEXT("Found %s ('%s') that does not belong to %s. Node Outer: %s, Node Outer Type: %s, Graph Outer: %s, Graph Outer Type: %s"),
+					UE_LOGF(LogGraphPanel, Error, "Found %ls ('%ls') that does not belong to %ls. Node Outer: %ls, Node Outer Type: %ls, Graph Outer: %ls, Graph Outer Type: %ls",
 						*Node->GetName(), *Node->GetClass()->GetName(),
 						*GraphObj->GetName(),
 						*Node->GetOuter()->GetName(), *Node->GetOuter()->GetClass()->GetName(),
@@ -2491,7 +2491,7 @@ void SGraphPanel::Update()
 			}
 			else
 			{
-				UE_LOG(LogGraphPanel, Warning, TEXT("Found NULL Node in GraphObj array of a graph in asset '%s'. A node type has been deleted without creating an ActiveClassRedirector to K2Node_DeadClass."), *GraphObj->GetOutermost()->GetName());
+				UE_LOGF(LogGraphPanel, Warning, "Found NULL Node in GraphObj array of a graph in asset '%ls'. A node type has been deleted without creating an ActiveClassRedirector to K2Node_DeadClass.", *GraphObj->GetOutermost()->GetName());
 			}
 		}
 

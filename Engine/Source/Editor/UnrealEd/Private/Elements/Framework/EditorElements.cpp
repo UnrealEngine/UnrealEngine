@@ -96,7 +96,7 @@ void RegisterEditorElements()
 				{
 					FString DebugString = UTypedElementRegistry::GetInstance()->RegistredElementTypesAndInterfacesToString();
 					FPlatformApplicationMisc::ClipboardCopy(*DebugString);
-					UE_LOG(LogTypedElementEditor, Log, TEXT("%s"), *DebugString);
+					UE_LOGF(LogTypedElementEditor, Log, "%ls", *DebugString);
 				})
 		);
 

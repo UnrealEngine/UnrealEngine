@@ -188,8 +188,8 @@ namespace ChaosTest {
 			const FVec3& Pos = Evolution.GetParticleHandles().Handle(0)->GetX();
 			const FRotation3& Rot = Evolution.GetParticleHandles().Handle(0)->GetR();
 
-			//UE_LOG(LogChaos, Warning, TEXT("Pos %s"), *Pos.ToString());
-			//UE_LOG(LogChaos, Warning, TEXT("Rot %s"), *Rot.ToString());
+			//UE_LOGF(LogChaos, Warning, "Pos %ls", *Pos.ToString());
+			//UE_LOGF(LogChaos, Warning, "Rot %ls", *Rot.ToString());
 
 			EXPECT_LT(FMath::Abs(Pos.X), SMALL_NUMBER);
 			EXPECT_LT(FMath::Abs(Pos.Y - 10.f), SMALL_NUMBER);
@@ -248,8 +248,8 @@ namespace ChaosTest {
 			// the single spring constraint is applied directly though the COM
 			float Tolerance = 0.01f;
 
-			//UE_LOG(LogChaos, Warning, TEXT("Pos %s"), *Pos.ToString());
-			//UE_LOG(LogChaos, Warning, TEXT("Rot %s"), *Rot.ToString());
+			//UE_LOGF(LogChaos, Warning, "Pos %ls", *Pos.ToString());
+			//UE_LOGF(LogChaos, Warning, "Rot %ls", *Rot.ToString());
 
 			EXPECT_LT(FMath::Abs(Pos.X - 50.0f), Tolerance);
 			EXPECT_LT(FMath::Abs(Pos.Y - 10.f), Tolerance);
@@ -329,7 +329,7 @@ namespace ChaosTest {
 			Evolution.AdvanceOneTimeStep(DeltaTime);
 			Evolution.EndFrame(DeltaTime);
 
-			//UE_LOG(LogChaos, Warning, TEXT("Pos %s"), *Pos.ToString());
+			//UE_LOGF(LogChaos, Warning, "Pos %ls", *Pos.ToString());
  			EXPECT_GT(Pos.Z, 12.f - PositionTolerance); // should never go past hard-stop
 		}
 

@@ -232,7 +232,7 @@ void UAssetManagerSettings::ApplyMetaDataTagsSettings()
 			else
 			{
 				// To catch the case where the same tag is used by different users and their settings are synced after edition
-				UE_LOG(LogAssetManager, Warning, TEXT("Cannot use duplicate metadata tag '%s' for Asset Registry"), *Tag.ToString());
+				UE_LOGF(LogAssetManager, Warning, "Cannot use duplicate metadata tag '%ls' for Asset Registry", *Tag.ToString());
 			}
 		}
 	}
@@ -286,7 +286,7 @@ void UAssetManagerSettings::PostEditChangeProperty(FPropertyChangedEvent& Proper
 				if (UObject::GetMetaDataTagsForAssetRegistry().Contains(NewValue))
 				{
 					*It = FName();
-					UE_LOG(LogAssetManager, Warning, TEXT("Cannot use duplicate metadata tag '%s' for Asset Registry"), *NewValue.ToString());
+					UE_LOGF(LogAssetManager, Warning, "Cannot use duplicate metadata tag '%ls' for Asset Registry", *NewValue.ToString());
 				}
 			}
 		}

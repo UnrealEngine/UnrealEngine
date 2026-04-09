@@ -322,7 +322,7 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 						{
 							if (CellGuid != *SourceCellGuidPtr)
 							{
-								UE_LOG(LogWorldPartition, Log, TEXT("External child HLOD actors of %s are not in the same cell. Fix clustering settings!"), *ActorDesc->GetActorNameString())
+								UE_LOGF(LogWorldPartition, Log, "External child HLOD actors of %ls are not in the same cell. Fix clustering settings!", *ActorDesc->GetActorNameString())
 							}
 						}
 						else

@@ -74,7 +74,7 @@ public:
 	~FTimeLogScope()
 	{
 		const uint32 EndTime = FPlatformTime::Cycles();
-		UE_LOG(LogStaticMesh, Log, TEXT("%s [%.2fs]"), Label, FPlatformTime::ToMilliseconds(EndTime - StartTime) / 1000.0f);
+		UE_LOGF(LogStaticMesh, Log, "%ls [%.2fs]", Label, FPlatformTime::ToMilliseconds(EndTime - StartTime) / 1000.0f);
 	}
 
 private:
@@ -398,10 +398,10 @@ static void EvaluateCoarseRepresentation(const FRayTracingScene& Source, const F
 		float ProbeOcclusionCoarse = float(ProbeHitCountCoarse) / float(ProbeRayCount);
 	}
 
-	UE_LOG(LogStaticMesh, Log, TEXT("CoarseRepresentation accuracy = %.1f%% (%d / %d)"), float(MatchCount) / float(RayCount) * 100.0f, MatchCount, RayCount);
-	UE_LOG(LogStaticMesh, Log, TEXT("Hit accuracy = %.1f%% (%d / %d)"), float(HitMatchCount) / float(NumHitsSource) * 100.0f, HitMatchCount, NumHitsSource);
-	UE_LOG(LogStaticMesh, Log, TEXT("Miss accuracy = %.1f%% (%d / %d)"), float(MissMatchCount) / float(NumMissesSource) * 100.0f, MissMatchCount, NumMissesSource);
-	UE_LOG(LogStaticMesh, Log, TEXT("Occlusion = %.1f%% / Source Occlusion = %.1f%%"), float(NumHitsCoarse) / float(RayCount) * 100.0f, float(NumHitsSource) / float(RayCount) * 100.0f);
+	UE_LOGF(LogStaticMesh, Log, "CoarseRepresentation accuracy = %.1f%% (%d / %d)", float(MatchCount) / float(RayCount) * 100.0f, MatchCount, RayCount);
+	UE_LOGF(LogStaticMesh, Log, "Hit accuracy = %.1f%% (%d / %d)", float(HitMatchCount) / float(NumHitsSource) * 100.0f, HitMatchCount, NumHitsSource);
+	UE_LOGF(LogStaticMesh, Log, "Miss accuracy = %.1f%% (%d / %d)", float(MissMatchCount) / float(NumMissesSource) * 100.0f, MissMatchCount, NumMissesSource);
+	UE_LOGF(LogStaticMesh, Log, "Occlusion = %.1f%% / Source Occlusion = %.1f%%", float(NumHitsCoarse) / float(RayCount) * 100.0f, float(NumHitsSource) / float(RayCount) * 100.0f);
 }
 
 #endif // EVALUATE_COARSE_REPRESENTATION
@@ -577,7 +577,7 @@ static void PreprocessMesh(
 		InputMeshData.TriangleCounts[0] = InputMeshData.TriangleIndices.Num() / 3;
 
 		uint32 Time1 = FPlatformTime::Cycles();
-		UE_LOG( LogStaticMesh, Log, TEXT("Adaptive tessellate [%.2fs], tris: %i"), FPlatformTime::ToMilliseconds( Time1 - Time0 ) / 1000.0f, InputMeshData.TriangleCounts[0] );
+		UE_LOGF( LogStaticMesh, Log, "Adaptive tessellate [%.2fs], tris: %i", FPlatformTime::ToMilliseconds( Time1 - Time0 ) / 1000.0f, InputMeshData.TriangleCounts[0] );
 	}
 }
 
@@ -594,7 +594,7 @@ static bool BuildIntermediateResources(
 	const bool bIsAssembly = InputAssemblyData != nullptr && InputAssemblyData->IsValid();
 	if (InputMeshData.TriangleIndices.Num() == 0 && !bIsAssembly)
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("Failed to build Nanite mesh. Input has 0 triangles."));
+		UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite mesh. Input has 0 triangles.");
 		return false;
 	}
 
@@ -715,7 +715,7 @@ static bool BuildIntermediateResources(
 		Resources.NumInputVertices	= FMath::Min( NumVerts, Resources.NumInputVertices );
 		Resources.NumInputTriangles	= NumTris;
 
-		UE_LOG( LogStaticMesh, Log, TEXT("Trimmed to %u tris"), NumTris );
+		UE_LOGF( LogStaticMesh, Log, "Trimmed to %u tris", NumTris );
 	}
 
 	return true;
@@ -831,7 +831,7 @@ static void BuildFallbackMesh(
 	}
 
 	const uint32 FallbackEndTime = FPlatformTime::Cycles();
-	UE_LOG(LogStaticMesh, Log, TEXT("Fallback [%.2fs], num tris: %d"), FPlatformTime::ToMilliseconds(FallbackEndTime - FallbackStartTime) / 1000.0f, OutFallbackMeshData.TriangleIndices.Num() / 3);
+	UE_LOGF(LogStaticMesh, Log, "Fallback [%.2fs], num tris: %d", FPlatformTime::ToMilliseconds(FallbackEndTime - FallbackStartTime) / 1000.0f, OutFallbackMeshData.TriangleIndices.Num() / 3);
 }
 
 FAssemblyPartResourceRef FBuilderModule::BuildAssemblyPart(
@@ -983,7 +983,7 @@ bool FBuilderModule::Build(
 #if NANITE_LOG_COMPRESSED_SIZES
 	int32 UncompressedSize, CompressedSize;
 	CalculateCompressedNaniteDiskSize(Resources, UncompressedSize, CompressedSize);
-	UE_LOG(LogStaticMesh, Log, TEXT("Compressed size: %.2fMB -> %.2fMB"), UncompressedSize / 1048576.0f, CompressedSize / 1048576.0f);
+	UE_LOGF(LogStaticMesh, Log, "Compressed size: %.2fMB -> %.2fMB", UncompressedSize / 1048576.0f, CompressedSize / 1048576.0f);
 
 	{
 		static FCriticalSection CriticalSection;
@@ -997,7 +997,7 @@ bool FBuilderModule::Build(
 		TotalMeshUncompressedSize += UncompressedSize;
 		TotalMeshCompressedSize += CompressedSize;
 		TotalMeshGPUSize += TotalGPUSize;
-		UE_LOG(LogStaticMesh, Log, TEXT("Total: %d Meshes, GPU: %.2fMB, Uncompressed: %.2fMB, Compressed: %.2fMB"), TotalMeshes, TotalMeshGPUSize / 1048576.0f, TotalMeshUncompressedSize / 1048576.0f, TotalMeshCompressedSize / 1048576.0f);
+		UE_LOGF(LogStaticMesh, Log, "Total: %d Meshes, GPU: %.2fMB, Uncompressed: %.2fMB, Compressed: %.2fMB", TotalMeshes, TotalMeshGPUSize / 1048576.0f, TotalMeshUncompressedSize / 1048576.0f, TotalMeshCompressedSize / 1048576.0f);
 	}
 #endif
 
@@ -1008,7 +1008,7 @@ bool FBuilderModule::BuildMaterialIndices(const FMeshDataSectionArray& SectionAr
 {
 	if (SectionArray.IsEmpty() || SectionArray.Num() > MaxSectionArraySize)
 	{
-		UE_LOG(LogStaticMesh, Log, TEXT("Unable to build Nanite data. Unsupported number of sections: %d."), SectionArray.Num());
+		UE_LOGF(LogStaticMesh, Log, "Unable to build Nanite data. Unsupported number of sections: %d.", SectionArray.Num());
 		return false;
 	}
 

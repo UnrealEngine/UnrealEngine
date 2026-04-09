@@ -140,7 +140,7 @@ struct FOpenGLRemoteGLProgramCompileJNI
 		}
 
 		bAllFound = OGLServiceAccessor && DispatchProgramLink && StartRemoteProgramLink && StopRemoteProgramLink && AreProgramServicesReady && HaveServicesFailed && ProgramResponseClass && ProgramResponse_SuccessField && ProgramResponse_CompiledBinaryField && ProgramResponse_ErrorField && ProgramResponse_SHMOutputHandleField && ProgramResponse_CompilationDurationField;
-		UE_CLOG(!bAllFound, LogRHI, Fatal, TEXT("Failed to find JNI GL remote program compiler."));
+		UE_CLOGF(!bAllFound, LogRHI, Fatal, "Failed to find JNI GL remote program compiler.");
 	}
 }OpenGLRemoteGLProgramCompileJNI;
 
@@ -156,7 +156,7 @@ static bool AreAndroidOpenGLRemoteCompileServicesAvailable()
 
 		RemoteCompileService = !bConfigRulesDisableProgramCompileServices && OpenGLRemoteGLProgramCompileJNI.bAllFound && (CVarBinaryProgramCache->GetInt() != 0) && (CVarNumRemoteProgramCompileServices->GetInt() > 0);
 		FGenericCrashContext::SetEngineData(TEXT("Android.PSOService"), RemoteCompileService == 0? TEXT("disabled") : TEXT("enabled"));
-		UE_CLOG(!RemoteCompileService, LogRHI, Log, TEXT("Remote PSO services disabled: (%d, %d, %d, %d)"), bConfigRulesDisableProgramCompileServices, OpenGLRemoteGLProgramCompileJNI.bAllFound, CVarBinaryProgramCache->GetInt(), CVarNumRemoteProgramCompileServices->GetInt());
+		UE_CLOGF(!RemoteCompileService, LogRHI, Log, "Remote PSO services disabled: (%d, %d, %d, %d)", bConfigRulesDisableProgramCompileServices, OpenGLRemoteGLProgramCompileJNI.bAllFound, CVarBinaryProgramCache->GetInt(), CVarNumRemoteProgramCompileServices->GetInt());
 	}
 	return RemoteCompileService;
 }
@@ -236,16 +236,17 @@ void FPlatformOpenGLDevice::Init()
 			[](const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 			{
 				check(IsInAndroidEventThread());
-				UE_LOG(LogRHI, Log, TEXT("OnReleaseWindowCallback event thread"));
+				UE_LOGF(LogRHI, Log, "OnReleaseWindowCallback event thread");
 				FGraphEventRef OnComplete = FGraphEvent::CreateGraphEvent();
 
 				ENQUEUE_RENDER_COMMAND(OnAndroidLostWindow)([&WindowContainer, OnComplete](FRHICommandListImmediate& RHICmdList) mutable
 					{
-						UE_LOG(LogRHI, Log, TEXT("OnReleaseWindowCallback: RT"));
+						UE_LOGF(LogRHI, Log, "OnReleaseWindowCallback: RT");
 						RHICmdList.EnqueueLambda([&WindowContainer, OnComplete](FRHICommandListImmediate& ExecutingCmdList) mutable
 							{
 								// find the viewport using this window.
-								UE_LOG(LogRHI, Log, TEXT("GLES OnReleaseWindowCallback: RHI, set egl surface to offscreen (window %p)"), WindowContainer->GetANativeWindow());
+								UE_LOGF(LogRHI, Log, "GLES OnReleaseWindowCallback: RHI, set egl surface to offscreen (window %p)", WindowContainer->GetANativeWindow());
+								AndroidEGL::GetInstance()->UnBindRender();
 								int ViewportsAffected = 0;
 								FOpenGLDynamicRHI::FGLViewportContainer Viewports = FOpenGLDynamicRHI::Get().GetViewportContainer();
 								for (FOpenGLViewport* Viewport : Viewports.Get())
@@ -257,16 +258,16 @@ void FPlatformOpenGLDevice::Init()
 										AndroidEGL::GetInstance()->OnLostNativeWindow(Surface);
 									}
 								}
-								UE_LOG(LogRHI, Log, TEXT("GLES OnReleaseWindowCallback: RHI, swap surface done. (%d viewports)"), ViewportsAffected);
+								UE_LOGF(LogRHI, Log, "GLES OnReleaseWindowCallback: RHI, swap surface done. (%d viewports)"), ViewportsAffected);
 							});
 						RHICmdList.RHIThreadFence(true);
 						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 						OnComplete->DispatchSubsequents();
-						UE_LOG(LogRHI, Log, TEXT("OnReleaseWindowCallback: RT done"));
+						UE_LOGF(LogRHI, Log, "OnReleaseWindowCallback: RT done");
 					});
-				UE_LOG(LogRHI, Log, TEXT("OnLostWindow: waiting for RT"));
+				UE_LOGF(LogRHI, Log, "OnLostWindow: waiting for RT");
 				OnComplete->Wait();
-				UE_LOG(LogRHI, Log, TEXT("OnLostWindow: done"));
+				UE_LOGF(LogRHI, Log, "OnLostWindow: done");
 			});
 
 		UE::FAndroidPlatformDynamicRHI::SetRHIOnReInitWindowCallback(
@@ -274,7 +275,7 @@ void FPlatformOpenGLDevice::Init()
 			{
 				check(IsInAndroidEventThread());
 
-				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback event thread, blocking rendering until WINDOW_CREATED is processed"));
+				UE_LOGF(LogRHI, Log, "OnReInitWindowCallback event thread, blocking rendering until WINDOW_CREATED is processed");
 
 				// Block rendering until APP_EVENT_STATE_WINDOW_CREATED is processed
 				AndroidEGL::GetInstance()->SetWaitingForWindowCreated(true);
@@ -283,23 +284,23 @@ void FPlatformOpenGLDevice::Init()
 
 				ENQUEUE_RENDER_COMMAND(OnAndroidFoundWindow)([&WindowContainer, OnComplete](FRHICommandListImmediate& RHICmdList) mutable
 					{
-						UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: RT"));
+						UE_LOGF(LogRHI, Log, "OnReInitWindowCallback: RT");
 						RHICmdList.EnqueueLambda([&WindowContainer](FRHICommandListImmediate& ExecutingCmdList) mutable
 							{
 								// TODO: we should be searching for the affected viewport here.
-								UE_LOG(LogRHI, Log, TEXT("GLES OnReInitWindowCallback: RHI, set egl surface to %p"), WindowContainer->GetANativeWindow());
+								UE_LOGF(LogRHI, Log, "GLES OnReInitWindowCallback: RHI, set egl surface to %p", WindowContainer->GetANativeWindow());
 								AndroidEGL::GetInstance()->SetRenderContextWindowSurface(WindowContainer);
 								// gles can swap out the display surface immediately.
-								UE_LOG(LogRHI, Log, TEXT("SWP: GLES OnReInitWindowCallback: RHI, done"));
+								UE_LOGF(LogRHI, Log, "SWP: GLES OnReInitWindowCallback: RHI, done");
 							});
 						RHICmdList.RHIThreadFence(true);
 						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 						OnComplete->DispatchSubsequents();
-						UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: RT done"));
+						UE_LOGF(LogRHI, Log, "OnReInitWindowCallback: RT done");
 					});
-				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: waiting for RT"));
+				UE_LOGF(LogRHI, Log, "OnReInitWindowCallback: waiting for RT");
 				OnComplete->Wait();
-				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: done"));
+				UE_LOGF(LogRHI, Log, "OnReInitWindowCallback: done");
 			});
 
 		FPlatformDynamicRHI::SetRHIOnWindowCreatedCallback(
@@ -461,7 +462,7 @@ bool PlatformInitOpenGL()
 		if (bBuildForES31 && bES32Supported)
 		{
 			FOpenGLES::CurrentFeatureLevelSupport = FAndroidOpenGL::GLMinorVersion >= 2 ? FOpenGLES::EFeatureLevelSupport::ES32 : FOpenGLES::EFeatureLevelSupport::ES31;
-			UE_LOG(LogRHI, Log, TEXT("App is packaged for OpenGL ES 3.1 and an ES %d.%d-capable device was detected."), FAndroidOpenGL::GLMajorVerion, FAndroidOpenGL::GLMinorVersion);
+			UE_LOGF(LogRHI, Log, "App is packaged for OpenGL ES 3.1 and an ES %d.%d-capable device was detected.", FAndroidOpenGL::GLMajorVerion, FAndroidOpenGL::GLMinorVersion);
 		}
 		else
 		{
@@ -529,18 +530,18 @@ void FPlatformOpenGLDevice::LoadEXT()
 	const TCHAR* NotAvailable = TEXT("NOT Available");
 	const TCHAR* Present = TEXT("Present");
 
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglPresentationTimeANDROID"), eglPresentationTimeANDROID_p  ? Present : NotAvailable);
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglGetNextFrameIdANDROID"), eglGetNextFrameIdANDROID_p ? Present : NotAvailable);
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglGetCompositorTimingANDROID"), eglGetCompositorTimingANDROID_p  ? Present : NotAvailable);
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglGetFrameTimestampsANDROID"), eglGetFrameTimestampsANDROID_p  ? Present : NotAvailable);
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglQueryTimestampSupportedANDROID"), eglQueryTimestampSupportedANDROID_p ? Present : NotAvailable);
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglGetCompositorTimingSupportedANDROID"), eglGetCompositorTimingSupportedANDROID_p ? Present : NotAvailable);
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglGetFrameTimestampsSupportedANDROID"), eglGetFrameTimestampsSupportedANDROID_p ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglPresentationTimeANDROID"), eglPresentationTimeANDROID_p  ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglGetNextFrameIdANDROID"), eglGetNextFrameIdANDROID_p ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglGetCompositorTimingANDROID"), eglGetCompositorTimingANDROID_p  ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglGetFrameTimestampsANDROID"), eglGetFrameTimestampsANDROID_p  ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglQueryTimestampSupportedANDROID"), eglQueryTimestampSupportedANDROID_p ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglGetCompositorTimingSupportedANDROID"), eglGetCompositorTimingSupportedANDROID_p ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglGetFrameTimestampsSupportedANDROID"), eglGetFrameTimestampsSupportedANDROID_p ? Present : NotAvailable);
 
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglGetNativeClientBufferANDROID"), eglGetNativeClientBufferANDROID_p ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("eglGetNativeClientBufferANDROID"), eglGetNativeClientBufferANDROID_p ? Present : NotAvailable);
 	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglCreateImageKHR"), eglCreateImageKHR_p ? Present : NotAvailable);
 	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("eglCreateImageKHR"), eglCreateImageKHR_p ? Present : NotAvailable);
-	UE_LOG(LogRHI, Log, TEXT("Extension %s %s"), TEXT("glEGLImageTargetTexture2DOES"), glEGLImageTargetTexture2DOES_p ? Present : NotAvailable);
+	UE_LOGF(LogRHI, Log, "Extension %ls %ls", TEXT("glEGLImageTargetTexture2DOES"), glEGLImageTargetTexture2DOES_p ? Present : NotAvailable);
 
 	glDebugMessageControlKHR = (PFNGLDEBUGMESSAGECONTROLKHRPROC)((void*)eglGetProcAddress("glDebugMessageControlKHR"));
 
@@ -796,7 +797,7 @@ void FAndroidOpenGL::ProcessExtensions(const FString& ExtensionsString)
 
 		// FORT-221329's broken adreno driver not common on Android 9 and above. TODO: check adreno driver version instead.
 		bRequiresAdrenoTilingHint = FAndroidMisc::GetAndroidBuildVersion() < 28 || CVarEnableAdrenoTilingHint.GetValueOnAnyThread() == 2;
-		UE_CLOG(bRequiresAdrenoTilingHint, LogRHI, Log, TEXT("Enabling Adreno tiling hint."));
+		UE_CLOGF(bRequiresAdrenoTilingHint, LogRHI, Log, "Enabling Adreno tiling hint.");
 	}
 
 	if (bIsMaliBased)
@@ -811,7 +812,7 @@ void FAndroidOpenGL::ProcessExtensions(const FString& ExtensionsString)
 		if (AndroidVersion.Contains(TEXT("14")))
 		{
 			bRequiresPreciseQualifierWorkaround = true;
-			UE_LOG(LogRHI, Log, TEXT("Disable \'precise\' qualifier for [Android: %s, GPU: %s]"), *AndroidVersion, *RendererString);
+			UE_LOGF(LogRHI, Log, "Disable \'precise\' qualifier for [Android: %ls, GPU: %ls]", *AndroidVersion, *RendererString);
 		}
 	}
 
@@ -822,7 +823,7 @@ void FAndroidOpenGL::ProcessExtensions(const FString& ExtensionsString)
 		bSupportsASTC = false;
 		bSupportsASTCHDR = false;
 		FAndroidGPUInfo::Get().RemoveTargetPlatform(TEXT("Android_ASTC"));
-		UE_LOG(LogRHI, Log, TEXT("ASTC was disabled via r.OpenGL.DisableASTCSupport"));
+		UE_LOGF(LogRHI, Log, "ASTC was disabled via r.OpenGL.DisableASTCSupport");
 	}
 	
 	// Check for external image support for different ES versions
@@ -880,24 +881,24 @@ void FAndroidOpenGL::ProcessExtensions(const FString& ExtensionsString)
 	switch (ImageExternalType)
 	{
 	case EImageExternalType::None:
-		UE_LOG(LogRHI, Log, TEXT("Image external disabled"));
+		UE_LOGF(LogRHI, Log, "Image external disabled");
 		break;
 
 	case EImageExternalType::ImageExternal100:
-		UE_LOG(LogRHI, Log, TEXT("Image external enabled: ImageExternal100"));
+		UE_LOGF(LogRHI, Log, "Image external enabled: ImageExternal100");
 		break;
 
 	case EImageExternalType::ImageExternal300:
-		UE_LOG(LogRHI, Log, TEXT("Image external enabled: ImageExternal300"));
+		UE_LOGF(LogRHI, Log, "Image external enabled: ImageExternal300");
 		break;
 
 	case EImageExternalType::ImageExternalESSL300:
-		UE_LOG(LogRHI, Log, TEXT("Image external enabled: ImageExternalESSL300"));
+		UE_LOGF(LogRHI, Log, "Image external enabled: ImageExternalESSL300");
 		break;
 
 	default:
 		ImageExternalType = EImageExternalType::None;
-		UE_LOG(LogRHI, Log, TEXT("Image external disabled; unknown type"));
+		UE_LOGF(LogRHI, Log, "Image external disabled; unknown type");
 	}
 	bSupportsImageExternal = ImageExternalType != EImageExternalType::None;
 
@@ -965,14 +966,14 @@ void FAndroidOpenGL::ProcessExtensions(const FString& ExtensionsString)
 		glFramebufferFetchBarrierQCOM = (PFNGLFRAMEBUFFERFETCHBARRIERQCOMPROC)((void*)eglGetProcAddress("glFramebufferFetchBarrierQCOM"));
 		if (glFramebufferFetchBarrierQCOM != nullptr)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Using QCOM_shader_framebuffer_fetch_noncoherent"));
+			UE_LOGF(LogRHI, Log, "Using QCOM_shader_framebuffer_fetch_noncoherent");
 		}
 	}
 
 	if (CVarDisableEarlyFragmentTests.GetValueOnAnyThread() != 0)
 	{
 		bRequiresDisabledEarlyFragmentTests = true;
-		UE_LOG(LogRHI, Log, TEXT("Disabling early_fragment_tests"));
+		UE_LOGF(LogRHI, Log, "Disabling early_fragment_tests");
 	}
 }
 
@@ -1000,13 +1001,13 @@ bool FAndroidOpenGL::AreRemoteCompileServicesActive()
 			{
 				if ((bool)Env->CallStaticBooleanMethod(OpenGLRemoteGLProgramCompileJNI.OGLServiceAccessor, OpenGLRemoteGLProgramCompileJNI.HaveServicesFailed))
 				{
-					UE_LOG(LogRHI, Error, TEXT("Remote compile services failed to start."));
+					UE_LOGF(LogRHI, Error, "Remote compile services failed to start.");
 					StopRemoteCompileServices();
 				}
 			}
 			else
 			{
-				UE_LOG(LogRHI, Log, TEXT("Remote compile services are active."));
+				UE_LOGF(LogRHI, Log, "Remote compile services are active.");
 			}
 		}
 		return AndroidOGLService::GRemoteCompileServicesActive;
@@ -1032,7 +1033,7 @@ void FAndroidOpenGL::StopRemoteCompileServices()
 	bool bExpected = true;
 	if (AndroidOGLService::GRemoteCompileServicesStarted.compare_exchange_strong(bExpected, false))
 	{
-		UE_LOG(LogRHI, Log, TEXT("Stopping Remote Compile Services"));
+		UE_LOGF(LogRHI, Log, "Stopping Remote Compile Services");
 		AndroidOGLService::GRemoteCompileServicesActive = false;
 		JNIEnv* Env = FAndroidApplication::GetJavaEnv();
 

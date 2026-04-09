@@ -301,7 +301,7 @@ void VerifyEGLResult(EGLint ErrorCode, const TCHAR* Msg1, const TCHAR* Msg2, con
 		};
 
 		uint32 ErrorIndex = FMath::Min<uint32>(ErrorCode - EGL_SUCCESS, UE_ARRAY_COUNT(EGLErrorStrings) - 1);
-		UE_LOG(LogRHI, Warning, TEXT("%s(%u): %s%s failed with error %s (0x%x)"),
+		UE_LOGF(LogRHI, Warning, "%ls(%u): %ls%ls failed with error %ls (0x%x)",
 			Filename, Line, Msg1, Msg2, EGLErrorStrings[ErrorIndex], ErrorCode);
 		check(0);
 	}
@@ -319,7 +319,7 @@ public:
 		, Line(InLine)
 	{
 #if ENABLE_VERIFY_EGL_TRACE
-		UE_LOG(LogRHI, Log, TEXT("EGL log before %s(%d): %s"), InFilename, InLine, InFunctionName);
+		UE_LOGF(LogRHI, Log, "EGL log before %ls(%d): %ls", InFilename, InLine, InFunctionName);
 #endif
 		CheckForErrors(TEXT("Before "));
 	}
@@ -327,7 +327,7 @@ public:
 	~FEGLErrorScope()
 	{
 #if ENABLE_VERIFY_EGL_TRACE
-		UE_LOG(LogRHI, Log, TEXT("EGL log after  %s(%d): %s"), Filename, Line, FunctionName);
+		UE_LOGF(LogRHI, Log, "EGL log after  %ls(%d): %ls", Filename, Line, FunctionName);
 #endif
 		CheckForErrors(TEXT("After "));
 	}

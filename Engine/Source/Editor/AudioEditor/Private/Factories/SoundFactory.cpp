@@ -304,10 +304,10 @@ UObject* USoundFactory::CreateObject
 
 			if (ComponentsToRestart.Num() > 0)
 			{
-				UE_LOG(LogAudioEditor, Display, TEXT("Stopping the following AudioComponents referencing sound being imported"));
+				UE_LOGF(LogAudioEditor, Display, "Stopping the following AudioComponents referencing sound being imported");
 				for (UAudioComponent* AudioComponent : ComponentsToRestart)
 				{
-					UE_LOG(LogAudioEditor, Display, TEXT("Component '%s' Stopped"), *AudioComponent->GetName());
+					UE_LOGF(LogAudioEditor, Display, "Component '%ls' Stopped", *AudioComponent->GetName());
 					AudioComponent->Stop();
 				}
 			}

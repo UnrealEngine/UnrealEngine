@@ -683,7 +683,7 @@ public:
 		}
 
 		// if we got here, we failed to free the pointer
-		UE_LOG(LogCore, Fatal, TEXT("Tried to free invalid pointer"));
+		UE_LOGF(LogCore, Fatal, "Tried to free invalid pointer");
 		return false;
 	}
 
@@ -853,7 +853,7 @@ private:
 	 {
 #if !UE_BUILD_SHIPPING
 		 FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FGrowableAllocator: OOM allocating %dbytes %fMB"), Size, static_cast<float>(Size) / 1024.0f / 1024.0f);
-		 UE_LOG(LogCore, Fatal, TEXT("FGrowableAllocator: OOM allocating %dbytes %fMB"), Size, static_cast<float>(Size) / 1024.0f / 1024.0f);
+		 UE_LOGF(LogCore, Fatal, "FGrowableAllocator: OOM allocating %dbytes %fMB", Size, static_cast<float>(Size) / 1024.0f / 1024.0f);
 #endif
 	 }
 

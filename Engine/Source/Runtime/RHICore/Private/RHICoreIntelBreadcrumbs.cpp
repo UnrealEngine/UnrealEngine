@@ -116,7 +116,7 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 	{
 		if (!UE::RHI::ShouldEnableGPUCrashFeature(*CVarIntelCrashDumps, TEXT("intelbreadcrumbs")))
 		{
-			UE_LOG(LogIntelBreadcrumbs, Log, TEXT("Intel Breadcrumbs is explicitly disabled. Intel Breadcrumbs initialization skipped..."));
+			UE_LOGF(LogIntelBreadcrumbs, Log, "Intel Breadcrumbs is explicitly disabled. Intel Breadcrumbs initialization skipped...");
 			return;
 		}
 
@@ -126,7 +126,7 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 
 		if( FAILED( INTC_LoadExtensionsLibrary( false, (uint32)EGpuVendorId::Intel, DeviceId ) ) )
 		{
-			UE_LOG( LogIntelBreadcrumbs, Log, TEXT( "Failed to load Intel Extensions Library (Intel Breadcrumbs)" ) );
+			UE_LOGF( LogIntelBreadcrumbs, Log, "Failed to load Intel Extensions Library (Intel Breadcrumbs)" );
 			return;
 		}
 
@@ -142,16 +142,16 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 		);
 		if (hr != S_OK)
 		{
-			UE_LOG(LogIntelBreadcrumbs, Log, TEXT("Intel Breadcrumbs enabling failed to enable GPU Crash Dumps [hr=0x%08x]."), hr);
+			UE_LOGF(LogIntelBreadcrumbs, Log, "Intel Breadcrumbs enabling failed to enable GPU Crash Dumps [hr=0x%08x].", hr);
 			if( hr == E_NOINTERFACE )
 			{
-				UE_LOG( LogIntelBreadcrumbs, Log, TEXT("Intel Breadcrumbs not implemented in the Intel Extensions library"));
+				UE_LOGF( LogIntelBreadcrumbs, Log, "Intel Breadcrumbs not implemented in the Intel Extensions library");
 			}
 			return;
 		}
 
 		bEnabled = true;
-		UE_LOG(LogIntelBreadcrumbs, Log, TEXT("Intel Breadcrumbs Enabled!"));
+		UE_LOGF(LogIntelBreadcrumbs, Log, "Intel Breadcrumbs Enabled!");
 	}
 
 	static void CollectBreadcrumbNodes()
@@ -283,17 +283,17 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 			FString::Printf( TEXT( "%s.%s.intel-gpudmp" ), GDynamicRHI->GetNonValidationRHI()->GetName(), *FDateTime::Now().ToString() ) 
 		);
 
-		UE_LOG( LogIntelBreadcrumbs, Display, TEXT( "Writing Intel Breadcrumbs [%s] to %s..." ), Section->pSectionInfo, *DumpPath.GetValue() );
+		UE_LOGF( LogIntelBreadcrumbs, Display, "Writing Intel Breadcrumbs [%ls] to %ls...", Section->pSectionInfo, *DumpPath.GetValue() );
 		if( FArchive* Writer = IFileManager::Get().CreateFileWriter( *DumpPath.GetValue() ) )
 		{
 			Writer->Serialize( const_cast<void*>( Section->pDataEntry ), Section->dataEntryCount );
 			if( Writer->Close() )
 			{
-				UE_LOG( LogIntelBreadcrumbs, Display, TEXT( "\tIntel Breadcrumbs GPU [%s] file written!"), Section->pSectionInfo )
+				UE_LOGF( LogIntelBreadcrumbs, Display, "\tIntel Breadcrumbs GPU [%ls] file written!", Section->pSectionInfo )
 			}
 			else
 			{
-				UE_LOG( LogIntelBreadcrumbs, Error, TEXT( "\tFailed to create file: %s" ), *DumpPath.GetValue() );
+				UE_LOGF( LogIntelBreadcrumbs, Error, "\tFailed to create file: %ls", *DumpPath.GetValue() );
 			}
 		}
 	}
@@ -318,7 +318,7 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 			// Get the status of the GPU crash dump (if status is ready, the dump is ready to be retrieved)
 			if( FAILED( hr = INTC_GetGpuCrashDump( Status ) ) )
 			{
-				UE_LOG( LogIntelBreadcrumbs, Error, TEXT( "Intel Breadcrumbs GPU Crash Dump error: HRESULT = 0x%08x" ), hr );
+				UE_LOGF( LogIntelBreadcrumbs, Error, "Intel Breadcrumbs GPU Crash Dump error: HRESULT = 0x%08x", hr );
 				return false;
 			}
 
@@ -328,34 +328,34 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 				NumTries++;
 				if( NumTries == 1 )
 				{
-					UE_LOG( LogIntelBreadcrumbs, Warning, TEXT( "Intel Breadcrumbs GPU Crash Dump not ready..." ) );
+					UE_LOGF( LogIntelBreadcrumbs, Warning, "Intel Breadcrumbs GPU Crash Dump not ready..." );
 				}
 
 				// Crash dump is still in progress...
 				if( FPlatformTime::Seconds() >= EndTime )
 				{
-					UE_LOG( LogIntelBreadcrumbs, Warning, TEXT( "Intel Breadcrumbs GPU Crash Dump processing - timeout!" ) );
+					UE_LOGF( LogIntelBreadcrumbs, Warning, "Intel Breadcrumbs GPU Crash Dump processing - timeout!" );
 					return false;
 				}
 				FPlatformProcess::Sleep( 0.01f );
 				continue;
 			}
 
-			UE_LOG(LogIntelBreadcrumbs, Warning, TEXT("Intel Breadcrumbs GPU Crash Dump processed!") );
+			UE_LOGF(LogIntelBreadcrumbs, Warning, "Intel Breadcrumbs GPU Crash Dump processed!" );
 			break;
 		}
 		
 		// Retrieve the GPU crash dump data
 		if( FAILED( hr = INTC_RetrieveGpuCrashDump( CrashDumpInfo ) ) )
 		{
-			UE_LOG( LogIntelBreadcrumbs, Error, TEXT( "Intel Breadcrumbs GPU Crash Dump retreival error: HRESULT = 0x%08x" ), hr );
+			UE_LOGF( LogIntelBreadcrumbs, Error, "Intel Breadcrumbs GPU Crash Dump retreival error: HRESULT = 0x%08x", hr );
 			return false;
 		}
 
 		// Check if the crash dump has any data sections
 		if( CrashDumpInfo->crashDumpSectionCount == 0 )
 		{
-			UE_LOG(LogIntelBreadcrumbs, Error, TEXT("Intel Breadcrumbs GPU Crash Dump has no sections!"));
+			UE_LOGF(LogIntelBreadcrumbs, Error, "Intel Breadcrumbs GPU Crash Dump has no sections!");
 			return false;
 		}
 
@@ -381,7 +381,7 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 		{
 			if( ReportSize == 0 )
 			{
-				UE_LOG( LogIntelBreadcrumbs, Error, TEXT( "Intel Breadcrumbs GPU Crash Dump is empty." ) );
+				UE_LOGF( LogIntelBreadcrumbs, Error, "Intel Breadcrumbs GPU Crash Dump is empty." );
 				return true;
 			}
 
@@ -389,16 +389,16 @@ namespace UE::RHICore::Intel::GPUCrashDumps
 			Report.AddUninitialized( ReportSize );
 			if( INTC_DecodeGpuCrashDump( Report.GetData(), ReportSize ) == S_OK )
 			{
-				UE_LOG( LogIntelBreadcrumbs, Display, TEXT( "\n%s" ), Report.GetData() );
+				UE_LOGF( LogIntelBreadcrumbs, Display, "\n%ls", Report.GetData() );
 			}
 			else
 			{
-				UE_LOG( LogIntelBreadcrumbs, Error, TEXT( "Failed to decode Intel Breadcrumbs GPU Crash Dump." ) );
+				UE_LOGF( LogIntelBreadcrumbs, Error, "Failed to decode Intel Breadcrumbs GPU Crash Dump." );
 			}
 		}
 		else
 		{
-			UE_LOG( LogIntelBreadcrumbs, Error, TEXT( "Failed to decode Intel Breadcrumbs GPU Crash Dump." ) );
+			UE_LOGF( LogIntelBreadcrumbs, Error, "Failed to decode Intel Breadcrumbs GPU Crash Dump." );
 		}
 
 		CollectBreadcrumbNodes();

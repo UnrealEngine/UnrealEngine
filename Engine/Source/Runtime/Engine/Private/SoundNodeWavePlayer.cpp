@@ -58,7 +58,7 @@ void USoundNodeWavePlayer::LoadAsset(bool bAddToRoot)
 			const FString LongPackageName = SoundWaveAssetPtr.GetLongPackageName();
 			if (!LongPackageName.IsEmpty())
 			{
-				UE_LOG(LogAudio, VeryVerbose, TEXT(" '%s:%s', Async loading..."), *GetNameSafe(GetOuter()), *GetName());
+				UE_LOGF(LogAudio, VeryVerbose, " '%ls:%ls', Async loading...", *GetNameSafe(GetOuter()), *GetName());
 				bAsyncLoading = true;
 				LoadPackageAsync(LongPackageName, FLoadPackageAsyncDelegate::CreateUObject(this, &USoundNodeWavePlayer::OnSoundWaveLoaded, bAddToRoot));
 			}
@@ -82,7 +82,7 @@ void USoundNodeWavePlayer::LoadAsset(bool bAddToRoot)
 	}
 	else
 	{
-		UE_LOG(LogAudio, VeryVerbose, TEXT("'%s:%s', DOING SYNCRONOUS loading... %s"),
+		UE_LOGF(LogAudio, VeryVerbose, "'%ls:%ls', DOING SYNCRONOUS loading... %ls",
 			*GetNameSafe(GetOuter()),
 			*GetName(),
 			SoundWaveAssetPtr.IsPending() ? TEXT("pending.") : TEXT("not-pending.")
@@ -152,7 +152,7 @@ void USoundNodeWavePlayer::ParseNodes( FAudioDevice* AudioDevice, const UPTRINT 
 {
 	if (bAsyncLoading)
 	{
-		UE_LOG(LogAudio, Verbose, TEXT("Asynchronous load of %s not complete in USoundNodeWavePlayer::ParseNodes, will attempt to play later."), *GetFullNameSafe(this));
+		UE_LOGF(LogAudio, Verbose, "Asynchronous load of %ls not complete in USoundNodeWavePlayer::ParseNodes, will attempt to play later.", *GetFullNameSafe(this));
 		// We're still loading so don't stop this active sound yet
 		ActiveSound.bFinished = false;
 		return;
@@ -223,7 +223,7 @@ void USoundNodeWavePlayer::ParseNodes( FAudioDevice* AudioDevice, const UPTRINT 
 	}
 	else if (!SoundWaveAssetPtr.IsNull() && !bAsyncLoadRequestPending)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Asynchronous load of %s required in USoundNodeWavePlayer::ParseNodes when we attempted to play, likely because the quality node was changed."), *GetFullNameSafe(this));
+		UE_LOGF(LogAudio, Warning, "Asynchronous load of %ls required in USoundNodeWavePlayer::ParseNodes when we attempted to play, likely because the quality node was changed.", *GetFullNameSafe(this));
 		
 		// raise this flag in case this node is parsed again before the game thread task queue is executed.
 		bAsyncLoadRequestPending = true;

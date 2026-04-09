@@ -74,7 +74,7 @@ void UVoiceChannel::Tick()
 			if (!Connection->IsNetReady())
 			{
 				// If the network is saturated bail early
-				UE_LOG(LogNet, Warning, TEXT("Network saturated"));
+				UE_LOGF(LogNet, Warning, "Network saturated");
 				break;
 			}
 
@@ -102,7 +102,7 @@ void UVoiceChannel::Tick()
 			else
 			{
 				//bail and try again next frame
-				UE_LOG(LogNet, Warning, TEXT("Bunch error"));
+				UE_LOGF(LogNet, Warning, "Bunch error");
 				break;
 			}
 		}
@@ -132,7 +132,7 @@ void UVoiceChannel::Tick()
 	}
 	if (bHandshakeCompleted && PacketLoss > 0)
 	{
-		UE_LOG(LogNet, Log, TEXT("Dropped %d packets due to congestion in the voicechannel"), PacketLoss);
+		UE_LOGF(LogNet, Log, "Dropped %d packets due to congestion in the voicechannel", PacketLoss);
 	}
 }
 
@@ -147,7 +147,7 @@ void UVoiceChannel::AddVoicePacket(TSharedPtr<FVoicePacket> VoicePacket)
 	{
 		VoicePackets.Add(VoicePacket);
 
-		UE_LOG(LogNet, VeryVerbose, TEXT("AddVoicePacket: %s [%s] to=%s from=%s"),
+		UE_LOGF(LogNet, VeryVerbose, "AddVoicePacket: %ls [%ls] to=%ls from=%ls",
 			*Connection->PlayerId.ToDebugString(),
 			*Connection->Driver->GetDescription(),
 			*Connection->LowLevelDescribe(),

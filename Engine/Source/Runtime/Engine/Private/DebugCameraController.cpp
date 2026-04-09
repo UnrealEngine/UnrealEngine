@@ -356,17 +356,17 @@ ASpectatorPawn* ADebugCameraController::SpawnSpectatorPawn()
 					SpawnedSpectator->SetActorTickEnabled(true);
 				}
 
-				UE_LOG(LogPlayerController, Verbose, TEXT("Spawned spectator %s [server:%d]"), *GetNameSafe(SpawnedSpectator), GetNetMode() < NM_Client);
+				UE_LOGF(LogPlayerController, Verbose, "Spawned spectator %ls [server:%d]", *GetNameSafe(SpawnedSpectator), GetNetMode() < NM_Client);
 			}
 			else
 			{
-				UE_LOG(LogPlayerController, Warning, TEXT("Failed to spawn spectator with class %s"), GameState->SpectatorClass ? *GameState->SpectatorClass->GetName() : TEXT("NULL"));
+				UE_LOGF(LogPlayerController, Warning, "Failed to spawn spectator with class %ls", GameState->SpectatorClass ? *GameState->SpectatorClass->GetName() : TEXT("NULL"));
 			}
 		}
 		else
 		{
 			// This normally happens on clients if the Player is replicated but the GameState has not yet.
-			UE_LOG(LogPlayerController, Verbose, TEXT("NULL GameState when trying to spawn spectator!"));
+			UE_LOGF(LogPlayerController, Verbose, "NULL GameState when trying to spawn spectator!");
 		}
 	}
 
@@ -744,7 +744,7 @@ void ADebugCameraController::CycleViewMode()
 
 		if (DebugViewModes.Num() == 0)
 		{
-			UE_LOG(LogPlayerController, Warning, TEXT("Debug camera controller settings must specify at least one view mode for view mode cycling."));
+			UE_LOGF(LogPlayerController, Warning, "Debug camera controller settings must specify at least one view mode for view mode cycling.");
 			return;
 		}
 
@@ -766,7 +766,7 @@ void ADebugCameraController::CycleViewMode()
 			}
 			else
 			{
-				UE_LOG(LogPlayerController, Warning, TEXT("Invalid view mode index %d."), NextViewModeIndex);
+				UE_LOGF(LogPlayerController, Warning, "Invalid view mode index %d.", NextViewModeIndex);
 			}
 		}
 
@@ -810,7 +810,7 @@ TArray<FString> ADebugCameraController::GetBufferVisualizationOverviewTargets()
 	}
 	else
 	{
-		UE_LOG(LogPlayerController, Warning, TEXT("Console variable r.BufferVisualizationOverviewTargets is not found."));
+		UE_LOGF(LogPlayerController, Warning, "Console variable r.BufferVisualizationOverviewTargets is not found.");
 	}
 	return SelectedBuffers;
 }
@@ -1015,7 +1015,7 @@ void ADebugCameraController::SetBufferVisualizationFullMode(bool bFullMode)
 		}
 		else
 		{
-			UE_LOG(LogPlayerController, Verbose, TEXT("Console variable %s does not exist."), FBufferVisualizationData::GetVisualizationTargetConsoleCommandName());
+			UE_LOGF(LogPlayerController, Verbose, "Console variable %ls does not exist.", FBufferVisualizationData::GetVisualizationTargetConsoleCommandName());
 		}
 	}
 }

@@ -112,7 +112,7 @@ struct FNVErrorHandler : public nvtt::ErrorHandler
 
 	virtual void error(nvtt::Error e)
 	{
-		UE_LOG(LogTextureFormatDXT, Warning, TEXT("nvtt::compress() failed with error '%s'"), ANSI_TO_TCHAR(nvtt::errorString(e)));
+		UE_LOGF(LogTextureFormatDXT, Warning, "nvtt::compress() failed with error '%ls'", ANSI_TO_TCHAR(nvtt::errorString(e)));
 		bSuccess = false;
 	}
 
@@ -188,8 +188,8 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogTextureFormatDXT,Fatal,
-				TEXT("Unsupported EPixelFormat for compression: %u"),
+			UE_LOGF(LogTextureFormatDXT,Fatal,
+				"Unsupported EPixelFormat for compression: %u",
 				(uint32)PixelFormat
 				);
 		}
@@ -481,7 +481,7 @@ public:
 			return PF_BC4;
 		}
 
-		UE_LOG(LogTextureFormatDXT, Fatal, TEXT("Unhandled texture format '%s' given to FTextureFormatDXT::GetEncodedPixelFormat()"), *BuildSettings.TextureFormatName.ToString());
+		UE_LOGF(LogTextureFormatDXT, Fatal, "Unhandled texture format '%ls' given to FTextureFormatDXT::GetEncodedPixelFormat()", *BuildSettings.TextureFormatName.ToString());
 		return PF_Unknown;
 	}
 

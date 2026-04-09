@@ -592,7 +592,7 @@ void FOpenGLDynamicRHI::SetupTexturesForDraw(const StateType& ShaderState, int32
 							const bool bSameMaxMip = TextureStageMaxMip == OtherStageMaxMip;
 							if( bSameTarget && bSameResource && !bSameLimitMip && !bSameMaxMip )
 							{
-								UE_LOG(LogRHI, Warning, TEXT("Texture SRV fallback requires that each texture SRV be bound with the same mip-range restrictions. Expect rendering errors."));
+								UE_LOGF(LogRHI, Warning, "Texture SRV fallback requires that each texture SRV be bound with the same mip-range restrictions. Expect rendering errors.");
 							}
 						}
 					}
@@ -1501,7 +1501,7 @@ void FOpenGLDynamicRHI::SetPendingBlendStateForActiveRenderTargets()
 							)
 							)
 						)
-						UE_LOG(LogRHI, Fatal, TEXT("OpenGL state on draw requires setting different blend operation or factors to different render targets. This is not supported on Mac OS X!"));
+						UE_LOGF(LogRHI, Fatal, "OpenGL state on draw requires setting different blend operation or factors to different render targets. This is not supported on Mac OS X!");
 				}
 				else
 				{
@@ -1966,7 +1966,7 @@ void FOpenGLDynamicRHI::SetupVertexArrays(uint32 BaseVertexIndex, FOpenGLStream*
 			}
 			else
 			{
-				UE_LOG(LogRHI, Error, TEXT("Stream %d marked as in use, but vertex buffer provided is NULL (Mask = %x)"), StreamIndex, StreamMask);
+				UE_LOGF(LogRHI, Error, "Stream %d marked as in use, but vertex buffer provided is NULL (Mask = %x)", StreamIndex, StreamMask);
 				
 				FOpenGL::BindVertexBuffer(StreamIndex, 0, 0, 0);
 				CachedStream.VertexBufferResource = 0;
@@ -2245,7 +2245,7 @@ void FOpenGLDynamicRHI::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBufferRHI, 
 {
 	if (!FOpenGL::SupportsDrawIndirect())
 	{
-		UE_LOG(LogRHI, Fatal, TEXT("OpenGL RHI does not yet support indirect draw calls."));
+		UE_LOGF(LogRHI, Fatal, "OpenGL RHI does not yet support indirect draw calls.");
 		return;
 	}
 
@@ -2318,7 +2318,7 @@ void FOpenGLDynamicRHI::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBufferR
 {
 	if (!FOpenGL::SupportsDrawIndirect())
 	{
-		UE_LOG(LogRHI, Fatal, TEXT("OpenGL RHI does not yet support indirect draw calls."));
+		UE_LOGF(LogRHI, Fatal, "OpenGL RHI does not yet support indirect draw calls.");
 		return;
 	}
 
@@ -2693,7 +2693,7 @@ void FOpenGLDynamicRHI::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuf
 
 void FOpenGLDynamicRHI::RHISetMultipleViewports(uint32 Count, const FViewportBounds* Data)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("OpenGL Render path does not support multiple Viewports!"));
+	UE_LOGF(LogRHI, Fatal, "OpenGL Render path does not support multiple Viewports!");
 }
 
 void FOpenGLDynamicRHI::RHIEnableDepthBoundsTest(bool bEnable)
@@ -2726,7 +2726,7 @@ IRHICommandContext* FOpenGLDynamicRHI::RHIGetDefaultContext()
 
 IRHIComputeContext* FOpenGLDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("FOpenGLDynamicRHI::RHIGetCommandContext should never be called. OpenGL RHI does not implement parallel command list execution."));
+	UE_LOGF(LogRHI, Fatal, "FOpenGLDynamicRHI::RHIGetCommandContext should never be called. OpenGL RHI does not implement parallel command list execution.");
 	return nullptr;
 }
 

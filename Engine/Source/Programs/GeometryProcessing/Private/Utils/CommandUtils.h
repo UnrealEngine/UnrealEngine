@@ -29,7 +29,7 @@ namespace UE::CommandUtils
 		}
 		else
 		{
-			UE_LOG(LogGeometryProcessing, Error, TEXT("Must specify a valid %s parameter! Use -help to see algorithm parameters."), Arg);
+			UE_LOGF(LogGeometryProcessing, Error, "Must specify a valid %ls parameter! Use -help to see algorithm parameters.", Arg);
 			Fail();
 			return T();
 		}

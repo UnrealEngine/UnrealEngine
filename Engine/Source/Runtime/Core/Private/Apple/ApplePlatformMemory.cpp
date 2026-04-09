@@ -214,7 +214,7 @@ void FApplePlatformMemory::Init()
 #endif
 	
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogInit, Log, TEXT("Memory total: Physical=%.1fGB (%dGB approx) Pagefile=%.1fGB Virtual=%.1fGB"),
+	UE_LOGF(LogInit, Log, "Memory total: Physical=%.1fGB (%dGB approx) Pagefile=%.1fGB Virtual=%.1fGB",
 	   float(static_cast<double>(MemoryConstants.TotalPhysical)/1024.0/1024.0/1024.0),
 	   MemoryConstants.TotalPhysicalGB,
 	   float(static_cast<double>(MemoryConstants.TotalVirtual-MemoryConstants.TotalPhysical)/1024.0/1024.0/1024.0),
@@ -348,11 +348,11 @@ FPlatformMemoryStats FApplePlatformMemory::GetStats()
 	FMemory::Memset(&Stats, 0, StatsSize);
 	if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info_t)&Stats, &StatsSize))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Failed to fetch vm statistics"));
+		UE_LOGF(LogTemp, Warning, "Failed to fetch vm statistics");
 	}
 	if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&ProcessStats, &ProcessStatsSize))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Failed to fetch task-level vm statistics"));
+		UE_LOGF(LogTemp, Warning, "Failed to fetch task-level vm statistics");
 	}
 
 	uint64_t FreeMem = 0;
@@ -434,7 +434,7 @@ const FPlatformMemoryConstants& FApplePlatformMemory::GetConstants()
 		vm_statistics64_data_t vm_stat;
 		if (host_statistics64(HostPort, HOST_VM_INFO64, (host_info_t)&vm_stat, &HostSize) != KERN_SUCCESS)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Failed to fetch vm statistics"));
+			UE_LOGF(LogTemp, Warning, "Failed to fetch vm statistics");
 			return MemoryConstants;
 		}
 
@@ -600,7 +600,7 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	void* Ptr = MmapWithTag(nullptr, Size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, MmapTag::BinnedAllocFromOS, 0);
 	if (Ptr == (void*)-1)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("mmap failure allocating %d, error code: %d"), Size, errno);
+		UE_LOGF(LogTemp, Warning, "mmap failure allocating %d, error code: %d", Size, errno);
 		Ptr = nullptr;
 	}
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
@@ -624,7 +624,7 @@ void FApplePlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 		FOSAllocationDescriptor* AllocDescriptor = reinterpret_cast<FOSAllocationDescriptor*>(reinterpret_cast<SIZE_T>(Ptr) + Size);
 		if (UNLIKELY(AllocDescriptor->Magic != FOSAllocationDescriptor::MagicType::Marker))
 		{
-			UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS() has been passed an address %p (size %llu) not allocated through it."), Ptr, (uint64)Size);
+			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS() has been passed an address %p (size %llu) not allocated through it.", Ptr, (uint64)Size);
 			// unreachable
 			return;
 		}
@@ -635,14 +635,14 @@ void FApplePlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 		// this check only makes sense when we're not reducing number of maps, since the pointer will have to be different.
 		if (UNLIKELY(PointerToUnmap != Ptr || SizeToUnmap != SizeInWholePages + DescriptorSize))
 		{
-			UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS(): info mismatch: descriptor ptr: %p, size %llu, but our pointer is %p and size %llu."), PointerToUnmap, SizeToUnmap, AllocDescriptor, (uint64)(SizeInWholePages + DescriptorSize));
+			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS(): info mismatch: descriptor ptr: %p, size %llu, but our pointer is %p and size %llu.", PointerToUnmap, SizeToUnmap, AllocDescriptor, (uint64)(SizeInWholePages + DescriptorSize));
 			// unreachable
 			return;
 		}
 
 		if (UNLIKELY(AllocDescriptor->OriginalSizeAsPassed != Size))
 		{
-			UE_LOG(LogHAL, Fatal, TEXT("BinnedFreeToOS(): info mismatch: descriptor original size %llu, our size is %llu for pointer %p"), AllocDescriptor->OriginalSizeAsPassed, Size, Ptr);
+			UE_LOGF(LogHAL, Fatal, "BinnedFreeToOS(): info mismatch: descriptor original size %llu, our size is %llu for pointer %p", AllocDescriptor->OriginalSizeAsPassed, Size, Ptr);
 			// unreachable
 			return;
 		}
@@ -669,7 +669,7 @@ void FApplePlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 	if (munmap(Ptr, Size) != 0)
 	{
 		const int ErrNo = errno;
-		UE_LOG(LogHAL, Fatal, TEXT("munmap(addr=%p, len=%llu) failed with errno = %d (%s)"), Ptr, Size,
+		UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Ptr, Size,
 			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 	}
 #endif // USE_MALLOC_BINNED2
@@ -773,7 +773,7 @@ void* LLMAlloc(size_t Size)
 	if (Ptr == MAP_FAILED)
 	{
 		const int ErrNo = errno;
-		UE_LOG(LogHAL, Error, TEXT("mmap(Size=%llu) failed with errno = %d (%s)"), Size,
+		UE_LOGF(LogHAL, Error, "mmap(Size=%llu) failed with errno = %d (%ls)", Size,
 			ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
 	}
 	else
@@ -790,7 +790,7 @@ void LLMFree(void* Addr, size_t Size)
     if (Addr != nullptr && munmap(Addr, Size) != 0)
     {
         const int ErrNo = errno;
-        UE_LOG(LogHAL, Fatal, TEXT("munmap(addr=%p, len=%llu) failed with errno = %d (%s)"), Addr, Size,
+        UE_LOGF(LogHAL, Fatal, "munmap(addr=%p, len=%llu) failed with errno = %d (%ls)", Addr, Size,
                ErrNo, StringCast< TCHAR >(strerror(ErrNo)).Get());
     }
 }

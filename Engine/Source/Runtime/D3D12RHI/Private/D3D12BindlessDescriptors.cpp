@@ -145,14 +145,14 @@ void FD3D12BindlessDescriptorAllocator::Init()
 		uint32 NumSamplerDescriptors = FMath::Max<int32>(GBindlessSamplerDescriptorHeapSize, 1);
 		if (NumSamplerDescriptors > D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE)
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("D3D12.Bindless.SamplerDescriptorHeapSize was set to %d, which is higher than the D3D12 maximum of %d. Adjusting the value to prevent a crash."),
+			UE_LOGF(LogD3D12RHI, Error, "D3D12.Bindless.SamplerDescriptorHeapSize was set to %d, which is higher than the D3D12 maximum of %d. Adjusting the value to prevent a crash.",
 				NumSamplerDescriptors,
 				D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE
 			);
 			NumSamplerDescriptors = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
 		}
 
-		UE_LOG(LogD3D12RHI, Log, TEXT("Bindless is enabled (Configuration=%s). Initializing allocators with %d Resource and %d Sampler descriptors"), GetBindlessConfigurationString(BindlessConfiguration), NumResourceDescriptors, NumSamplerDescriptors);
+		UE_LOGF(LogD3D12RHI, Log, "Bindless is enabled (Configuration=%ls). Initializing allocators with %d Resource and %d Sampler descriptors", GetBindlessConfigurationString(BindlessConfiguration), NumResourceDescriptors, NumSamplerDescriptors);
 
 		const TStatId ResourceStats[] =
 		{
@@ -245,7 +245,7 @@ TOptional<FRHIDescriptorAllocation> FD3D12BindlessDescriptorAllocator::ResizeGro
 
 	if (CurrentNumDescriptors == NewNumDescriptors)
 	{
-		UE_LOG(LogD3D12RHI, Fatal, TEXT("Hit D3D12 device limits on descriptors when attempting to allocate larger descriptor heap of size %d."), NewNumDescriptors);
+		UE_LOGF(LogD3D12RHI, Fatal, "Hit D3D12 device limits on descriptors when attempting to allocate larger descriptor heap of size %d.", NewNumDescriptors);
 	}
 
 	TOptional<FRHIDescriptorAllocation> Allocation = ResourceAllocator->ResizeGrowAndAllocate(NewNumDescriptors, NumAllocations);

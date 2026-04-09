@@ -211,11 +211,11 @@ void FBasicTokenParser::FErrorState::Throw(bool bLogFatal) const
 		// error in a possible chain of snowballing errors
 		if (bLogFatal)
 		{
-			UE_LOG(LogTokenParser, Fatal, TEXT("%s"), *ErrorString);
+			UE_LOGF(LogTokenParser, Fatal, "%ls", *ErrorString);
 		}
 		else
 		{
-			UE_LOG(LogTokenParser, Error, TEXT("FErrorState::Throw: %s"), *ErrorString);
+			UE_LOGF(LogTokenParser, Error, "FErrorState::Throw: %ls", *ErrorString);
 		}
 	}
 }

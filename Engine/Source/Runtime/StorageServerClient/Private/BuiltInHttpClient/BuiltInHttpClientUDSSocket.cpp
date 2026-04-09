@@ -126,7 +126,7 @@ bool FBuiltInHttpClientUDSSocket::HasPendingData(
 	}
 	else
 	{
-		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Call to obtain the pending data on socket failed"));
+		UE_LOGF(LogStorageServerConnection, Fatal, "Call to obtain the pending data on socket failed");
 	}
 #endif
 
@@ -169,7 +169,7 @@ IBuiltInHttpClientSocket* FBuiltInHttpClientUDSSocketPool::AcquireSocket(
 	SOCKET ListenSocket = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (ListenSocket == INVALID_SOCKET)
 	{
-		UE_LOG(LogStorageServerConnection, Error, TEXT("failed to create AF_UNIX socket"));
+		UE_LOGF(LogStorageServerConnection, Error, "failed to create AF_UNIX socket");
 		return nullptr;
 	}
 
@@ -180,7 +180,7 @@ IBuiltInHttpClientSocket* FBuiltInHttpClientUDSSocketPool::AcquireSocket(
 
 	if (connect(ListenSocket, (struct sockaddr*)&SocketAddress, sizeof(SOCKADDR_UN)) == -1)
 	{
-		UE_LOG(LogStorageServerConnection, Error, TEXT("connect failed: %s"), *Address);
+		UE_LOGF(LogStorageServerConnection, Error, "connect failed: %ls", *Address);
 		closesocket(ListenSocket);
 		return nullptr;
 	}
@@ -201,7 +201,7 @@ void FBuiltInHttpClientUDSSocketPool::ReleaseSocket(
 	{
 		if (PendingDataSize > 0)
 		{
-			UE_LOG(LogStorageServerConnection, Fatal, TEXT("Socket was not fully drained"));
+			UE_LOGF(LogStorageServerConnection, Fatal, "Socket was not fully drained");
 		}
 
 		delete Socket;

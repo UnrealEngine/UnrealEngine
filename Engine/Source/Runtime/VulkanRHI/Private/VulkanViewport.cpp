@@ -203,11 +203,11 @@ bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context)
 	{
 		if (Status == (int32)FVulkanSwapChain::EStatus::OutOfDate)
 		{
-			UE_LOG(LogVulkanRHI, Verbose, TEXT("Swapchain is out of date! Trying to recreate the swapchain."));
+			UE_LOGF(LogVulkanRHI, Verbose, "Swapchain is out of date! Trying to recreate the swapchain.");
 		}
 		else if (Status == (int32)FVulkanSwapChain::EStatus::SurfaceLost)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Swapchain surface lost! Trying to recreate the swapchain."));
+			UE_LOGF(LogVulkanRHI, Warning, "Swapchain surface lost! Trying to recreate the swapchain.");
 		}
 		else
 		{
@@ -758,7 +758,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 				// failing to do the delayacquire can only happen if we were in this mode to begin with
 				check(GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire);
 
-				UE_LOG(LogVulkanRHI, Log, TEXT("AcquireNextImage() failed due to the outdated swapchain, not even attempting to present."));
+				UE_LOGF(LogVulkanRHI, Log, "AcquireNextImage() failed due to the outdated swapchain, not even attempting to present.");
 
 				FVulkanPlatformWindowContext WindowContext(GetWindowHandle());
 				RecreateSwapchain(Context, WindowContext);
@@ -801,7 +801,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 	{
 		if (SupportsStandardSwapchain() && !DoCheckedSwapChainJob(Context))
 		{
-			UE_LOG(LogVulkanRHI, Error, TEXT("Swapchain present failed!"));
+			UE_LOGF(LogVulkanRHI, Error, "Swapchain present failed!");
 			bResult = false;
 		}
 		else

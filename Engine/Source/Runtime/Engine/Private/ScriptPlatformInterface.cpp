@@ -214,7 +214,7 @@ bool UCloudStorageBase::ReadKeyValue(const FString& KeyName, EPlatformInterfaceD
 			break;
 		case PIDT_Object:
 			{
-				UE_LOG(LogScriptPlatformInterface, Log, TEXT("CONVERT SOME uint8 ARRAY TO UOBJECT HERE?"));
+				UE_LOGF(LogScriptPlatformInterface, Log, "CONVERT SOME uint8 ARRAY TO UOBJECT HERE?");
 			}
 			break;
 		case PIDT_Custom:
@@ -246,7 +246,7 @@ bool UCloudStorageBase::WriteKeyValue(const FString&  KeyName, const FPlatformIn
 			break;
 		case PIDT_Object:
 			{
-				UE_LOG(LogScriptPlatformInterface, Log, TEXT("CONVERT SOME uint8 ARRAY TO UOBJECT HERE"));
+				UE_LOGF(LogScriptPlatformInterface, Log, "CONVERT SOME uint8 ARRAY TO UOBJECT HERE");
 			}
 			break;
 	};
@@ -389,7 +389,7 @@ UObject* UCloudStorageBase::ParseDocumentAsObject(int32 Index, TSubclassOf<class
 	if (SavedVersion != ExpectedVersion)
 	{
 		// note that it failed to read
-		UE_LOG(LogScriptPlatformInterface, Log, TEXT("Load failed: Cloud document was saved with an incompatibly version (%d, expected %d)."), SavedVersion, ExpectedVersion);
+		UE_LOGF(LogScriptPlatformInterface, Log, "Load failed: Cloud document was saved with an incompatibly version (%d, expected %d).", SavedVersion, ExpectedVersion);
 		return NULL;
 	}
 

@@ -66,9 +66,9 @@ void FXmppConnectionStrophe::Login(const FString& UserId, const FString& Auth)
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Log, TEXT("Starting Login on connection"));
-		UE_LOG(LogXmpp, Log, TEXT("  Server = %s:%d"), *ServerConfiguration.ServerAddr, ServerConfiguration.ServerPort);
-		UE_LOG(LogXmpp, Log, TEXT("  User = %s"), *NewJid.ToDebugString());
+		UE_LOGF(LogXmpp, Log, "Starting Login on connection");
+		UE_LOGF(LogXmpp, Log, "  Server = %ls:%d", *ServerConfiguration.ServerAddr, ServerConfiguration.ServerPort);
+		UE_LOGF(LogXmpp, Log, "  User = %ls", *NewJid.ToDebugString());
 
 		if (LoginStatus == EXmppLoginStatus::ProcessingLogin)
 		{
@@ -80,7 +80,7 @@ void FXmppConnectionStrophe::Login(const FString& UserId, const FString& Auth)
 		}
 		else if (LoginStatus == EXmppLoginStatus::LoggedIn)
 		{
-			UE_LOG(LogXmpp, Log, TEXT("Reusing existing connection for Jid=%s"), *GetUserJid().ToDebugString());
+			UE_LOGF(LogXmpp, Log, "Reusing existing connection for Jid=%ls", *GetUserJid().ToDebugString());
 
 			OnLoginComplete().Broadcast(GetUserJid(), true, FString());
 			OnLoginChanged().Broadcast(GetUserJid(), EXmppLoginStatus::LoggedIn);
@@ -112,7 +112,7 @@ void FXmppConnectionStrophe::Login(const FString& UserId, const FString& Auth)
 
 	if (!ErrorStr.IsEmpty())
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("Login failed. %s"), *ErrorStr);
+		UE_LOGF(LogXmpp, Warning, "Login failed. %ls", *ErrorStr);
 		OnLoginComplete().Broadcast(GetUserJid(), false, ErrorStr);
 	}
 }
@@ -254,14 +254,14 @@ bool FXmppConnectionStrophe::SendStanza(FStropheStanza&& Stanza)
 
 void FXmppConnectionStrophe::StartXmppThread(const FXmppUserJid& ConnectionUser, const FString& ConnectionAuth)
 {
-	UE_LOG(LogXmpp, Log, TEXT("Starting Strophe XMPP thread"));
+	UE_LOGF(LogXmpp, Log, "Starting Strophe XMPP thread");
 
 	StropheThread = MakeUnique<FXmppStropheThread>(*this, ConnectionUser, ConnectionAuth, ServerConfiguration);
 }
 
 void FXmppConnectionStrophe::StopXmppThread()
 {
-	UE_LOG(LogXmpp, Log, TEXT("Stopping Strophe XMPP thread"));
+	UE_LOGF(LogXmpp, Log, "Stopping Strophe XMPP thread");
 
 	StropheThread.Reset();
 }
@@ -284,7 +284,7 @@ void FXmppConnectionStrophe::ReceiveConnectionStateChange(EStropheConnectionEven
 
 	if (bQueue)
 	{
-		UE_LOG(LogXmpp, Log, TEXT("Strophe XMPP thread received state change Was: %s Now: %s"), EXmppLoginStatus::ToString(LoginStatus), EXmppLoginStatus::ToString(NewLoginStatus));
+		UE_LOGF(LogXmpp, Log, "Strophe XMPP thread received state change Was: %ls Now: %ls", EXmppLoginStatus::ToString(LoginStatus), EXmppLoginStatus::ToString(NewLoginStatus));
 
 		QueueNewLoginStatus(NewLoginStatus);
 	}
@@ -296,12 +296,12 @@ void FXmppConnectionStrophe::ReceiveConnectionStateChange(EStropheConnectionEven
 
 void FXmppConnectionStrophe::ReceiveConnectionError(const FStropheError& Error, EStropheConnectionEvent Event)
 {
-	UE_LOG(LogXmpp, Error, TEXT("Received Strophe XMPP Stanza %s with error %s"), *Error.GetStanza().GetName(), *Error.GetErrorString());
+	UE_LOGF(LogXmpp, Error, "Received Strophe XMPP Stanza %ls with error %ls", *Error.GetStanza().GetName(), *Error.GetErrorString());
 }
 
 void FXmppConnectionStrophe::ReceiveStanza(const FStropheStanza& Stanza)
 {
-	UE_LOG(LogXmpp, Verbose, TEXT("Received Strophe XMPP Stanza %s"), *Stanza.GetName());
+	UE_LOGF(LogXmpp, Verbose, "Received Strophe XMPP Stanza %ls", *Stanza.GetName());
 	OnStanzaReceived().Broadcast(Stanza);
 	// Reset our ping timer now that we've received traffic
 	if (PingStrophe.IsValid() && ServerConfiguration.bResetPingTimeoutOnReceiveStanza)
@@ -314,7 +314,7 @@ void FXmppConnectionStrophe::ReceiveStanza(const FStropheStanza& Stanza)
 	{
 		if (MessagesStrophe->ReceiveStanza(Stanza))
 		{
-			UE_LOG(LogXmpp, VeryVerbose, TEXT("%s Stanza handled by Messages"), *Stanza.GetName());
+			UE_LOGF(LogXmpp, VeryVerbose, "%ls Stanza handled by Messages", *Stanza.GetName());
 			return;
 		}
 	}
@@ -322,7 +322,7 @@ void FXmppConnectionStrophe::ReceiveStanza(const FStropheStanza& Stanza)
 	{
 		if (MultiUserChatStrophe->ReceiveStanza(Stanza))
 		{
-			UE_LOG(LogXmpp, VeryVerbose, TEXT("%s Stanza handled by MultiUserChat"), *Stanza.GetName());
+			UE_LOGF(LogXmpp, VeryVerbose, "%ls Stanza handled by MultiUserChat", *Stanza.GetName());
 			return;
 		}
 	}
@@ -330,7 +330,7 @@ void FXmppConnectionStrophe::ReceiveStanza(const FStropheStanza& Stanza)
 	{
 		if (PingStrophe->ReceiveStanza(Stanza))
 		{
-			UE_LOG(LogXmpp, VeryVerbose, TEXT("%s Stanza handled by Ping"), *Stanza.GetName());
+			UE_LOGF(LogXmpp, VeryVerbose, "%ls Stanza handled by Ping", *Stanza.GetName());
 			return;
 		}
 	}
@@ -338,7 +338,7 @@ void FXmppConnectionStrophe::ReceiveStanza(const FStropheStanza& Stanza)
 	{
 		if (PresenceStrophe->ReceiveStanza(Stanza))
 		{
-			UE_LOG(LogXmpp, VeryVerbose, TEXT("%s Stanza handled by Presence"), *Stanza.GetName());
+			UE_LOGF(LogXmpp, VeryVerbose, "%ls Stanza handled by Presence", *Stanza.GetName());
 			return;
 		}
 	}
@@ -346,7 +346,7 @@ void FXmppConnectionStrophe::ReceiveStanza(const FStropheStanza& Stanza)
 	{
 		if (PrivateChatStrophe->ReceiveStanza(Stanza))
 		{
-			UE_LOG(LogXmpp, VeryVerbose, TEXT("%s Stanza handled by PrivateChat"), *Stanza.GetName());
+			UE_LOGF(LogXmpp, VeryVerbose, "%ls Stanza handled by PrivateChat", *Stanza.GetName());
 			return;
 		}
 	}
@@ -354,12 +354,12 @@ void FXmppConnectionStrophe::ReceiveStanza(const FStropheStanza& Stanza)
 	{
 		if (PubSubStrophe->ReceiveStanza(Stanza))
 		{
-			UE_LOG(LogXmpp, VeryVerbose, TEXT("%s Stanza handled by PubSub"), *Stanza.GetName());
+			UE_LOGF(LogXmpp, VeryVerbose, "%ls Stanza handled by PubSub", *Stanza.GetName());
 			return;
 		}
 	}
 
-	UE_LOG(LogXmpp, Warning, TEXT("%s Stanza left unhandled"), *Stanza.GetName());
+	UE_LOGF(LogXmpp, Warning, "%ls Stanza left unhandled", *Stanza.GetName());
 }
 
 void FXmppConnectionStrophe::QueueNewLoginStatus(EXmppLoginStatus::Type NewStatus)
@@ -372,14 +372,14 @@ void FXmppConnectionStrophe::ProcessLoginStatusChange(EXmppLoginStatus::Type New
 	EXmppLoginStatus::Type OldLoginStatus = LoginStatus;
 	if (OldLoginStatus != NewLoginStatus)
 	{
-		UE_LOG(LogXmpp, Log, TEXT("Strophe processing LoginStatus change Was: %s Now: %s"), EXmppLoginStatus::ToString(OldLoginStatus), EXmppLoginStatus::ToString(NewLoginStatus));
+		UE_LOGF(LogXmpp, Log, "Strophe processing LoginStatus change Was: %ls Now: %ls", EXmppLoginStatus::ToString(OldLoginStatus), EXmppLoginStatus::ToString(NewLoginStatus));
 
 		// New login status needs to be set before calling below delegates
 		LoginStatus = NewLoginStatus;
 
 		if (NewLoginStatus == EXmppLoginStatus::LoggedIn)
 		{
-			UE_LOG(LogXmpp, Log, TEXT("Logged IN JID=%s"), *GetUserJid().ToDebugString());
+			UE_LOGF(LogXmpp, Log, "Logged IN JID=%ls", *GetUserJid().ToDebugString());
 			if (OldLoginStatus == EXmppLoginStatus::ProcessingLogin)
 			{
 				OnLoginComplete().Broadcast(GetUserJid(), true, FString());
@@ -388,7 +388,7 @@ void FXmppConnectionStrophe::ProcessLoginStatusChange(EXmppLoginStatus::Type New
 		}
 		else if (NewLoginStatus == EXmppLoginStatus::LoggedOut)
 		{
-			UE_LOG(LogXmpp, Log, TEXT("Logged OUT JID=%s"), *GetUserJid().ToDebugString());
+			UE_LOGF(LogXmpp, Log, "Logged OUT JID=%ls", *GetUserJid().ToDebugString());
 			if (OldLoginStatus == EXmppLoginStatus::ProcessingLogin)
 			{
 				OnLoginComplete().Broadcast(GetUserJid(), false, FString());
@@ -408,7 +408,7 @@ void FXmppConnectionStrophe::ProcessLoginStatusChange(EXmppLoginStatus::Type New
 
 void FXmppConnectionStrophe::DumpState() const
 {
-	UE_LOG(LogXmpp, Warning, TEXT("JID=%s Status=%s"), *GetUserJid().ToDebugString(), EXmppLoginStatus::ToString(GetLoginStatus()));
+	UE_LOGF(LogXmpp, Warning, "JID=%ls Status=%ls", *GetUserJid().ToDebugString(), EXmppLoginStatus::ToString(GetLoginStatus()));
 }
 
 #endif

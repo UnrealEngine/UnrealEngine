@@ -119,7 +119,7 @@ const GUID CLSID_VideoProcessorMFT = { 0x88753b26, 0x5b24, 0x49bd, { 0xb2, 0xe7,
 //		if (!SUCCEEDED(HRes) ||
 //			!SUCCEEDED(HRes = Debug->QueryInterface(__uuidof(ID3D11InfoQueue), reinterpret_cast<void**>(InfoQueue.GetInitReference()))))
 //		{
-//			//UE_LOG(LogAVEncoder, VeryVerbose, TEXT("Failed to get ID3D11InfoQueue: 0x%X - %s"), HRes, *_GetComErrorDescription(HRes));
+//			//UE_LOGF(LogAVEncoder, VeryVerbose, "Failed to get ID3D11InfoQueue: 0x%X - %ls", HRes, *_GetComErrorDescription(HRes));
 //			return;
 //		}
 //

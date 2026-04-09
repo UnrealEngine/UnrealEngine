@@ -32,7 +32,7 @@ namespace uLangUE_Impl
 		// Use Error instead of Fatal so we don't terminate the process. This unfortunately won't
 		// report the failure to CR, but at least for Severity=Fatal, the caller will terminate the
 		// process, and this will have printed the message to the log.
-		UE_LOG(LogSolaris, Error, TEXT("%s"), UTF8_TO_TCHAR(*Message));
+		UE_LOGF(LogSolaris, Error, "%ls", UTF8_TO_TCHAR(*Message));
 #endif
 
 		return (Severity == uLang::EAssertSeverity::Fatal || FPlatformMisc::IsDebuggerPresent())

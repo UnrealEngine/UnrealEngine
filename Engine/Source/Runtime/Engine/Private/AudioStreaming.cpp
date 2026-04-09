@@ -57,7 +57,7 @@ void FAsyncStreamDerivedChunkWorker::DoWork()
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FAsyncStreamDerivedChunkWorker::DoWork"), STAT_AsyncStreamDerivedChunkWorker_DoWork, STATGROUP_StreamingDetails);
 
-	UE_LOG(LogAudio, Verbose, TEXT("Start of ASync DDC Chunk read for key: %s"), *DerivedDataKey);
+	UE_LOGF(LogAudio, Verbose, "Start of ASync DDC Chunk read for key: %ls", *DerivedDataKey);
 
 	TArray<uint8> DerivedChunkData;
 
@@ -81,7 +81,7 @@ void FAsyncStreamDerivedChunkWorker::DoWork()
 	ThreadSafeCounter->Decrement();
 
 	OnLoadCompleted(bRequestFailed);
-	UE_LOG(LogAudio, Verbose, TEXT("End of Async DDC Chunk Load. DDC Key: %s"), *DerivedDataKey);
+	UE_LOGF(LogAudio, Verbose, "End of Async DDC Chunk Load. DDC Key: %ls", *DerivedDataKey);
 }
 
 #endif // #if WITH_EDITORONLY_DATA

@@ -149,19 +149,19 @@ namespace UE::SwitchboardListenerHelper
 		{
 			const int32 InitResult = InitEngine(*CommandLine);
 
-			UE_LOG(LogSwitchboardListenerHelper, Display, TEXT("SwitchboardListenerHelper %u.%u.%u"), SBLHELPER_VERSION_MAJOR, SBLHELPER_VERSION_MINOR, SBLHELPER_VERSION_PATCH);
-			UE_LOG(LogSwitchboardListenerHelper, Display, TEXT("NOTE: This process should be run with elevated privileges to operate properly."));
+			UE_LOGF(LogSwitchboardListenerHelper, Display, "SwitchboardListenerHelper %u.%u.%u", SBLHELPER_VERSION_MAJOR, SBLHELPER_VERSION_MINOR, SBLHELPER_VERSION_PATCH);
+			UE_LOGF(LogSwitchboardListenerHelper, Display, "NOTE: This process should be run with elevated privileges to operate properly.");
 
 			if (InitResult != 0)
 			{
-				UE_LOG(LogSwitchboardListenerHelper, Fatal, TEXT("Could not initialize engine, Error code: %d"), InitResult);
+				UE_LOGF(LogSwitchboardListenerHelper, Fatal, "Could not initialize engine, Error code: %d", InitResult);
 				RequestEngineExit(TEXT("Engine init failure"));
 				return InitResult;
 			}
 
 			if (!InitSocketSystem())
 			{
-				UE_LOG(LogSwitchboardListenerHelper, Fatal, TEXT("Could not initialize socket system!"));
+				UE_LOGF(LogSwitchboardListenerHelper, Fatal, "Could not initialize socket system!");
 				RequestEngineExit(TEXT("Socket init failure"));
 				return 1;
 			}

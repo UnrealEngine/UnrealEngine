@@ -60,7 +60,7 @@ FDocumentation::FDocumentation()
 			{
 				if (!RegisterBaseUrl(BaseUrl.Id, BaseUrl.Url))
 				{
-					UE_LOG(LogDocumentation, Warning, TEXT("Could not register documentation base URL: %s"), *BaseUrl.Id);
+					UE_LOGF(LogDocumentation, Warning, "Could not register documentation base URL: %ls", *BaseUrl.Id);
 				}
 			}
 		}
@@ -286,7 +286,7 @@ bool FDocumentation::RegisterBaseUrl(const FString& Id, const FString& Url)
 			RegisteredBaseUrls.Add(Id, Url);
 			return true;
 		}
-		UE_LOG(LogDocumentation, Warning, TEXT("Could not register documentation base URL with ID: %s. This ID is already in use."), *Id);
+		UE_LOGF(LogDocumentation, Warning, "Could not register documentation base URL with ID: %ls. This ID is already in use.", *Id);
 		return false;
 	}
 	return false;
@@ -301,7 +301,7 @@ FString FDocumentation::GetBaseUrl(const FString& Id) const
 		{
 			return *BaseUrl;
 		}
-		UE_LOG(LogDocumentation, Warning, TEXT("Could not resolve base URL with ID: %s. It may not have been registered."), *Id);
+		UE_LOGF(LogDocumentation, Warning, "Could not resolve base URL with ID: %ls. It may not have been registered.", *Id);
 	}
 
 	FString DefaultUrl;
@@ -409,7 +409,7 @@ FDocumentationUrl FDocumentation::RedirectUrl(const FDocumentationUrl& OriginalU
 	}
 	else
 	{
-		UE_LOG(LogDocumentation, Log, TEXT("Documentation link \"%s\" was redirected to \"%s\""), *OriginalUrl.ToString(), *Redirect.ToUrl.ToString());
+		UE_LOGF(LogDocumentation, Log, "Documentation link \"%ls\" was redirected to \"%ls\"", *OriginalUrl.ToString(), *Redirect.ToUrl.ToString());
 		return Redirect.ToUrl;
 	}
 }

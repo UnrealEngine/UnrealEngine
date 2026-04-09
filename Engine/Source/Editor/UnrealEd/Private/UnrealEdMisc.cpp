@@ -378,7 +378,7 @@ void FUnrealEdMisc::OnInit()
 	}
 
 	const double InitialEditorStartupTime = (FPlatformTime::Seconds() - GStartTime);
-	UE_LOG(LogUnrealEdMisc, Log, TEXT("Loading editor; pre map load, took %.3f"), InitialEditorStartupTime);
+	UE_LOGF(LogUnrealEdMisc, Log, "Loading editor; pre map load, took %.3f", InitialEditorStartupTime);
 
 	FEditorDelegates::OnEditorBoot.Broadcast(InitialEditorStartupTime);
 	
@@ -612,7 +612,7 @@ void FUnrealEdMisc::OnInit()
 	UWorldComposition::EnableWorldCompositionEvent.BindRaw(this, &FUnrealEdMisc::EnableWorldComposition);
 
 	const double TotalEditorStartupTime = (FPlatformTime::Seconds() - GStartTime);
-	UE_LOG(LogUnrealEdMisc, Log, TEXT("Total Editor Startup Time, took %.3f"), TotalEditorStartupTime);
+	UE_LOGF(LogUnrealEdMisc, Log, "Total Editor Startup Time, took %.3f", TotalEditorStartupTime);
 
 	TRACE_BOOKMARK(TEXT("Editor Startup"));
 
@@ -839,7 +839,7 @@ void FUnrealEdMisc::EditorAnalyticsHeartbeat()
 	{
 		// This can happen too often with editor hitches and long-running tasks, which cause the timer manager to flush many events at once.
 		// UE-62403 is tracking a deeeper fix.
-		//UE_LOG(LogUnrealEdMisc, Warning, TEXT("Heartbeat event firing too frequently (%.3f sec). This should never happen. Something is wrong with the timer delegate!"), (float)(Now - LastHeartbeatTime) );
+		//UE_LOGF(LogUnrealEdMisc, Warning, "Heartbeat event firing too frequently (%.3f sec). This should never happen. Something is wrong with the timer delegate!", (float)(Now - LastHeartbeatTime) );
 		return;
 	}
 
@@ -1191,7 +1191,7 @@ void FUnrealEdMisc::OnExit()
 			// We were not able to spawn the new project exe.
 			// Its likely that the exe doesn't exist.
 			// Skip shutting down the editor if this happens
-			UE_LOG(LogUnrealEdMisc, Warning, TEXT("Could not restart the editor"));
+			UE_LOGF(LogUnrealEdMisc, Warning, "Could not restart the editor");
 
 			// Clear the pending project to ensure the editor can still be shut down normally
 			ClearPendingProjectName();
@@ -2353,7 +2353,7 @@ void FUnrealEdMisc::MountTemplateSharedPaths()
 				// Get the name of the level we are falling back to so we can tell the user
 				FString FallbackDetailString;
 				UEnum::GetValueAsString(TEXT("/Script/AddContentDialog.EFeaturePackDetailLevel"), EachEditDetail, FallbackDetailString);
-				UE_LOG(LogUnrealEdMisc, Verbose, TEXT("Only 1 detail level defined for %s in %s. Cannot edit detail level %s. Will fallback to %s"), *EachPack.MountName, *TemplateFilename, *DetailString,*FallbackDetailString);
+				UE_LOGF(LogUnrealEdMisc, Verbose, "Only 1 detail level defined for %ls in %ls. Cannot edit detail level %ls. Will fallback to %ls", *EachPack.MountName, *TemplateFilename, *DetailString,*FallbackDetailString);
 				// Then correct the string too !
 				DetailString = FallbackDetailString;
 
@@ -2361,7 +2361,7 @@ void FUnrealEdMisc::MountTemplateSharedPaths()
 			else if (EachPack.DetailLevels.Num() == 0)
 			{
 				// If no levels are supplied we cant really use this pack !
-				UE_LOG(LogUnrealEdMisc, Warning, TEXT("No detail levels defined for %s in %s."), *EachPack.MountName, *TemplateFilename );
+				UE_LOGF(LogUnrealEdMisc, Warning, "No detail levels defined for %ls in %ls.", *EachPack.MountName, *TemplateFilename );
 				continue;
 			}
 			for (int32 iDetail = 0; iDetail < EachPack.DetailLevels.Num(); iDetail++)
@@ -2382,7 +2382,7 @@ void FUnrealEdMisc::MountTemplateSharedPaths()
 						}
 						else
 						{
-							UE_LOG(LogUnrealEdMisc, Warning, TEXT("Cannot find path %s to mount for %s resource in %s."), *FullPath, *EachPack.MountName, *TemplateFilename);
+							UE_LOGF(LogUnrealEdMisc, Warning, "Cannot find path %ls to mount for %ls resource in %ls.", *FullPath, *EachPack.MountName, *TemplateFilename);
 						}
 					}
 				}

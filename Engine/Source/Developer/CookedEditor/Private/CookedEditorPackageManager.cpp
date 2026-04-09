@@ -41,12 +41,12 @@ void ICookedEditorPackageManager::AddPackagesFromPath(TArray<FName>& Packages, c
 			if (AllowAssetToBeGathered(AssetData))
 			{
 				Packages.Add(AssetData.PackageName);
-				UE_LOG(LogCookedEditorTargetPlatform, Verbose, TEXT("  Adding asset %s to be cooked"), *AssetData.PackageName.ToString());
+				UE_LOGF(LogCookedEditorTargetPlatform, Verbose, "  Adding asset %ls to be cooked", *AssetData.PackageName.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogCookedEditorTargetPlatform, Verbose, TEXT("  skipping asset package %s"), *AssetData.PackageName.ToString());
+			UE_LOGF(LogCookedEditorTargetPlatform, Verbose, "  skipping asset package %ls", *AssetData.PackageName.ToString());
 		}
 	}
 }
@@ -71,7 +71,7 @@ void ICookedEditorPackageManager::GatherAllPackagesExceptDisabled(TArray<FName>&
 
 			if (bShouldCook)
 			{
-				UE_LOG(LogCookedEditorTargetPlatform, Display, TEXT("Adding enabled plugin with content: %s"), *Plugin->GetName());
+				UE_LOGF(LogCookedEditorTargetPlatform, Display, "Adding enabled plugin with content: %ls", *Plugin->GetName());
 				AddPackagesFromPath(PackageNames, *Plugin->GetMountedAssetPath(), EPackageSearchMode::Recurse);
 				
 			}
@@ -278,7 +278,7 @@ bool FIniCookedEditorPackageManager::AllowObjectToBeCooked(const class UObject* 
 		{
 			if(CookProgressDisplayMode != (int32)ECookProgressDisplayMode::Nothing)
 			{
-				UE_LOG(LogCookedEditorTargetPlatform, Log, TEXT("Object: %s will not cook due to disallowed class: %s"), *Obj->GetFName().ToString(), *ClassToCheck->GetClassPathName().ToString());
+				UE_LOGF(LogCookedEditorTargetPlatform, Log, "Object: %ls will not cook due to disallowed class: %ls", *Obj->GetFName().ToString(), *ClassToCheck->GetClassPathName().ToString());
 			}
 			return false;
 		}
@@ -295,7 +295,7 @@ bool FIniCookedEditorPackageManager::AllowAssetToBeGathered(const struct FAssetD
 		{
 			if (CookProgressDisplayMode != (int32)ECookProgressDisplayMode::Nothing)
 			{
-				UE_LOG(LogCookedEditorTargetPlatform, Log, TEXT("Asset: %s will not be gathered due to disallowed class: %s"), *AssetData.PackageName.ToString(), *Class->GetClassPathName().ToString());
+				UE_LOGF(LogCookedEditorTargetPlatform, Log, "Asset: %ls will not be gathered due to disallowed class: %ls", *AssetData.PackageName.ToString(), *Class->GetClassPathName().ToString());
 			}
 			return false;
 		}

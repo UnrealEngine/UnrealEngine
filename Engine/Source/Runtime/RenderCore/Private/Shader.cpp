@@ -433,7 +433,7 @@ FArchive& operator<<(FArchive& Ar,FShaderType*& Ref)
 			}
 			else
 			{
-				UE_LOG(LogShaders, Verbose, TEXT("ShaderType '%s' dependency was not found."), *ShaderTypeName.ToString());
+				UE_LOGF(LogShaders, Verbose, "ShaderType '%ls' dependency was not found.", *ShaderTypeName.ToString());
 			}
 		}
 	}
@@ -1005,13 +1005,13 @@ void FShader::DumpDebugInfo(const FShaderMapPointerTable& InPtrTable)
 {
 	FVertexFactoryType* VertexFactoryType = GetVertexFactoryType(InPtrTable);
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("      FShader  :Frequency %s"), GetShaderFrequencyString(GetFrequency()));
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :Target %s"), *LegacyShaderPlatformToShaderFormat(GetShaderPlatform()).ToString());
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :VFType %s"), VertexFactoryType ? VertexFactoryType->GetName() : TEXT("null"));
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :Type %s"), GetType(InPtrTable)->GetName());
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :SourceHash %s"), *GetHash().ToString());
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :VFSourceHash %s"), *GetVertexFactoryHash().ToString());
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :OutputHash %s"), *GetOutputHash().ToString());
+	UE_LOGF(LogConsoleResponse, Display, "      FShader  :Frequency %ls", GetShaderFrequencyString(GetFrequency()));
+	UE_LOGF(LogConsoleResponse, Display, "               :Target %ls", *LegacyShaderPlatformToShaderFormat(GetShaderPlatform()).ToString());
+	UE_LOGF(LogConsoleResponse, Display, "               :VFType %ls", VertexFactoryType ? VertexFactoryType->GetName() : TEXT("null"));
+	UE_LOGF(LogConsoleResponse, Display, "               :Type %ls", GetType(InPtrTable)->GetName());
+	UE_LOGF(LogConsoleResponse, Display, "               :SourceHash %ls", *GetHash().ToString());
+	UE_LOGF(LogConsoleResponse, Display, "               :VFSourceHash %ls", *GetVertexFactoryHash().ToString());
+	UE_LOGF(LogConsoleResponse, Display, "               :OutputHash %ls", *GetOutputHash().ToString());
 }
 
 #if WITH_EDITOR

@@ -498,7 +498,7 @@ bool FCollectionContainerCache::UpdateCaches(FCollectionScopeLock_RW& InGuard, E
 		}
 	}
 
-	UE_LOG(LogCollectionManager, Verbose, TEXT("Rebuilt caches for %d collections in in %0.6f seconds"), AvailableCollections->Num(), FPlatformTime::Seconds() - CacheStartTime);
+	UE_LOGF(LogCollectionManager, Verbose, "Rebuilt caches for %d collections in in %0.6f seconds", AvailableCollections->Num(), FPlatformTime::Seconds() - CacheStartTime);
 	return true;
 }
 
@@ -2200,11 +2200,11 @@ void FCollectionContainer::HandleFixupRedirectors(ICollectionRedirectorFollower&
 			ReplaceObjectInCollections(Guard, ObjectToRename.Key, ObjectToRename.Value, UpdatedCollections);
 		}
 
-		UE_LOG(LogCollectionManager, Log, TEXT( "Fixed up redirectors for %d collections in %0.6f seconds (updated %d objects)" ), AvailableCollections.Num(), FPlatformTime::Seconds() - LoadStartTime, ObjectsToRename.Num());
+		UE_LOGF(LogCollectionManager, Log, "Fixed up redirectors for %d collections in %0.6f seconds (updated %d objects)", AvailableCollections.Num(), FPlatformTime::Seconds() - LoadStartTime, ObjectsToRename.Num());
 
 		for (const TPair<FSoftObjectPath, FSoftObjectPath>& ObjectToRename : ObjectsToRename)
 		{
-			UE_LOG(LogCollectionManager, Verbose, TEXT( "\tRedirected '%s' to '%s'" ), *ObjectToRename.Key.ToString(), *ObjectToRename.Value.ToString());
+			UE_LOGF(LogCollectionManager, Verbose, "\tRedirected '%ls' to '%ls'", *ObjectToRename.Key.ToString(), *ObjectToRename.Value.ToString());
 		}
 		if (UpdatedCollections.Num() > 0)
 		{
@@ -2260,7 +2260,7 @@ bool FCollectionContainer::HandleRedirectorsDeleted(TConstArrayView<FSoftObjectP
 				}
 				else
 				{
-					UE_LOG(LogCollectionManager, Error, TEXT("Error saving collection on redirector deletion: %s"), *SaveError.ToString());
+					UE_LOGF(LogCollectionManager, Error, "Error saving collection on redirector deletion: %ls", *SaveError.ToString());
 					ErrorBuilder.AppendLine(SaveError);
 					bSavedAllCollections = false;
 				}
@@ -2421,7 +2421,7 @@ void FCollectionContainer::TickFileCache()
 						}
 						else
 						{
-							UE_LOG(LogCollectionManager, Warning, TEXT("%s"), *LoadErrorText.ToString());
+							UE_LOGF(LogCollectionManager, Warning, "%ls", *LoadErrorText.ToString());
 						}
 					}
 					break;
@@ -2442,7 +2442,7 @@ void FCollectionContainer::TickFileCache()
 						}
 						else
 						{
-							UE_LOG(LogCollectionManager, Warning, TEXT("%s"), *LoadErrorText.ToString());
+							UE_LOGF(LogCollectionManager, Warning, "%ls", *LoadErrorText.ToString());
 						}
 					}
 					break;
@@ -2526,7 +2526,7 @@ void FCollectionContainer::LoadCollections()
 					}
 					else
 					{
-						UE_LOG(LogCollectionManager, Warning, TEXT("%s"), *LoadErrorText.ToString());
+						UE_LOGF(LogCollectionManager, Warning, "%ls", *LoadErrorText.ToString());
 					}
 				},
 				EParallelForFlags::Unbalanced
@@ -2539,7 +2539,7 @@ void FCollectionContainer::LoadCollections()
 	FCollectionScopeLock_Write Guard(Lock);
 	CollectionCache->HandleCollectionChanged(Guard);
 
-	UE_LOG(LogCollectionManager, Log, TEXT( "Loaded %d collections in %0.6f seconds" ), AvailableCollections.Num() - PrevNumCollections, FPlatformTime::Seconds() - LoadStartTime);
+	UE_LOGF(LogCollectionManager, Log, "Loaded %d collections in %0.6f seconds", AvailableCollections.Num() - PrevNumCollections, FPlatformTime::Seconds() - LoadStartTime);
 }
 
 bool FCollectionContainer::ShouldUseSCC(ECollectionShareType::Type ShareType) const
@@ -2624,7 +2624,7 @@ bool FCollectionContainer::AddCollection(FCollectionScopeLock_Write& Guard, cons
 	const FCollectionNameType CollectionKey(CollectionRef->GetCollectionName(), ShareType);
 	if (AvailableCollections.Contains(CollectionKey))
 	{
-		UE_LOG(LogCollectionManager, Warning, TEXT("Failed to add collection '%s' because it already exists."), *CollectionRef->GetCollectionName().ToString());
+		UE_LOGF(LogCollectionManager, Warning, "Failed to add collection '%ls' because it already exists.", *CollectionRef->GetCollectionName().ToString());
 		return false;
 	}
 

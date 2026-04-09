@@ -85,7 +85,7 @@ FArchive& operator<<(FArchive& Ar, FNetworkDemoHeader& Header)
 	// Check magic value
 	if (Header.Magic != NETWORK_DEMO_MAGIC)
 	{
-		UE_LOG(LogDemo, Error, TEXT("Header.Magic != NETWORK_DEMO_MAGIC"));
+		UE_LOGF(LogDemo, Error, "Header.Magic != NETWORK_DEMO_MAGIC");
 		Ar.SetError();
 		return Ar;
 	}
@@ -96,7 +96,7 @@ FArchive& operator<<(FArchive& Ar, FNetworkDemoHeader& Header)
 	// Check legacy version
 	if (Header.Version < (uint32)FReplayCustomVersion::MinSupportedVersion)
 	{
-		UE_LOG(LogDemo, Error, TEXT("Header.Version < MinSupportedVersion. Header.Version: %i, MinSupportedVersion: %i"), Header.Version, FReplayCustomVersion::MinSupportedVersion);
+		UE_LOGF(LogDemo, Error, "Header.Version < MinSupportedVersion. Header.Version: %i, MinSupportedVersion: %i", Header.Version, FReplayCustomVersion::MinSupportedVersion);
 		Ar.SetError();
 		return Ar;
 	}
@@ -154,13 +154,13 @@ FArchive& operator<<(FArchive& Ar, FNetworkDemoHeader& Header)
 		{
 			if (Diff.Type == ECustomVersionDifference::Missing)
 			{
-				UE_LOG(LogDemo, Error, TEXT("Replay was saved with a custom version that is not present. Tag %s Version %d"), *Diff.Version->Key.ToString(), Diff.Version->Version);
+				UE_LOGF(LogDemo, Error, "Replay was saved with a custom version that is not present. Tag %ls Version %d", *Diff.Version->Key.ToString(), Diff.Version->Version);
 				Ar.SetError();
 				return Ar;
 			}
 			else if (Diff.Type == ECustomVersionDifference::Invalid)
 			{
-				UE_LOG(LogDemo, Error, TEXT("Replay was saved with an invalid custom version. Tag %s Version %d"), *Diff.Version->Key.ToString(), Diff.Version->Version);
+				UE_LOGF(LogDemo, Error, "Replay was saved with an invalid custom version. Tag %ls Version %d", *Diff.Version->Key.ToString(), Diff.Version->Version);
 				Ar.SetError();
 				return Ar;
 			}
@@ -168,7 +168,7 @@ FArchive& operator<<(FArchive& Ar, FNetworkDemoHeader& Header)
 			{
 				FCustomVersion MaxExpectedVersion = FCurrentCustomVersions::Get(Diff.Version->Key).GetValue();
 
-				UE_LOG(LogDemo, Error, TEXT("Replay was saved with a newer custom version than the current. Tag %s Name '%s' ReplayVersion %d  MaxExpected %d"),
+				UE_LOGF(LogDemo, Error, "Replay was saved with a newer custom version than the current. Tag %ls Name '%ls' ReplayVersion %d  MaxExpected %d",
 					*Diff.Version->Key.ToString(), *MaxExpectedVersion.GetFriendlyName().ToString(), Diff.Version->Version, MaxExpectedVersion.Version);
 				Ar.SetError();
 				return Ar;

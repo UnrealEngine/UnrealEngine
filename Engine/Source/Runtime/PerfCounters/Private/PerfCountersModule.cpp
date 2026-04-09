@@ -43,7 +43,7 @@ public:
 	{
 		if (PerfCountersSingleton)
 		{
-			UE_LOG(LogPerfCounters, Display, TEXT("CreatePerformanceCounters: instance already exists, new instance not created."));
+			UE_LOGF(LogPerfCounters, Display, "CreatePerformanceCounters: instance already exists, new instance not created.");
 			return PerfCountersSingleton.Get();
 		}
 
@@ -56,7 +56,7 @@ public:
 		PerfCountersSingleton = MakeShared<FPerfCounters>(InstanceUID);
 		if (!PerfCountersSingleton->Initialize())
 		{
-			UE_LOG(LogPerfCounters, Warning, TEXT("CreatePerformanceCounters: could not create perfcounters"));
+			UE_LOGF(LogPerfCounters, Warning, "CreatePerformanceCounters: could not create perfcounters");
 			return nullptr;
 		}
 
@@ -83,7 +83,7 @@ int32 IPerfCountersModule::GetHTTPStatsPort()
 	{
 		const int32 ChildProcessIdx = FForkProcessHelper::GetForkedChildProcessIndex();
 		StatsPort += ChildProcessIdx;
-		UE_LOG(LogPerfCounters, Display, TEXT("ForkAutoStatsPort assigned port %d to child process %d"), StatsPort, ChildProcessIdx);
+		UE_LOGF(LogPerfCounters, Display, "ForkAutoStatsPort assigned port %d to child process %d", StatsPort, ChildProcessIdx);
 	}
 
 	return StatsPort;

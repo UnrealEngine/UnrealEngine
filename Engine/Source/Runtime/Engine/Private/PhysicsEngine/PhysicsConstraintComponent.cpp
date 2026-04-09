@@ -793,7 +793,7 @@ void UPhysicsConstraintComponent::MigratePhysicsState(FArchive& Ar)
 
 		if (MigratedStateData->GetDataAsByteArrayRef().IsEmpty())
 		{
-			UE_LOG(LogPhysicsConstraints, Verbose, TEXT("Migrated an empty physics state (this can be expected) | [%s] will use its default physics state or the one already had | Migration Context [%s]."), *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
+			UE_LOGF(LogPhysicsConstraints, Verbose, "Migrated an empty physics state (this can be expected) | [%ls] will use its default physics state or the one already had | Migration Context [%ls].", *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
 			return;
 		}
 
@@ -835,7 +835,7 @@ void UPhysicsConstraintComponent::MigratePhysicsState(FArchive& Ar)
 
 			if (RawMigratedData)
 			{
-				UE_LOG(LogPhysicsConstraints, Verbose, TEXT("Sending a pending physics state | [%s]. It is sent away before processed. | Migration Context [%s]."), *GetPathNameSafe(this), ToString(ObjMigrationSendType));
+				UE_LOGF(LogPhysicsConstraints, Verbose, "Sending a pending physics state | [%ls]. It is sent away before processed. | Migration Context [%ls].", *GetPathNameSafe(this), ToString(ObjMigrationSendType));
 				Ar << *RawMigratedData;
 			}
 			else
@@ -902,7 +902,7 @@ void UPhysicsConstraintComponent::CheckAndUpdateConstraintPT()
 {
 	if (HasValidPhysicsState())
 	{
-		UE_LOG(LogPhysicsConstraints, Verbose, TEXT("UPhysicsConstraintComponent::CheckAndUpdateConstraintPT(): Constraint [%s] has a valid physics state."), *GetPathNameSafe(this));
+		UE_LOGF(LogPhysicsConstraints, Verbose, "UPhysicsConstraintComponent::CheckAndUpdateConstraintPT(): Constraint [%ls] has a valid physics state.", *GetPathNameSafe(this));
 
 		bool bDependentBodiesAreNotMigrated = true;
 		bool bIsComp1Migrated = false;
@@ -925,12 +925,12 @@ void UPhysicsConstraintComponent::CheckAndUpdateConstraintPT()
 
 		if (bIsComp1Migrated || bIsComp2Migrated)
 		{
-			UE_LOG(LogPhysicsConstraints, Verbose, TEXT("UPhysicsConstraintComponent::CheckAndUpdateConstraintPT(): Constraint [%s] needs to be reinitialized because its PT is no longer valid."), *GetPathNameSafe(this));
+			UE_LOGF(LogPhysicsConstraints, Verbose, "UPhysicsConstraintComponent::CheckAndUpdateConstraintPT(): Constraint [%ls] needs to be reinitialized because its PT is no longer valid.", *GetPathNameSafe(this));
 			InitComponentConstraintWithoutUpdatingFrames();
 		}
 		else
 		{
-			UE_LOG(LogPhysicsConstraints, Verbose, TEXT("UPhysicsConstraintComponent::CheckAndUpdateConstraintPT(): Constraint [%s] does not need to be reinitialized."), *GetPathNameSafe(this));
+			UE_LOGF(LogPhysicsConstraints, Verbose, "UPhysicsConstraintComponent::CheckAndUpdateConstraintPT(): Constraint [%ls] does not need to be reinitialized.", *GetPathNameSafe(this));
 		}
 	}
 }
@@ -994,7 +994,7 @@ void UPhysicsConstraintComponent::ReInitConstraintAndApplyPhysicsState(FPhysScen
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (CanReInitConstraintAndApplyPhysicsState())
 	{
-		UE_LOG(LogPhysicsConstraints, Verbose, TEXT("UPhysicsConstraintComponent::ReInitConstraintAndApplyPhysicsState: Reinitializing constraint and apply migrated physics state "));
+		UE_LOGF(LogPhysicsConstraints, Verbose, "UPhysicsConstraintComponent::ReInitConstraintAndApplyPhysicsState: Reinitializing constraint and apply migrated physics state ");
 		InitComponentConstraintWithoutUpdatingFrames();
 		ApplyMigratedPhysicsState();
 		UnBindPreTickDelegate();
@@ -1042,7 +1042,7 @@ void UPhysicsConstraintComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDa
 			return;
 		}
 
-		UE_LOG(LogPhysicsConstraints, Verbose, TEXT("[%hs] Applying migrated physics state | Data context [%s]"), __func__, Chaos::LexToString(MigratedState.GetHeader().DataContext));
+		UE_LOGF(LogPhysicsConstraints, Verbose, "[%s] Applying migrated physics state | Data context [%ls]", __func__, Chaos::LexToString(MigratedState.GetHeader().DataContext));
 
 		if (ensure(ConstraintInstance.IsValidConstraintInstance()))
 		{
@@ -1082,8 +1082,8 @@ void UPhysicsConstraintComponent::CheckAndUnbindPhysicsStateDelegates(bool bChec
 				{
 					if (bCheckIfBound)
 					{
-						UE_LOG(LogPhysics, Warning,
-							TEXT("UPhysicsConstraintComponent::CheckAndUnbindPhysicsStateDelegates: PhysicsConstraintComponent [%s] still had physics state delegate bound for %s. Cleaning up."),
+						UE_LOGF(LogPhysics, Warning,
+							"UPhysicsConstraintComponent::CheckAndUnbindPhysicsStateDelegates: PhysicsConstraintComponent [%ls] still had physics state delegate bound for %ls. Cleaning up.",
 							*GetNameSafe(this), *FrameLabel);
 					}
 

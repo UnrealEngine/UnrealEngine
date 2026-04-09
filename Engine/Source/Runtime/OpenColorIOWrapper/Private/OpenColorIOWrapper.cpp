@@ -185,7 +185,7 @@ FOpenColorIOWrapperConfig::FOpenColorIOWrapperConfig(FStringView InFilePath, EAd
 			}
 			else
 			{
-				UE_LOG(LogOpenColorIOWrapper, Log, TEXT("Could not add the working color space since the config does not define \"aces_interchange\"."))
+				UE_LOGF(LogOpenColorIOWrapper, Log, "Could not add the working color space since the config does not define \"aces_interchange\".")
 			}
 		}
 
@@ -1069,7 +1069,7 @@ bool FOpenColorIOWrapperProcessor::TransformImage(const FImageView& InOutImage) 
 			}
 			else
 			{
-				UE_LOG(LogOpenColorIOWrapper, Warning, TEXT("Unsupported texture format."));
+				UE_LOGF(LogOpenColorIOWrapper, Warning, "Unsupported texture format.");
 			}
 		}
 	OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("Failed to transform image. Error message: %s"));
@@ -1100,7 +1100,7 @@ bool FOpenColorIOWrapperProcessor::TransformImage(const FImageView& SrcImage, co
 			}
 			else
 			{
-				UE_LOG(LogOpenColorIOWrapper, Warning, TEXT("Unsupported texture format(s)."));
+				UE_LOGF(LogOpenColorIOWrapper, Warning, "Unsupported texture format(s).");
 			}
 		}
 	OCIO_EXCEPTION_HANDLING_CATCH(Error, TEXT("Failed to transform image. Error message: %s"));

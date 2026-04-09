@@ -68,46 +68,46 @@ void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTra
 	
 	if (ChangeTracker.bTrackLoadedFiles)
 	{
-		UE_LOG(LogConfig, Verbose, TEXT("Modified Files:"));
+		UE_LOGF(LogConfig, Verbose, "Modified Files:");
 		for (FString& File : ChangeTracker.LoadedFiles)
 		{
-			UE_LOG(LogConfig, Verbose, TEXT("  %s"), *File);
+			UE_LOGF(LogConfig, Verbose, "  %ls", *File);
 		}
 	}
 	
 	if (ChangeTracker.bTrackModifiedSections)
 	{
-		UE_LOG(LogConfig, Verbose, TEXT("Modified sections:"));
+		UE_LOGF(LogConfig, Verbose, "Modified sections:");
 		for (auto Pair : ChangeTracker.ModifiedSectionsPerBranch)
 		{
-			UE_LOG(LogConfig, Verbose, TEXT("  Branch: %s"), *Pair.Key.ToString());
+			UE_LOGF(LogConfig, Verbose, "  Branch: %ls", *Pair.Key.ToString());
 			for (FString& Section : Pair.Value)
 			{
-				UE_LOG(LogConfig, Verbose, TEXT("    %s"), *Section);
+				UE_LOGF(LogConfig, Verbose, "    %ls", *Section);
 			}
 		}
 		
 		if (ChangeTracker.CVars.Num() > 0)
 		{
-			UE_LOG(LogConfig, Verbose, TEXT("Modified Cvars:"));
+			UE_LOGF(LogConfig, Verbose, "Modified Cvars:");
 			for (const auto& SectionPair : ChangeTracker.CVars)
 			{
 				const FConfigModificationTracker::FCVarTracker& CVars = SectionPair.Value;
 
-				UE_LOG(LogConfig, Verbose, TEXT("  Branch: %s, SetBy Priority: %d"), *SectionPair.Key, CVars.CVarPriority);
+				UE_LOGF(LogConfig, Verbose, "  Branch: %ls, SetBy Priority: %d", *SectionPair.Key, CVars.CVarPriority);
 
 				// now walk over the updated cvars and set them based on the priority
 				for (const auto& TagPair : CVars.CVarEntriesPerBranchPerTag)
 				{
-					UE_LOG(LogConfig, Verbose, TEXT("    Tag %s:"), *TagPair.Key.ToString());
+					UE_LOGF(LogConfig, Verbose, "    Tag %ls:", *TagPair.Key.ToString());
 					for (const auto& BranchPair : TagPair.Value)
 					{
-						UE_LOG(LogConfig, Verbose, TEXT("      Section %s:"), *BranchPair.Key.ToString());
+						UE_LOGF(LogConfig, Verbose, "      Section %ls:", *BranchPair.Key.ToString());
 						const FConfigSection& Section = BranchPair.Value;
 						
 						for (const auto& CVarPair : Section)
 						{
-							UE_LOG(LogConfig, Verbose, TEXT("        %s = %s"), *CVarPair.Key.ToString(), *CVarPair.Value.GetValue());
+							UE_LOGF(LogConfig, Verbose, "        %ls = %ls", *CVarPair.Key.ToString(), *CVarPair.Value.GetValue());
 						}
 					}
 				}
@@ -154,7 +154,7 @@ void LoadCVarsFromFileForNextBoot(TMap<FString, FString>& OutCVars)
 {
 	if (!FPaths::HasProjectPersistentDownloadDir())
 	{
-		UE_LOG(LogConfig, Log, TEXT("No project persistent download dir available for boot hotfix"));
+		UE_LOGF(LogConfig, Log, "No project persistent download dir available for boot hotfix");
 		return;
 	}
 
@@ -164,14 +164,14 @@ void LoadCVarsFromFileForNextBoot(TMap<FString, FString>& OutCVars)
 
 	if (!FileManager.FileExists(*FullPath))
 	{
-		UE_LOG(LogConfig, Log, TEXT("No local boot hotfix file found at: [%s]"), *FullPath);
+		UE_LOGF(LogConfig, Log, "No local boot hotfix file found at: [%ls]", *FullPath);
 		return;
 	}
 
 	FString Content;
 	if (!FFileHelper::LoadFileToString(Content, *FullPath))
 	{
-		UE_LOG(LogConfig, Error, TEXT("Failed to load local boot hotfix file: [%s]"), *FullPath);
+		UE_LOGF(LogConfig, Error, "Failed to load local boot hotfix file: [%ls]", *FullPath);
 		return;
 	}
 
@@ -180,10 +180,10 @@ void LoadCVarsFromFileForNextBoot(TMap<FString, FString>& OutCVars)
 	// the next boot will likely succeed by default like before without this file
 	if (!FileManager.Delete(*FullPath, true/*RequireExists*/))
 	{
-		UE_LOG(LogConfig, Error, TEXT("Failed to delete local boot hotfix file [%s]"), *FullPath);
+		UE_LOGF(LogConfig, Error, "Failed to delete local boot hotfix file [%ls]", *FullPath);
 	}
 
-	UE_LOG(LogConfig, Log, TEXT("Local boot hotfix file [%s] loaded and deleted"), *FullPath);
+	UE_LOGF(LogConfig, Log, "Local boot hotfix file [%ls] loaded and deleted", *FullPath);
 
 	TArray<FString> Lines;
 	Content.ParseIntoArrayLines(Lines);
@@ -205,7 +205,7 @@ void SaveCVarForNextBoot(const TCHAR* Key, const TCHAR* Value)
 #if !UE_SERVER
 	if (!FPaths::HasProjectPersistentDownloadDir())
 	{
-		UE_LOG(LogConfig, Log, TEXT("No persistent download dir, ignoring CVar %s hotfix for next boot"), Key);
+		UE_LOGF(LogConfig, Log, "No persistent download dir, ignoring CVar %ls hotfix for next boot", Key);
 		return;
 	}
 
@@ -230,7 +230,7 @@ void SaveCVarForNextBoot(const TCHAR* Key, const TCHAR* Value)
 		const FString FullPath = FPaths::ProjectPersistentDownloadDir() / UE_HOTFIX_FOR_NEXT_BOOT_FILENAME;
 		FFileHelper::SaveStringToFile(ContentToSave, *FullPath);
 
-		UE_LOG(LogConfig, Log, TEXT("Local boot hotfix file [%s] saved with hotfixed CVar: %s=%s"), *FullPath, *StrKey, *StrValue);
+		UE_LOGF(LogConfig, Log, "Local boot hotfix file [%ls] saved with hotfixed CVar: %ls=%ls", *FullPath, *StrKey, *StrValue);
 		});
 #else
 	AsyncTaskPipe.Launch(UE_SOURCE_LOCATION, [StrKey, StrValue] {
@@ -250,7 +250,7 @@ void SaveCVarForNextBoot(const TCHAR* Key, const TCHAR* Value)
 		const FString FullPath = FPaths::ProjectPersistentDownloadDir() / UE_HOTFIX_FOR_NEXT_BOOT_FILENAME;
 		FFileHelper::SaveStringToFile(ContentToSave, *FullPath);
 
-		UE_LOG(LogConfig, Log, TEXT("Local boot hotfix file [%s] saved with hotfixed CVar: %s=%s"), *FullPath, *StrKey, *StrValue);
+		UE_LOGF(LogConfig, Log, "Local boot hotfix file [%ls] saved with hotfixed CVar: %ls=%ls", *FullPath, *StrKey, *StrValue);
 	}, LowLevelTasks::ETaskPriority::BackgroundLow);
 #endif // PLATFORM_WRITES_ARE_SLOW
 #endif // !UE_SERVER
@@ -279,7 +279,7 @@ void ApplyCVarsFromBootHotfix()
 			if (Pair.Split(TEXT("="), &Key, &Value))
 			{
 				CVarsToApply.Add(Key, Value);
-				UE_LOG(LogConfig, Log, TEXT("Applied commandline boot hotfix cvar %s=%s"), *Key, *Value);
+				UE_LOGF(LogConfig, Log, "Applied commandline boot hotfix cvar %ls=%ls", *Key, *Value);
 			}
 		}
 	}
@@ -340,7 +340,7 @@ void OnSetCVarFromIniEntry(const TCHAR *IniFile, const TCHAR *Key, const TCHAR* 
 			{
 				FString Msg =  FString::Printf(TEXT("Scalability.ini can only set ECVF_Scalability console variables ('%s'='%s' is ignored)"), Key, Value);
 				ensureMsgf(false, TEXT("%s"), *Msg);
-				UE_LOG(LogConfig, Log, TEXT("%s"), *Msg);
+				UE_LOGF(LogConfig, Log, "%ls", *Msg);
 				return;
 			}
 		}
@@ -385,7 +385,7 @@ void OnSetCVarFromIniEntry(const TCHAR *IniFile, const TCHAR *Key, const TCHAR* 
 					bChanged = StringValue != CVar->GetString();
 				}
 			}
-			UE_CLOG(!bNoLogging && bChanged, LogConfig, Log, TEXT("Set CVar [[%s:%s]]"), Key, Value);
+			UE_CLOGF(!bNoLogging && bChanged, LogConfig, Log, "Set CVar [[%ls:%ls]]", Key, Value);
 #endif
 		}
 		else
@@ -405,7 +405,7 @@ void OnSetCVarFromIniEntry(const TCHAR *IniFile, const TCHAR *Key, const TCHAR* 
 
 		if (CVar->TestFlags(ECVF_SaveForNextBoot) && (SetBy == ECVF_SetByHotfix))
 		{
-			UE_LOG(LogConfig, Log, TEXT("Saving %s for boot hotfix"), Key);
+			UE_LOGF(LogConfig, Log, "Saving %ls for boot hotfix", Key);
 			SaveCVarForNextBoot(Key, Value);
 		}
 	}
@@ -413,7 +413,7 @@ void OnSetCVarFromIniEntry(const TCHAR *IniFile, const TCHAR *Key, const TCHAR* 
 	{
 		if (Tag != NAME_None)
 		{
-			UE_LOG(LogConfig, Warning, TEXT("Setting unregistered CVar %s with Tag %s. This will not be unloaded when the Taqg is unloaded, and it won't be usable until registered in code."), Key, *Tag.ToString());
+			UE_LOGF(LogConfig, Warning, "Setting unregistered CVar %ls with Tag %ls. This will not be unloaded when the Taqg is unloaded, and it won't be usable until registered in code.", Key, *Tag.ToString());
 		}
 		
 		// Create a dummy that is used when someone registers the variable later on.
@@ -421,7 +421,7 @@ void OnSetCVarFromIniEntry(const TCHAR *IniFile, const TCHAR *Key, const TCHAR* 
 		IConsoleManager::Get().RegisterConsoleVariable(Key, Value, TEXT("IAmNoRealVariable"),
 			(uint32)ECVF_Unregistered | (uint32)ECVF_CreatedFromIni | SetBy);
 #if !UE_BUILD_SHIPPING
-		UE_LOG(LogConfig, Log, TEXT("CVar [[%s:%s]] deferred - dummy variable created"), Key, Value);
+		UE_LOGF(LogConfig, Log, "CVar [[%ls:%ls]] deferred - dummy variable created", Key, Value);
 #endif //!UE_BUILD_SHIPPING
 	}
 }
@@ -431,7 +431,7 @@ void ApplyCVarSettingsFromIni(const TCHAR* InSectionName, const TCHAR* InIniFile
 {
 	FCoreDelegates::OnApplyCVarFromIni.Broadcast(InSectionName, InIniFilename, SetBy, bAllowCheating);
 
-	UE_LOG(LogConfig,Log,TEXT("Applying CVar settings from Section [%s] File [%s]"),InSectionName,InIniFilename);
+	UE_LOGF(LogConfig,Log,"Applying CVar settings from Section [%ls] File [%ls]",InSectionName,InIniFilename);
 
 	if (const FConfigSection* Section = GConfig->GetSection(InSectionName, false, InIniFilename))
 	{
@@ -553,13 +553,13 @@ public:
 
 					if (CVar->TestFlags(EConsoleVariableFlags::ECVF_ReadOnly) )
 					{
-						UE_LOG(LogConfig, Warning, TEXT("Failed to change Readonly CVAR value %s %s -> %s Config %s %s"),
+						UE_LOGF(LogConfig, Warning, "Failed to change Readonly CVAR value %ls %ls -> %ls Config %ls %ls",
 							*KeyString, *CurrentValue, HumanFriendlyValue, *IniFilename, *SectionName);
 
 						continue;
 					}
 
-					UE_LOG(LogConfig, Display, TEXT("Applied changed CVAR value %s %s -> %s Config %s %s"), 
+					UE_LOGF(LogConfig, Display, "Applied changed CVAR value %ls %ls -> %ls Config %ls %ls", 
 						*KeyString, *CurrentValue, HumanFriendlyValue, *IniFilename, *SectionName);
 
 					OnSetCVarFromIniEntry(*IniFilename, *KeyString, *ValueString, SetBy, IniHistory.bAllowCheating, false);
@@ -659,14 +659,14 @@ public:
 
 		auto WriteLine = [Writer](FString&& Line)
 		{
-			UE_LOG(LogConfig, Display, TEXT("%s"), *Line);
+			UE_LOGF(LogConfig, Display, "%ls", *Line);
 			FTCHARToUTF8 UTF8String(*(MoveTemp(Line) + LINE_TERMINATOR));
 			Writer->Serialize((UTF8CHAR*)UTF8String.Get(), UTF8String.Length());
 		};
 
-		UE_LOG(LogConfig, Display, TEXT("Dumping History of Config Reads to %s"), *SavePath);
-		UE_LOG(LogConfig, Display, TEXT("Begin History of Config Reads"));
-		UE_LOG(LogConfig, Display, TEXT("------------------------------------------------------"));
+		UE_LOGF(LogConfig, Display, "Dumping History of Config Reads to %ls", *SavePath);
+		UE_LOGF(LogConfig, Display, "Begin History of Config Reads");
+		UE_LOGF(LogConfig, Display, "------------------------------------------------------");
 		WriteLine(FString::Printf(TEXT("Type, File, Section, Key")));
 		for (const FConfigHistory& CH : History)
 		{
@@ -681,8 +681,8 @@ public:
 				break;
 			}
 		}
-		UE_LOG(LogConfig, Display, TEXT("------------------------------------------------------"));
-		UE_LOG(LogConfig, Display, TEXT("End History of Config Reads"));
+		UE_LOGF(LogConfig, Display, "------------------------------------------------------");
+		UE_LOGF(LogConfig, Display, "End History of Config Reads");
 
 		delete Writer;
 		Writer = nullptr;

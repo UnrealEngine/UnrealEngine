@@ -1030,7 +1030,7 @@ RENDERCORE_API void RenderUtilsInit()
 		{
 			GRayTracingMode = DesiredRayTracingMode;
 
-			UE_LOG(LogRendererCore, Log, TEXT("Ray tracing is %s. Reason: r.RayTracing=%d and r.RayTracing.EnableOnDemand=%d."),
+			UE_LOGF(LogRendererCore, Log, "Ray tracing is %ls. Reason: r.RayTracing=%d and r.RayTracing.EnableOnDemand=%d.",
 				GetRayTracingModeName(GRayTracingMode),
 				RayTracingInt,
 				GRayTracingEnableOnDemand);
@@ -1043,34 +1043,34 @@ RENDERCORE_API void RenderUtilsInit()
 			{
 				GRayTracingMode = ERayTracingMode::Disabled;
 
-				UE_LOG(LogRendererCore, Fatal, TEXT("Ray tracing requires skin cache to be enabled. Set r.SkinCache.CompileShaders>=1."));
+				UE_LOGF(LogRendererCore, Fatal, "Ray tracing requires skin cache to be enabled. Set r.SkinCache.CompileShaders>=1.");
 			}
 
 			const bool bRayTracingShadersAllowedOnCurrentPlatform = GRayTracingShadersPlatformMask[(int)GMaxRHIShaderPlatform];
 			if (GRHISupportsRayTracingShaders && bRayTracingShadersAllowedOnCurrentPlatform)
 			{
-				UE_LOG(LogRendererCore, Log, TEXT("Ray tracing shaders are enabled."));
+				UE_LOGF(LogRendererCore, Log, "Ray tracing shaders are enabled.");
 			}
 			else
 			{
-				UE_LOG(LogRendererCore, Log, TEXT("Ray tracing shaders are disabled."));
+				UE_LOGF(LogRendererCore, Log, "Ray tracing shaders are disabled.");
 			}
 		}
 		else
 		{
 			if (!GRHISupportsRayTracing)
 			{
-				UE_LOG(LogRendererCore, Log, TEXT("Ray tracing is disabled. Reason: not supported by current RHI."));
+				UE_LOGF(LogRendererCore, Log, "Ray tracing is disabled. Reason: not supported by current RHI.");
 			}
 			else
 			{
-				UE_LOG(LogRendererCore, Log, TEXT("Ray tracing is disabled. Reason: disabled on current platform."));
+				UE_LOGF(LogRendererCore, Log, "Ray tracing is disabled. Reason: disabled on current platform.");
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogRendererCore, Log, TEXT("Ray tracing is disabled. Reason: disabled through project setting (r.RayTracing=0)."));
+		UE_LOGF(LogRendererCore, Log, "Ray tracing is disabled. Reason: disabled through project setting (r.RayTracing=0).");
 	}
 
 	if (!FReadOnlyCVARCache::MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))

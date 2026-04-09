@@ -1190,7 +1190,7 @@ FDynamicEmitterDataBase* FParticleBeam2EmitterInstance::GetDynamicData(bool bSel
 					Component.GetTemplate() ? *Component.GetTemplate()->GetName() : TEXT("No template"));
 			FColor ErrorColor(255,0,0);
 			GEngine->AddOnScreenDebugMessage((uint64)((PTRINT)this), 5.0f, ErrorColor,ErrorMessage);
-			UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogParticles, Log, "%ls", *ErrorMessage);
 		}
 #endif	//#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		return NULL;

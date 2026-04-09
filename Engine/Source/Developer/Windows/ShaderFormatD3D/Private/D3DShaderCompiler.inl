@@ -709,7 +709,7 @@ bool RemoveUnusedInterpolators(
 						// second pass cannot use more attributes than previously
 						if (Output.UsedAttributes.Num() > CompileData.ShaderInputs.Num())
 						{
-							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
+							UE_LOGF(LogD3DShaderCompiler, Warning, "Second pass had more used attributes (%d) than first pass (%d)", Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
 							FShaderCompilerError NewError(FString::Printf(TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num()));
 							Output = OriginalOutput;
 							Output.Errors.Emplace(MoveTemp(NewError));
@@ -719,7 +719,7 @@ bool RemoveUnusedInterpolators(
 						// if we're about to run out of attempts, report
 						if (Attempt >= kMaxReasonableAttempts - 1)
 						{
-							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
+							UE_LOGF(LogD3DShaderCompiler, Warning, "Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!",
 								Attempt + 1,
 								Output.UsedAttributes.Num(),
 								CompileData.ShaderInputs.Num());

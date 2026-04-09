@@ -2049,7 +2049,7 @@ void FAssetThumbnailPool::ProcessPendingObjectThumbnails()
 
 			if ( UObject* Asset = ObjectPath.ResolveObject() )
 			{
-				UE_LOG(LogThumbnails, Verbose, TEXT("Shaders are compiling, throwing away pending object thumbnail for %s and retrying"), *Asset->GetFullName());
+				UE_LOGF(LogThumbnails, Verbose, "Shaders are compiling, throwing away pending object thumbnail for %ls and retrying", *Asset->GetFullName());
 				RefreshThumbnailsFor(Asset);
 			}
 		}
@@ -2066,20 +2066,20 @@ void FAssetThumbnailPool::ProcessPendingObjectThumbnails()
 			{
 				if ( !PendingObjectThumbnailIt.Value().IsObjectThumbnailReady() && PendingObjectThumbnailIt.Value().IsTextureReadbackReady() )
 				{
-					UE_LOG(LogThumbnails, Verbose, TEXT("Enqueue thumbnail readback data copy for %s"), *Asset->GetFullName());
+					UE_LOGF(LogThumbnails, Verbose, "Enqueue thumbnail readback data copy for %ls", *Asset->GetFullName());
 					PendingObjectThumbnailIt.Value().EnqueueReadbackDataCopy();
 				}
 				else if ( PendingObjectThumbnailIt.Value().IsObjectThumbnailReady() )
 				{
 					LocalObjectThumbnailsCache.Add(ObjectPath, PendingObjectThumbnailIt.Value().ConsumeObjectThumbnailUnchecked());
-					UE_LOG(LogThumbnails, Verbose, TEXT("Cached object thumbnail for %s"), *Asset->GetFullName());
+					UE_LOGF(LogThumbnails, Verbose, "Cached object thumbnail for %ls", *Asset->GetFullName());
 				
 					PendingObjectThumbnailIt.RemoveCurrent();
 				}
 			}
 			else
 			{
-				UE_LOG(LogThumbnails, Verbose, TEXT("Invalid pending object thumbnail for %s, removing."), *ObjectPath.ToString());
+				UE_LOGF(LogThumbnails, Verbose, "Invalid pending object thumbnail for %ls, removing.", *ObjectPath.ToString());
 				PendingObjectThumbnailIt.RemoveCurrent();
 			}
 		}
@@ -2243,7 +2243,7 @@ void FAssetThumbnailPool::Tick( float DeltaTime )
 					{
 						// Notify listeners that a thumbnail render has failed
 						ThumbnailRenderFailedEvent.Broadcast(InfoRef->AssetData);
-						UE_LOG(LogThumbnails, Verbose, TEXT("No thumbnail found for %s"), *InfoRef->AssetData.GetFullName());
+						UE_LOGF(LogThumbnails, Verbose, "No thumbnail found for %ls", *InfoRef->AssetData.GetFullName());
 					}
 					else // bRetryOnFailure
 					{
@@ -2297,7 +2297,7 @@ bool FAssetThumbnailPool::LoadThumbnailForLoadedAsset(const TSharedRef<FThumbnai
 		{
 			if (LoadThumbnailFromObjectThumbnailInCache(ThumbnailInfo, CustomAssetToRender))
 			{
-				UE_LOG(LogThumbnails, Verbose, TEXT("Thumbnail found in cache for %s"), *ThumbnailInfo->AssetData.GetFullName());
+				UE_LOGF(LogThumbnails, Verbose, "Thumbnail found in cache for %ls", *ThumbnailInfo->AssetData.GetFullName());
 				return true;
 			}
 
@@ -2309,7 +2309,7 @@ bool FAssetThumbnailPool::LoadThumbnailForLoadedAsset(const TSharedRef<FThumbnai
 		{
 			if (LoadThumbnailFromObjectThumbnailOnDisk(ThumbnailInfo, CustomAssetToRender))
 			{
-				UE_LOG(LogThumbnails, Verbose, TEXT("Thumbnail found on disk for %s"), *ThumbnailInfo->AssetData.GetFullName());
+				UE_LOGF(LogThumbnails, Verbose, "Thumbnail found on disk for %ls", *ThumbnailInfo->AssetData.GetFullName());
 				return true;
 			}
 
@@ -2321,7 +2321,7 @@ bool FAssetThumbnailPool::LoadThumbnailForLoadedAsset(const TSharedRef<FThumbnai
 		{
 			if (MakeFreshThumbnailFromRender(ThumbnailInfo, bOutRetryOnFailure, CustomAssetToRender))
 			{
-				UE_LOG(LogThumbnails, Verbose, TEXT("Fresh thumbnail rendered for %s"), *ThumbnailInfo->AssetData.GetFullName());
+				UE_LOGF(LogThumbnails, Verbose, "Fresh thumbnail rendered for %ls", *ThumbnailInfo->AssetData.GetFullName());
 				return true;
 			}
 
@@ -2381,13 +2381,13 @@ bool FAssetThumbnailPool::LoadThumbnailForUnloadedAsset(const TSharedRef<FThumbn
 {
 	if (LoadThumbnailFromObjectThumbnailInCache(ThumbnailInfo, CustomAssetToRender))
 	{
-		UE_LOG(LogThumbnails, Verbose, TEXT("Thumbnail found in cache for %s"), *ThumbnailInfo->AssetData.GetFullName());
+		UE_LOGF(LogThumbnails, Verbose, "Thumbnail found in cache for %ls", *ThumbnailInfo->AssetData.GetFullName());
 		return true;
 	}
 
 	if (LoadThumbnailFromObjectThumbnailOnDisk(ThumbnailInfo, CustomAssetToRender))
 	{
-		UE_LOG(LogThumbnails, Verbose, TEXT("Thumbnail found on disk for %s"), *ThumbnailInfo->AssetData.GetFullName());
+		UE_LOGF(LogThumbnails, Verbose, "Thumbnail found on disk for %ls", *ThumbnailInfo->AssetData.GetFullName());
 		return true;
 	}
 
@@ -2413,7 +2413,7 @@ bool FAssetThumbnailPool::LoadThumbnailFromObjectThumbnailInCache(const TSharedR
 	{
 		if (FoundObjectThumbnail && FoundObjectThumbnail->IsDirty())
 		{
-			UE_LOG(LogThumbnails, Verbose, TEXT("Ignoring cached object thumbnail for %s because its dirty"), *AssetData.GetFullName());
+			UE_LOGF(LogThumbnails, Verbose, "Ignoring cached object thumbnail for %ls because its dirty", *AssetData.GetFullName());
 		}
 
 		return false;
@@ -2487,7 +2487,7 @@ bool FAssetThumbnailPool::MakeFreshThumbnailFromRender(const TSharedRef<FThumbna
 					if (OptionalAsyncObjectThumbnail)
 					{
 						PendingObjectThumbnails.Add(ThumbnailInfo->AssetData.GetSoftObjectPath(), MoveTemp(OptionalAsyncObjectThumbnail.GetValue()));
-						UE_LOG(LogThumbnails, Verbose, TEXT("Future Thumbnail Object being tracked for %s (%dx%d)"), *Asset->GetFullName(), ThumbnailInfo->Width, ThumbnailInfo->Height);
+						UE_LOGF(LogThumbnails, Verbose, "Future Thumbnail Object being tracked for %ls (%dx%d)", *Asset->GetFullName(), ThumbnailInfo->Width, ThumbnailInfo->Height);
 					}
 				};
 
@@ -2528,13 +2528,13 @@ bool FAssetThumbnailPool::MakeFreshThumbnailFromRender(const TSharedRef<FThumbna
 		}
 		else
 		{
-			UE_LOG(LogThumbnails, Verbose, TEXT("Asset is compiling, can't render thumbnail for %s. Will retry."), *AssetData.GetFullName());
+			UE_LOGF(LogThumbnails, Verbose, "Asset is compiling, can't render thumbnail for %ls. Will retry.", *AssetData.GetFullName());
 			bOutRetryOnFailure = true;
 		}
 	}
 	else
 	{
-		UE_LOG(LogThumbnails, Verbose, TEXT("Shaders are compiling, can't render thumbnail for %s. Will retry."), *AssetData.GetFullName());
+		UE_LOGF(LogThumbnails, Verbose, "Shaders are compiling, can't render thumbnail for %ls. Will retry.", *AssetData.GetFullName());
 		bOutRetryOnFailure = true;
 	}
 
@@ -2665,7 +2665,7 @@ FSlateTexture2DRHIRef* FAssetThumbnailPool::AccessTexture( const FAssetData& Ass
 
 		// Request that the thumbnail be rendered as soon as possible
 		ThumbnailsToRenderStack.Push( ThumbnailRef );
-		UE_LOG(LogThumbnails, Verbose, TEXT("Queued thumbnail to render for %s (%dx%d)"), *ThumbnailInfo->AssetData.GetFullName(), Width, Height);
+		UE_LOGF(LogThumbnails, Verbose, "Queued thumbnail to render for %ls (%dx%d)", *ThumbnailInfo->AssetData.GetFullName(), Width, Height);
 	}
 
 	// This thumbnail was accessed, update its last time to the current time
@@ -2826,7 +2826,7 @@ void FAssetThumbnailPool::SetRealTimeThumbnail( const TSharedPtr<FAssetThumbnail
 		{
 			if ( bRealTimeThumbnail )
 			{
-				UE_LOG(LogThumbnails, Verbose, TEXT("Setting real-time thumbnail ON for %s"), *(*ThumbnailInfoPtr)->AssetData.GetFullName());
+				UE_LOGF(LogThumbnails, Verbose, "Setting real-time thumbnail ON for %ls", *(*ThumbnailInfoPtr)->AssetData.GetFullName());
 				RealTimeThumbnails.AddUnique(*ThumbnailInfoPtr);
 			}
 			else
@@ -2846,7 +2846,7 @@ void FAssetThumbnailPool::FreeThumbnail( const FSoftObjectPath& ObjectPath, uint
 		const TSharedRef<FThumbnailInfo>* ThumbnailInfoPtr = ThumbnailToTextureMap.Find(ThumbId);
 		if( ThumbnailInfoPtr )
 		{
-			UE_LOG(LogThumbnails, Verbose, TEXT("Freeing thumbnail for %s"), *(*ThumbnailInfoPtr)->AssetData.GetFullName());
+			UE_LOGF(LogThumbnails, Verbose, "Freeing thumbnail for %ls", *(*ThumbnailInfoPtr)->AssetData.GetFullName());
 
 			TSharedRef<FThumbnailInfo> ThumbnailInfo = *ThumbnailInfoPtr;
 			ThumbnailToTextureMap.Remove(ThumbId);
@@ -2894,7 +2894,7 @@ void FAssetThumbnailPool::RefreshThumbnailFor( const FThumbId ThumbId )
 	if ( ThumbnailInfoPtr )
 	{
 		ThumbnailsToRenderStack.AddUnique( *ThumbnailInfoPtr );
-		UE_LOG(LogThumbnails, Verbose, TEXT("Refresh thumbnail requested for %s"), *(*ThumbnailInfoPtr)->AssetData.GetFullName());
+		UE_LOGF(LogThumbnails, Verbose, "Refresh thumbnail requested for %ls", *(*ThumbnailInfoPtr)->AssetData.GetFullName());
 	}
 }
 
@@ -2902,14 +2902,14 @@ void FAssetThumbnailPool::OnAssetLoaded( UObject* Asset )
 {
 	if ( Asset != nullptr )
 	{
-		UE_LOG(LogThumbnails, Verbose, TEXT("OnAssetLoaded %s"), *Asset->GetFullName());
+		UE_LOGF(LogThumbnails, Verbose, "OnAssetLoaded %ls", *Asset->GetFullName());
 		RecentlyLoadedAssets.Emplace( Asset );
 	}
 }
 
 void FAssetThumbnailPool::OnThumbnailDirtied( const FSoftObjectPath& ObjectPath )
 {
-	UE_LOG(LogThumbnails, Verbose, TEXT("OnThumbnailDirtied %s"), *ObjectPath.ToString());
+	UE_LOGF(LogThumbnails, Verbose, "OnThumbnailDirtied %ls", *ObjectPath.ToString());
 
 	// Dirty any cached ObjectThumbnail for this ObjectPath
 	if (FObjectThumbnail* ObjectThumbnail = LocalObjectThumbnailsCache.Find(ObjectPath))

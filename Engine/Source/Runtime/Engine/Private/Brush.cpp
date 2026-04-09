@@ -371,8 +371,8 @@ void ABrush::PostLoad()
 		{
 			if (!BrushComponent->Brush)
 			{
-				UE_LOG(LogBrush, Warning, TEXT("Component inside %s had missing brush, but actor had it. "
-					"This should not happen. Resave package '%s' to remove this warning."),
+				UE_LOGF(LogBrush, Warning, "Component inside %ls had missing brush, but actor had it. "
+					"This should not happen. Resave package '%ls' to remove this warning.",
 					*GetNameSafe(this), *GetNameSafe(GetPackage()));
 				BrushComponent->Brush = Brush;
 			}
@@ -387,10 +387,10 @@ void ABrush::PostLoad()
 			{
 				if(!Poly.Normal.Equals(Normal))
 				{
-					UE_LOG(LogBrush, Log, TEXT("%s had invalid poly normals which have been fixed. Resave the level '%s' to remove this warning."), *Brush->GetName(), *GetLevel()->GetOuter()->GetName());
+					UE_LOGF(LogBrush, Log, "%ls had invalid poly normals which have been fixed. Resave the level '%ls' to remove this warning.", *Brush->GetName(), *GetLevel()->GetOuter()->GetName());
 					if(IsStaticBrush())
 					{
-						UE_LOG(LogBrush, Log, TEXT("%s had invalid poly normals which have been fixed. Resave the level '%s' to remove this warning."), *Brush->GetName(), *GetLevel()->GetOuter()->GetName());
+						UE_LOGF(LogBrush, Log, "%ls had invalid poly normals which have been fixed. Resave the level '%ls' to remove this warning.", *Brush->GetName(), *GetLevel()->GetOuter()->GetName());
 
 						// Flag BSP as needing rebuild
 						SetNeedRebuild(GetLevel());
@@ -412,7 +412,7 @@ void ABrush::PostLoad()
 
 	if ( BrushComponent && !BrushComponent->BrushBodySetup )
 	{
-		UE_LOG(LogPhysics, Log, TEXT("%s does not have BrushBodySetup. No collision."), *GetName());
+		UE_LOGF(LogPhysics, Log, "%ls does not have BrushBodySetup. No collision.", *GetName());
 	}
 }
 

@@ -66,7 +66,7 @@ namespace UE
 			if (Part.IsEmpty())
 			{
 				PathParts.Empty();
-				UE_LOG(LogJsonConfig, Warning, TEXT("Path part was empty in JSON path \"%s\""), *InPath);
+				UE_LOGF(LogJsonConfig, Warning, "Path part was empty in JSON path \"%ls\"", *InPath);
 				return;
 			}
 
@@ -90,14 +90,14 @@ namespace UE
 					else
 					{
 						PathParts.Empty();
-						UE_LOG(LogJsonConfig, Warning, TEXT("Path part \"%s\" looked to be index into array but was malformed in JSON path \"%s\""), *Part, *InPath);
+						UE_LOGF(LogJsonConfig, Warning, "Path part \"%ls\" looked to be index into array but was malformed in JSON path \"%ls\"", *Part, *InPath);
 						return;
 					}
 				}
 				else
 				{
 					PathParts.Empty();
-					UE_LOG(LogJsonConfig, Warning, TEXT("Path part \"%s\" looked to be index into array but was malformed in JSON path \"%s\""), *Part, *InPath);
+					UE_LOGF(LogJsonConfig, Warning, "Path part \"%ls\" looked to be index into array but was malformed in JSON path \"%ls\"", *Part, *InPath);
 					return;
 				}
 			}
@@ -200,7 +200,7 @@ namespace UE
 
 		if (!LoadFromString(Contents))
 		{
-			UE_LOG(LogEditorConfig, Error, TEXT("Failed to load JSON file into JsonConfig %s"), FilePath.GetData());
+			UE_LOGF(LogEditorConfig, Error, "Failed to load JSON file into JsonConfig %ls", FilePath.GetData());
 			return false;
 		}
 		return true;
@@ -211,7 +211,7 @@ namespace UE
 		TSharedRef<FJsonStringReader> JsonReader = FJsonStringReader::Create(FString(Content));
 		if (!FJsonSerializer::Deserialize(JsonReader.Get(), OverrideObject))
 		{
-			UE_LOG(LogEditorConfig, Error, TEXT("Failed to deserialize JSON string: %s"), *JsonReader->GetErrorMessage());
+			UE_LOGF(LogEditorConfig, Error, "Failed to deserialize JSON string: %ls", *JsonReader->GetErrorMessage());
 			return false;
 		}
 
@@ -430,7 +430,7 @@ namespace UE
 		if (OverrideSet != nullptr && 
 			(OverrideAdd != nullptr || OverrideRemove != nullptr))
 		{
-			UE_LOG(LogJsonConfig, Warning, TEXT("JSON container is malformed and contains both set and add/remove values."));
+			UE_LOGF(LogJsonConfig, Warning, "JSON container is malformed and contains both set and add/remove values.");
 		}
 
 		return OverrideSet != nullptr || OverrideAdd != nullptr || OverrideRemove != nullptr;

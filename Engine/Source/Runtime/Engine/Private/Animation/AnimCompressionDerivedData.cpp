@@ -59,7 +59,7 @@ bool FDerivedDataAnimationCompression::Build( TArray<uint8>& OutDataArray )
 	}
 
 	SCOPE_CYCLE_COUNTER(STAT_AnimCompressionDerivedData);
-	UE_LOG(LogAnimationCompression, Log, TEXT("Building Anim DDC data for %s"), *DataToCompress.FullName);
+	UE_LOGF(LogAnimationCompression, Log, "Building Anim DDC data for %ls", *DataToCompress.FullName);
 
 	FCompressibleAnimDataResult CompressionResult;
 

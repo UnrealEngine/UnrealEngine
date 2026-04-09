@@ -83,7 +83,7 @@ ISocketSubsystem* FSocketSubsystemModule::GetSocketSubsystem(const FName InSubsy
 
 		if (SocketSubsystemFactory == nullptr)
 		{
-			UE_LOG(LogSockets, Warning, TEXT("Unable to load SocketSubsystem module %s"), *InSubsystemName.ToString());
+			UE_LOGF(LogSockets, Warning, "Unable to load SocketSubsystem module %ls", *InSubsystemName.ToString());
 		}
 	}
 

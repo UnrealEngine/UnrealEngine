@@ -38,20 +38,20 @@ FFeedbackManager::FFeedbackManager()
 
 		if (NodeState.Update(PeakNodes, MaxNodes))
 		{
-			UE_LOG(LogRenderer, Warning, TEXT(	"Nanite node buffer overflow detected. New high-water mark is %d / %d. "
-												"Increase r.Nanite.MaxNodes to prevent potential visual artifacts."), NodeState.HighWaterMark, MaxNodes);
+			UE_LOGF(LogRenderer, Warning, "Nanite node buffer overflow detected. New high-water mark is %d / %d. "
+												"Increase r.Nanite.MaxNodes to prevent potential visual artifacts.", NodeState.HighWaterMark, MaxNodes);
 		}
 		
 		if (CandidateClusterState.Update(PeakCandidateClusters, MaxCandidateClusters))
 		{
-			UE_LOG(LogRenderer, Warning, TEXT(	"Nanite candidate cluster buffer overflow detected. New high-water mark is %d / %d. "
-												"Increase r.Nanite.MaxCandidateClusters to prevent potential visual artifacts."), CandidateClusterState.HighWaterMark, MaxCandidateClusters);
+			UE_LOGF(LogRenderer, Warning, "Nanite candidate cluster buffer overflow detected. New high-water mark is %d / %d. "
+												"Increase r.Nanite.MaxCandidateClusters to prevent potential visual artifacts.", CandidateClusterState.HighWaterMark, MaxCandidateClusters);
 		}
 		
 		if (VisibleClusterState.Update(PeakVisibleClusters, MaxVisibleClusters))
 		{
-			UE_LOG(LogRenderer, Warning, TEXT(	"Nanite visible cluster buffer overflow detected. New high-water mark is %d / %d. "
-												"Increase r.Nanite.MaxVisibleClusters to prevent potential visual artifacts."), VisibleClusterState.HighWaterMark, MaxVisibleClusters);
+			UE_LOGF(LogRenderer, Warning, "Nanite visible cluster buffer overflow detected. New high-water mark is %d / %d. "
+												"Increase r.Nanite.MaxVisibleClusters to prevent potential visual artifacts.", VisibleClusterState.HighWaterMark, MaxVisibleClusters);
 		}
 	});
 
@@ -160,7 +160,7 @@ void FFeedbackManager::ReportMaterialPerformanceWarning(const FString &MaterialN
 	// Keep logging outside critical section
 	if (bShouldLogNow)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("Performance Warning: Programmable Nanite material uses PDO or is Masked, %s"), *MaterialName);
+		UE_LOGF(LogRenderer, Log, "Performance Warning: Programmable Nanite material uses PDO or is Masked, %ls", *MaterialName);
 	}
 }
 

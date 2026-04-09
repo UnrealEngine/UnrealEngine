@@ -69,23 +69,23 @@ FQuat FAnimNode_RotationMultiplier::ExtractAngle(const FTransform& RefPoseTransf
 	checkSlow( DeltaQuat.IsNormalized() );
 
 #if 0 //DEBUG_TWISTBONECONTROLLER
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t ExtractAngle, Bone: %s"), 
+	UE_LOGF(LogSkeletalControl, Log, "\t ExtractAngle, Bone: %ls", 
 		*SourceBone.BoneName.ToString());
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t\t Bone Quat: %s, Rot: %s, AxisX: %s"), *LocalBoneTransform.GetRotation().ToString(), *LocalBoneTransform.GetRotation().Rotator().ToString(), *LocalRotationVector.ToString() );
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t\t BoneRef Quat: %s, Rot: %s, AxisX: %s"), *ReferenceBoneTransform.GetRotation().ToString(), *ReferenceBoneTransform.GetRotation().Rotator().ToString(), *ReferenceRotationVector.ToString() );
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t\t LocalToRefQuat Quat: %s, Rot: %s"), *LocalToRefQuat.ToString(), *LocalToRefQuat.Rotator().ToString() );
+	UE_LOGF(LogSkeletalControl, Log, "\t\t Bone Quat: %ls, Rot: %ls, AxisX: %ls", *LocalBoneTransform.GetRotation().ToString(), *LocalBoneTransform.GetRotation().Rotator().ToString(), *LocalRotationVector.ToString() );
+	UE_LOGF(LogSkeletalControl, Log, "\t\t BoneRef Quat: %ls, Rot: %ls, AxisX: %ls", *ReferenceBoneTransform.GetRotation().ToString(), *ReferenceBoneTransform.GetRotation().Rotator().ToString(), *ReferenceRotationVector.ToString() );
+	UE_LOGF(LogSkeletalControl, Log, "\t\t LocalToRefQuat Quat: %ls, Rot: %ls", *LocalToRefQuat.ToString(), *LocalToRefQuat.Rotator().ToString() );
 
 	const FVector BoneQuatAlignedX = LocalBoneTransform.GetRotation().RotateVector(RotationAxis);
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t\t BoneQuatAligned Quat: %s, Rot: %s, AxisX: %s"), *BoneQuatAligned.ToString(), *BoneQuatAligned.Rotator().ToString(), *BoneQuatAlignedX.ToString() );
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t\t DeltaQuat Quat: %s, Rot: %s"), *DeltaQuat.ToString(), *DeltaQuat.Rotator().ToString() );
+	UE_LOGF(LogSkeletalControl, Log, "\t\t BoneQuatAligned Quat: %ls, Rot: %ls, AxisX: %ls", *BoneQuatAligned.ToString(), *BoneQuatAligned.Rotator().ToString(), *BoneQuatAlignedX.ToString() );
+	UE_LOGF(LogSkeletalControl, Log, "\t\t DeltaQuat Quat: %ls, Rot: %ls", *DeltaQuat.ToString(), *DeltaQuat.Rotator().ToString() );
 
 	FTransform BoneAtomAligned(BoneQuatAligned, ReferenceBoneTransform.GetTranslation());
 	const FQuat DeltaQuatAligned = FQuat::FindBetween(BoneAtomAligned.GetScaledAxis( EAxis::X ), ReferenceBoneTransform.GetScaledAxis( EAxis::X ));
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t\t DeltaQuatAligned Quat: %s, Rot: %s"), *DeltaQuatAligned.ToString(), *DeltaQuatAligned.Rotator().ToString() );
+	UE_LOGF(LogSkeletalControl, Log, "\t\t DeltaQuatAligned Quat: %ls, Rot: %ls", *DeltaQuatAligned.ToString(), *DeltaQuatAligned.Rotator().ToString() );
 	FVector DeltaAxis;
 	float	DeltaAngle;
 	DeltaQuat.ToAxisAndAngle(DeltaAxis, DeltaAngle);
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t\t DeltaAxis: %s, DeltaAngle: %f"), *DeltaAxis.ToString(), DeltaAngle );
+	UE_LOGF(LogSkeletalControl, Log, "\t\t DeltaAxis: %ls, DeltaAngle: %f", *DeltaAxis.ToString(), DeltaAngle );
 #endif
 
 	return DeltaQuat;
@@ -119,9 +119,9 @@ FQuat FAnimNode_RotationMultiplier::MultiplyQuatBasedOnSourceIndex(const FTransf
 	OutQuat.Normalize();
 
 #if 0 //DEBUG_TWISTBONECONTROLLER
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t RefQuat: %s, Rot: %s"), *ReferenceQuat.ToString(), *ReferenceQuat.Rotator().ToString() );
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t NewQuat: %s, Rot: %s"), *OutQuat.ToString(), *OutQuat.Rotator().ToString() );
-	UE_LOG(LogSkeletalControl, Log, TEXT("\t RollAxis: %s, RollAngle: %f"), *RotationAxis.ToString(), RotationAngle );
+	UE_LOGF(LogSkeletalControl, Log, "\t RefQuat: %ls, Rot: %ls", *ReferenceQuat.ToString(), *ReferenceQuat.Rotator().ToString() );
+	UE_LOGF(LogSkeletalControl, Log, "\t NewQuat: %ls, Rot: %ls", *OutQuat.ToString(), *OutQuat.Rotator().ToString() );
+	UE_LOGF(LogSkeletalControl, Log, "\t RollAxis: %ls, RollAngle: %f", *RotationAxis.ToString(), RotationAngle );
 #endif
 
 	return OutQuat;

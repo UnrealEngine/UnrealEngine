@@ -20,16 +20,16 @@ void StropheLogger(void* const UnusedContextPtr,
 	switch (StropheLogLevel)
 	{
 	case XMPP_LEVEL_DEBUG:
-		UE_LOG(LogXmpp, VeryVerbose, TEXT("libstrophe[%u] %s debug: %s"), ThreadId, UTF8_TO_TCHAR(Area), UTF8_TO_TCHAR(Message));
+		UE_LOGF(LogXmpp, VeryVerbose, "libstrophe[%u] %ls debug: %ls", ThreadId, UTF8_TO_TCHAR(Area), UTF8_TO_TCHAR(Message));
 		break;
 	case XMPP_LEVEL_INFO:
-		UE_LOG(LogXmpp, Log, TEXT("libstrophe[%u] %s info: %s"), ThreadId, UTF8_TO_TCHAR(Area), UTF8_TO_TCHAR(Message));
+		UE_LOGF(LogXmpp, Log, "libstrophe[%u] %ls info: %ls", ThreadId, UTF8_TO_TCHAR(Area), UTF8_TO_TCHAR(Message));
 		break;
 	case XMPP_LEVEL_WARN:
-		UE_LOG(LogXmpp, Warning, TEXT("libstrophe[%u] %s warning: %s"), ThreadId, UTF8_TO_TCHAR(Area), UTF8_TO_TCHAR(Message));
+		UE_LOGF(LogXmpp, Warning, "libstrophe[%u] %ls warning: %ls", ThreadId, UTF8_TO_TCHAR(Area), UTF8_TO_TCHAR(Message));
 		break;
 	case XMPP_LEVEL_ERROR:
-		UE_LOG(LogXmpp, Error, TEXT("libstrophe[%u] %s error: %s"), ThreadId, UTF8_TO_TCHAR(Area), UTF8_TO_TCHAR(Message));
+		UE_LOGF(LogXmpp, Error, "libstrophe[%u] %ls error: %ls", ThreadId, UTF8_TO_TCHAR(Area), UTF8_TO_TCHAR(Message));
 		break;
 	}
 }

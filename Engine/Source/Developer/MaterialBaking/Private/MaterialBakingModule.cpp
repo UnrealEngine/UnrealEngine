@@ -469,12 +469,12 @@ public:
 	{
 		checkf(MaterialSettings.Num() == MeshSettings.Num(), TEXT("Number of material settings does not match that of MeshSettings"));
 
-		UE_LOG(LogMaterialBaking, Verbose, TEXT("Performing material baking for %d materials"), MaterialSettings.Num());
+		UE_LOGF(LogMaterialBaking, Verbose, "Performing material baking for %d materials", MaterialSettings.Num());
 		for (int32 i = 0; i < MaterialSettings.Num(); i++)
 		{
 			if (MaterialSettings[i]->Material && MeshSettings[i]->MeshDescription)
 			{
-				UE_LOG(LogMaterialBaking, Verbose, TEXT("    [%5d] Material: %-50s Vertices: %8d    Triangles: %8d"), i, *MaterialSettings[i]->Material->GetName(), MeshSettings[i]->MeshDescription->Vertices().Num(), MeshSettings[i]->MeshDescription->Triangles().Num());
+				UE_LOGF(LogMaterialBaking, Verbose, "    [%5d] Material: %-50ls Vertices: %8d    Triangles: %8d", i, *MaterialSettings[i]->Material->GetName(), MeshSettings[i]->MeshDescription->Vertices().Num(), MeshSettings[i]->MeshDescription->Triangles().Num());
 			}
 		}
 

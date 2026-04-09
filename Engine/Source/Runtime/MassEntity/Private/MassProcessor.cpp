@@ -182,8 +182,8 @@ void UMassProcessor::CallInitialize(const TNotNull<UObject*> Owner, const TShare
 			bNeedsGameThread = (bNeedsGameThread || QueryPtr->DoesRequireGameThreadExecution());
 		}
 
-		UE_CLOG(bRequiresGameThreadExecution != bNeedsGameThread, LogMass, Verbose
-			, TEXT("%s is marked bRequiresGameThreadExecution = %s, while the registered queries' or processor requirements indicate the opposite")
+		UE_CLOGF(bRequiresGameThreadExecution != bNeedsGameThread, LogMass, Verbose
+			, "%ls is marked bRequiresGameThreadExecution = %ls, while the registered queries' or processor requirements indicate the opposite"
 			, *GetProcessorName(), bRequiresGameThreadExecution ? TEXT("TRUE") : TEXT("FALSE"));
 
 		// better safe than sorry - if queries or processor requirements indicate the game thread execution is required, then we mark the whole processor as such
@@ -271,7 +271,7 @@ void UMassProcessor::SetShouldAutoRegisterWithGlobalList(const bool bAutoRegiste
 
 void UMassProcessor::GetArchetypesMatchingOwnedQueries(const FMassEntityManager& EntityManager, TArray<FMassArchetypeHandle>& OutArchetype)
 {
-	UE_CLOG(OwnedQueries.Num() == 0, LogMass, Warning, TEXT("%s has no registered queries while being asked for matching archetypes"), *GetName());
+	UE_CLOGF(OwnedQueries.Num() == 0, LogMass, Warning, "%ls has no registered queries while being asked for matching archetypes", *GetName());
 
 	for (FMassEntityQuery* QueryPtr : OwnedQueries)
 	{
@@ -626,8 +626,8 @@ void UMassCompositeProcessor::BuildFlatProcessingGraph(TConstArrayView<FMassProc
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BuildFlatProcessingGraph);
 #if !MASS_DO_PARALLEL
-	UE_LOG(LogMass, Warning
-		, TEXT("MassCompositeProcessor::BuildFlatProcessingGraph is not expected to run in a single-threaded Mass setup. The flat graph will not be used at runtime."));
+	UE_LOGF(LogMass, Warning
+		, "MassCompositeProcessor::BuildFlatProcessingGraph is not expected to run in a single-threaded Mass setup. The flat graph will not be used at runtime.");
 #endif // MASS_DO_PARALLEL
 
 	FlatProcessingGraph.Reset();
@@ -657,7 +657,7 @@ void UMassCompositeProcessor::BuildFlatProcessingGraph(TConstArrayView<FMassProc
 
 #if WITH_MASSENTITY_DEBUG
 	FScopedCategoryAndVerbosityOverride LogOverride(TEXT("LogMass"), ELogVerbosity::Log);
-	UE_LOG(LogMass, Log, TEXT("%s flat processing graph:"), *GroupName.ToString());
+	UE_LOGF(LogMass, Log, "%ls flat processing graph:", *GroupName.ToString());
 
 	int32 Index = 0;
 	for (const FDependencyNode& ProcessingNode : FlatProcessingGraph)
@@ -669,7 +669,7 @@ void UMassCompositeProcessor::BuildFlatProcessingGraph(TConstArrayView<FMassProc
 		}
 		if (ProcessingNode.Processor)
 		{
-			UE_LOG(LogMass, Log, TEXT("[%2d]%*s%s%s%s"), Index, ProcessingNode.SequenceIndex * 2, TEXT(""), *ProcessingNode.Processor->GetProcessorName()
+			UE_LOGF(LogMass, Log, "[%2d]%*ls%ls%ls%ls", Index, ProcessingNode.SequenceIndex * 2, TEXT(""), *ProcessingNode.Processor->GetProcessorName()
 				, DependenciesDesc.Len() > 0 ? TEXT(" depends on ") : TEXT(""), *DependenciesDesc);
 		}
 		++Index;

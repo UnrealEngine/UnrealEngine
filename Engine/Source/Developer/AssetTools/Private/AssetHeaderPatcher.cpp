@@ -156,7 +156,7 @@ FAssetHeaderPatcher::FContext::FContext(
 			const FString* DstFile = InSrcAndDstFilePaths.Find(SrcFile);
 			if (!DstFile)
 			{
-				UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("No remapping for file %s was provided when patching. This file will not be patched."), *SrcFile);
+				UE_LOGF(LogAssetHeaderPatcher, Warning, "No remapping for file %ls was provided when patching. This file will not be patched.", *SrcFile);
 			}
 			else
 			{
@@ -211,7 +211,7 @@ void FAssetHeaderPatcher::FContext::GenerateFilePathsFromPackagePaths(const TArr
 			{
 				if (!InFilePathsToPatch->Contains(SrcPackageName))
 				{
-					UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("No remapping for package %s was provided. This package will not be patched."), *SrcPackageName);
+					UE_LOGF(LogAssetHeaderPatcher, Warning, "No remapping for package %ls was provided. This package will not be patched.", *SrcPackageName);
 				}
 				else
 				{
@@ -226,7 +226,7 @@ void FAssetHeaderPatcher::FContext::GenerateFilePathsFromPackagePaths(const TArr
 		}
 		else
 		{
-			UE_LOG(LogAssetHeaderPatcher, Warning, TEXT("{%s} package does not exist, and will not be patched."), *SrcPackageName);
+			UE_LOGF(LogAssetHeaderPatcher, Warning, "{%ls} package does not exist, and will not be patched.", *SrcPackageName);
 		}
 	}
 }
@@ -305,8 +305,8 @@ void FAssetHeaderPatcher::FContext::GatherDependentPackages()
 			FString* RemappedRoot = StringMountReplacements.FindByHash(SrcPackageRootHash, SrcPackageRoot);
 			if (RemappedRoot)
 			{
-				UE_CLOG(DstPackageRoot != *RemappedRoot, LogAssetHeaderPatcher, Warning,
-					TEXT("Found conflicting mountpoint remapping: /%s/ -> /%s/ and /%s/ -> /%s/. The second mapping will be used to overwrite the first."),
+				UE_CLOGF(DstPackageRoot != *RemappedRoot, LogAssetHeaderPatcher, Warning,
+					"Found conflicting mountpoint remapping: /%ls/ -> /%ls/ and /%ls/ -> /%ls/. The second mapping will be used to overwrite the first.",
 					*FString(SrcPackageRoot), **RemappedRoot,
 					*FString(SrcPackageRoot), *FString(DstPackageRoot));
 			}
@@ -1086,7 +1086,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcher::DoPatch(const FString& InSrcAs
 	FAssetHeaderPatcherInner Inner(InSrcAsset, InDstAsset, InContext.VerseStringReplacements, InContext.StringMountReplacements);
 	if (!FFileHelper::LoadFileToArray(Inner.SrcBuffer, *Inner.SrcAsset))
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to load %s"), *Inner.SrcAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to load %ls", *Inner.SrcAsset);
 		return FAssetHeaderPatcherInner::EResult::ErrorFailedToLoadSourceAsset;
 	}
 	else
@@ -1289,7 +1289,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		int32 Pos = Path.Find(ContentDir, ESearchCase::IgnoreCase);
 		if (Pos <= 0)
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': Package header is missing a 'PackageName' string, nor could a PackageName be deduced."), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': Package header is missing a 'PackageName' string, nor could a PackageName be deduced.", *SrcAsset);
 			return FAssetHeaderPatcher::EResult::ErrorEmptyRequireSection;
 		}
 		
@@ -1297,7 +1297,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		TStringView LeftPath(Path.GetData(), Pos);
 		if (!LeftPath.FindLastChar(TEXT('/'), MountNamePos))
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': Package header is missing a 'PackageName' string, nor could a PackageName be deduced."), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': Package header is missing a 'PackageName' string, nor could a PackageName be deduced.", *SrcAsset);
 			return FAssetHeaderPatcher::EResult::ErrorEmptyRequireSection;
 		}
 
@@ -1305,7 +1305,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		TStringView RightPath(Path.GetData() + Pos + ContentDir.Len());
 		if (!RightPath.FindLastChar(TEXT('.'), ExtensionPos))
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': Package header is missing a 'PackageName' string, nor could a PackageName be deduced."), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': Package header is missing a 'PackageName' string, nor could a PackageName be deduced.", *SrcAsset);
 			return FAssetHeaderPatcher::EResult::ErrorEmptyRequireSection;
 		}
 
@@ -1347,14 +1347,14 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 			FStringView PackageRoot(Summary.PackageName);
 			if (!PackageRoot.FindChar(TEXT('/'), SlashPos) || SlashPos != 0)
 			{
-				UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': PackageName is malformed."), *SrcAsset);
+				UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': PackageName is malformed.", *SrcAsset);
 				return FAssetHeaderPatcher::EResult::ErrorFailedToDeserializeSourceAsset;
 			}
 
 			PackageRoot.RightChopInline(1); // Drop the first slash
 			if (!PackageRoot.FindChar(TEXT('/'), SlashPos))
 			{
-				UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Cannot patch '%s': PackageName is malformed."), *SrcAsset);
+				UE_LOGF(LogAssetHeaderPatcher, Error, "Cannot patch '%ls': PackageName is malformed.", *SrcAsset);
 				return FAssetHeaderPatcher::EResult::ErrorFailedToDeserializeSourceAsset;
 			}
 
@@ -1385,12 +1385,12 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 	if (Summary.DataResourceOffset > 0)
 	{
 		// Should only be set in cooked data. If that changes, we need to add code to patch it
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Asset %s has an unexpected DataResourceOffset"), *SrcAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Asset %ls has an unexpected DataResourceOffset", *SrcAsset);
 		return EResult::ErrorUnexpectedSectionOrder;
 	}
 	if (Summary.CellExportCount > 0 || Summary.CellImportCount > 0)
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Asset %s contains unexpected VCells"), *SrcAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Asset %ls contains unexpected VCells", *SrcAsset);
 		return EResult::ErrorUnexpectedSectionOrder;
 	}
 
@@ -1442,7 +1442,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 	}
 	else
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Asset '%s' is too old to be used with AssetHeaderPatching. Please resave the file before trying to patch again."), *SrcAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Asset '%ls' is too old to be used with AssetHeaderPatching. Please resave the file before trying to patch again.", *SrcAsset);
 		return EResult::ErrorUnkownSection;
 	}
 
@@ -1468,7 +1468,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 	{											\
 		if (EXP)								\
 		{										\
-			UE_LOG(LogAssetHeaderPatcher, Log, TEXT("Asset %s fails %s"), *SrcAsset, TEXT(#EXP));	\
+			UE_LOGF(LogAssetHeaderPatcher, Log, "Asset %ls fails %ls", *SrcAsset, TEXT(#EXP));	\
 			return EResult::ErrorBadOffset;		\
 		}										\
 	}											\
@@ -1581,7 +1581,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		UE::AssetRegistry::EReadPackageDataMainErrorCode ErrorCode;
 		if (!AssetRegistryData.PkgData.DoSerialize(MemAr, Summary, ErrorCode))
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to deserialize asset registry data for %s"), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to deserialize asset registry data for %ls", *SrcAsset);
 			return EResult::ErrorFailedToDeserializeSourceAsset;
 		}
 
@@ -1591,7 +1591,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 			FAssetRegistryObjectData& ObjData = AssetRegistryData.ObjectData.Emplace_GetRef();
 			if (!ObjData.ObjectData.DoSerialize(MemAr, ErrorCode))
 			{
-				UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to deserialize asset registry data for %s"), *SrcAsset);
+				UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to deserialize asset registry data for %ls", *SrcAsset);
 				return EResult::ErrorFailedToDeserializeSourceAsset;
 			}
 
@@ -1600,7 +1600,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 			{
 				if (!ObjData.TagData.Emplace_GetRef().DoSerialize(MemAr, ErrorCode))
 				{
-					UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to deserialize asset registry data for %s"), *SrcAsset);
+					UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to deserialize asset registry data for %ls", *SrcAsset);
 					return EResult::ErrorFailedToDeserializeSourceAsset;
 				}
 			}
@@ -1617,15 +1617,15 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 
 		if (!UE::AssetRegistry::ReadPackageDataDependencies(DependenciesArgs))
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to deserialize asset registry data for %s"), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to deserialize asset registry data for %ls", *SrcAsset);
 			return EResult::ErrorFailedToDeserializeSourceAsset;
 		}
 
 		if (DependenciesArgs.ImportUsedInGame.Num() != Summary.ImportCount ||
 			DependenciesArgs.SoftPackageUsedInGame.Num() != Summary.SoftPackageReferencesCount)
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error,
-				TEXT("Failed to deserialize asset registry data for %s. ReadPackageDataDependencies internal error: (%d != %d || %d != %d)."),
+			UE_LOGF(LogAssetHeaderPatcher, Error,
+				"Failed to deserialize asset registry data for %ls. ReadPackageDataDependencies internal error: (%d != %d || %d != %d).",
 				*SrcAsset, DependenciesArgs.ImportUsedInGame.Num(), Summary.ImportCount,
 				DependenciesArgs.SoftPackageUsedInGame.Num(), Summary.SoftPackageReferencesCount);
 			return EResult::ErrorFailedToDeserializeSourceAsset;
@@ -2968,7 +2968,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		const FSectionData& SourceSection = SourceSections[SectionIdx];
 		if (SourceSection.bRequired && SourceSection.Size <= 0)
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Unexpected missing required section for %s: %d is required but has zero size."),
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Unexpected missing required section for %ls: %d is required but has zero size.",
 				*SrcAsset, SectionIdx);
 			return EResult::ErrorEmptyRequireSection;
 		}
@@ -2980,7 +2980,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*DstAsset, FILEWRITE_EvenIfReadOnly));
 		if (!FileWriter)
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to open %s for write"), *DstAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to open %ls for write", *DstAsset);
 			return EResult::ErrorFailedToOpenDestinationFile;
 		}
 		DstArchiveOwner = MoveTemp(FileWriter);
@@ -3273,7 +3273,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 			Writer << AssetRegistryDependencyDataStartOffset;
 			if (Writer.IsError())
 			{
-				UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to write to %s"), *DstAsset);
+				UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to write to %ls", *DstAsset);
 				return EResult::ErrorFailedToWriteToDestinationFile;
 			}
 			Writer.Seek(AssetRegistryDependencyDataStartOffset);
@@ -3319,13 +3319,13 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 		}
 
 		default:
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Unexpected section for %s"), *SrcAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Unexpected section for %ls", *SrcAsset);
 			return EResult::ErrorUnkownSection;
 		}
 
 		if (Writer.IsError())
 		{
-			UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to write to %s"), *DstAsset);
+			UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to write to %ls", *DstAsset);
 			return EResult::ErrorFailedToWriteToDestinationFile;
 		}
 	}
@@ -3339,7 +3339,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 	if (Writer.IsError())
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to write to %s"), *DstAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to write to %ls", *DstAsset);
 		return EResult::ErrorFailedToWriteToDestinationFile;
 	}
 
@@ -3361,7 +3361,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 
 	if (Writer.IsError())
 	{
-		UE_LOG(LogAssetHeaderPatcher, Error, TEXT("Failed to write to %s"), *DstAsset);
+		UE_LOGF(LogAssetHeaderPatcher, Error, "Failed to write to %ls", *DstAsset);
 		return EResult::ErrorFailedToWriteToDestinationFile;
 	}
 

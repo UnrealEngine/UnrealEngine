@@ -25,10 +25,10 @@ FNetTokenExportScope::~FNetTokenExportScope()
 
 	if (!ExportContext.NetTokensPendingExport->IsEmpty() && (UE_GET_LOG_VERBOSITY(LogNetToken) >= ELogVerbosity::Verbose))
 	{
-		UE_LOG(LogNetToken, Verbose, TEXT("FNetTokenExportScope %hs added %d pending exports"), DebugName, ExportContext.NetTokensPendingExport->Num());
+		UE_LOGF(LogNetToken, Verbose, "FNetTokenExportScope %s added %d pending exports", DebugName, ExportContext.NetTokensPendingExport->Num());
 		for (UE::Net::FNetToken NetToken : *ExportContext.NetTokensPendingExport)
 		{
-			UE_LOG(LogNetToken, Verbose, TEXT("Pending export %s"), *NetToken.ToString());
+			UE_LOGF(LogNetToken, Verbose, "Pending export %ls", *NetToken.ToString());
 		}
 	}
 }
@@ -64,7 +64,7 @@ void FNetTokenExportContext::AddNetTokenPendingExport(UE::Net::FNetToken NetToke
 	if (ensure(NetTokensPendingExport) && NetToken.IsValid())
 	{
 		NetTokensPendingExport->Add(NetToken);
-		UE_LOG(LogNetToken, Verbose, TEXT("FNetTokenExportContext::AddNetTokenPendingExport %s"), *NetToken.ToString());
+		UE_LOGF(LogNetToken, Verbose, "FNetTokenExportContext::AddNetTokenPendingExport %ls", *NetToken.ToString());
 	}	
 }
 

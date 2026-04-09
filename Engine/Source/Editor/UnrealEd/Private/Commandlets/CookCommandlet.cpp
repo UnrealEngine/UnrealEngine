@@ -248,7 +248,7 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 			}
 			else
 			{
-				UE_LOG(LogCookCommandlet, Warning, TEXT("Invalid InstanceId on command line: %s"), *InstanceIdString);
+				UE_LOGF(LogCookCommandlet, Warning, "Invalid InstanceId on command line: %ls", *InstanceIdString);
 			}
 		}
 
@@ -435,9 +435,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	CookOptions |= Switches.Contains(TEXT("NODEV")) ? ECookByTheBookOptions::NoDevContent : ECookByTheBookOptions::None;
 	if (Switches.Contains(TEXT("FullLoadAndSave"))) // Deprecated in UE 5.3
 	{
-		UE_LOG(LogCook, Warning, TEXT("-FullLoadAndSave has been deprecated; remove the argument to remove this warning.\n")
-			TEXT("For cook optimizations, try using multiprocess cook (-cookprocesscount=<N>, N>1).\n")
-			TEXT("If you still need further optimizations, contact Epic on UDN."));
+		UE_LOGF(LogCook, Warning, "-FullLoadAndSave has been deprecated; remove the argument to remove this warning.\n" "For cook optimizations, try using multiprocess cook (-cookprocesscount=<N>, N>1).\n" "If you still need further optimizations, contact Epic on UDN.");
 	}
 	CookOptions |= bUseZenStore ? ECookByTheBookOptions::ZenStore : ECookByTheBookOptions::None;
 	CookOptions |= Switches.Contains(TEXT("NoGameAlwaysCook")) ? ECookByTheBookOptions::NoGameAlwaysCookPackages : ECookByTheBookOptions::None;
@@ -492,7 +490,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 			}
 			else
 			{
-				UE_LOG(LogCook, Warning, TEXT("'ProjectSettings -> PackagingSettings -> Directories to always cook' has invalid element '%s'"), *DirToCook.Path);
+				UE_LOGF(LogCook, Warning, "'ProjectSettings -> PackagingSettings -> Directories to always cook' has invalid element '%ls'", *DirToCook.Path);
 			}
 		}
 	}
@@ -506,7 +504,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 		{
 			if (TargetPlatform->HasEditorOnlyData())
 			{
-				UE_LOG(LogCook, Warning, TEXT("Target platform \"%s\" is an editor platform and can not be a cook target"), *TargetPlatform->PlatformName());
+				UE_LOGF(LogCook, Warning, "Target platform \"%ls\" is an editor platform and can not be a cook target", *TargetPlatform->PlatformName());
 			}
 			else
 			{
@@ -516,7 +514,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	}
 	if (!StartupOptions.TargetPlatforms.Num())
 	{
-		UE_LOG(LogCook, Error, TEXT("No target platforms specified or all target platforms are invalid"));
+		UE_LOGF(LogCook, Error, "No target platforms specified or all target platforms are invalid");
 		return false;
 	}
 
@@ -649,7 +647,7 @@ bool UCookCommandlet::CookAsCookWorker()
 
 	if (!CookOnTheFlyServer->TryInitializeCookWorker())
 	{
-		UE_LOG(LogCook, Display, TEXT("CookWorker initialization failed, aborting CookCommandlet."));
+		UE_LOGF(LogCook, Display, "CookWorker initialization failed, aborting CookCommandlet.");
 		return false;
 	}
 
@@ -693,13 +691,13 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 			int32 JobsToLogAt = GShaderCompilingManager->GetNumRemainingJobs();
 			double NextFlushMsgSeconds = FPlatformTime::Seconds();
 			UE_SCOPED_COOKTIMER_AND_DURATION(CookByTheBook_ShaderJobFlush, DetailedCookStats::ShaderFlushTimeSec);
-			UE_LOG(LogCookCommandlet, Display, TEXT("Detected max mem exceeded - forcing shader compilation flush"));
+			UE_LOGF(LogCookCommandlet, Display, "Detected max mem exceeded - forcing shader compilation flush");
 			while (true)
 			{
 				int32 NumRemainingJobs = GShaderCompilingManager->GetNumRemainingJobs();
 				if (NumRemainingJobs < 1000)
 				{
-					UE_LOG(LogCookCommandlet, Display, TEXT("Finished flushing shader jobs at %d"), NumRemainingJobs);
+					UE_LOGF(LogCookCommandlet, Display, "Finished flushing shader jobs at %d", NumRemainingJobs);
 					break;
 				}
 
@@ -708,7 +706,7 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 					double Now = FPlatformTime::Seconds();
 					if (NextFlushMsgSeconds <= Now)
 					{
-						UE_LOG(LogCookCommandlet, Display, TEXT("Flushing shader jobs, remaining jobs %d"), NumRemainingJobs);
+						UE_LOGF(LogCookCommandlet, Display, "Flushing shader jobs, remaining jobs %d", NumRemainingJobs);
 						NextFlushMsgSeconds = Now + 10;
 					}
 				}
@@ -748,7 +746,7 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 #endif
 	COTFS.SetGarbageCollectType(TickResults);
 
-	UE_LOG(LogCookCommandlet, Display, TEXT("GarbageCollection...%s (%s)"), *GCType, *GCReason);
+	UE_LOGF(LogCookCommandlet, Display, "GarbageCollection...%ls (%ls)", *GCType, *GCReason);
 	TGuardValue<bool> SoftGCGuard(UPackage::bSupportCookerSoftGC, true);
 	{
 #if !NO_LOGGING
@@ -770,7 +768,7 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 #endif
 		if (COTFS.NeedsDiagnosticSecondGC())
 		{
-			UE_LOG(LogCookCommandlet, Display, TEXT("Second GarbageCollect requested by cooker..."));
+			UE_LOGF(LogCookCommandlet, Display, "Second GarbageCollect requested by cooker...");
 			COTFS.OnCookerStartCollectGarbage(TickResults);
 			CollectGarbage(RF_NoFlags);
 			COTFS.OnCookerEndCollectGarbage(TickResults);
@@ -801,7 +799,7 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 		bool bCookStalled = COTFS.IsStalled();
 		if (bCookStalled)
 		{
-			UE_LOG(LogCook, Fatal, TEXT("Cook stalled probably because of memory settings being too restrictive and triggering garbage collection."));
+			UE_LOGF(LogCook, Fatal, "Cook stalled probably because of memory settings being too restrictive and triggering garbage collection.");
 		}
 	}
 }

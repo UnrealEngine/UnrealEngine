@@ -47,7 +47,7 @@ FMetalBufferPtr FMetalTempAllocator::Allocate(const uint32_t Size)
 		
 		if(!TempBuffer->Buffer)
 		{
-			UE_LOG(LogMetal, Fatal, TEXT("Failed to allocate MTL::Buffer in MetalTempAllocator::Allocate"));
+			UE_LOGF(LogMetal, Fatal, "Failed to allocate MTL::Buffer in MetalTempAllocator::Allocate");
 		}
 	}
 	
@@ -56,7 +56,7 @@ FMetalBufferPtr FMetalTempAllocator::Allocate(const uint32_t Size)
 	
 	if(!Buffer)
 	{
-		UE_LOG(LogMetal, Fatal, TEXT("Failed to allocate FMetalBuffer in MetalTempAllocator::Allocate"));
+		UE_LOGF(LogMetal, Fatal, "Failed to allocate FMetalBuffer in MetalTempAllocator::Allocate");
 	}
 	
 	return Buffer;

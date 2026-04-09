@@ -399,28 +399,28 @@ void UAnimationModifier::PostLoad()
 		{
 			if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(AssetData->GetOuter())) 
 			{
-				UE_LOG(LogAnimation, Log, TEXT("Upgrading Applied Animation Modifier on Sequence %s."), *AssetData->GetOuter()->GetName());
+				UE_LOGF(LogAnimation, Log, "Upgrading Applied Animation Modifier on Sequence %ls.", *AssetData->GetOuter()->GetName());
 				UAnimationModifier* AppliedModifier = PreviouslyAppliedModifier_DEPRECATED;
 				PreviouslyAppliedModifier_DEPRECATED = nullptr;
 				SetAppliedModifier(AnimSequence, AppliedModifier);
 			}
 			else if (USkeleton* Skeleton = Cast<USkeleton>(AssetData->GetOuter()))
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Upgrading Applied Animation Modifier %s on Skeleton %s, please reapply the modifier."), *GetName(), *AssetData->GetOuter()->GetName());
+				UE_LOGF(LogAnimation, Warning, "Upgrading Applied Animation Modifier %ls on Skeleton %ls, please reapply the modifier.", *GetName(), *AssetData->GetOuter()->GetName());
 				UAnimationModifier* AppliedModifier = PreviouslyAppliedModifier_DEPRECATED;
 				PreviouslyAppliedModifier_DEPRECATED = nullptr;
 				SetAppliedModifier(Skeleton, AppliedModifier);
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Error, TEXT("Upgrading Applied Animation Modifier on Unknown type of asset %s, Ignored."), *AssetData->GetOuter()->GetName());
+				UE_LOGF(LogAnimation, Error, "Upgrading Applied Animation Modifier on Unknown type of asset %ls, Ignored.", *AssetData->GetOuter()->GetName());
 				PreviouslyAppliedModifier_DEPRECATED->MarkAsGarbage();
 				PreviouslyAppliedModifier_DEPRECATED = nullptr;
 			}
 		}
 		else 
 		{
-			UE_LOG(LogAnimation, Error, TEXT("Upgrading Applied Animation Modifier on Unknown asset, Ignored."));
+			UE_LOGF(LogAnimation, Error, "Upgrading Applied Animation Modifier on Unknown asset, Ignored.");
 			PreviouslyAppliedModifier_DEPRECATED->MarkAsGarbage();
 			PreviouslyAppliedModifier_DEPRECATED = nullptr;
 		}
@@ -518,7 +518,7 @@ void UAnimationModifier::ApplyToAll(TSubclassOf<UAnimationModifier> ModifierSubC
 						// TODO : Modifier on Skeleton
 						// We can apply the modifier to all animation sequences referencing this skeleton
 						// Save this behavior change for another CL
-						UE_LOG(LogAnimation, Warning, TEXT("Animation Modifier %s on Skeleton %s was skipped, please manually apply it from Skeleton"), *ModifierClass->GetName(), *Skeleton->GetName());
+						UE_LOGF(LogAnimation, Warning, "Animation Modifier %ls on Skeleton %ls was skipped, please manually apply it from Skeleton", *ModifierClass->GetName(), *Skeleton->GetName());
 					}
 				}
 			}

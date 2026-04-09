@@ -40,7 +40,7 @@ namespace Audio
 				{
 					if (SUCCEEDED(SessionControls->RegisterAudioSessionNotification(this)))
 					{
-						UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMNotificationClient: Registering for sessions events for '%s'"), *GetFriendlyName(DeviceListeningToSessionEvents.Get()));
+						UE_LOGF(LogAudioEnumeration, Verbose, "FWindowsMMNotificationClient: Registering for sessions events for '%ls'", *GetFriendlyName(DeviceListeningToSessionEvents.Get()));
 						return true;
 					}
 				}
@@ -61,7 +61,7 @@ namespace Audio
 
 	HRESULT STDMETHODCALLTYPE FWindowsMMNotificationClient::OnSessionDisconnected(AudioSessionDisconnectReason InDisconnectReason)
 	{
-		UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, TEXT("Session Disconnect: Reason=%s, DeviceBound=%s, HasDisconnectSessionHappened=%d"),
+		UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, "Session Disconnect: Reason=%ls, DeviceBound=%ls, HasDisconnectSessionHappened=%d",
 			ToString(InDisconnectReason), *GetFriendlyName(DeviceListeningToSessionEvents), (int32)bHasDisconnectSessionHappened);
 
 		if (!bHasDisconnectSessionHappened)
@@ -193,7 +193,7 @@ namespace Audio
 
 	HRESULT STDMETHODCALLTYPE FWindowsMMNotificationClient::OnPropertyValueChanged(LPCWSTR pwstrDeviceId, const PROPERTYKEY key)
 	{
-		UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, TEXT("OnPropertyValueChanged: %s : %s"), *GetFriendlyName(pwstrDeviceId), *ToFString(key));
+		UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Verbose, "OnPropertyValueChanged: %ls : %ls", *GetFriendlyName(pwstrDeviceId), *ToFString(key));
 
 		if (key.fmtid == PKEY_AudioEngine_DeviceFormat.fmtid)
 		{
@@ -312,7 +312,7 @@ namespace Audio
 
 	HRESULT STDMETHODCALLTYPE FWindowsMMNotificationClient::OnDeviceStateChanged(LPCWSTR pwstrDeviceId, DWORD dwNewState)
 	{
-		UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Display, TEXT("FWindowsMMNotificationClient: OnDeviceStateChanged: %s, %d"), *GetFriendlyName(pwstrDeviceId), dwNewState);
+		UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Display, "FWindowsMMNotificationClient: OnDeviceStateChanged: %ls, %d", *GetFriendlyName(pwstrDeviceId), dwNewState);
 
 		if (WindowsMMCvarUtils::ShouldIgnoreDeviceSwaps())
 		{
@@ -336,7 +336,7 @@ namespace Audio
 
 	HRESULT STDMETHODCALLTYPE FWindowsMMNotificationClient::OnDeviceRemoved(LPCWSTR pwstrDeviceId)
 	{
-		UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Display, TEXT("FWindowsMMNotificationClient: OnDeviceRemoved: %s"), *GetFriendlyName(pwstrDeviceId));
+		UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Display, "FWindowsMMNotificationClient: OnDeviceRemoved: %ls", *GetFriendlyName(pwstrDeviceId));
 
 		if (WindowsMMCvarUtils::ShouldIgnoreDeviceSwaps())
 		{
@@ -355,7 +355,7 @@ namespace Audio
 
 	HRESULT STDMETHODCALLTYPE FWindowsMMNotificationClient::OnDeviceAdded(LPCWSTR pwstrDeviceId)
 	{
-		UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Display, TEXT("FWindowsMMNotificationClient: OnDeviceAdded: %s"), *GetFriendlyName(pwstrDeviceId));
+		UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Display, "FWindowsMMNotificationClient: OnDeviceAdded: %ls", *GetFriendlyName(pwstrDeviceId));
 
 		if (WindowsMMCvarUtils::ShouldIgnoreDeviceSwaps())
 		{
@@ -392,8 +392,8 @@ namespace Audio
 
 	HRESULT STDMETHODCALLTYPE FWindowsMMNotificationClient::OnDefaultDeviceChanged(EDataFlow InFlow, ERole InRole, LPCWSTR pwstrDeviceId)
 	{
-		UE_CLOG(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Display,
-			TEXT("FWindowsMMNotificationClient: OnDefaultDeviceChanged: %s, %s, %s - %s"), ToString(InFlow), ToString(InRole), pwstrDeviceId, *GetFriendlyName(pwstrDeviceId));
+		UE_CLOGF(WindowsMMCvarUtils::ShouldLogDeviceSwaps(), LogAudioEnumeration, Display,
+			"FWindowsMMNotificationClient: OnDefaultDeviceChanged: %ls, %ls, %ls - %ls", ToString(InFlow), ToString(InRole), pwstrDeviceId, *GetFriendlyName(pwstrDeviceId));
 
 		Audio::EAudioDeviceRole AudioDeviceRole;
 
@@ -471,7 +471,7 @@ namespace Audio
 		// Unregister for any device we're already listening to.
 		if (SessionControls)
 		{
-			UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMNotificationClient: Unregistering for sessions events for device '%s'"), DeviceListeningToSessionEvents ? *GetFriendlyName(DeviceListeningToSessionEvents.Get()) : TEXT("None"));
+			UE_LOGF(LogAudioEnumeration, Verbose, "FWindowsMMNotificationClient: Unregistering for sessions events for device '%ls'", DeviceListeningToSessionEvents ? *GetFriendlyName(DeviceListeningToSessionEvents.Get()) : TEXT("None"));
 			SessionControls->UnregisterAudioSessionNotification(this);
 			SessionControls.Reset();
 		}

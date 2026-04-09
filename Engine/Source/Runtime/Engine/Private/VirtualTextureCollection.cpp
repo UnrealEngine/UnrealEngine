@@ -1019,9 +1019,9 @@ UE::HLSL::FIndirectVirtualTextureUniform FVirtualTextureCollectionResource::GetV
 
 void FVirtualTextureCollectionResource::FormatCollectionError(const TCHAR* Reason, uint32 TextureIndex)
 {
-	UE_LOG(
+	UE_LOGF(
 		LogVirtualTextureCollection, Error,
-		TEXT("Texture collection '%s' received texture [%i] '%s' - %s"),
+		"Texture collection '%ls' received texture [%i] '%ls' - %ls",
 		*CollectionName.ToString(), TextureIndex, *Textures[TextureIndex]->GetFName().ToString(), Reason
 	);
 }
@@ -1073,9 +1073,9 @@ void UVirtualTextureCollection::ValidateVirtualCollection()
 
 void UVirtualTextureCollection::FormatCollectionError(const TCHAR* Reason, uint32 TextureIndex)
 {
-	UE_LOG(
+	UE_LOGF(
 		LogVirtualTextureCollection, Error,
-		TEXT("Texture collection '%s' received texture [%i] '%s' - %s"),
+		"Texture collection '%ls' received texture [%i] '%ls' - %ls",
 		*GetFName().ToString(), TextureIndex, *Textures[TextureIndex]->GetFName().ToString(), Reason
 	);
 }

@@ -81,7 +81,7 @@ FName GetPackageNameFromDependencyPackageName(const FName RawPackageFName)
 			const FText FailMessage = FText::Format(LOCTEXT("UnableToGeneratePackageName", "Unable to generate long package name for {0}. {1}"),
 				FText::FromString(RawPackageFName.ToString()), OutReason);
 
-			UE_LOG(LogAssetRegistryGenerator, Warning, TEXT("%s"), *(FailMessage.ToString()));
+			UE_LOGF(LogAssetRegistryGenerator, Warning, "%ls", *(FailMessage.ToString()));
 			return NAME_None;
 		}
 
@@ -432,7 +432,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 
 	if (!IFileManager::Get().MakeDirectory(*ChunkManifestDir, true /* Tree */))
 	{
-		UE_LOG(LogAssetRegistryGenerator, Error, TEXT("Failed to create directory: %s"), *ChunkManifestDir);
+		UE_LOGF(LogAssetRegistryGenerator, Error, "Failed to create directory: %ls", *ChunkManifestDir);
 		return false;
 	}
 	
@@ -444,7 +444,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 	TUniquePtr<FArchive> ChunkLayerFile(IFileManager::Get().CreateFileWriter(*PakChunkLayerInfoFilename));
 	if (!PakChunkListFile || !ChunkLayerFile)
 	{
-		UE_LOG(LogAssetRegistryGenerator, Error, TEXT("Failed to open output pakchunklist file %s"),
+		UE_LOGF(LogAssetRegistryGenerator, Error, "Failed to open output pakchunklist file %ls",
 			!PakChunkListFile ? *PakChunkListFilename : *PakChunkLayerInfoFilename);
 		return false;
 	}
@@ -466,7 +466,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 
 			if (EncryptionGroup.NonAssetFiles.Num() > 0)
 			{
-				UE_LOG(LogAssetRegistryGenerator, Log, TEXT("Updating non-asset files in manifest for group '%s'"), *GroupName.ToString());
+				UE_LOGF(LogAssetRegistryGenerator, Log, "Updating non-asset files in manifest for group '%ls'", *GroupName.ToString());
 				
 				int32 ChunkID = UAssetManager::Get().GetContentEncryptionGroupChunkID(GroupName);
 				int32 PakchunkIndex = GetPakchunkIndex(ChunkID);
@@ -551,7 +551,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 		{
 			// For each order map reserve it a contiguous integer range based on what indices were used by previous maps
 			// After building each map we'll then merge in priority order
-			UE_LOG(LogAssetRegistryGenerator, Log, TEXT("Order file spec %s starting at index %llu"), *Spec.Pattern, StartIndex);
+			UE_LOGF(LogAssetRegistryGenerator, Log, "Order file spec %ls starting at index %llu", *Spec.Pattern, StartIndex);
 
 			FPakOrderMap& LocalOrderMap = OrderMaps.AddDefaulted_GetRef();
 
@@ -576,7 +576,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 			for (int32 i=0; i < FoundFiles.Num(); ++i)
 			{
 				const FString& Found = FoundFiles[i];
-				UE_LOG(LogAssetRegistryGenerator, Display, TEXT("Found order file %s"), *Found);
+				UE_LOGF(LogAssetRegistryGenerator, Display, "Found order file %ls", *Found);
 				if (LocalOrderMap.Num() == 0) 
 				{
 					LocalOrderMap.ProcessOrderFile(*Found, &Spec == SecondaryOrderSpec, false, StartIndex);
@@ -601,11 +601,11 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 		}
 		Algo::StableSortBy(SpecIndicesByPriority, [&OrderFileSpecs](int32 i) { return  OrderFileSpecs[i].Priority; }, TGreater<int32>());
 
-		UE_LOG(LogAssetRegistryGenerator, Log, TEXT("Merging order maps in priority order"));
+		UE_LOGF(LogAssetRegistryGenerator, Log, "Merging order maps in priority order");
 		for (int32 SpecIndex : SpecIndicesByPriority)
 		{
 			const FPakOrderFileSpec& Spec = OrderFileSpecs[SpecIndex];
-			UE_LOG(LogAssetRegistryGenerator, Log, TEXT("Merging order file spec %d (%s) at priority (%d) "), SpecIndex, *Spec.Pattern, Spec.Priority);
+			UE_LOGF(LogAssetRegistryGenerator, Log, "Merging order file spec %d (%ls) at priority (%d) ", SpecIndex, *Spec.Pattern, Spec.Priority);
 			FPakOrderMap& LocalOrderMap = OrderMaps[SpecIndex];
 			OrderMap.MergeOrderMap(MoveTemp(LocalOrderMap));
 		}
@@ -746,7 +746,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 
 			if (!PakListFile)
 			{
-				UE_LOG(LogAssetRegistryGenerator, Error, TEXT("Failed to open output paklist file %s"), *PakListFilename);
+				UE_LOGF(LogAssetRegistryGenerator, Error, "Failed to open output paklist file %ls", *PakListFilename);
 				bSucceeded = false;
 				break;
 			}
@@ -838,11 +838,11 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 						uint64 FileOpenOrder = OrderMap.GetFileOrder(RelativeFilename, true /* bAllowUexpUBulkFallback */);
 						/*if (FileOpenOrder != MAX_uint64)
 						{
-							UE_LOG(LogAssetRegistryGenerator, Display, TEXT("Found file open order for %s, %ll"), *RelativeFilename, FileOpenOrder);
+							UE_LOGF(LogAssetRegistryGenerator, Display, "Found file open order for %ls, %ll", *RelativeFilename, FileOpenOrder);
 						}
 						else
 						{
-							UE_LOG(LogAssetRegistryGenerator, Display, TEXT("Didn't find openorder for %s"), *RelativeFilename, FileOpenOrder);
+							UE_LOGF(LogAssetRegistryGenerator, Display, "Didn't find openorder for %ls", *RelativeFilename, FileOpenOrder);
 						}*/
 						SortedFiles.Add(FFilePaths(ChunkFilename, MoveTemp(RelativeFilename), FileOpenOrder));
 					}
@@ -1018,7 +1018,7 @@ bool FAssetRegistryGenerator::CleanManifestDirectories(UE::Cook::FCookSandbox& I
 	{
 		if (!IFileManager::Get().DeleteDirectory(*ChunkManifestDir, false, true))
 		{
-			UE_LOG(LogAssetRegistryGenerator, Error, TEXT("Failed to delete directory: %s"), *ChunkManifestDir);
+			UE_LOGF(LogAssetRegistryGenerator, Error, "Failed to delete directory: %ls", *ChunkManifestDir);
 			return false;
 		}
 	}
@@ -1028,7 +1028,7 @@ bool FAssetRegistryGenerator::CleanManifestDirectories(UE::Cook::FCookSandbox& I
 	{
 		if (!IFileManager::Get().DeleteDirectory(*ChunkListDir, false, true))
 		{
-			UE_LOG(LogAssetRegistryGenerator, Error, TEXT("Failed to delete directory: %s"), *ChunkListDir);
+			UE_LOGF(LogAssetRegistryGenerator, Error, "Failed to delete directory: %ls", *ChunkListDir);
 			return false;
 		}
 	}
@@ -1057,7 +1057,7 @@ void FAssetRegistryGenerator::InjectEncryptionData(FAssetRegistryState& TargetSt
 			const FAssetData::FChunkArrayView ChunkIDs = AssetData->GetChunkIDs();
 			if (ChunkIDs.Num() > 1)
 			{
-				UE_LOG(LogAssetRegistryGenerator, Warning, TEXT("Encrypted root asset '%s' exists in two chunks. Only secondary assets should be shared between chunks."), *AssetData->GetObjectPathString());
+				UE_LOGF(LogAssetRegistryGenerator, Warning, "Encrypted root asset '%ls' exists in two chunks. Only secondary assets should be shared between chunks.", *AssetData->GetObjectPathString());
 			}
 			else if (ChunkIDs.Num() == 1)
 			{
@@ -1194,7 +1194,7 @@ TMap<int32, FString> FAssetRegistryGenerator::GetPakChunkIdToStringOverrideMap()
 			}
 			else if (!ValidCharacters.Contains(Char))
 			{
-				UE_LOG(LogCook, Error, TEXT("GetPakChunkIdToStringMapping contains invalid string for chunk mapping. Character '%c' within %s. Only the following character are allowed:\n%s"), Char, *PakChunkName, VALID_SAVEDDIRSUFFIX_CHARACTERS);
+				UE_LOGF(LogCook, Error, "GetPakChunkIdToStringMapping contains invalid string for chunk mapping. Character '%c' within %ls. Only the following character are allowed:\n%ls", Char, *PakChunkName, VALID_SAVEDDIRSUFFIX_CHARACTERS);
 				InvalidOverrides.Add(PakChunkToName.Key);
 				break;
 			}
@@ -1203,7 +1203,7 @@ TMap<int32, FString> FAssetRegistryGenerator::GetPakChunkIdToStringOverrideMap()
 	for (const int32 InvalidOverride : InvalidOverrides)
 	{
 		ChunkIdStringOverride.Remove(InvalidOverride);
-		UE_LOG(LogCook, Log, TEXT("Removing PakChunk name override for chunk - %d due to invalid character."), InvalidOverride);
+		UE_LOGF(LogCook, Log, "Removing PakChunk name override for chunk - %d due to invalid character.", InvalidOverride);
 	}
 	return ChunkIdStringOverride;
 }
@@ -1899,8 +1899,8 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages
 		{
 			// TODO UE-252126: Raise this logseverity to Warning once UE-252126 is fixed;
 			// UE-252126 causes some low-priority occurrences of this warning.
-			UE_LOG(LogAssetRegistryGenerator, Display,
-				TEXT("Package %s is a development-only package but was not marked with DiskSize explaining why it was not cooked. Marking it as a generic skip."),
+			UE_LOGF(LogAssetRegistryGenerator, Display,
+				"Package %ls is a development-only package but was not marked with DiskSize explaining why it was not cooked. Marking it as a generic skip.",
 				*DevelopmentOnlyPackage.ToString());
 			PackageData->DiskSize = -1;
 		}
@@ -1913,7 +1913,7 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages
 		{
 			if (ChunkID < 0)
 			{
-				UE_LOG(LogAssetRegistryGenerator, Warning, TEXT("Out of range ChunkID: %d"), ChunkID);
+				UE_LOGF(LogAssetRegistryGenerator, Warning, "Out of range ChunkID: %d", ChunkID);
 				ChunkID = 0;
 			}
 			
@@ -2033,7 +2033,7 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 	const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
-	UE_LOG(LogAssetRegistryGenerator, Display, TEXT("Saving asset registry v%d."), FAssetRegistryVersion::Type::LatestVersion);
+	UE_LOGF(LogAssetRegistryGenerator, Display, "Saving asset registry v%d.", FAssetRegistryVersion::Type::LatestVersion);
 	
 	FAssetRegistrySerializationOptions SaveOptions;
 	AssetRegistry.InitializeSerializationOptions(SaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForGame);
@@ -2173,7 +2173,7 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 					check(FinalChunkManifests[ChunkBucketElement.Key]);
 					FilenameForLog = FString::Printf(TEXT("[chunkbucket %i] "), ChunkBucketElement.Key);
 				}
-				UE_LOG(LogAssetRegistryGenerator, Display, TEXT("Generated asset registry %snum assets %d, size is %5.2fkb"), *FilenameForLog, NewState.GetNumAssets(), (float)SerializedAssetRegistry.Num() / 1024.f);
+				UE_LOGF(LogAssetRegistryGenerator, Display, "Generated asset registry %lsnum assets %d, size is %5.2fkb", *FilenameForLog, NewState.GetNumAssets(), (float)SerializedAssetRegistry.Num() / 1024.f);
 			}
 		}
 		// If no chunk manifests have been generated (e.g. cook on the fly)
@@ -2193,7 +2193,7 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 			FFileHelper::SaveArrayToFile(SerializedAssetRegistry, *PlatformSandboxPath);
 
 			int32 NumAssets = State.GetNumAssets();
-			UE_LOG(LogAssetRegistryGenerator, Display, TEXT("Generated asset registry num assets %d, size is %5.2fkb"), NumAssets, (float)SerializedAssetRegistry.Num() / 1024.f);
+			UE_LOGF(LogAssetRegistryGenerator, Display, "Generated asset registry num assets %d, size is %5.2fkb", NumAssets, (float)SerializedAssetRegistry.Num() / 1024.f);
 		}
 	}
 	
@@ -2635,7 +2635,7 @@ void FAssetRegistryGenerator::SubtractParentChunkPackagesFromChildChunks(const F
 		if (NodeManifest.Remove(PackageName) > 0)
 		{
 			OutPackagesMovedBetweenChunks[Node.ChunkID].Add(PackageName);
-			UE_LOG(LogAssetRegistryGenerator, Verbose, TEXT("Removed %s from chunk %i because it is duplicated in another chunk."),
+			UE_LOGF(LogAssetRegistryGenerator, Verbose, "Removed %ls from chunk %i because it is duplicated in another chunk.",
 				*PackageName.ToString(), Node.ChunkID);
 		}
 	}
@@ -2740,14 +2740,14 @@ void FAssetRegistryGenerator::FixupPackageDependenciesForChunks(UE::Cook::FCookS
 		bool bDeprecatedSkipResolveChunkDependencyGraph = false;
 		if (PlatformIniFile.GetBool(TEXT("/Script/UnrealEd.ChunkDependencyInfo"), TEXT("bSkipResolveChunkDependencyGraph"), bDeprecatedSkipResolveChunkDependencyGraph))
 		{
-			UE_LOG(LogAssetRegistryGenerator, Warning,
-				TEXT("Configuration [/Script/UnrealEd.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph is deprecated since UE 5.8; Use [/Script/CoreUObject.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph instead!"));
+			UE_LOGF(LogAssetRegistryGenerator, Warning,
+				"Configuration [/Script/UnrealEd.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph is deprecated since UE 5.8; Use [/Script/CoreUObject.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph instead!");
 			if (bIsSkipResolveChunkDependencyGraphConfigured)
 			{
 				if (bSkipResolveChunkDependencyGraph != bDeprecatedSkipResolveChunkDependencyGraph)
 				{
-					UE_LOG(LogAssetRegistryGenerator, Error,
-						TEXT("Conflict between deprecated config [/Script/UnrealEd.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph (%s) and new config [/Script/CoreUObject.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph (%s)"),
+					UE_LOGF(LogAssetRegistryGenerator, Error,
+						"Conflict between deprecated config [/Script/UnrealEd.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph (%ls) and new config [/Script/CoreUObject.ChunkDependencyInfo]:bSkipResolveChunkDependencyGraph (%ls)",
 						bDeprecatedSkipResolveChunkDependencyGraph ? TEXT("true") : TEXT("false"),
 						bSkipResolveChunkDependencyGraph ? TEXT("true") : TEXT("false"));
 				}
@@ -2777,7 +2777,7 @@ void FAssetRegistryGenerator::FixupPackageDependenciesForChunks(UE::Cook::FCookS
 
 	if (!CheckChunkAssetsAreNotInChild(*ChunkDepGraph))
 	{
-		UE_LOG(LogAssetRegistryGenerator, Log, TEXT("Initial scan of chunks found duplicate assets in graph children"));
+		UE_LOGF(LogAssetRegistryGenerator, Log, "Initial scan of chunks found duplicate assets in graph children");
 	}
 		
 	TArray<TArray<FName>> PackagesRemovedFromChunks;
@@ -2795,7 +2795,7 @@ void FAssetRegistryGenerator::FixupPackageDependenciesForChunks(UE::Cook::FCookS
 		const int32 FinalChunkManifestNum = FinalChunkManifests[PakchunkIndex]->Num();
 		if (ChunkManifestNum != 0 || FinalChunkManifestNum != 0)
 		{
-			UE_LOG(LogAssetRegistryGenerator, Verbose, TEXT("Chunk: %i, Started with %i packages, Final after dependency resolve: %i"),
+			UE_LOGF(LogAssetRegistryGenerator, Verbose, "Chunk: %i, Started with %i packages, Final after dependency resolve: %i",
 				PakchunkIndex, ChunkManifestNum, FinalChunkManifestNum);
 		}
 	}
@@ -3054,8 +3054,8 @@ void FAssetRegistryGenerator::RemovePackageAssetsThatDoNotExistInCookedPackage(F
 			// But the log fires frequently in some cases of __ExternalObject__ packages that are not saved; suppress
 			// it when the package is not saved since deletion of assets in the package is unimportant for the
 			// non-runtime packages.
-			UE_LOG(LogAssetRegistryGenerator, Log,
-				TEXT("Removing Asset %s from the runtime AssetRegistry; it does not exist in the cooked package."),
+			UE_LOGF(LogAssetRegistryGenerator, Log,
+				"Removing Asset %ls from the runtime AssetRegistry; it does not exist in the cooked package.",
 				*WriteToString<256>(AssetToRemove));
 		}
 		State.RemoveAssetData(AssetToRemove, false /* bRemoveDependencyData */,
@@ -3217,8 +3217,8 @@ void FAssetRegistryMPCollector::ClientTickPackage(FMPCollectorClientTickPackageC
 			if (ContextPlatformData.CookResults == ECookResult::Succeeded)
 			{
 				// For a successful package, UpdateAssetRegistryData should have been called
-				UE_CLOG(!bLoggedWarning, LogAssetRegistryGenerator, Warning,
-					TEXT("ClientTickPackage was called for package %s, platform %s, but UpdateAssetRegistryData was not called for that package. We will not have up to date AssetDataTags in the generated AssetRegistry."),
+				UE_CLOGF(!bLoggedWarning, LogAssetRegistryGenerator, Warning,
+					"ClientTickPackage was called for package %ls, platform %ls, but UpdateAssetRegistryData was not called for that package. We will not have up to date AssetDataTags in the generated AssetRegistry.",
 					*Context.GetPackageName().ToString(), *ContextPlatformData.TargetPlatform->PlatformName());
 				bLoggedWarning = true;
 			}
@@ -3241,7 +3241,7 @@ void FAssetRegistryMPCollector::ServerReceiveMessage(FMPCollectorServerMessageCo
 	ARMessage.TargetPlatform = TargetPlatform;
 	if (!ARMessage.TryRead(Message))
 	{
-		UE_LOG(LogCook, Error, TEXT("Corrupt AssetRegistryPackageMessage received from CookWorker %d. It will be ignored."),
+		UE_LOGF(LogCook, Error, "Corrupt AssetRegistryPackageMessage received from CookWorker %d. It will be ignored.",
 			Context.GetProfileId());
 	}
 	else
@@ -3276,7 +3276,7 @@ void FAssetRegistryGenerator::InitializeChunkIdPakchunkIndexMapping()
 		if(UAssetManager::Get().GetChunkEncryptionKeyGuid(ChunkID).IsValid()
 			|| UAssetManager::Get().GetUniqueAssetRegistryName(ChunkID) != NAME_None)
 		{
-			UE_LOG(LogAssetRegistryGenerator, Error, TEXT("Chunks with encryption key guid or unique assetregistry name (Chunk %d) can not be mapped with ChunkIdPakchunkIndexMapping.  Mapping is removed."), ChunkID);
+			UE_LOGF(LogAssetRegistryGenerator, Error, "Chunks with encryption key guid or unique assetregistry name (Chunk %d) can not be mapped with ChunkIdPakchunkIndexMapping.  Mapping is removed.", ChunkID);
 			ChunkIdPakchunkIndexMapping.Remove(ChunkID);
 		}
 	}

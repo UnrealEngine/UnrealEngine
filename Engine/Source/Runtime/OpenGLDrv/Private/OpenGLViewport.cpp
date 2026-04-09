@@ -38,11 +38,11 @@ static void CheckForGLErrors()
 			switch (GOpenGLPerFrameErrorCheck)
 			{
 			case 1:
-				UE_LOG(LogRHI, Error, TEXT("GL Error encountered during frame %d, glerror=0x%x. Set command line arg -OpenGLDebugLevel=1 for detailed debugging."), GFrameNumber, Error);
+				UE_LOGF(LogRHI, Error, "GL Error encountered during frame %d, glerror=0x%x. Set command line arg -OpenGLDebugLevel=1 for detailed debugging.", GFrameNumber, Error);
 				break;
 			default: checkNoEntry(); [[fallthrough]];
 			case 2:
-				UE_LOG(LogRHI, Fatal, TEXT("GL Error encountered during frame %d, glerror=0x%x. Set command line arg -OpenGLDebugLevel=1 for detailed debugging."), GFrameNumber, Error);
+				UE_LOGF(LogRHI, Fatal, "GL Error encountered during frame %d, glerror=0x%x. Set command line arg -OpenGLDebugLevel=1 for detailed debugging.", GFrameNumber, Error);
 				break;
 			}
 		}

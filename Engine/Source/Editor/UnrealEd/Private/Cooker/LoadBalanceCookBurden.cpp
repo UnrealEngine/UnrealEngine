@@ -414,9 +414,9 @@ void FCookGraphLoadBalancer::LogResults()
 	}
 	int32 WorkerWideLoadCount = 0;
 	int32 WorkerWideSaveCount = 0;
-	UE_LOG(LogCook, Display, TEXT("CookMultiprocess loadbalanced %d packages across %d CookWorkers."),
+	UE_LOGF(LogCook, Display, "CookMultiprocess loadbalanced %d packages across %d CookWorkers.",
 		NumVertices, WorkerIds.Num());
-	UE_LOG(LogCook, Display, TEXT("\t   SingleProcess: Saves=%d, Loads=%d, Cost=%.3f, FractionOfSingleProcessCost=%.3f"),
+	UE_LOGF(LogCook, Display, "\t   SingleProcess: Saves=%d, Loads=%d, Cost=%.3f, FractionOfSingleProcessCost=%.3f",
 		NumVertices, NumVertices, SingleProcessCost, SingleProcessCost / SingleProcessCost);
 	for (int32 WorkerIndex = 0; WorkerIndex < WorkerIds.Num(); ++WorkerIndex)
 	{
@@ -426,12 +426,12 @@ void FCookGraphLoadBalancer::LogResults()
 		int32 NumLoads = WorkerLoad.LoadBurden.Num();
 		WorkerWideSaveCount += NumSaves;
 		WorkerWideLoadCount += NumLoads;
-		UE_LOG(LogCook, Display, TEXT("\tCookWorker %5s: Saves=%d, Loads=%d, Cost=%.3f, FractionOfSingleProcessCost=%.3f"),
+		UE_LOGF(LogCook, Display, "\tCookWorker %5ls: Saves=%d, Loads=%d, Cost=%.3f, FractionOfSingleProcessCost=%.3f",
 			WorkerId.IsLocal() ? TEXT("Local") : *WriteToString<16>(WorkerId.GetRemoteIndex()), NumSaves,
 			NumLoads, WorkerLoad.TotalCost, WorkerLoad.TotalCost/SingleProcessCost);
 	}
 	check(WorkerWideSaveCount == NumVertices);
-	UE_LOG(LogCook, Display, TEXT("\tCookWorker duplicated load effort: %d/%d loads = %.3f"),
+	UE_LOGF(LogCook, Display, "\tCookWorker duplicated load effort: %d/%d loads = %.3f",
 		WorkerWideLoadCount, NumVertices, ((float)WorkerWideLoadCount) / NumVertices);
 }
 

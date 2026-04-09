@@ -44,13 +44,13 @@ void FSBLHelperService::Start(uint16 Port)
 	if (SocketListener->IsActive())
 	{
 		SocketListener->OnConnectionAccepted().BindRaw(this, &FSBLHelperService::OnIncomingConnection);
-		UE_LOG(LogSwitchboardListenerHelper, Display, TEXT("Started listening on %s:%d"), *SocketListener->GetLocalEndpoint().Address.ToString(), SocketListener->GetLocalEndpoint().Port);
+		UE_LOGF(LogSwitchboardListenerHelper, Display, "Started listening on %ls:%d", *SocketListener->GetLocalEndpoint().Address.ToString(), SocketListener->GetLocalEndpoint().Port);
 	}
 }
 
 bool FSBLHelperService::OnIncomingConnection(FSocket* InSocket, const FIPv4Endpoint& InEndpoint)
 {
-	UE_LOG(LogSwitchboardListenerHelper, Display, TEXT("Incoming connection via %s:%d"), *InEndpoint.Address.ToString(), InEndpoint.Port);
+	UE_LOGF(LogSwitchboardListenerHelper, Display, "Incoming connection via %ls:%d", *InEndpoint.Address.ToString(), InEndpoint.Port);
 
 	PendingConnections.Enqueue(TPair<FIPv4Endpoint, TSharedPtr<FSocket>>(InEndpoint, MakeShareable(InSocket)));
 
@@ -108,7 +108,7 @@ bool FSBLHelperService::ParseIncomingMessage(const FString& Message, const FIPv4
 	}
 	else
 	{
-		UE_LOG(LogSwitchboardListenerHelper, Error, TEXT("Unsupported command '%s'"), *Command);
+		UE_LOGF(LogSwitchboardListenerHelper, Error, "Unsupported command '%ls'", *Command);
 	}
 
 	return false;
@@ -120,7 +120,7 @@ bool FSBLHelperService::HandleCmdLock(const TSharedPtr<FJsonObject>& Json)
 
 	if (!PidField.IsValid())
 	{
-		UE_LOG(LogSwitchboardListenerHelper, Error, TEXT("Could not get valid pid from lock command"));
+		UE_LOGF(LogSwitchboardListenerHelper, Error, "Could not get valid pid from lock command");
 		return false;
 	}
 
@@ -131,11 +131,11 @@ bool FSBLHelperService::HandleCmdLock(const TSharedPtr<FJsonObject>& Json)
 
 	if (!ProcHandle.IsValid())
 	{
-		UE_LOG(LogSwitchboardListenerHelper, Warning, TEXT("Received Gpu clock lock request for Pid %u, but could not open a handle to it"), Pid);
+		UE_LOGF(LogSwitchboardListenerHelper, Warning, "Received Gpu clock lock request for Pid %u, but could not open a handle to it", Pid);
 		return false;
 	}
 
-	UE_LOG(LogSwitchboardListenerHelper, Display, TEXT("Received Gpu clock lock request for Pid %u"), Pid);
+	UE_LOGF(LogSwitchboardListenerHelper, Display, "Received Gpu clock lock request for Pid %u", Pid);
 	++NumProcessesHoldingGpuClocks;
 
 	// Now we issue a background task to wait for the process to exit
@@ -205,7 +205,7 @@ bool FSBLHelperService::SendMessage(const FString& InMessage, const FIPv4Endpoin
 	if (!Connections.Contains(InEndpoint))
 	{
 		// this happens when a client disconnects while a task it had issued is not finished
-		UE_LOG(LogSwitchboardListenerHelper, Verbose, TEXT("Trying to send message to disconnected client %s"), *InEndpoint.ToString());
+		UE_LOGF(LogSwitchboardListenerHelper, Verbose, "Trying to send message to disconnected client %ls", *InEndpoint.ToString());
 
 		return false;
 	}
@@ -220,7 +220,7 @@ bool FSBLHelperService::SendMessage(const FString& InMessage, const FIPv4Endpoin
 	// Send the message over the socket. 
 	// Note the "+ 1" to include the null terminator, which is the message delimiter in the SBLHelper protocol.
 
-	UE_LOG(LogSwitchboardListenerHelper, Verbose, TEXT("Sending message %s"), *InMessage);
+	UE_LOGF(LogSwitchboardListenerHelper, Verbose, "Sending message %ls", *InMessage);
 
 	int32 BytesSent = 0;
 	return ClientSocket->Send((uint8*)TCHAR_TO_UTF8(*InMessage), InMessage.Len() + 1, BytesSent);
@@ -265,7 +265,7 @@ void FSBLHelperService::HandlePendingDisconnections()
 
 		if ((CurrentTime - LastActivity.Value) > ClientTimeoutSeconds)
 		{
-			UE_LOG(LogSwitchboardListenerHelper, Display, TEXT("Client %s has been inactive for more than %.1fs"), 
+			UE_LOGF(LogSwitchboardListenerHelper, Display, "Client %ls has been inactive for more than %.1fs", 
 				*Client.ToString(), 
 				ClientTimeoutSeconds
 			);
@@ -285,7 +285,7 @@ void FSBLHelperService::HandlePendingDisconnections()
 void FSBLHelperService::DisconnectClient(const FIPv4Endpoint& InClientEndpoint)
 {
 	const FString Client = InClientEndpoint.ToString();
-	UE_LOG(LogSwitchboardListenerHelper, Display, TEXT("Disconnected from Client %s"), *Client);
+	UE_LOGF(LogSwitchboardListenerHelper, Display, "Disconnected from Client %ls", *Client);
 
 	Connections.Remove(InClientEndpoint);
 	LastActivityTime.Remove(InClientEndpoint);
@@ -311,7 +311,7 @@ void FSBLHelperService::ParseIncomingData()
 
 			if (!ClientSocket->Recv(Buffer.GetData(), PendingDataSize, BytesRead, ESocketReceiveFlags::None))
 			{
-				UE_LOG(LogSwitchboardListenerHelper, Error, TEXT("Error while receiving data via endpoint %s"), *ClientEndpoint.ToString());
+				UE_LOGF(LogSwitchboardListenerHelper, Error, "Error while receiving data via endpoint %ls", *ClientEndpoint.ToString());
 				continue;
 			}
 
@@ -339,7 +339,7 @@ void FSBLHelperService::ManageGpuClocks()
 	{
 		if (!bGpuClocksLocked)
 		{
-			UE_LOG(LogSwitchboardListenerHelper, Display, TEXT("Locking Gpu Clocks"));
+			UE_LOGF(LogSwitchboardListenerHelper, Display, "Locking Gpu Clocks");
 			GpuClocker.LockGpuClocks();
 			bGpuClocksLocked = true;
 		}
@@ -348,7 +348,7 @@ void FSBLHelperService::ManageGpuClocks()
 	{
 		if (bGpuClocksLocked)
 		{
-			UE_LOG(LogSwitchboardListenerHelper, Display, TEXT("Unlocking Gpu Clocks"));
+			UE_LOGF(LogSwitchboardListenerHelper, Display, "Unlocking Gpu Clocks");
 			GpuClocker.UnlockGpuClocks();
 			bGpuClocksLocked = false;
 		}

@@ -105,7 +105,7 @@ UTexture* UnFbx::FFbxImporter::ImportTexture(FbxFileTexture* FbxTexture, bool bS
 	}
 	else
 	{
-		UE_LOG(LogFbxMaterialImport, Display, TEXT("Unable to find Texture file %s"), *AbsoluteFilename);
+		UE_LOGF(LogFbxMaterialImport, Display, "Unable to find Texture file %ls", *AbsoluteFilename);
 	}
 
 	TArray<uint8> DataBinary;
@@ -116,7 +116,7 @@ UTexture* UnFbx::FFbxImporter::ImportTexture(FbxFileTexture* FbxTexture, bool bS
 
 	if (DataBinary.Num()>0)
 	{
-		UE_LOG(LogFbxMaterialImport, Verbose, TEXT("Loading texture file %s"),*FinalFilePath);
+		UE_LOGF(LogFbxMaterialImport, Verbose, "Loading texture file %ls",*FinalFilePath);
 		const uint8* PtrTexture = DataBinary.GetData();
 		auto TextureFact = NewObject<UTextureFactory>();
 		TextureFact->AddToRoot();
@@ -138,7 +138,7 @@ UTexture* UnFbx::FFbxImporter::ImportTexture(FbxFileTexture* FbxTexture, bool bS
 			}
 			else
 			{
-				UE_LOG(LogFbxMaterialImport, Warning, TEXT("Manual texture reimport and recompression may be needed for %s"), *TextureName);
+				UE_LOGF(LogFbxMaterialImport, Warning, "Manual texture reimport and recompression may be needed for %ls", *TextureName);
 			}
 		}
 
@@ -244,7 +244,7 @@ void UnFbx::FFbxImporter::ImportTexturesFromNode(FbxNode* Node)
 void LogPropertyAndChild(FbxSurfaceMaterial& FbxMaterial, const FbxProperty &Property)
 {
 	FbxString PropertyName = Property.GetHierarchicalName();
-	UE_LOG(LogFbxMaterialImport, Display, TEXT("Property Name [%s]"), UTF8_TO_TCHAR(PropertyName.Buffer()));
+	UE_LOGF(LogFbxMaterialImport, Display, "Property Name [%ls]", UTF8_TO_TCHAR(PropertyName.Buffer()));
 	int32 TextureCount = Property.GetSrcObjectCount<FbxTexture>();
 	if (TextureCount > 0)
 	{
@@ -253,7 +253,7 @@ void LogPropertyAndChild(FbxSurfaceMaterial& FbxMaterial, const FbxProperty &Pro
 			FbxFileTexture* TextureObj = Property.GetSrcObject<FbxFileTexture>(TextureIndex);
 			if (TextureObj != nullptr)
 			{
-				UE_LOG(LogFbxMaterialImport, Display, TEXT("Texture Path [%s]"), UTF8_TO_TCHAR(TextureObj->GetFileName()));
+				UE_LOGF(LogFbxMaterialImport, Display, "Texture Path [%ls]", UTF8_TO_TCHAR(TextureObj->GetFileName()));
 			}
 		}
 	}
@@ -282,7 +282,7 @@ bool UnFbx::FFbxImporter::CreateAndLinkExpressionForMaterialProperty(
 		UnsupportedTextureCount += FbxProperty.GetSrcObjectCount<FbxProceduralTexture>();
 		if (UnsupportedTextureCount>0)
 		{
-			UE_LOG(LogFbxMaterialImport, Warning,TEXT("Layered or procedural Textures are not supported (material %s)"),UTF8_TO_TCHAR(FbxMaterial.GetName()));
+			UE_LOGF(LogFbxMaterialImport, Warning,"Layered or procedural Textures are not supported (material %ls)",UTF8_TO_TCHAR(FbxMaterial.GetName()));
 		}
 		else
 		{
@@ -321,7 +321,7 @@ bool UnFbx::FFbxImporter::CreateAndLinkExpressionForMaterialProperty(
 							bIsVirtualTexture = false;
 
 							FString TextureName = UnrealTexture->GetName();
-							UE_LOG(LogFbxMaterialImport, Warning, TEXT("Texture %s could not be imported as a Virtual Texture because the project renderer settings disable virtual textures in OpacityMask property (material %s)."), *TextureName, UTF8_TO_TCHAR(FbxMaterial.GetName()));
+							UE_LOGF(LogFbxMaterialImport, Warning, "Texture %ls could not be imported as a Virtual Texture because the project renderer settings disable virtual textures in OpacityMask property (material %ls).", *TextureName, UTF8_TO_TCHAR(FbxMaterial.GetName()));
 						}
 
 						// and link it to the material 
@@ -498,7 +498,7 @@ bool UnFbx::FFbxImporter::LinkMaterialProperty(
 		int32 LayeredTextureCount = FbxProperty.GetSrcObjectCount<FbxLayeredTexture>();
 		if (LayeredTextureCount > 0)
 		{
-			UE_LOG(LogFbxMaterialImport, Warning, TEXT("Layered Textures are not supported (material %s)"), UTF8_TO_TCHAR(FbxMaterial.GetName()));
+			UE_LOGF(LogFbxMaterialImport, Warning, "Layered Textures are not supported (material %ls)", UTF8_TO_TCHAR(FbxMaterial.GetName()));
 		}
 		else
 		{
@@ -809,9 +809,9 @@ UMaterialInterface* UnFbx::FFbxImporter::CreateUnrealMaterial(const FbxSurfaceMa
 			const FbxProperty &FirstProperty = FbxMaterial.GetFirstProperty();
 			if (FirstProperty.IsValid())
 			{
-				UE_LOG(LogFbxMaterialImport, Display, TEXT("Creating Material [%s]"), UTF8_TO_TCHAR(FbxMaterial.GetName()));
+				UE_LOGF(LogFbxMaterialImport, Display, "Creating Material [%ls]", UTF8_TO_TCHAR(FbxMaterial.GetName()));
 				LogPropertyAndChild(FbxMaterial, FirstProperty);
-				UE_LOG(LogFbxMaterialImport, Display, TEXT("-------------------------------"));
+				UE_LOGF(LogFbxMaterialImport, Display, "-------------------------------");
 			}
 #endif
 			UMaterialEditorOnlyData* UnrealMaterialEditorOnly = UnrealMaterial->GetEditorOnlyData();

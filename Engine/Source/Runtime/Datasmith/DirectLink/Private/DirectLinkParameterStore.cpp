@@ -81,7 +81,7 @@ void FParameterStore::Update(const FParameterStoreSnapshot& NewValues)
 			}
 			else
 			{
-				UE_LOG(LogDirectLink, Warning, TEXT("Update property issue [%s]: incompatible types."), *ParamUpdate.Name.ToString());
+				UE_LOGF(LogDirectLink, Warning, "Update property issue [%ls]: incompatible types.", *ParamUpdate.Name.ToString());
 			}
 		}
 	}

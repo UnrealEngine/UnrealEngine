@@ -601,7 +601,7 @@ bool FLevelSet::CheckData(FErrorReporter& ErrorReporter, const FParticles& InPar
 		}
 		else
 		{
-			UE_LOG(LogChaos, Log, TEXT("%s: High error for level set: AvgDistError: %f (Max: %f*%f), MaxDistError: %f (Max: %f*%f), AvgAngleError: %f (Max: %f)"), 
+			UE_LOGF(LogChaos, Log, "%ls: High error for level set: AvgDistError: %f (Max: %f*%f), MaxDistError: %f (Max: %f*%f), AvgAngleError: %f (Max: %f)", 
 				*ErrorReporter.GetPrefix(), 
 				AvgDistError, AvgDistErrorTolerance, MGrid.Dx().Size(),
 				MaxDistError, MaxDistErrorTolerance, MGrid.Dx().Size(),

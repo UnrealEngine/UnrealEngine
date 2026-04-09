@@ -49,9 +49,9 @@ FLinearAllocator::FLinearAllocator(SIZE_T ReserveMemorySize)
 	else
 	{
 #if PLATFORM_IOS || PLATFORM_TVOS
-		UE_LOG(LogMemory, Warning, TEXT("LinearAllocator requires com.apple.developer.kernel.extended-virtual-addressing entitlement to work"));
+		UE_LOGF(LogMemory, Warning, "LinearAllocator requires com.apple.developer.kernel.extended-virtual-addressing entitlement to work");
 #else
-		UE_LOG(LogMemory, Warning, TEXT("This platform does not allow to allocate more virtual memory than there is physical memory. LinearAllocator will default to FMemory::Malloc instead"));
+		UE_LOGF(LogMemory, Warning, "This platform does not allow to allocate more virtual memory than there is physical memory. LinearAllocator will default to FMemory::Malloc instead");
 #endif
 		Reserved = 0;
 	}

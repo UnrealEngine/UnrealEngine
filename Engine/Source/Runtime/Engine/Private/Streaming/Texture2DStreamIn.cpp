@@ -83,7 +83,7 @@ void FTexture2DStreamIn::DoLockNewMips(FRHICommandListImmediate& RHICmdList, con
 			MipData[MipIndex].Size = Size;
 			MipData[MipIndex].Pitch = DestPitch;
 
-			UE_LOG(LogTextureUpload,Verbose,TEXT("FTexture2DStreamIn::DoLockNewMips( : Lock Mip %d Pitch=%d"),MipIndex,DestPitch);
+			UE_LOGF(LogTextureUpload,Verbose,"FTexture2DStreamIn::DoLockNewMips( : Lock Mip %d Pitch=%d",MipIndex,DestPitch);
 		}
 	}
 }
@@ -186,7 +186,7 @@ void FTexture2DStreamIn::ValidateMipBulkDataSize(const UTexture2D& Texture, int3
 	if (BulkDataSize != ActualMipSize)
 	{
 #if !UE_BUILD_SHIPPING
-		UE_LOG(LogTexture, Warning, TEXT("Mip (%d) %dx%d has an unexpected size %lld, expected size %lld. %s, Pixel format %s"),
+		UE_LOGF(LogTexture, Warning, "Mip (%d) %dx%d has an unexpected size %lld, expected size %lld. %ls, Pixel format %ls",
 			MipIndex, MipSizeX, MipSizeY, BulkDataSize, ActualMipSize, *Texture.GetFullName(), GPixelFormats[Texture.GetPixelFormat()].Name);
 #endif
 		// Make sure we don't overrun buffer allocated for this mip

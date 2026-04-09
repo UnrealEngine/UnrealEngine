@@ -203,7 +203,7 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 						}
 						else
 						{
-							UE_LOG(LogMass, Log, TEXT("FMassNavigationRelevantParameters shared fragment not added: Entity is no longer valid"));
+							UE_LOGF(LogMass, Log, "FMassNavigationRelevantParameters shared fragment not added: Entity is no longer valid");
 						}
 					});
 			}

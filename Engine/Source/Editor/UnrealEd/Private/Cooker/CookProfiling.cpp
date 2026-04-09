@@ -180,7 +180,7 @@ void OutputHierarchyTimers(const FHierarchicalTimerInfo* TimerInfo, int32 Depth)
 	static const TCHAR LeftPad[] = TEXT("                                ");
 	const SIZE_T PadOffset = FMath::Max<int>(UE_ARRAY_COUNT(LeftPad) - 1 - Depth * 2, 0);
 
-	UE_LOG(LogCookStats, Display, TEXT("  %s%s: %.3fs (%u)"), &LeftPad[PadOffset], *TimerName, TimerInfo->Length, TimerInfo->HitCount);
+	UE_LOGF(LogCookStats, Display, "  %ls%ls: %.3fs (%u)", &LeftPad[PadOffset], *TimerName, TimerInfo->Length, TimerInfo->HitCount);
 
 	// We need to print in reverse order since the child list begins with the most recently added child
 
@@ -201,7 +201,7 @@ void OutputHierarchyTimers(const FHierarchicalTimerInfo* TimerInfo, int32 Depth)
 
 void OutputHierarchyTimers()
 {
-	UE_LOG(LogCookStats, Display, TEXT("Hierarchy Timer Information:"));
+	UE_LOGF(LogCookStats, Display, "Hierarchy Timer Information:");
 
 	OutputHierarchyTimers(&RootTimerInfo, 0);
 }
@@ -424,17 +424,17 @@ namespace DetailedCookStats
 			}
 		}
 
-		UE_LOG(LogCookStats, Display, TEXT("Misc Cook Stats"));
-		UE_LOG(LogCookStats, Display, TEXT("==============="));
+		UE_LOGF(LogCookStats, Display, "Misc Cook Stats");
+		UE_LOGF(LogCookStats, Display, "===============");
 		for (FString& StatCategory : StatCategories)
 		{
-			UE_LOG(LogCookStats, Display, TEXT("%s"), *StatCategory);
+			UE_LOGF(LogCookStats, Display, "%ls", *StatCategory);
 			TArray<FCookStatsManager::StringKeyValue>& StatsInCategory = StatsInCategories.FindOrAdd(StatCategory);
 
 			// log each key/value pair, with the equal signs lined up.
 			for (const FCookStatsManager::StringKeyValue& StatKeyValue : StatsInCategory)
 			{
-				UE_LOG(LogCookStats, Display, TEXT("    %s=%s"), *StatKeyValue.Key, *StatKeyValue.Value);
+				UE_LOGF(LogCookStats, Display, "    %ls=%ls", *StatKeyValue.Key, *StatKeyValue.Value);
 			}
 
 			if (CookStatsWriter)
@@ -451,12 +451,12 @@ namespace DetailedCookStats
 		// DDC Usage stats are custom formatted, and the above code just accumulated them into a TSet. Now log it with our special formatting for readability.
 		if (CookProfileData.Num() > 0)
 		{
-			UE_LOG(LogCookStats, Display, TEXT(""));
-			UE_LOG(LogCookStats, Display, TEXT("Cook Profile"));
-			UE_LOG(LogCookStats, Display, TEXT("============"));
+			UE_LOGF(LogCookStats, Display, "");
+			UE_LOGF(LogCookStats, Display, "Cook Profile");
+			UE_LOGF(LogCookStats, Display, "============");
 			for (const auto& ProfileEntry : CookProfileData)
 			{
-				UE_LOG(LogCookStats, Display, TEXT("%s.%s=%s"), *ProfileEntry.Path, *ProfileEntry.Key, *ProfileEntry.Value);
+				UE_LOGF(LogCookStats, Display, "%ls.%ls=%ls", *ProfileEntry.Path, *ProfileEntry.Key, *ProfileEntry.Value);
 			}
 
 			if (CookStatsWriter)
@@ -474,12 +474,12 @@ namespace DetailedCookStats
 		}
 		if (DDCSummaryStats.Stats.Num() > 0)
 		{
-			UE_LOG(LogCookStats, Display, TEXT(""));
-			UE_LOG(LogCookStats, Display, TEXT("DDC Summary Stats"));
-			UE_LOG(LogCookStats, Display, TEXT("================="));
+			UE_LOGF(LogCookStats, Display, "");
+			UE_LOGF(LogCookStats, Display, "DDC Summary Stats");
+			UE_LOGF(LogCookStats, Display, "=================");
 			for (const auto& Attr : DDCSummaryStats.Stats)
 			{
-				UE_LOG(LogCookStats, Display, TEXT("%-16s=%10s"), *Attr.Key, *Attr.Value);
+				UE_LOGF(LogCookStats, Display, "%-16ls=%10ls", *Attr.Key, *Attr.Value);
 			}
 
 			if (CookStatsWriter)
@@ -499,14 +499,14 @@ namespace DetailedCookStats
 		{
 			Algo::SortBy(DDCResourceUsageStats, [](const FDerivedDataCacheResourceStat& Stat) { return Stat.BuildTimeSec + Stat.LoadTimeSec; }, TGreater());
 
-			UE_LOG(LogCookStats, Display, TEXT(""));
-			UE_LOG(LogCookStats, Display, TEXT("DDC Resource Stats"));
-			UE_LOG(LogCookStats, Display, TEXT("======================================================================================================="));
-			UE_LOG(LogCookStats, Display, TEXT("Asset Type                          Total Time (Sec)  GameThread Time (Sec)  Assets Built  MB Processed"));
-			UE_LOG(LogCookStats, Display, TEXT("----------------------------------  ----------------  ---------------------  ------------  ------------"));
+			UE_LOGF(LogCookStats, Display, "");
+			UE_LOGF(LogCookStats, Display, "DDC Resource Stats");
+			UE_LOGF(LogCookStats, Display, "=======================================================================================================");
+			UE_LOGF(LogCookStats, Display, "Asset Type                          Total Time (Sec)  GameThread Time (Sec)  Assets Built  MB Processed");
+			UE_LOGF(LogCookStats, Display, "----------------------------------  ----------------  ---------------------  ------------  ------------");
 			for (const FDerivedDataCacheResourceStat& Stat : DDCResourceUsageStats)
 			{
-				UE_LOG(LogCookStats, Display, TEXT("%-34s  %16.2f  %21.2f  %12d  %12.2f"),
+				UE_LOGF(LogCookStats, Display, "%-34ls  %16.2f  %21.2f  %12d  %12.2f",
 					*Stat.AssetType, Stat.LoadTimeSec + Stat.BuildTimeSec, Stat.GameThreadTimeSec,
 					Stat.BuildCount, Stat.LoadSizeMB + Stat.BuildSizeMB);
 			}
@@ -529,13 +529,13 @@ namespace DetailedCookStats
 
 		if (!DDCStatsPerAssetType.IsEmpty())
 		{
-			UE_LOG(LogCookStats, Display, TEXT(""));
-			UE_LOG(LogCookStats, Display, TEXT("Accumulated DDC Resource Stats Per Asset Type"));
-			UE_LOG(LogCookStats, Display, TEXT("======================================================================================================="));
+			UE_LOGF(LogCookStats, Display, "");
+			UE_LOGF(LogCookStats, Display, "Accumulated DDC Resource Stats Per Asset Type");
+			UE_LOGF(LogCookStats, Display, "=======================================================================================================");
 
 			for (const TPair< FString, FDerivedDataCacheResourceStat>& Stat : DDCStatsPerAssetType)
 			{
-				UE_LOG(LogCookStats, Display, TEXT("%-34s  %16.2f  %21.2f  %12d  %12.2f"),
+				UE_LOGF(LogCookStats, Display, "%-34ls  %16.2f  %21.2f  %12d  %12.2f",
 					*Stat.Key, Stat.Value.LoadTimeSec + Stat.Value.BuildTimeSec, Stat.Value.GameThreadTimeSec,
 					Stat.Value.BuildCount, Stat.Value.LoadSizeMB + Stat.Value.BuildSizeMB);
 			}
@@ -590,7 +590,7 @@ namespace DetailedCookStats
 			TUniquePtr<FArchive> CookStatsJsonFile(IFileManager::Get().CreateFileWriter(*CookStatsFileName));
 			if (!CookStatsJsonFile)
 			{
-				UE_LOG(LogCookStats, Warning, TEXT("Could not write to CookStatsFile %s."), *CookStatsFileName);
+				UE_LOGF(LogCookStats, Warning, "Could not write to CookStatsFile %ls.", *CookStatsFileName);
 			}
 			else
 			{
@@ -625,11 +625,11 @@ void OutputIncrementalCookStats()
 				return A.Key.Compare(B.Key) < 0;
 			});
 
-		UE_LOG(LogCookStats, Display, TEXT("Incrementally Modified Counts for Each Class:"));
-		UE_LOG(LogCookStats, Display, TEXT("\tTotal, %u"), NumPackagesIncrementallyModifiedByClassSum);
+		UE_LOGF(LogCookStats, Display, "Incrementally Modified Counts for Each Class:");
+		UE_LOGF(LogCookStats, Display, "\tTotal, %u", NumPackagesIncrementallyModifiedByClassSum);
 		for (const TPair<FTopLevelAssetPath, uint32>& Pair : ClassAndNums)
 		{
-			UE_LOG(LogCookStats, Display, TEXT("\t%s, %u"),
+			UE_LOGF(LogCookStats, Display, "\t%ls, %u",
 				Pair.Key.IsValid() ? *Pair.Key.ToString() : TEXT("<UnknownClass>"), Pair.Value);
 		}
 	}

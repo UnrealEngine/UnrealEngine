@@ -122,7 +122,7 @@ namespace UE::Landscape
 		{
 			if (UWorld* World = WorldContext.World())
 			{
-				UE_LOG(LogLandscape, Log, TEXT("In World: %s"), *World->GetFullName());
+				UE_LOGF(LogLandscape, Log, "In World: %ls", *World->GetFullName());
 
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
@@ -131,7 +131,7 @@ namespace UE::Landscape
 						TMap<FName, int32> TargetLayerToNumComponents;
 
 						const FString& LandscapeName = LandscapeInfo->GetLandscapeProxy()->GetActorNameOrLabel();
-						UE_LOG(LogLandscape, Log, TEXT("- Landscape: %s"), *LandscapeName);
+						UE_LOGF(LogLandscape, Log, "- Landscape: %ls", *LandscapeName);
 
 						LandscapeInfo->ForEachLandscapeProxy([&TargetLayerToNumComponents, &bDumpDetails, &LandscapeName](ALandscapeProxy* LandscapeProxy)
 						{
@@ -154,14 +154,14 @@ namespace UE::Landscape
 								{
 									const FString& ComponentName = Component->GetName();
 									const FString& ProxyName = LandscapeProxy->GetActorNameOrLabel();
-									UE_LOG(LogLandscape, Log, TEXT("	Proxy: %s, Component: %s [%s]"), *ProxyName, *ComponentName, *Component->GetSectionBase().ToString());
-									UE_LOG(LogLandscape, Log, TEXT("	- Target Layers: %d"), ComponentLayerNameSet.Num());
+									UE_LOGF(LogLandscape, Log, "	Proxy: %ls, Component: %ls [%ls]", *ProxyName, *ComponentName, *Component->GetSectionBase().ToString());
+									UE_LOGF(LogLandscape, Log, "	- Target Layers: %d", ComponentLayerNameSet.Num());
 
 									ComponentLayerNameSet.Sort(FNameLexicalLess());
 
 									for (const FName& LayerName : ComponentLayerNameSet)
 									{
-										UE_LOG(LogLandscape, Log, TEXT("	- %s"), *LayerName.ToString());
+										UE_LOGF(LogLandscape, Log, "	- %ls", *LayerName.ToString());
 									}
 								}
 							}
@@ -169,13 +169,13 @@ namespace UE::Landscape
 						});
 
 						// Print the total layers and their names
-						UE_LOG(LogLandscape, Log, TEXT("Number of unique Target Layers: %d"), TargetLayerToNumComponents.Num());
+						UE_LOGF(LogLandscape, Log, "Number of unique Target Layers: %d", TargetLayerToNumComponents.Num());
 
 						TargetLayerToNumComponents.KeySort(FNameLexicalLess());
 
 						for (const TPair<FName, int32>& Pair : TargetLayerToNumComponents)
 						{
-							UE_LOG(LogLandscape, Log, TEXT("- %s, used in %d landscape components"), *Pair.Key.ToString(), Pair.Value);
+							UE_LOGF(LogLandscape, Log, "- %ls, used in %d landscape components", *Pair.Key.ToString(), Pair.Value);
 						}
 
 						return true;
@@ -367,7 +367,7 @@ void ULandscapeSubsystem::UnregisterActor(ALandscapeProxy* Proxy)
 	}
 	if (Proxy->RegisteredToSubsystem != this)
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("Landscape Proxy %s was registered to world '%s' but is being unregistered from world '%s', this may indicate that worlds were changed without re-registering actors, which may cause issues in the landscape system.  We will assume it should be unregistered from the original world."),
+		UE_LOGF(LogLandscape, Warning, "Landscape Proxy %ls was registered to world '%ls' but is being unregistered from world '%ls', this may indicate that worlds were changed without re-registering actors, which may cause issues in the landscape system.  We will assume it should be unregistered from the original world.",
 			*Proxy->GetFullName(),
 			*Proxy->RegisteredToSubsystem->GetWorld()->GetName(),
 			*GetWorld()->GetName());
@@ -1157,7 +1157,7 @@ void ULandscapeSubsystem::BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, T
 		// reset the nanite content guid so we force rebuild nanite
 		if (ULandscapeNaniteComponent* NaniteComponent = LandscapeProxy->GetComponentByClass<ULandscapeNaniteComponent>(); NaniteComponent != nullptr && bForceRebuild)
 		{
-			UE_LOG(LogLandscape, Log, TEXT("Reset proxy: '%s'"), *LandscapeProxy->GetActorNameOrLabel());
+			UE_LOGF(LogLandscape, Log, "Reset proxy: '%ls'", *LandscapeProxy->GetActorNameOrLabel());
 			NaniteComponent->SetProxyContentId(FGuid());
 		}
 
@@ -1513,7 +1513,7 @@ bool ULandscapeSubsystem::FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuild
 		if (bCancelWhenAllStalled && bAnyStalled && !bAnyNotStalled)
 		{
 			// all remaining meshes are stalled..
-			UE_LOG(LogLandscape, Warning, TEXT("Cancelling Nanite Build because it is taking too long, nanite meshes may not be up to date"));
+			UE_LOGF(LogLandscape, Warning, "Cancelling Nanite Build because it is taking too long, nanite meshes may not be up to date");
 			bCancelled = true;
 			break;
 		}

@@ -960,7 +960,7 @@ void FMaterialCachedExpressionData::Validate(const UMaterialInterface& Material)
 
 				if (!bValidExpressionIncludePath)
 				{
-					UE_LOG(LogMaterial, Warning, TEXT("Expression include file path '%s' is invalid, removing from cached data for material '%s'."), *IncludeFilePath, *Material.GetPathName());
+					UE_LOGF(LogMaterial, Warning, "Expression include file path '%ls' is invalid, removing from cached data for material '%ls'.", *IncludeFilePath, *Material.GetPathName());
 					PathIt.RemoveCurrent();
 				}
 			}

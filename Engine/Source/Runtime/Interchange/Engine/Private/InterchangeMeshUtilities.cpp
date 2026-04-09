@@ -225,7 +225,7 @@ TFuture<bool> UInterchangeMeshUtilities::InternalImportCustomLod(TSharedPtr<TPro
 
 	if (bInvalidLodIndex)
 	{
-		UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::InternalImportCustomLod: Invalid mesh LOD index %d, no prior LOD index exists."), LodIndex);
+		UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::InternalImportCustomLod: Invalid mesh LOD index %d, no prior LOD index exists.", LodIndex);
 		Promise->SetValue(false);
 		return Promise->GetFuture();
 	}
@@ -234,7 +234,7 @@ TFuture<bool> UInterchangeMeshUtilities::InternalImportCustomLod(TSharedPtr<TPro
 
 	if (!bInterchangeCanImportSourceData)
 	{
-		UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::InternalImportCustomLod: Cannot import mesh LOD index %d, no interchange translator support this source file. [%s]"), LodIndex, *(SourceData->GetFilename()));
+		UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::InternalImportCustomLod: Cannot import mesh LOD index %d, no interchange translator support this source file. [%ls]", LodIndex, *(SourceData->GetFilename()));
 		Promise->SetValue(false);
 		return Promise->GetFuture();
 	}
@@ -368,7 +368,7 @@ TFuture<bool> UInterchangeMeshUtilities::ImportMorphTarget(USkeletalMesh* Skelet
 
 	if (!SkeletalMesh)
 	{
-		UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, invalid skeletal mesh."));
+		UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, invalid skeletal mesh.");
 		return ExitNoImport();
 	}
 
@@ -381,7 +381,7 @@ TFuture<bool> UInterchangeMeshUtilities::ImportMorphTarget(USkeletalMesh* Skelet
 	InterchangeAssetImportData = Cast<UInterchangeAssetImportData>(SourceImportData);
 	if (LodIndex > SkeletalMesh->GetLODNum())
 	{
-		UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, invalid skeletal mesh LOD index %d."), LodIndex);
+		UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, invalid skeletal mesh LOD index %d.", LodIndex);
 		return ExitNoImport();
 	}
 
@@ -389,7 +389,7 @@ TFuture<bool> UInterchangeMeshUtilities::ImportMorphTarget(USkeletalMesh* Skelet
 
 	if (!bInterchangeCanImportSourceData)
 	{
-		UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::ImportMorphTarget: Cannot import skeletal mesh morph targets, no interchange translator support this source file. [%s]"), *(SourceData->GetFilename()));
+		UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::ImportMorphTarget: Cannot import skeletal mesh morph targets, no interchange translator support this source file. [%ls]", *(SourceData->GetFilename()));
 		return ExitNoImport();
 	}
 
@@ -476,7 +476,7 @@ TFuture<bool> UInterchangeMeshUtilities::ImportMorphTarget(USkeletalMesh* Skelet
 				const int32 SourceLodCount = SourceStaticMesh->GetNumSourceModels();
 				if (SourceLodCount == 0)
 				{
-					UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::ImportMorphTarget: Cannot import skeletal mesh morph targets, There was no geometry in the provided source file. [%s]"), *(SourceDataFilename));
+					UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::ImportMorphTarget: Cannot import skeletal mesh morph targets, There was no geometry in the provided source file. [%ls]", *(SourceDataFilename));
 					LambdaCleanup(false);
 					return;
 				}
@@ -484,20 +484,20 @@ TFuture<bool> UInterchangeMeshUtilities::ImportMorphTarget(USkeletalMesh* Skelet
 				FMeshDescription* SourceMeshDescription = SourceStaticMesh->GetMeshDescription(SourceLodIndex);
 				if (!SourceMeshDescription)
 				{
-					UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::ImportMorphTarget: Cannot import skeletal mesh morph targets, There was no geometry for LOD index %d in the provided source file. [%s]"), LodIndex, *(SourceDataFilename));
+					UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::ImportMorphTarget: Cannot import skeletal mesh morph targets, There was no geometry for LOD index %d in the provided source file. [%ls]", LodIndex, *(SourceDataFilename));
 					LambdaCleanup(false);
 					return;
 				}
 				FMeshDescription* TargetMeshDescription = SkeletalMesh->GetMeshDescription(LodIndex);
 				if (!TargetMeshDescription)
 				{
-					UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, missing skeletal mesh geometry for LOD index %d."), LodIndex);
+					UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, missing skeletal mesh geometry for LOD index %d.", LodIndex);
 					LambdaCleanup(false);
 					return;
 				}
 				if (SourceMeshDescription->Vertices().Num() != TargetMeshDescription->Vertices().Num())
 				{
-					UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, the imported morph target geometry don't match target skeletal mesh geometry topology. (LOD index %d)"), LodIndex);
+					UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, the imported morph target geometry don't match target skeletal mesh geometry topology. (LOD index %d)", LodIndex);
 					LambdaCleanup(false);
 					return;
 				}
@@ -506,7 +506,7 @@ TFuture<bool> UInterchangeMeshUtilities::ImportMorphTarget(USkeletalMesh* Skelet
 				FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex);
 				if (!ensure(LodInfo))
 				{
-					UE_LOG(LogInterchangeEngine, Warning, TEXT("FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, the skeletal mesh LOD info do not exist. (LOD index %d)"), LodIndex);
+					UE_LOGF(LogInterchangeEngine, Warning, "FInterchangeMeshUtilities::ImportMorphTarget: Cannot import morph targets, the skeletal mesh LOD info do not exist. (LOD index %d)", LodIndex);
 					LambdaCleanup(false);
 					return;
 				}

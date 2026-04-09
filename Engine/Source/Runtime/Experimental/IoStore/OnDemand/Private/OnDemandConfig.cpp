@@ -112,7 +112,7 @@ static bool TryParseConfigContent(const FString& ConfigContent, const FString& C
 	{
 		if (!ApplyEncryptionKeyFromString(ContentKey))
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to parse encryption key from '%s'"), *ConfigFileName);
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to parse encryption key from '%ls'", *ConfigFileName);
 		}
 	}
 
@@ -226,7 +226,7 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 		{
 			if (!ApplyEncryptionKeyFromString(EncryptionKey))
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to parse encryption key from cmdline 'Ias.EncryptionKey'"));
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to parse encryption key from cmdline 'Ias.EncryptionKey'");
 			}
 		}
 	}
@@ -334,7 +334,7 @@ static FString GetInstallCacheDirectory(const TCHAR* CommandLine)
 		{
 			if (!FForkProcessHelper::IsForkedChildProcess())
 			{
-				UE_LOG(LogIoStoreOnDemand, Fatal, TEXT("Attempting to create install cache before forking!"));
+				UE_LOGF(LogIoStoreOnDemand, Fatal, "Attempting to create install cache before forking!");
 			}
 
 			FString CommandLineDir;
@@ -346,17 +346,17 @@ static FString GetInstallCacheDirectory(const TCHAR* CommandLine)
 				if (!FPaths::ValidatePath(CommandLineDir))
 				{
 					bUsePathFromCommandLine = false;
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid ServerIOInstallCacheDir from command line: %s"), *CommandLineDir);
+					UE_LOGF(LogIoStoreOnDemand, Error, "Invalid ServerIOInstallCacheDir from command line: %ls", *CommandLineDir);
 				}
 				else if (!FPaths::CollapseRelativeDirectories(CommandLineDir))
 				{
 					bUsePathFromCommandLine = false;
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("ServerIOInstallCacheDir from command line would end up outside of the PersistentDownloadDirectory: %s"), *CommandLineDir);
+					UE_LOGF(LogIoStoreOnDemand, Error, "ServerIOInstallCacheDir from command line would end up outside of the PersistentDownloadDirectory: %ls", *CommandLineDir);
 				}
 				else if (!FPaths::IsRelative(CommandLineDir))
 				{
 					bUsePathFromCommandLine = false;
-					UE_LOG(LogIoStoreOnDemand, Error, TEXT("ServerIOInstallCacheDir from command line is not relative: %s"), *CommandLineDir);
+					UE_LOGF(LogIoStoreOnDemand, Error, "ServerIOInstallCacheDir from command line is not relative: %ls", *CommandLineDir);
 				}
 
 				if (bUsePathFromCommandLine)

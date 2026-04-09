@@ -71,9 +71,9 @@ void FAndroidGPUInfo::ReadGPUFamily()
 	// If we're ANGLE, get the raw GPU string from Vulkan.
 	if (GPUFamily.StartsWith(TEXT("ANGLE")) && FAndroidMisc::HasVulkanDriverSupport())
 	{
-		UE_LOG(LogAndroid, Log, TEXT("FAndroidGPUInfo ANGLE detected with GL_RENDERER string %s"), *GPUFamily);
+		UE_LOGF(LogAndroid, Log, "FAndroidGPUInfo ANGLE detected with GL_RENDERER string %ls", *GPUFamily);
 		GPUFamily = FAndroidMisc::GetVulkanDeviceNameString();
-		UE_LOG(LogAndroid, Log, TEXT("FAndroidGPUInfo Using Vulkan deviceName string %s"), *GPUFamily);
+		UE_LOGF(LogAndroid, Log, "FAndroidGPUInfo Using Vulkan deviceName string %ls", *GPUFamily);
 	}
 
 	// thirdparty api requires std::unique_ptr
@@ -93,12 +93,12 @@ void FAndroidGPUInfo::ReadGPUFamily()
 			if (Capture.IsEmpty())
 			{
 				FString ARMLibName = FString::Format(TEXT("{0} MP{1}"), { *GPUFamily, ArmGPUInfo.num_shader_cores });
-				UE_LOG(LogAndroid, Log, TEXT("FAndroidGPUInfo renaming GPUFamily: %s -> %s"), *GPUFamily, *ARMLibName);
+				UE_LOGF(LogAndroid, Log, "FAndroidGPUInfo renaming GPUFamily: %ls -> %ls", *GPUFamily, *ARMLibName);
 				GPUFamily = ARMLibName;
 			}
 			else if ((uint32)FCString::Atoi64(*Capture) != ArmGPUInfo.num_shader_cores)
 			{
-				UE_LOG(LogAndroid, Warning, TEXT("FAndroidGPUInfo GPUFamily core count mismatch: %s, expected MP%d"), *GPUFamily, ArmGPUInfo.num_shader_cores);
+				UE_LOGF(LogAndroid, Warning, "FAndroidGPUInfo GPUFamily core count mismatch: %ls, expected MP%d", *GPUFamily, ArmGPUInfo.num_shader_cores);
 			}
 		}
 	}

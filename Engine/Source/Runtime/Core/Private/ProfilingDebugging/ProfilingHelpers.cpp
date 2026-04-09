@@ -86,7 +86,7 @@ FString GetBuildNameForPerfTesting()
 		// we take the specified name
 		if (!IsValidCPPIdentifier(BuildName))
 		{
-			UE_LOG(LogInit, Error, TEXT("The name specified by -BuildName=<name> is not valid (needs to follow C++ identifier rules)"));
+			UE_LOGF(LogInit, Error, "The name specified by -BuildName=<name> is not valid (needs to follow C++ identifier rules)");
 			BuildName.Empty();
 		}
 	}
@@ -113,7 +113,7 @@ void SendDataToPCViaUnrealConsole( const FString& NotifyType, const FString& Ful
 {
 	const FString AbsoluteFilename = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead( *FullFileName );
 
-	UE_LOG( LogProfilingDebugging, Warning, TEXT( "SendDataToPCViaUnrealConsole %s%s" ), *NotifyType, *AbsoluteFilename );
+	UE_LOGF( LogProfilingDebugging, Warning, "SendDataToPCViaUnrealConsole %ls%ls", *NotifyType, *AbsoluteFilename );
 
 	const FString NotifyString = NotifyType + AbsoluteFilename + LINE_TERMINATOR;
 	
@@ -230,24 +230,24 @@ FString CreateProfileDirectoryAndFilename( const FString& InSubDirectoryName, co
 	// create Profiling dir and sub dir
 	const FString PathName = (FPaths::ProfilingDir() + InSubDirectoryName + TEXT("/"));
 	IFileManager::Get().MakeDirectory( *PathName );
-	//UE_LOG(LogProfilingDebugging, Warning, TEXT( "CreateProfileDirectoryAndFilename: %s"), *PathName );
+	//UE_LOGF(LogProfilingDebugging, Warning, "CreateProfileDirectoryAndFilename: %ls", *PathName );
 
 	// create the directory name of this profile
 	FString NameOfProfile = FString::Printf(TEXT("%s-%s-%s"), *MapNameStr, *PlatformStr, *FDateTime::Now().ToString(TEXT("%m.%d-%H.%M")));	
 	NameOfProfile.RightInline(MaxFilenameLen, EAllowShrinking::No);
 
 	IFileManager::Get().MakeDirectory( *(PathName+NameOfProfile) );
-	//UE_LOG(LogProfilingDebugging, Warning, TEXT( "CreateProfileDirectoryAndFilename: %s"), *(PathName+NameOfProfile) );
+	//UE_LOGF(LogProfilingDebugging, Warning, "CreateProfileDirectoryAndFilename: %ls", *(PathName+NameOfProfile) );
 
 
 	// create the actual file name
 	FString FileNameWithExtension = FString::Printf( TEXT("%s%s"), *NameOfProfile, *InFileExtension );
 	FileNameWithExtension.LeftInline(MaxFilenameLen, EAllowShrinking::No);
-	//UE_LOG(LogProfilingDebugging, Warning, TEXT( "CreateProfileDirectoryAndFilename: %s"), *FileNameWithExtension );
+	//UE_LOGF(LogProfilingDebugging, Warning, "CreateProfileDirectoryAndFilename: %ls", *FileNameWithExtension );
 
 
 	FString Filename = PathName / NameOfProfile / FileNameWithExtension;
-	//UE_LOG(LogProfilingDebugging, Warning, TEXT( "CreateProfileDirectoryAndFilename: %s"), *Filename );
+	//UE_LOGF(LogProfilingDebugging, Warning, "CreateProfileDirectoryAndFilename: %ls", *Filename );
 
 	return Filename;
 }

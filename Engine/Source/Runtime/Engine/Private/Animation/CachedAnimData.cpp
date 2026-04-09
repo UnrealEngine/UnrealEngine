@@ -23,12 +23,12 @@ bool FCachedAnimStateData::IsValid(UAnimInstance& InAnimInstance) const
 				StateIndex = MachineDescription->FindStateIndex(StateName);
 				if (StateIndex == INDEX_NONE)
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("FCachedAnimStateData::GetWeight StateName %s not found in StateMachineName %s in AnimBP: %s. Renamed or deleted?"), *StateName.ToString(), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
+					UE_LOGF(LogAnimation, Warning, "FCachedAnimStateData::GetWeight StateName %ls not found in StateMachineName %ls in AnimBP: %ls. Renamed or deleted?", *StateName.ToString(), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FCachedAnimStateData::GetWeight StateMachineName %s not found! (With State %s in AnimBP: %s) Renamed or deleted?"), *StateMachineName.ToString(), *StateName.ToString(), *GetNameSafe(&InAnimInstance));
+				UE_LOGF(LogAnimation, Warning, "FCachedAnimStateData::GetWeight StateMachineName %ls not found! (With State %ls in AnimBP: %ls) Renamed or deleted?", *StateMachineName.ToString(), *StateName.ToString(), *GetNameSafe(&InAnimInstance));
 			}
 		}
 	}
@@ -103,7 +103,7 @@ bool FCachedAnimStateArray::IsValid(UAnimInstance& InAnimInstance) const
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("FCachedAnimStateArray::IsValid StateName %s from state machine %s included multiple times in AnimBP: %s."), *State.StateName.ToString(), *State.StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
+					UE_LOGF(LogAnimation, Warning, "FCachedAnimStateArray::IsValid StateName %ls from state machine %ls included multiple times in AnimBP: %ls.", *State.StateName.ToString(), *State.StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
 					bCachedIsValid = false;
 				}
 			}
@@ -189,7 +189,7 @@ void FCachedAnimAssetPlayerData::CacheIndices(UAnimInstance& InAnimInstance) con
 			Index = InAnimInstance.GetInstanceAssetPlayerIndex(StateMachineName, StateName);
 			if(Index == INDEX_NONE)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FCachedAnimAssetPlayerData::GetAssetPlayerTime StateName %s not found in StateMachineName %s in AnimBP: %s. Renamed or deleted?"), *StateName.ToString(), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
+				UE_LOGF(LogAnimation, Warning, "FCachedAnimAssetPlayerData::GetAssetPlayerTime StateName %ls not found in StateMachineName %ls in AnimBP: %ls. Renamed or deleted?", *StateName.ToString(), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
 			}
 		}
 	}
@@ -231,7 +231,7 @@ void FCachedAnimRelevancyData::CacheIndices(UAnimInstance& InAnimInstance) const
 				MachineIndex = InAnimInstance.GetStateMachineIndex(StateMachineName);
 				if (MachineIndex == INDEX_NONE)
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("FCachedAnimRelevancyData::CacheIndices StateMachineName %s not found in AnimBP: %s. Renamed or deleted?"), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
+					UE_LOGF(LogAnimation, Warning, "FCachedAnimRelevancyData::CacheIndices StateMachineName %ls not found in AnimBP: %ls. Renamed or deleted?", *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
 				}
 			}
 			if (StateIndex == INDEX_NONE)
@@ -242,7 +242,7 @@ void FCachedAnimRelevancyData::CacheIndices(UAnimInstance& InAnimInstance) const
 					StateIndex = MachinePtr->FindStateIndex(StateName);
 					if (StateIndex == INDEX_NONE)
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("FCachedAnimRelevancyData::CacheIndices StateName %s not found in StateMachineName %s in AnimBP: %s. Renamed or deleted?"), *StateName.ToString(), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
+						UE_LOGF(LogAnimation, Warning, "FCachedAnimRelevancyData::CacheIndices StateName %ls not found in StateMachineName %ls in AnimBP: %ls. Renamed or deleted?", *StateName.ToString(), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
 					}
 				}
 			}
@@ -310,7 +310,7 @@ void FCachedAnimTransitionData::CacheIndices(UAnimInstance& InAnimInstance) cons
 				MachineIndex = InAnimInstance.GetStateMachineIndex(StateMachineName);
 				if (MachineIndex == INDEX_NONE)
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("FCachedAnimTransitionData::CacheIndices StateMachineName %s in AnimBP: %s not found. Renamed or deleted?"), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
+					UE_LOGF(LogAnimation, Warning, "FCachedAnimTransitionData::CacheIndices StateMachineName %ls in AnimBP: %ls not found. Renamed or deleted?", *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
 				}
 			}
 			if (TransitionIndex == INDEX_NONE)
@@ -321,7 +321,7 @@ void FCachedAnimTransitionData::CacheIndices(UAnimInstance& InAnimInstance) cons
 					TransitionIndex = MachinePtr->FindTransitionIndex(FromStateName, ToStateName);
 					if (TransitionIndex == INDEX_NONE)
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("FCachedAnimTransitionData::CacheIndices Transition from %s to %s not found in StateMachineName %s in AnimBP: %s. Renamed or deleted?"), *FromStateName.ToString(), *ToStateName.ToString(), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
+						UE_LOGF(LogAnimation, Warning, "FCachedAnimTransitionData::CacheIndices Transition from %ls to %ls not found in StateMachineName %ls in AnimBP: %ls. Renamed or deleted?", *FromStateName.ToString(), *ToStateName.ToString(), *StateMachineName.ToString(), *GetNameSafe(&InAnimInstance));
 					}
 				}
 			}

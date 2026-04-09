@@ -78,7 +78,7 @@ int32 UnrealVirtualizationToolMain(int32 ArgC, TCHAR* ArgV[])
 
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Running UnrealVirtualization Tool"));
+	UE_LOGF(LogVirtualizationTool, Display, "Running UnrealVirtualization Tool");
 
 	EProcessResult ProcessResult = EProcessResult::Success;
 
@@ -90,16 +90,16 @@ int32 UnrealVirtualizationToolMain(int32 ArgC, TCHAR* ArgV[])
 		ProcessResult = App.Run();
 		if (ProcessResult != EProcessResult::Success)
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("UnrealVirtualizationTool ran with errors"));
+			UE_LOGF(LogVirtualizationTool, Error, "UnrealVirtualizationTool ran with errors");
 		}
 	}	
 	else if(InitResult == EInitResult::Error)
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("UnrealVirtualizationTool failed to initialize"));
+		UE_LOGF(LogVirtualizationTool, Error, "UnrealVirtualizationTool failed to initialize");
 		ProcessResult = EProcessResult::Error;
 	}
 
-	UE_CLOG(ProcessResult == EProcessResult::Success, LogVirtualizationTool, Display, TEXT("UnrealVirtualizationTool ran successfully"));
+	UE_CLOGF(ProcessResult == EProcessResult::Success, LogVirtualizationTool, Display, "UnrealVirtualizationTool ran successfully");
 
 	// Don't report if the error was in a child process, they will raise their own ensures
 	if (bReportFailures && ProcessResult == EProcessResult::Error)

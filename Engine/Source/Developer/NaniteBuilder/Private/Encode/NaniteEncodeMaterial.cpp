@@ -94,7 +94,7 @@ void PrintMaterialRangeStats( const TArray<FCluster>& Clusters )
 		}
 	}
 
-	UE_LOG( LogStaticMesh, Log, TEXT( "Material Stats - Unique Materials: %d, Fast Path Clusters: %d, Slow Path Clusters: %d, 1 Material: %d, 2 Materials: %d, 3 Materials: %d, At Least 4 Materials: %d" ),
+	UE_LOGF( LogStaticMesh, Log, "Material Stats - Unique Materials: %d, Fast Path Clusters: %d, Slow Path Clusters: %d, 1 Material: %d, 2 Materials: %d, 3 Materials: %d, At Least 4 Materials: %d",
 		UsedMaterialIndices.CountSetBits(), Clusters.Num() - NumClusterMaterials[ 3 ], NumClusterMaterials[ 3 ], NumClusterMaterials[ 0 ], NumClusterMaterials[ 1 ], NumClusterMaterials[ 2 ], NumClusterMaterials[ 3 ] );
 
 #if 0
@@ -102,7 +102,7 @@ void PrintMaterialRangeStats( const TArray<FCluster>& Clusters )
 	{
 		if( UsedMaterialIndices[ MaterialIndex ] )
 		{
-			UE_LOG( LogStaticMesh, Log, TEXT( "  Material Index: %d" ), MaterialIndex );
+			UE_LOGF( LogStaticMesh, Log, "  Material Index: %d", MaterialIndex );
 		}
 	}
 #endif

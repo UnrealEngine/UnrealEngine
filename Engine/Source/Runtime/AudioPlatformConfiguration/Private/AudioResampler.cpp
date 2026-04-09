@@ -20,19 +20,19 @@ namespace Audio
 	{
 		if (OutData.OutBuffer == nullptr)
 		{
-			UE_LOG(LogAudioResampler, Error, TEXT("Please specify an output buffer when using Resample()."));
+			UE_LOGF(LogAudioResampler, Error, "Please specify an output buffer when using Resample().");
 			return false;
 		}
 
 		if (InParameters.SourceSampleRate <= 0.0f || InParameters.DestinationSampleRate <= 0.0f)
 		{
-			UE_LOG(LogAudioResampler, Error, TEXT("Please use non-zero, positive sample rates when calling Resample()."));
+			UE_LOGF(LogAudioResampler, Error, "Please use non-zero, positive sample rates when calling Resample().");
 			return false;
 		}
 
 		if (OutData.OutBuffer->Num() < GetOutputBufferSize(InParameters))
 		{
-			UE_LOG(LogAudioResampler, Error, TEXT("Insufficient space in output buffer: Please allocate space for %d samples."), GetOutputBufferSize(InParameters));
+			UE_LOGF(LogAudioResampler, Error, "Insufficient space in output buffer: Please allocate space for %d samples.", GetOutputBufferSize(InParameters));
 			return false;
 		}
 
@@ -67,7 +67,7 @@ namespace Audio
 #endif
 		if (Converter == nullptr || Error != 0)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Error creating sample converter: %hs"), src_strerror(Error));
+			UE_LOGF(LogTemp, Error, "Error creating sample converter: %s", src_strerror(Error));
 			return false;
 		}
 
@@ -83,7 +83,7 @@ namespace Audio
 
 		if (Error != 0)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Error on Resampling process: %hs"), src_strerror(Error));
+			UE_LOGF(LogTemp, Error, "Error on Resampling process: %s", src_strerror(Error));
 			return false;
 		}
 
@@ -143,7 +143,7 @@ namespace Audio
 				if (ErrorResult != 0)
 				{
 					const char* ErrorString = src_strerror(ErrorResult);
-					UE_LOG(LogAudioResampler, Error, TEXT("Failed to reset sample converter state: %hs."), ErrorString);
+					UE_LOGF(LogAudioResampler, Error, "Failed to reset sample converter state: %s.", ErrorString);
 					return;
 				}
 			}
@@ -162,7 +162,7 @@ namespace Audio
 			if (!LibSRCState)
 			{
 				const char* ErrorString = src_strerror(ErrorResult);
-				UE_LOG(LogAudioResampler, Error, TEXT("Failed to create a sample rate convertor state object: %hs."), ErrorString);
+				UE_LOGF(LogAudioResampler, Error, "Failed to create a sample rate convertor state object: %s.", ErrorString);
 			}
 		}
 
@@ -172,7 +172,7 @@ namespace Audio
 			if (ErrorResult != 0)
 			{
 				const char* ErrorString = src_strerror(ErrorResult);
-				UE_LOG(LogAudioResampler, Error, TEXT("Failed to set sample rate ratio: %hs."), ErrorString);
+				UE_LOGF(LogAudioResampler, Error, "Failed to set sample rate ratio: %s.", ErrorString);
 			}
 		}
 
@@ -199,7 +199,7 @@ namespace Audio
 			if (ErrorResult != 0)
 			{
 				const char* ErrorString = src_strerror(ErrorResult);
-				UE_LOG(LogAudioResampler, Error, TEXT("Failed to process audio: %hs."), ErrorString);
+				UE_LOGF(LogAudioResampler, Error, "Failed to process audio: %s.", ErrorString);
 				return ErrorResult;
 			}
 

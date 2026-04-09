@@ -250,7 +250,7 @@ void FBlueprintCoreDelegates::ThrowScriptException(const UObject* ActiveObject, 
 		// If nothing is bound, show warnings so something is left in the log.
 		if (bShouldLogWarning && (OnScriptException.IsBound() == false) && !GShortScriptWarnings)
 		{
-			UE_LOG(LogScript, Warning, TEXT("%s"), *StackFrame.GetStackTrace());
+			UE_LOGF(LogScript, Warning, "%ls", *StackFrame.GetStackTrace());
 		}
 #endif
 		OnScriptException.Broadcast(ActiveObject, StackFrame, Info);
@@ -392,7 +392,7 @@ void PrintScriptCallStackImpl()
 			RawStack[FrameIdx]->GetStackDescription(ScriptStack);
 			ScriptStack << TEXT("\n");
 		}
-		UE_LOG(LogOutputDevice, Warning, TEXT("%s"), *ScriptStack);
+		UE_LOGF(LogOutputDevice, Warning, "%ls", *ScriptStack);
 	}
 }
 
@@ -693,7 +693,7 @@ void FFrame::KismetExecutionMessage(const TCHAR* Message, ELogVerbosity::Type Ve
 
 	if (Verbosity == ELogVerbosity::Fatal)
 	{
-		UE_LOG(LogScriptCore, Fatal, TEXT("Script Msg: %s\n%s"), Message, *ScriptStack);
+		UE_LOGF(LogScriptCore, Fatal, "Script Msg: %ls\n%ls", Message, *ScriptStack);
 	}
 #if NO_LOGGING
 	else
@@ -1356,24 +1356,24 @@ bool UObject::CallFunctionByNameWithArguments(const TCHAR* Str, FOutputDevice& A
 	FString MsgStr;
 	if(!FParse::Token(Str,MsgStr,true))
 	{
-		UE_LOG(LogScriptCore, Verbose, TEXT("CallFunctionByNameWithArguments: Not Parsed '%s'"), Str);
+		UE_LOGF(LogScriptCore, Verbose, "CallFunctionByNameWithArguments: Not Parsed '%ls'", Str);
 		return false;
 	}
 	const FName Message = FName(*MsgStr,FNAME_Find);
 	if(Message == NAME_None)
 	{
-		UE_LOG(LogScriptCore, Verbose, TEXT("CallFunctionByNameWithArguments: Name not found '%s'"), Str);
+		UE_LOGF(LogScriptCore, Verbose, "CallFunctionByNameWithArguments: Name not found '%ls'", Str);
 		return false;
 	}
 	UFunction* Function = FindFunction(Message);
 	if(nullptr == Function)
 	{
-		UE_LOG(LogScriptCore, Verbose, TEXT("CallFunctionByNameWithArguments: Function not found '%s'"), Str);
+		UE_LOGF(LogScriptCore, Verbose, "CallFunctionByNameWithArguments: Function not found '%ls'", Str);
 		return false;
 	}
 	if(0 == (Function->FunctionFlags & FUNC_Exec) && !bForceCallWithNonExec)
 	{
-		UE_LOG(LogScriptCore, Verbose, TEXT("CallFunctionByNameWithArguments: Function not executable '%s'"), Str);
+		UE_LOGF(LogScriptCore, Verbose, "CallFunctionByNameWithArguments: Function not executable '%ls'", Str);
 		return false;
 	}
 
@@ -1494,7 +1494,7 @@ UFunction* UObject::FindFunctionChecked( FName InName ) const
 	UFunction* Result = FindFunction(InName);
 	if (Result == NULL)
 	{
-		UE_LOG(LogScriptCore, Fatal, TEXT("Failed to find function %s in %s"), *InName.ToString(), *GetFullName());
+		UE_LOGF(LogScriptCore, Fatal, "Failed to find function %ls in %ls", *InName.ToString(), *GetFullName());
 	}
 	return Result;
 }
@@ -2033,7 +2033,7 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms )
 	{
 		if(GFirstFrameIntraFrameDebugging)
 		{
-			UE_LOG(LogScriptCore, Warning, TEXT("Cannot call UnrealScript (%s - %s) while stopped at a breakpoint."), *GetFullName(), *Function->GetFullName());
+			UE_LOGF(LogScriptCore, Warning, "Cannot call UnrealScript (%ls - %ls) while stopped at a breakpoint.", *GetFullName(), *Function->GetFullName());
 		}
 
 		return;
@@ -2442,16 +2442,16 @@ DEFINE_FUNCTION(UObject::execEndOfScript)
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		UE_LOG(LogScriptCore, Warning, TEXT("--- Dumping bytecode for %s on %s ---"), *Stack.Node->GetFullName(), *Stack.Object->GetFullName());
+		UE_LOGF(LogScriptCore, Warning, "--- Dumping bytecode for %ls on %ls ---", *Stack.Node->GetFullName(), *Stack.Object->GetFullName());
 		const UFunction* Func = Stack.Node;
 		for(int32 i = 0; i < Func->Script.Num(); ++i)
 		{
-			UE_LOG(LogScriptCore, Log, TEXT("0x%x"), Func->Script[i]);
+			UE_LOGF(LogScriptCore, Log, "0x%x", Func->Script[i]);
 		}
 	}
 #endif //WITH_EDITOR
 
-	UE_LOG(LogScriptCore, Fatal,TEXT("Execution beyond end of script in %s on %s"), *Stack.Node->GetFullName(), *Stack.Object->GetFullName());
+	UE_LOGF(LogScriptCore, Fatal,"Execution beyond end of script in %ls on %ls", *Stack.Node->GetFullName(), *Stack.Object->GetFullName());
 }
 IMPLEMENT_VM_FUNCTION( EX_EndOfScript, execEndOfScript );
 
@@ -2644,7 +2644,7 @@ DEFINE_FUNCTION(UObject::execPopExecutionFlow)
 	}
 	else
 	{
-		UE_LOG(LogScriptCore, Log, TEXT("%s"), *Stack.GetStackTrace());
+		UE_LOGF(LogScriptCore, Log, "%ls", *Stack.GetStackTrace());
 		Stack.Logf(ELogVerbosity::Error, TEXT("Tried to pop from an empty flow stack"));
 	}
 }
@@ -2669,7 +2669,7 @@ DEFINE_FUNCTION(UObject::execPopExecutionFlowIfNot)
 		}
 		else
 		{
-			UE_LOG(LogScriptCore, Log, TEXT("%s"), *Stack.GetStackTrace());
+			UE_LOGF(LogScriptCore, Log, "%ls", *Stack.GetStackTrace());
 			Stack.Logf(ELogVerbosity::Error, TEXT("Tried to pop from an empty flow stack"));
 		}
 	}
@@ -3981,7 +3981,7 @@ DEFINE_FUNCTION(UObject::execDoubleToFloatCast)
 	}
 	else
 	{
-		UE_LOG(LogScript, Verbose, TEXT("Cast failed: recent properties were null!"));
+		UE_LOGF(LogScript, Verbose, "Cast failed: recent properties were null!");
 	}
 }
 IMPLEMENT_CAST_FUNCTION( CST_DoubleToFloat, execDoubleToFloatCast )
@@ -3997,7 +3997,7 @@ DEFINE_FUNCTION(UObject::execFloatToDoubleCast)
 	}
 	else
 	{
-		UE_LOG(LogScript, Verbose, TEXT("Cast failed: recent properties were null!"));
+		UE_LOGF(LogScript, Verbose, "Cast failed: recent properties were null!");
 	}
 }
 IMPLEMENT_CAST_FUNCTION( CST_FloatToDouble, execFloatToDoubleCast )

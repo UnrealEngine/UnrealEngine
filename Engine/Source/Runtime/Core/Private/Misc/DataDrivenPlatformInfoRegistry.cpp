@@ -246,7 +246,7 @@ static FString DDPITryRedirect(const FConfigFile& IniFile, const TCHAR* Key, boo
 		FString CmdLineValue;
 		if (FParse::Value(FCommandLine::Get(), *(GCommandLinePrefix + Key + TEXT("=")), CmdLineValue))
 		{
-			UE_LOG(LogTemp, Display, TEXT("--> Overriding DDPI setting %s for to %s (via prefix %s)"), Key, *CmdLineValue, *GCommandLinePrefix);
+			UE_LOGF(LogTemp, Display, "--> Overriding DDPI setting %ls for to %ls (via prefix %ls)", Key, *CmdLineValue, *GCommandLinePrefix);
 			return CmdLineValue;
 		}
 	}

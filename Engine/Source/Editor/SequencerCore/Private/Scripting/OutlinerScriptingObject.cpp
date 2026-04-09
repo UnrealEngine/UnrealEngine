@@ -138,7 +138,7 @@ void USequencerOutlinerScriptingObject::SetSelection(const TArray<FSequencerView
 				TViewModelPtr<ISelectableExtension> Selectable = Item.WeakViewModel.ImplicitPin();
 				if (Selectable && !EnumHasAnyFlags(Selectable->IsSelectable(), ESelectionIntent::PersistentSelection))
 				{
-					UE_LOG(LogSequencerCore, Warning, TEXT("Refusing to select item %s because it is not selectable."), *OutlinerItem->GetLabel().ToString());
+					UE_LOGF(LogSequencerCore, Warning, "Refusing to select item %ls because it is not selectable.", *OutlinerItem->GetLabel().ToString());
 					continue;
 				}
 

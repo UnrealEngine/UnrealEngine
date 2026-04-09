@@ -272,7 +272,7 @@ MTL::Device* GMetalDevice = nullptr;
 	const int32 RequestedResX = AppDelegate.RequestedResX;
 	const int32 RequestedResY = AppDelegate.RequestedResY;
 		
-//	UE_LOG(LogIOS, Log, TEXT("RequestedContentScaleFactor %f to nativeScale which is = (s:%f, ns:%f, csf:%f"), RequestedContentScaleFactor, AppDelegate.ScreenScale, mNativeScale, self.contentScaleFactor);
+//	UE_LOGF(LogIOS, Log, "RequestedContentScaleFactor %f to nativeScale which is = (s:%f, ns:%f, csf:%f", RequestedContentScaleFactor, AppDelegate.ScreenScale, mNativeScale, self.contentScaleFactor);
 	
 	int32 Width = ScreenWidth;
 	int32 Height = ScreenHeight;
@@ -841,7 +841,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 // @todo keyboard: This is a helper define to show functions that _may_ need to be implemented as we go forward with keyboard support
 // for now, the very basics work, but most likely at some point for optimal functionality, we'll want to know the actual string
 // in the box, but that needs to come from Slate, and we currently don't have a way to get it
-#define REPORT_EVENT UE_LOG(LogIOS, Display, TEXT("Got a keyboard call, line %d"), __LINE__);
+#define REPORT_EVENT UE_LOGF(LogIOS, Display, "Got a keyboard call, line %d", __LINE__);
 
 
 - (NSString *)textInRange:(UITextRange *)range
@@ -1332,7 +1332,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
  */ 
 - (void) viewDidUnload
 {
-	UE_LOG(LogIOS, Log, TEXT("IOSViewController unloaded the view. This is unexpected, tell Josh Adams"));
+	UE_LOGF(LogIOS, Log, "IOSViewController unloaded the view. This is unexpected, tell Josh Adams");
 	[super viewDidUnload];
 }
 
@@ -1418,7 +1418,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 
 - (BOOL)prefersPointerLocked
 {
-    UE_LOG(LogIOS, Log, TEXT("IOSViewController prefersPointerLocked"));
+    UE_LOGF(LogIOS, Log, "IOSViewController prefersPointerLocked");
     return YES;
 }
 

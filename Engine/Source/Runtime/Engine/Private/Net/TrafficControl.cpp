@@ -49,8 +49,8 @@ bool FNetworkCongestionControl::IsReadyToSend(double Timestamp) const
 		return false;
 	}
 
-	UE_LOG(LogNetTraffic, VeryVerbose,
-		TEXT("BytesInFlight: %d, PacketsInFlight: %d, CongestionWindow: %f, MinRTT: %f"),
+	UE_LOGF(LogNetTraffic, VeryVerbose,
+		"BytesInFlight: %d, PacketsInFlight: %d, CongestionWindow: %f, MinRTT: %f",
 		BytesInFlight, PacketsInFlight, CongestionWindow, GetMinRTT());
 	return true;
 }
@@ -95,15 +95,15 @@ void FNetworkTrafficAnalyzer::OnSend(const FSeqSample& SeqSample)
 	}
 	else
 	{
-		UE_LOG(LogNet, Error, TEXT("Sending out of order packet, expected: %d, actual: %d"), (OutSeq + SeqT(1)).Get(), Seq.Get());
+		UE_LOGF(LogNet, Error, "Sending out of order packet, expected: %d, actual: %d", (OutSeq + SeqT(1)).Get(), Seq.Get());
 		return;
 	}
 
 	BytesInFlight += SeqSample.PacketSize;
 	OutPacketRecords.Enqueue(SeqSample);
 
-	UE_LOG(LogNet, VeryVerbose, TEXT("FNetworkTrafficAnalyzer::OnSend, BytesInFlight: %d, "
-		"PacketsInFlight: %d, OutSeq: %d, OutAckedSeq: %d"),
+	UE_LOGF(LogNet, VeryVerbose, "FNetworkTrafficAnalyzer::OnSend, BytesInFlight: %d, "
+		"PacketsInFlight: %d, OutSeq: %d, OutAckedSeq: %d",
 		BytesInFlight, GetPacketsInFlight(), OutSeq.Get(), OutAckedSeq.Get());
 }
 
@@ -117,7 +117,7 @@ void FNetworkTrafficAnalyzer::OnAck(const FAckSample& AckSample)
 		return;
 	}
 
-	UE_LOG(LogNet, VeryVerbose, TEXT("FNetworkTrafficAnalyzer::OnAck, Ack: %d, AckNum: %d"),
+	UE_LOGF(LogNet, VeryVerbose, "FNetworkTrafficAnalyzer::OnAck, Ack: %d, AckNum: %d",
 		Ack.Get(), AckNum);
 
 	check((OutAckedSeq + SeqT(1)) == SeqT(OutPacketRecords.Peek().Seq));
@@ -143,7 +143,7 @@ void FNetworkTrafficAnalyzer::OnAck(const FAckSample& AckSample)
 
 	OutAckedSeq = Ack;
 
-	UE_LOG(LogNet, VeryVerbose, TEXT("FNetworkTrafficAnalyzer::OnAck, BytesInFlight: %d, "
-		"PacketsInFlight: %d, LatestRTT: %f, LatestUplinkBandwidth: %f, OutSeq: %d, OutAckedSeq: %d"),
+	UE_LOGF(LogNet, VeryVerbose, "FNetworkTrafficAnalyzer::OnAck, BytesInFlight: %d, "
+		"PacketsInFlight: %d, LatestRTT: %f, LatestUplinkBandwidth: %f, OutSeq: %d, OutAckedSeq: %d",
 		BytesInFlight, GetPacketsInFlight(), LatestRTT, LatestUplinkBandwidth, OutSeq.Get(), OutAckedSeq.Get());
 }

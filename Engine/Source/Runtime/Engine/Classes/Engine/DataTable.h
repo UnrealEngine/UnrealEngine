@@ -454,7 +454,7 @@ struct FDataTableRowHandle
 		{
 			if (RowName != NAME_None)
 			{
-				UE_LOG(LogDataTable, Warning, TEXT("FDataTableRowHandle::GetRow : No DataTable for row %s (%s)."), *RowName.ToString(), ContextString);
+				UE_LOGF(LogDataTable, Warning, "FDataTableRowHandle::GetRow : No DataTable for row %ls (%ls).", *RowName.ToString(), ContextString);
 			}
 			return nullptr;
 		}
@@ -525,7 +525,7 @@ struct FDataTableCategoryHandle
 		{
 			if (RowContents != NAME_None)
 			{
-				UE_LOG(LogDataTable, Warning, TEXT("FDataTableCategoryHandle::GetRows : No DataTable for row %s (%s)."), *RowContents.ToString(), *ContextString);
+				UE_LOGF(LogDataTable, Warning, "FDataTableCategoryHandle::GetRows : No DataTable for row %ls (%ls).", *RowContents.ToString(), *ContextString);
 			}
 
 			return;
@@ -535,7 +535,7 @@ struct FDataTableCategoryHandle
 		{
 			if (RowContents != NAME_None)
 			{
-				UE_LOG(LogDataTable, Warning, TEXT("FDataTableCategoryHandle::GetRows : No Column selected for row %s (%s)."), *RowContents.ToString(), *ContextString);
+				UE_LOGF(LogDataTable, Warning, "FDataTableCategoryHandle::GetRows : No Column selected for row %ls (%ls).", *RowContents.ToString(), *ContextString);
 			}
 
 			return;

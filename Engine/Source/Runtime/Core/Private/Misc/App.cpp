@@ -183,7 +183,7 @@ void FApp::InitializeSession()
 	{
 		if (!FGuid::Parse(InstanceIdString, InstanceId))
 		{
-			UE_LOG(LogInit, Warning, TEXT("Invalid InstanceId on command line: %s"), *InstanceIdString);
+			UE_LOGF(LogInit, Warning, "Invalid InstanceId on command line: %ls", *InstanceIdString);
 		}
 	}
 
@@ -196,7 +196,7 @@ void FApp::InitializeSession()
 		}
 		else
 		{
-			UE_LOG(LogInit, Warning, TEXT("Invalid SessionId on command line: %s"), *SessionIdString);
+			UE_LOGF(LogInit, Warning, "Invalid SessionId on command line: %ls", *SessionIdString);
 		}
 	}
 
@@ -327,13 +327,13 @@ void FApp::SetUnfocusedVolumeMultiplier(float InVolumeMultiplier)
 
 void FApp::SetUseVRFocus(bool bInUseVRFocus)
 {
-	UE_CLOG(bUseVRFocus != bInUseVRFocus, LogApp, Verbose, TEXT("UseVRFocus has changed to %d"), int(bInUseVRFocus));
+	UE_CLOGF(bUseVRFocus != bInUseVRFocus, LogApp, Verbose, "UseVRFocus has changed to %d", int(bInUseVRFocus));
 	bUseVRFocus = bInUseVRFocus;
 }
 
 void FApp::SetHasVRFocus(bool bInHasVRFocus)
 {
-	UE_CLOG(bHasVRFocus != bInHasVRFocus, LogApp, Verbose, TEXT("HasVRFocus has changed to %d"), int(bInHasVRFocus));
+	UE_CLOGF(bHasVRFocus != bInHasVRFocus, LogApp, Verbose, "HasVRFocus has changed to %d", int(bInHasVRFocus));
 	bHasVRFocus = bInHasVRFocus;
 }
 
@@ -368,44 +368,44 @@ bool FApp::HasFocus()
 
 void FApp::PrintStartupLogMessages()
 {
-	UE_LOG(LogInit, Log, TEXT("ExecutableName: %s"), FPlatformProcess::ExecutableName(false));
-	UE_LOG(LogInit, Log, TEXT("Build: %s"), FApp::GetBuildVersion());
+	UE_LOGF(LogInit, Log, "ExecutableName: %ls", FPlatformProcess::ExecutableName(false));
+	UE_LOGF(LogInit, Log, "Build: %ls", FApp::GetBuildVersion());
 
-	UE_LOG(LogInit, Log, TEXT("Platform=%s"), ANSI_TO_TCHAR(FPlatformProperties::PlatformName()));
-	UE_LOG(LogInit, Log, TEXT("MachineId=%s"), *FPlatformMisc::GetLoginId());
-	UE_LOG(LogInit, Log, TEXT("DeviceId=%s"), *FPlatformMisc::GetDeviceId());
+	UE_LOGF(LogInit, Log, "Platform=%ls", ANSI_TO_TCHAR(FPlatformProperties::PlatformName()));
+	UE_LOGF(LogInit, Log, "MachineId=%ls", *FPlatformMisc::GetLoginId());
+	UE_LOGF(LogInit, Log, "DeviceId=%ls", *FPlatformMisc::GetDeviceId());
 
-	UE_LOG(LogInit, Log, TEXT("Engine Version: %s"), *FEngineVersion::Current().ToString());
-	UE_LOG(LogInit, Log, TEXT("Compatible Engine Version: %s"), *FEngineVersion::CompatibleWith().ToString());
-	UE_LOG(LogInit, Log, TEXT("Net CL: %u"), FNetworkVersion::GetNetworkCompatibleChangelist());
+	UE_LOGF(LogInit, Log, "Engine Version: %ls", *FEngineVersion::Current().ToString());
+	UE_LOGF(LogInit, Log, "Compatible Engine Version: %ls", *FEngineVersion::CompatibleWith().ToString());
+	UE_LOGF(LogInit, Log, "Net CL: %u", FNetworkVersion::GetNetworkCompatibleChangelist());
 	FString OSLabel, OSVersion;
 	FPlatformMisc::GetOSVersions(OSLabel, OSVersion);
-	UE_LOG(LogInit, Log, TEXT("OS: %s (%s), CPU: %s, GPU: %s"), *OSLabel, *OSVersion, *FPlatformMisc::GetCPUBrand(), *FPlatformMisc::GetPrimaryGPUBrand());
-	UE_LOG(LogInit, Log, TEXT("CPU Model ID: %x, microcode revision: %x"), FPlatformMisc::GetCPUModelID(), FPlatformMisc::GetCPUMicrocodeRevision());
+	UE_LOGF(LogInit, Log, "OS: %ls (%ls), CPU: %ls, GPU: %ls", *OSLabel, *OSVersion, *FPlatformMisc::GetCPUBrand(), *FPlatformMisc::GetPrimaryGPUBrand());
+	UE_LOGF(LogInit, Log, "CPU Model ID: %x, microcode revision: %x", FPlatformMisc::GetCPUModelID(), FPlatformMisc::GetCPUMicrocodeRevision());
 
-	UE_LOG(LogInit, Log, TEXT("Compiled (64-bit): %s %s"), BuildSettings::GetBuildDate(), BuildSettings::GetBuildTime());
+	UE_LOGF(LogInit, Log, "Compiled (64-bit): %ls %ls", BuildSettings::GetBuildDate(), BuildSettings::GetBuildTime());
 
 #if PLATFORM_CPU_ARM_FAMILY
-	UE_LOG(LogInit, Log, TEXT("Architecture: arm64"));
+	UE_LOGF(LogInit, Log, "Architecture: arm64");
 #elif PLATFORM_CPU_X86_FAMILY
-	UE_LOG(LogInit, Log, TEXT("Architecture: x64"));
+	UE_LOGF(LogInit, Log, "Architecture: x64");
 #elif defined(UE_ARCH_NAME)
-	UE_LOG(LogInit, Log, TEXT("Architecture: %hs"), UE_STRINGIZE(UE_ARCH_NAME));
+	UE_LOGF(LogInit, Log, "Architecture: %s", UE_STRINGIZE(UE_ARCH_NAME));
 #else
 #error No architecture name defined!
 #endif // x64/arm
 
 	// Print compiler version info
 #if defined(__clang__)
-	UE_LOG(LogInit, Log, TEXT("Compiled with Clang: %s"), ANSI_TO_TCHAR(__clang_version__));
+	UE_LOGF(LogInit, Log, "Compiled with Clang: %ls", ANSI_TO_TCHAR(__clang_version__));
 #elif defined(__INTEL_COMPILER)
-	UE_LOG(LogInit, Log, TEXT("Compiled with ICL: %d"), __INTEL_COMPILER);
+	UE_LOGF(LogInit, Log, "Compiled with ICL: %d", __INTEL_COMPILER);
 #elif defined( _MSC_VER )
 #ifndef __INTELLISENSE__	// Intellisense compiler doesn't support _MSC_FULL_VER
 	{
 		const FString VisualCPPVersion(FString::Printf(TEXT("%d"), _MSC_FULL_VER));
 		const FString VisualCPPRevisionNumber(FString::Printf(TEXT("%02d"), _MSC_BUILD));
-		UE_LOG(LogInit, Log, TEXT("Compiled with Visual C++: %s.%s.%s.%s"),
+		UE_LOGF(LogInit, Log, "Compiled with Visual C++: %ls.%ls.%ls.%ls",
 			*VisualCPPVersion.Mid(0, 2), // Major version
 			*VisualCPPVersion.Mid(2, 2), // Minor version
 			*VisualCPPVersion.Mid(4),	// Build version
@@ -414,18 +414,18 @@ void FApp::PrintStartupLogMessages()
 	}
 #endif
 #else
-	UE_LOG(LogInit, Log, TEXT("Compiled with unrecognized C++ compiler"));
+	UE_LOGF(LogInit, Log, "Compiled with unrecognized C++ compiler");
 #endif
 
-	UE_LOG(LogInit, Log, TEXT("Build Configuration: %s"), LexToString(FApp::GetBuildConfiguration()));
-	UE_LOG(LogInit, Log, TEXT("Branch Name: %s"), *FApp::GetBranchName());
+	UE_LOGF(LogInit, Log, "Build Configuration: %ls", LexToString(FApp::GetBuildConfiguration()));
+	UE_LOGF(LogInit, Log, "Branch Name: %ls", *FApp::GetBranchName());
 	FString FilteredString = FCommandLine::IsCommandLineLoggingFiltered() ? TEXT("Filtered ") : TEXT("");
-	UE_LOG(LogInit, Log, TEXT("%sCommand Line: %s"), *FilteredString, FCommandLine::GetForLogging());
-	UE_LOG(LogInit, Log, TEXT("Base Directory: %s"), FPlatformProcess::BaseDir());
-	//UE_LOG(LogInit, Log, TEXT("Character set: %s"), sizeof(TCHAR)==1 ? TEXT("ANSI") : TEXT("Unicode") );
-	UE_LOG(LogInit, Log, TEXT("Allocator: %s"), UE::Private::GMalloc->GetDescriptiveName());
-	UE_LOG(LogInit, Log, TEXT("Installed Engine Build: %d"), FApp::IsEngineInstalled() ? 1 : 0);
-	UE_LOG(LogInit, Log, TEXT("This binary is optimized with LTO: %s, PGO: %s, instrumented for PGO data collection: %s"),
+	UE_LOGF(LogInit, Log, "%lsCommand Line: %ls", *FilteredString, FCommandLine::GetForLogging());
+	UE_LOGF(LogInit, Log, "Base Directory: %ls", FPlatformProcess::BaseDir());
+	//UE_LOGF(LogInit, Log, "Character set: %ls", sizeof(TCHAR)==1 ? TEXT("ANSI") : TEXT("Unicode") );
+	UE_LOGF(LogInit, Log, "Allocator: %ls", UE::Private::GMalloc->GetDescriptiveName());
+	UE_LOGF(LogInit, Log, "Installed Engine Build: %d", FApp::IsEngineInstalled() ? 1 : 0);
+	UE_LOGF(LogInit, Log, "This binary is optimized with LTO: %ls, PGO: %ls, instrumented for PGO data collection: %ls",
 		PLATFORM_COMPILER_OPTIMIZATION_LTCG ? TEXT("yes") : TEXT("no"),
 		FPlatformMisc::IsPGOEnabled() ? TEXT("yes") : TEXT("no"),
 		FPlatformMisc::IsPGICapableBinary() ? TEXT("yes") : TEXT("no")
@@ -447,9 +447,9 @@ FString FApp::GetZenStoreProjectId(FStringView SubProject)
 	{
 		return GetZenStoreProjectIdForProject(FPaths::GetProjectFilePath(), SubProject);
 	}
-	UE_LOG(LogInit, Fatal, TEXT("GetZenStoreProjectId() called before having a valid project file path"));
+	UE_LOGF(LogInit, Fatal, "GetZenStoreProjectId() called before having a valid project file path");
 #else
-	UE_LOG(LogInit, Fatal, TEXT("-ZenStoreProject command line argument is required to run from Zen"));
+	UE_LOGF(LogInit, Fatal, "-ZenStoreProject command line argument is required to run from Zen");
 #endif
 	return FString();
 }

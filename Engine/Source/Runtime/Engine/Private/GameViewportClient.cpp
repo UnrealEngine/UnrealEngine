@@ -520,7 +520,7 @@ void UGameViewportClient::SetEnabledStats(const TArray<FString>& InEnabledStats)
 	}
 	else
 	{
-		UE_LOG(LogPlayerManagement, Warning, TEXT("WARNING: Stats disabled for non multi-threading platforms"));
+		UE_LOGF(LogPlayerManagement, Warning, "WARNING: Stats disabled for non multi-threading platforms");
 	}
 
 #if ENABLE_AUDIO_DEBUG
@@ -559,7 +559,7 @@ void UGameViewportClient::Init(struct FWorldContext& WorldContext, UGameInstance
 			}
 			else
 			{
-				UE_LOG(LogInit, Warning, TEXT("Unknown DefaultViewportMouseCaptureMode %s. Command line setting will be ignored."), *DefaultViewportMouseCaptureMode);
+				UE_LOGF(LogInit, Warning, "Unknown DefaultViewportMouseCaptureMode %ls. Command line setting will be ignored.", *DefaultViewportMouseCaptureMode);
 			}
 		}
 	}
@@ -1246,7 +1246,7 @@ TOptional<TSharedRef<SWidget>> UGameViewportClient::MapCursor(FViewport* InViewp
 			}
 			else
 			{
-				UE_LOG(LogPlayerManagement, Warning, TEXT("UGameViewportClient::MapCursor: Could not find cursor to map to %d."), int32(CursorReply.GetCursorType()));
+				UE_LOGF(LogPlayerManagement, Warning, "UGameViewportClient::MapCursor: Could not find cursor to map to %d.", int32(CursorReply.GetCursorType()));
 			}
 		}
 	}
@@ -1513,7 +1513,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 				if (GetBufferVisualizationData().GetMaterial(ModeName) == nullptr)
 				{
 					// Mode is out of range, so display a message to the user, and reset the mode back to the previous valid one
-					UE_LOG(LogConsoleResponse, Warning, TEXT("Buffer visualization mode '%s' does not exist"), *ModeNameString);
+					UE_LOGF(LogConsoleResponse, Warning, "Buffer visualization mode '%ls' does not exist", *ModeNameString);
 					NewBufferVisualizationMode = CurrentBufferVisualizationMode;
 					// todo: cvars are user settings, here the cvar state is used to avoid log spam and to auto correct for the user (likely not what the user wants)
 					ICVar->Set(*NewBufferVisualizationMode.GetPlainNameString(), ECVF_SetByCode);
@@ -1917,7 +1917,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 					if (bWarnOnce && View->PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale)
 					{
-						UE_LOG(LogViewport, Warning, TEXT("Temporal upscaling is unsupported when redirecting primary scaling to the HMD runtime. The HMD runtime's spatial scaling will be used instead."));
+						UE_LOGF(LogViewport, Warning, "Temporal upscaling is unsupported when redirecting primary scaling to the HMD runtime. The HMD runtime's spatial scaling will be used instead.");
 						bWarnOnce = false;
 					}
 
@@ -2472,13 +2472,13 @@ void UGameViewportClient::Precache()
 		// Precache sounds...
 		if (AudioDevice)
 		{
-			UE_LOG(LogPlayerManagement, Log, TEXT("Precaching sounds..."));
+			UE_LOGF(LogPlayerManagement, Log, "Precaching sounds...");
 			for(TObjectIterator<USoundWave> It;It;++It)
 			{
 				USoundWave* SoundWave = *It;
 				AudioDevice->Precache( SoundWave, false, false, false );
 			}
-			UE_LOG(LogPlayerManagement, Log, TEXT("Precaching sounds completed..."));
+			UE_LOGF(LogPlayerManagement, Log, "Precaching sounds completed...");
 		}
 	}
 
@@ -2486,7 +2486,7 @@ void UGameViewportClient::Precache()
 	static bool bIsFirstCallOfFunction = true;
 	if( bIsFirstCallOfFunction )
 	{
-		UE_LOG(LogPlayerManagement, Log, TEXT("%5.2f seconds passed since startup."),FPlatformTime::Seconds()-GStartTime);
+		UE_LOGF(LogPlayerManagement, Log, "%5.2f seconds passed since startup.",FPlatformTime::Seconds()-GStartTime);
 		bIsFirstCallOfFunction = false;
 	}
 }
@@ -2618,7 +2618,7 @@ void UGameViewportClient::PostRender(UCanvas* Canvas)
 
 void UGameViewportClient::PeekTravelFailureMessages(UWorld* InWorld, ETravelFailure::Type FailureType, const FString& ErrorString)
 {
-	UE_LOG(LogNet, Warning, TEXT("Travel Failure: [%s]: %s"), ETravelFailure::ToString(FailureType), *ErrorString);
+	UE_LOGF(LogNet, Warning, "Travel Failure: [%ls]: %ls", ETravelFailure::ToString(FailureType), *ErrorString);
 }
 
 void UGameViewportClient::PeekNetworkFailureMessages(UWorld *InWorld, UNetDriver *NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
@@ -2626,7 +2626,7 @@ void UGameViewportClient::PeekNetworkFailureMessages(UWorld *InWorld, UNetDriver
 	static double LastTimePrinted = 0.0f;
 	if (FPlatformTime::Seconds() - LastTimePrinted > GEngine->NetErrorLogInterval)
 	{
-		UE_LOG(LogNet, Warning, TEXT("Network Failure: %s[%s]: %s"), NetDriver ? *NetDriver->NetDriverName.ToString() : TEXT("NULL"), ENetworkFailure::ToString(FailureType), *ErrorString);
+		UE_LOGF(LogNet, Warning, "Network Failure: %ls[%ls]: %ls", NetDriver ? *NetDriver->NetDriverName.ToString() : TEXT("NULL"), ENetworkFailure::ToString(FailureType), *ErrorString);
 		LastTimePrinted = FPlatformTime::Seconds();
 	}
 }
@@ -3319,7 +3319,7 @@ void UGameViewportClient::SetMouseCaptureMode(EMouseCaptureMode Mode)
 {
 	if (MouseCaptureMode != Mode)
 	{
-		UE_LOG(LogViewport, Display, TEXT("Viewport MouseCaptureMode Changed, %s -> %s"),
+		UE_LOGF(LogViewport, Display, "Viewport MouseCaptureMode Changed, %ls -> %ls",
 			*StaticEnum<EMouseCaptureMode>()->GetNameStringByValue((uint64)MouseCaptureMode),
 			*StaticEnum<EMouseCaptureMode>()->GetNameStringByValue((uint64)Mode)
 		);
@@ -3343,7 +3343,7 @@ void UGameViewportClient::SetMouseLockMode(EMouseLockMode InMouseLockMode)
 {
 	if (MouseLockMode != InMouseLockMode)
 	{
-		UE_LOG(LogViewport, Display, TEXT("Viewport MouseLockMode Changed, %s -> %s"),
+		UE_LOGF(LogViewport, Display, "Viewport MouseLockMode Changed, %ls -> %ls",
 			*StaticEnum<EMouseLockMode>()->GetNameStringByValue((uint64)MouseLockMode),
 			*StaticEnum<EMouseLockMode>()->GetNameStringByValue((uint64)InMouseLockMode)
 		);
@@ -3361,7 +3361,7 @@ void UGameViewportClient::SetHideCursorDuringCapture(bool InHideCursorDuringCapt
 {
 	if (bHideCursorDuringCapture != InHideCursorDuringCapture)
 	{
-		UE_LOG(LogViewport, Display, TEXT("Viewport HideCursorDuringCapture Changed, %s -> %s"),
+		UE_LOGF(LogViewport, Display, "Viewport HideCursorDuringCapture Changed, %ls -> %ls",
 			bHideCursorDuringCapture ? TEXT("True") : TEXT("False"),
 			InHideCursorDuringCapture ? TEXT("True") : TEXT("False")
 		);
@@ -4660,7 +4660,7 @@ bool UGameViewportClient::SetHardwareCursor(EMouseCursor::Type CursorShape, FNam
 			HardwareCursor = LoadCursorFromPngs(*PlatformCursor, CursorPath, HotSpot);
 			if ( !HardwareCursor )
 			{
-				UE_LOG(LogInit, Error, TEXT("Failed to load cursor '%s'"), *CursorPath);
+				UE_LOGF(LogInit, Error, "Failed to load cursor '%ls'", *CursorPath);
 				return false;
 			}
 		}
@@ -4786,7 +4786,7 @@ bool UGameViewportClient::LoadAvailableCursorPngs(TArray< TSharedPtr<FPngFileDat
 
 		if (FCString::IsNumeric(*ScaleFactor) == false)
 		{
-			UE_LOG(LogInit, Error, TEXT("Failed to load cursor '%s', non-numeric characters in the scale factor."), *FullCursorPath);
+			UE_LOGF(LogInit, Error, "Failed to load cursor '%ls', non-numeric characters in the scale factor.", *FullCursorPath);
 			continue;
 		}
 
@@ -4796,7 +4796,7 @@ bool UGameViewportClient::LoadAvailableCursorPngs(TArray< TSharedPtr<FPngFileDat
 
 		if (FFileHelper::LoadFileToArray(PngFileData->FileData, *FullCursorPath, FILEREAD_Silent))
 		{
-			UE_LOG(LogInit, Log, TEXT("Loading Cursor '%s'."), *FullCursorPath);
+			UE_LOGF(LogInit, Log, "Loading Cursor '%ls'.", *FullCursorPath);
 		}
 
 		Results.Add(PngFileData);

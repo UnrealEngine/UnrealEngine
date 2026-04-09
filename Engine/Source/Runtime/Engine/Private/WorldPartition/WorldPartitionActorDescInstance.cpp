@@ -286,7 +286,7 @@ void FWorldPartitionActorDescInstance::AsyncLoadFinished(const FName& ActorPacka
 
 	if (!bSuccessful || !Package)
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("Can't load actor guid `%s` ('%s') from package '%s'"), *GetGuid().ToString(), *GetActorNameString(), *ActorPackage.ToString());
+		UE_LOGF(LogWorldPartition, Warning, "Can't load actor guid `%ls` ('%ls') from package '%ls'", *GetGuid().ToString(), *GetActorNameString(), *ActorPackage.ToString());
 		UnloadedReason = &FailedToLoad;
 		return;
 	}
@@ -295,7 +295,7 @@ void FWorldPartitionActorDescInstance::AsyncLoadFinished(const FName& ActorPacka
 
 	if (!ActorPtr.IsValid())
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("Can't find actor guid `%s` ('%s') in package '%s'"), *GetGuid().ToString(), *GetActorNameString(), *ActorPackage.ToString());
+		UE_LOGF(LogWorldPartition, Warning, "Can't find actor guid `%ls` ('%ls') in package '%ls'", *GetGuid().ToString(), *GetActorNameString(), *ActorPackage.ToString());
 		UnloadedReason = &FailedToLoad;
 		return;
 	}

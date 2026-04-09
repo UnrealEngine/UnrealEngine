@@ -116,7 +116,7 @@ bool ZenServerState::IsProcessRunning(uint32 Pid)
 			// This occurs when running as a system service, as we're not the user that started the process.
 			return true;
 		}
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed to open running process %d: %d, assuming it is not running"), Pid, Error);
+		UE_LOGF(LogZenServiceState, Warning, "Failed to open running process %d: %d, assuming it is not running", Pid, Error);
 		return false;
 	}
 	ON_SCOPE_EXIT{ CloseHandle(Handle); };
@@ -125,7 +125,7 @@ bool ZenServerState::IsProcessRunning(uint32 Pid)
 	if (GetExitCodeProcess(Handle, &ExitCode) == 0)
 	{
 		DWORD Error = GetLastError();
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed to get running process exit code %d: %d, assuming it is still running"), Pid, Error);
+		UE_LOGF(LogZenServiceState, Warning, "Failed to get running process exit code %d: %d, assuming it is still running", Pid, Error);
 		return true;
 	}
 	else if (ExitCode == STILL_ACTIVE)
@@ -148,14 +148,14 @@ bool ZenServerState::IsProcessRunning(uint32 Pid)
 	int Error = errno;
 	if (Error == EPERM)
 	{
-		UE_LOG(LogZenServiceState, Warning, TEXT("No permission to signal running process %d: %d, assuming it is running"), Pid, Error);
+		UE_LOGF(LogZenServiceState, Warning, "No permission to signal running process %d: %d, assuming it is running", Pid, Error);
 		return true;
 	}
 	else if (Error == ESRCH)
 	{
 		return false;
 	}
-	UE_LOG(LogZenServiceState, Warning, TEXT("Failed to signal running process %d: %d, assuming it is running"), Pid, Error);
+	UE_LOGF(LogZenServiceState, Warning, "Failed to signal running process %d: %d, assuming it is running", Pid, Error);
 	return true;
 #endif
 }
@@ -170,7 +170,7 @@ bool ZenServerState::Terminate(uint32 Pid)
 
 		if (Error != ERROR_INVALID_PARAMETER)
 		{
-			UE_LOG(LogZenServiceState, Warning, TEXT("Failed to open running process for terminate %d: %d"), Pid, Error);
+			UE_LOGF(LogZenServiceState, Warning, "Failed to open running process for terminate %d: %d", Pid, Error);
 			return false;
 		}
 		return true;
@@ -181,7 +181,7 @@ bool ZenServerState::Terminate(uint32 Pid)
 	if (!bTerminated)
 	{
 		DWORD Error = GetLastError();
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed to terminate running process %d: %d"), Pid, Error);
+		UE_LOGF(LogZenServiceState, Warning, "Failed to terminate running process %d: %d", Pid, Error);
 		return false;
 	}
 	DWORD WaitResult = WaitForSingleObject(Handle, 15000);
@@ -191,7 +191,7 @@ bool ZenServerState::Terminate(uint32 Pid)
 		if (WaitResult == WAIT_FAILED)
 		{
 			DWORD Error = GetLastError();
-			UE_LOG(LogZenServiceState, Warning, TEXT("Failed to wait for terminated process %d: %d"), Pid, Error);
+			UE_LOGF(LogZenServiceState, Warning, "Failed to wait for terminated process %d: %d", Pid, Error);
 		}
 		return false;
 	}
@@ -202,7 +202,7 @@ bool ZenServerState::Terminate(uint32 Pid)
 		int LastError = errno;
 		if (LastError != ESRCH)
 		{
-			UE_LOG(LogZenServiceState, Warning, TEXT("Failed to terminate running process %d: %d"), Pid, LastError);
+			UE_LOGF(LogZenServiceState, Warning, "Failed to terminate running process %d: %d", Pid, LastError);
 			return false;
 		}
 	}
@@ -460,7 +460,7 @@ bool ZenSharedEvent::Create()
 	if (m_EventHandle == NULL)
 	{
 		DWORD LastError = GetLastError();
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed creating named event '%s' (err: %d)"), *FullEventName, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed creating named event '%ls' (err: %d)", *FullEventName, LastError);
 		return false;
 	}
 	return true;
@@ -473,7 +473,7 @@ bool ZenSharedEvent::Create()
 	if (m_Fd < 0)
 	{
 		int LastError = errno;
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed to create named event '%hs' (err: %d)"), *EventPath, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed to create named event '%s' (err: %d)", *EventPath, LastError);
 		return false;
 	}
 	fchmod(m_Fd, 0666);
@@ -485,7 +485,7 @@ bool ZenSharedEvent::Create()
 		int LastError = errno;
 		close(m_Fd);
 		m_Fd = -1;
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed to create an SysV IPC key for named event '%hs' (err: %d)"), *EventPath, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
 		return false;
 	}
 
@@ -496,7 +496,7 @@ bool ZenSharedEvent::Create()
 		int LastError = errno;
 		close(m_Fd);
 		m_Fd = -1;
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed creating an SysV semaphore for named event '%hs' (err: %d)"), *EventPath, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed creating an SysV semaphore for named event '%s' (err: %d)", *EventPath, LastError);
 		return false;
 	}
 
@@ -525,7 +525,7 @@ bool ZenSharedEvent::Exists() const
 		DWORD LastError = GetLastError();
 		if (LastError != ERROR_FILE_NOT_FOUND)
 		{
-			UE_LOG(LogZenServiceState, Warning, TEXT("Failed checking existance of named event '%s' (err: %d)"), *FullEventName, LastError);
+			UE_LOGF(LogZenServiceState, Warning, "Failed checking existance of named event '%ls' (err: %d)", *FullEventName, LastError);
 		}
 		return false;
 	}
@@ -540,7 +540,7 @@ bool ZenSharedEvent::Exists() const
 	if (IpcKey < 0)
 	{
 		int LastError = errno;
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed to create an SysV IPC key for named event '%hs' (err: %d)"), *EventPath, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
 		return false;
 	}
 	int Semaphore = semget(IpcKey, 1, 0400);
@@ -549,7 +549,7 @@ bool ZenSharedEvent::Exists() const
 		int LastError = errno;
 		if (LastError != ENOENT)
 		{
-			UE_LOG(LogZenServiceState, Warning, TEXT("Failed checking named event '%hs' (err: %d)"), *EventPath, LastError);
+			UE_LOGF(LogZenServiceState, Warning, "Failed checking named event '%s' (err: %d)", *EventPath, LastError);
 		}
 		return false;
 	}
@@ -568,7 +568,7 @@ bool ZenSharedEvent::Open()
 		DWORD LastError = GetLastError();
 		if (LastError != ERROR_FILE_NOT_FOUND)
 		{
-			UE_LOG(LogZenServiceState, Warning, TEXT("Failed opening named event '%s' (err: %d)"), *FullEventName, LastError);
+			UE_LOGF(LogZenServiceState, Warning, "Failed opening named event '%ls' (err: %d)", *FullEventName, LastError);
 		}
 		return false;
 	}
@@ -581,7 +581,7 @@ bool ZenSharedEvent::Open()
 	if (IpcKey < 0)
 	{
 		int LastError = errno;
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed to create an SysV IPC key for named event '%hs' (err: %d)"), *EventPath, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed to create an SysV IPC key for named event '%s' (err: %d)", *EventPath, LastError);
 		return false;
 	}
 	m_Semaphore = semget(IpcKey, 1, 0600);
@@ -590,7 +590,7 @@ bool ZenSharedEvent::Open()
 		int LastError = errno;
 		if (LastError != ENOENT)
 		{
-			UE_LOG(LogZenServiceState, Warning, TEXT("Failed opening named event '%hs' (err: %d)"), *EventPath, LastError);
+			UE_LOGF(LogZenServiceState, Warning, "Failed opening named event '%s' (err: %d)", *EventPath, LastError);
 		}
 		return false;
 	}
@@ -610,7 +610,7 @@ bool ZenSharedEvent::Wait(int TimeoutMs)
 	if (Result == WAIT_FAILED)
 	{
 		DWORD LastError = GetLastError();
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed waiting for named event '%s' (err: %d)"), *m_EventName, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (err: %d)", *m_EventName, LastError);
 		return false;
 	}
 
@@ -628,7 +628,7 @@ bool ZenSharedEvent::Wait(int TimeoutMs)
 		if (Result != 0)
 		{
 			int LastError = errno;
-			UE_LOG(LogZenServiceState, Warning, TEXT("Failed waiting for named event '%s' (err: %d)"), *m_EventName, LastError);
+			UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (err: %d)", *m_EventName, LastError);
 			return false;
 		}
 		return true;
@@ -647,7 +647,7 @@ bool ZenSharedEvent::Wait(int TimeoutMs)
 	int LastError = errno;
 	if (LastError != EAGAIN)
 	{
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed waiting for named event '%s' (err: %d)"), *m_EventName, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (err: %d)", *m_EventName, LastError);
 	}
 	return false;
 #elif PLATFORM_MAC
@@ -665,7 +665,7 @@ bool ZenSharedEvent::Wait(int TimeoutMs)
 			int LastError = errno;
 			if (errno != EAGAIN)
 			{
-				UE_LOG(LogZenServiceState, Warning, TEXT("Failed waiting for named event '%s' (err: %d)"), *m_EventName, LastError);
+				UE_LOGF(LogZenServiceState, Warning, "Failed waiting for named event '%ls' (err: %d)", *m_EventName, LastError);
 				break;
 			}
 		}
@@ -688,7 +688,7 @@ bool ZenSharedEvent::Set()
 	else
 	{
 		DWORD LastError = GetLastError();
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed signalling named event '%s' (err: %d)"), *m_EventName, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed signalling named event '%ls' (err: %d)", *m_EventName, LastError);
 		return false;
 	}
 #elif PLATFORM_UNIX || PLATFORM_MAC
@@ -700,7 +700,7 @@ bool ZenSharedEvent::Set()
 	else
 	{
 		int LastError = errno;
-		UE_LOG(LogZenServiceState, Warning, TEXT("Failed signalling named event '%s' (err: %d)"), *m_EventName, LastError);
+		UE_LOGF(LogZenServiceState, Warning, "Failed signalling named event '%ls' (err: %d)", *m_EventName, LastError);
 		return false;
 	}
 #endif
@@ -815,7 +815,7 @@ ZenLockFileData::IsLockFileLocked(const TCHAR* FileName, bool bAttemptCleanUp)
 			{
 				return false;
 			}
-			UE_LOG(LogZenServiceState, Warning, TEXT("Failed opening lock file '%hs' (err: %d)"), *LockFilePath, LastError);
+			UE_LOGF(LogZenServiceState, Warning, "Failed opening lock file '%s' (err: %d)", *LockFilePath, LastError);
 			return true;
 		}
 
@@ -826,7 +826,7 @@ ZenLockFileData::IsLockFileLocked(const TCHAR* FileName, bool bAttemptCleanUp)
 			close(Fd);
 			if (LastError != EWOULDBLOCK)
 			{
-				UE_LOG(LogZenServiceState, Warning, TEXT("Failed locking lock file '%hs' (err: %d)"), *LockFilePath, LastError);
+				UE_LOGF(LogZenServiceState, Warning, "Failed locking lock file '%s' (err: %d)", *LockFilePath, LastError);
 			}
 			return true;
 		}
@@ -848,7 +848,7 @@ ZenLockFileData::IsLockFileLocked(const TCHAR* FileName, bool bAttemptCleanUp)
 	{
 		return false;
 	}
-	UE_LOG(LogZenServiceState, Warning, TEXT("Failed checking stat of '%hs' (err: %d)"), *LockFilePath, LastError);
+	UE_LOGF(LogZenServiceState, Warning, "Failed checking stat of '%s' (err: %d)", *LockFilePath, LastError);
 	return true;
 #endif
 }

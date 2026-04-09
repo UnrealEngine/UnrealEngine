@@ -24,6 +24,6 @@ void UClothingAssetBase::WarningNotification(const FText& Text)
 	NotificationInfo->ExpireDuration = 5.0f;
 	FSlateNotificationManager::Get().QueueNotification(NotificationInfo);
 
-	UE_LOG(LogClothingAsset, Warning, TEXT("%s"), *Text.ToString());
+	UE_LOGF(LogClothingAsset, Warning, "%ls", *Text.ToString());
 }
 #endif

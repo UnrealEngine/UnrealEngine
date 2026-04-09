@@ -470,7 +470,7 @@ private:
 				FString ErrMsg = FString::Printf(TEXT("There is a mismatch between the DDC data and the generated data for plugin (%s) for asset (%s). BytesInDDC:%" INT64_FMT ", BytesGenerated:%" INT64_FMT ", bDifferentMemory:%d, Offset:%" INT64_FMT),
 					DataDeriver->GetPluginName(), *DataDeriver->GetDebugContextString(), Data.Num(), BuildData.Num(), bDifferentMemory, DifferentOffset);
 				ensureMsgf(false, TEXT("%s"), *ErrMsg);
-				UE_LOG(LogDerivedDataCache, Error, TEXT("%s"), *ErrMsg);
+				UE_LOGF(LogDerivedDataCache, Error, "%ls", *ErrMsg);
 			}
 		}
 
@@ -545,7 +545,7 @@ public:
 
 		GVerifyDDC = FParse::Param(FCommandLine::Get(), TEXT("VerifyDDC"));
 
-		UE_CLOG(GVerifyDDC, LogDerivedDataCache, Display, TEXT("Items retrieved from the DDC will be verified (-VerifyDDC)"));
+		UE_CLOGF(GVerifyDDC, LogDerivedDataCache, Display, "Items retrieved from the DDC will be verified (-VerifyDDC)");
 	}
 
 	/** Destructor, flushes all sync tasks **/
@@ -562,7 +562,7 @@ public:
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetSynchronous);
 		check(DataDeriver);
 		FString CacheKey = FDerivedDataCache::BuildCacheKey(DataDeriver);
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("GetSynchronous %s from '%s'"), *CacheKey, *DataDeriver->GetDebugContextString());
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetSynchronous %ls from '%ls'", *CacheKey, *DataDeriver->GetDebugContextString());
 		FLegacyFetchOrBuildTask PendingTask(Backend, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Blocking);
 		PendingTask.ExecuteSync();
 		OutData = TArray<uint8>(MoveTemp(PendingTask.GetData()));
@@ -578,7 +578,7 @@ public:
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetAsynchronous);
 		const uint32 Handle = NextHandle();
 		FString CacheKey = FDerivedDataCache::BuildCacheKey(DataDeriver);
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("GetAsynchronous %s from '%s', Handle %d"), *CacheKey, *DataDeriver->GetDebugContextString(), Handle);
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetAsynchronous %ls from '%ls', Handle %d", *CacheKey, *DataDeriver->GetDebugContextString(), Handle);
 		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(Backend, DataDeriver->GetDebugContextString(), *CacheKey, DataDeriver, EPriority::Normal);
 		FLegacyFetchOrBuildTask* LocalAsyncTask = AsyncTask.Get();
 		FScopeLock ScopeLock(&SynchronizationObject);
@@ -620,7 +620,7 @@ public:
 			}
 			check(AsyncTask);
 			AsyncTask->WaitAsync();
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("WaitAsynchronousCompletion, Handle %d"), Handle);
+			UE_LOGF(LogDerivedDataCache, Verbose, "WaitAsynchronousCompletion, Handle %d", Handle);
 		}
 		INC_FLOAT_STAT_BY(STAT_DDC_ASyncWaitTime,(float)ThisTime);
 	}
@@ -642,11 +642,11 @@ public:
 		}
 		if (AsyncTask->GetStatus() != EStatus::Ok)
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("GetAsynchronousResults, bDataWasBuilt: %d, Handle %d, FAILED"), (int32)bDataWasBuilt, Handle);
+			UE_LOGF(LogDerivedDataCache, Verbose, "GetAsynchronousResults, bDataWasBuilt: %d, Handle %d, FAILED", (int32)bDataWasBuilt, Handle);
 			return false;
 		}
 
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("GetAsynchronousResults, bDataWasBuilt: %d, Handle %d, SUCCESS"), (int32)bDataWasBuilt, Handle);
+		UE_LOGF(LogDerivedDataCache, Verbose, "GetAsynchronousResults, bDataWasBuilt: %d, Handle %d, SUCCESS", (int32)bDataWasBuilt, Handle);
 		OutData = DataType(MoveTemp(AsyncTask->GetData()));
 		check(OutData.Num());
 		return true;
@@ -666,7 +666,7 @@ public:
 	bool GetSynchronousByKey(const TCHAR* CacheKey, DataType& OutData, FStringView DebugContext)
 	{
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetSynchronous_Data);
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("GetSynchronous %s from '%.*s'"), CacheKey, DebugContext.Len(), DebugContext.GetData());
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetSynchronous %ls from '%.*ls'", CacheKey, DebugContext.Len(), DebugContext.GetData());
 		FLegacyFetchOrBuildTask PendingTask(Backend, DebugContext, CacheKey, nullptr, EPriority::Blocking);
 		PendingTask.ExecuteSync();
 		OutData = DataType(MoveTemp(PendingTask.GetData()));
@@ -687,7 +687,7 @@ public:
 	{
 		DDC_SCOPE_CYCLE_COUNTER(DDC_GetAsynchronous_Handle);
 		const uint32 Handle = NextHandle();
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("GetAsynchronous %s from '%.*s', Handle %d"), CacheKey, DebugContext.Len(), DebugContext.GetData(), Handle);
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "GetAsynchronous %ls from '%.*ls', Handle %d", CacheKey, DebugContext.Len(), DebugContext.GetData(), Handle);
 		TUniquePtr<FLegacyFetchOrBuildTask> AsyncTask = MakeUnique<FLegacyFetchOrBuildTask>(Backend, DebugContext, CacheKey, nullptr, EPriority::Normal);
 		FLegacyFetchOrBuildTask* LocalAsyncTask = AsyncTask.Get();
 		FScopeLock ScopeLock(&SynchronizationObject);
@@ -701,7 +701,7 @@ public:
 	virtual void Put(const TCHAR* CacheKey, TArrayView64<const uint8> Data, FStringView DebugContext, bool bPutEvenIfExists = false) override
 	{
 		DDC_SCOPE_CYCLE_COUNTER(DDC_Put);
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("Put %s from '%.*s'"), CacheKey, DebugContext.Len(), DebugContext.GetData());
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "Put %ls from '%.*ls'", CacheKey, DebugContext.Len(), DebugContext.GetData());
 		STAT(double ThisTime = 0);
 		{
 			SCOPE_SECONDS_COUNTER(ThisTime);
@@ -797,7 +797,7 @@ public:
 		if (!CacheKeys.IsEmpty())
 		{
 			DDC_SCOPE_CYCLE_COUNTER(DDC_TryToPrefetch);
-			UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("TryToPrefetch %d keys including %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, VeryVerbose, "TryToPrefetch %d keys including %ls from '%.*ls'",
 			CacheKeys.Num(), *CacheKeys[0], DebugContext.Len(), DebugContext.GetData());
 			TArray<FLegacyCacheGetRequest, TInlineAllocator<8>> LegacyRequests;
 			int32 Index = 0;

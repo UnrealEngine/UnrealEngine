@@ -38,7 +38,7 @@ FIntegrationService::FIntegrationService
 
 		if(IntegrationOptions.Contains(Field.Name))
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Integration UI has more than one Name value for item %s, Name property must be unique."), *Field.Name);
+			UE_LOGF(LogSubmitTool, Error, "Integration UI has more than one Name value for item %ls, Name property must be unique.", *Field.Name);
 		}
 		TSharedPtr<FIntegrationOptionBase> NewField;
 		switch(Field.Type)
@@ -62,7 +62,7 @@ FIntegrationService::FIntegrationService
 			break;
 
 		default:
-			UE_LOG(LogSubmitTool, Warning, TEXT("Unknown integration type %s"), *StaticEnum<EFieldType>()->GetNameStringByValue(static_cast<int64>(Field.Type)));
+			UE_LOGF(LogSubmitTool, Warning, "Unknown integration type %ls", *StaticEnum<EFieldType>()->GetNameStringByValue(static_cast<int64>(Field.Type)));
 		}
 
 		if(NewField.IsValid() && !CLID.Equals(TEXT("default")))
@@ -89,7 +89,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 		TSharedPtr<FJiraService> JiraService = ServiceProvider.Pin()->GetService<FJiraService>();
 		TSharedPtr<ITagService> TagService = ServiceProvider.Pin()->GetService<ITagService>();
 
-		UE_LOG(LogSubmitTool, Log, TEXT("Requesting Integration..."));
+		UE_LOGF(LogSubmitTool, Log, "Requesting Integration...");
 		const FTag* JiraTag = TagService->GetTag(TEXT("#jira"));
 		FString JiraTagValue;
 
@@ -115,7 +115,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 						}
 						else
 						{
-							UE_LOG(LogSubmitTool, Error, TEXT("Failed to create swarm review, Integration request is cancelled"));
+							UE_LOGF(LogSubmitTool, Error, "Failed to create swarm review, Integration request is cancelled");
 						}
 						}));
 				}
@@ -125,7 +125,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 						{
 							if (!bSuccess)
 							{
-								UE_LOG(LogSubmitTool, Warning, TEXT("Failed to update swarm review description, Integration will continue with the current swarm description"));
+								UE_LOGF(LogSubmitTool, Warning, "Failed to update swarm review description, Integration will continue with the current swarm description");
 							}
 
 							JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), SwarmUrl, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
@@ -146,7 +146,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 						}
 						else
 						{
-							UE_LOG(LogSubmitTool, Error, TEXT("Failed to replace shelve, Integration request is cancelled"));
+							UE_LOGF(LogSubmitTool, Error, "Failed to replace shelve, Integration request is cancelled");
 						}
 					});
 				}
@@ -161,7 +161,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 					}
 					else
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("Failed to shelve files, Integration request is cancelled"));
+						UE_LOGF(LogSubmitTool, Error, "Failed to shelve files, Integration request is cancelled");
 					}
 				});
 			}
@@ -175,7 +175,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 					{
 						if(!bSuccess)
 						{
-							UE_LOG(LogSubmitTool, Error, TEXT("Failed to update swarm review description, Integration will continue with the current swarm description"));
+							UE_LOGF(LogSubmitTool, Error, "Failed to update swarm review description, Integration will continue with the current swarm description");
 						}
 
 						JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), SwarmUrl, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
@@ -191,7 +191,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 					}
 					else
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("Failed to create swarm review, Integration request is cancelled"));
+						UE_LOGF(LogSubmitTool, Error, "Failed to create swarm review, Integration request is cancelled");
 					}
 					}));
 			}
@@ -214,19 +214,19 @@ bool FIntegrationService::ValidateIntegrationOptions(bool bSilent) const
 			bPassesRegex = regex.FindNext();
 			if(!bPassesRegex && !bSilent)
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Value %s of Jira tag doesn't match the regex pattern %s"), *Value, *JiraTag->Definition.Validation.RegexValidation);
+				UE_LOGF(LogSubmitTool, Error, "Value %ls of Jira tag doesn't match the regex pattern %ls", *Value, *JiraTag->Definition.Validation.RegexValidation);
 			}
 		}
 
 		if(!bPassesRegex || JiraTag->GetValues()[0].Equals("none") || JiraTag->GetValues()[0].Equals("nojira"))
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Validating Integration: Jira \"none\" and \"nojira\" are not allowed for Integrations, please specify a valid JIRA"));
+			UE_LOGF(LogSubmitTool, Error, "Validating Integration: Jira \"none\" and \"nojira\" are not allowed for Integrations, please specify a valid JIRA");
 			bGlobalValidation = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Validating Integration: Jira is required for Integrations, please specify a valid JIRA"));
+		UE_LOGF(LogSubmitTool, Error, "Validating Integration: Jira is required for Integrations, please specify a valid JIRA");
 		bGlobalValidation = false;
 	}
 
@@ -263,7 +263,7 @@ bool FIntegrationService::ValidateIntegrationOptions(bool bSilent) const
 		{
 			if(!bSilent)
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Validating Integration: One of these options need to have a value: %s"), *FString::Join(GroupIds, TEXT(", ")));
+				UE_LOGF(LogSubmitTool, Error, "Validating Integration: One of these options need to have a value: %ls", *FString::Join(GroupIds, TEXT(", ")));
 			}
 
 			for(const FString& ID : GroupIds)
@@ -310,7 +310,7 @@ bool FIntegrationService::ValidateIntegrationOptions(bool bSilent) const
 
 					if(!bSilent)
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("Validating Integration: Option %s needs a value."), *IntegrationOption.Key);
+						UE_LOGF(LogSubmitTool, Error, "Validating Integration: Option %ls needs a value.", *IntegrationOption.Key);
 					}
 				}
 			}

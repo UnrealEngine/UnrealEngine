@@ -1141,7 +1141,7 @@ void ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdge_Internal(UE::Landscap
 
 				if (ResourceMipIndex >= (int32) RHIHeightmapTexture->GetNumMips())
 				{
-					UE_LOG(LogLandscape, Error, TEXT("   Can't Update Edge %d Mip %d because the texture resource does not have that mip"), EdgeIndex, ResourceMipIndex);
+					UE_LOGF(LogLandscape, Error, "   Can't Update Edge %d Mip %d because the texture resource does not have that mip", EdgeIndex, ResourceMipIndex);
 				}
 				else
 				{
@@ -1398,7 +1398,7 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 			// failed to capture an edge snapshot (for example HeightmapTexture could have corrupt data)
 			if (bOutSuccess)
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("Failed to capture edge snapshot from landscape heightmap, landscape edge patching may not work correctly."));
+				UE_LOGF(LogLandscape, Warning, "Failed to capture edge snapshot from landscape heightmap, landscape edge patching may not work correctly.");
 				*bOutSuccess = false;
 			}
 			return ENeighborFlags::None;

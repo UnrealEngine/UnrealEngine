@@ -95,7 +95,7 @@ void SuspendRenderAssetStreaming()
 
 		if (TimeLimit <= 0 && GStreamingFlushTimeOut > 0)
 		{
-			UE_LOG(LogContentStreaming, Error, TEXT("SuspendRenderAssetStreaming timed out while waiting for asset:"));
+			UE_LOGF(LogContentStreaming, Error, "SuspendRenderAssetStreaming timed out while waiting for asset:");
 			for (int32 LockedIndex = 0; LockedIndex < LockedAssets.Num(); ++LockedIndex)
 			{
 				UStreamableRenderAsset* CurrentAsset = LockedAssets[LockedIndex];
@@ -103,11 +103,11 @@ void SuspendRenderAssetStreaming()
 				{
 					if (!IsValid(CurrentAsset) || CurrentAsset->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed))
 					{
-						UE_LOG(LogContentStreaming, Error, TEXT("	%s"), *CurrentAsset->GetFullName());
+						UE_LOGF(LogContentStreaming, Error, "	%ls", *CurrentAsset->GetFullName());
 					}
 					else
 					{
-						UE_LOG(LogContentStreaming, Error, TEXT("	%s (PendingKill)"), *CurrentAsset->GetFullName());
+						UE_LOGF(LogContentStreaming, Error, "	%ls (PendingKill)", *CurrentAsset->GetFullName());
 					}
 				}
 			}
@@ -189,7 +189,7 @@ FReturnedRefCountValue FRenderAssetUpdate::Release() const
 		else
 		{
 			// Can't delete this object if some other system has some token to decrement.
-			UE_LOG(LogContentStreaming, Error, TEXT("RenderAssetUpdate is leaking (State=%d)"), (int32)TaskState);
+			UE_LOGF(LogContentStreaming, Error, "RenderAssetUpdate is leaking (State=%d)", (int32)TaskState);
 		}
 	}
 	return FReturnedRefCountValue{NewValue};

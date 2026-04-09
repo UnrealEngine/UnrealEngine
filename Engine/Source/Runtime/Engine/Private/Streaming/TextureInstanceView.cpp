@@ -139,44 +139,44 @@ void FRenderAssetInstanceView::OutputToLog(const FBoxSphereBounds& Bounds, int32
 	// Log the component reference.
 	if (Component)
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("  %sReference= %s"), Prefix, *Component->GetFullName());
+		UE_LOGF(LogContentStreaming, Log, "  %lsReference= %ls", Prefix, *Component->GetFullName());
 	}
 	else
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("  %sReference"), Prefix);
+		UE_LOGF(LogContentStreaming, Log, "  %lsReference", Prefix);
 	}
 	
 	// Log the wanted mips.
 	if (TexelFactor == FLT_MAX || bForceLoad)
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("    Forced FullyLoad"));
+		UE_LOGF(LogContentStreaming, Log, "    Forced FullyLoad");
 	}
 	else if (TexelFactor >= 0)
 	{
 		if (GIsEditor) // In editor, visibility information is unreliable and we only consider the max.
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Size=%f, BoundIndex=%d"), TexelFactor * FMath::Max(MaxNormalizedSize, MaxNormalizedSize_VisibleOnly), BoundsIndex);
+			UE_LOGF(LogContentStreaming, Log, "    Size=%f, BoundIndex=%d", TexelFactor * FMath::Max(MaxNormalizedSize, MaxNormalizedSize_VisibleOnly), BoundsIndex);
 		}
 		else if (MaxNormalizedSize_VisibleOnly > 0)
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    OnScreenSize=%f, BoundIndex=%d"), TexelFactor * MaxNormalizedSize_VisibleOnly, BoundsIndex);
+			UE_LOGF(LogContentStreaming, Log, "    OnScreenSize=%f, BoundIndex=%d", TexelFactor * MaxNormalizedSize_VisibleOnly, BoundsIndex);
 		}
 		else
 		{
 			if (Bounds4.IsValidIndex(BoundsIndex / 4))
 			{
 				float LastRenderTime = Bounds4[BoundsIndex / 4].LastRenderTime[BoundsIndex % 4];
-				UE_LOG(LogContentStreaming, Log, TEXT("    OffScreenSize=%f, LastRenderTime= %.3f, BoundIndex=%d"), TexelFactor * MaxNormalizedSize, LastRenderTime, BoundsIndex);
+				UE_LOGF(LogContentStreaming, Log, "    OffScreenSize=%f, LastRenderTime= %.3f, BoundIndex=%d", TexelFactor * MaxNormalizedSize, LastRenderTime, BoundsIndex);
 			}
 			else
 			{
-				UE_LOG(LogContentStreaming, Log, TEXT("    OffScreenSize=%f, BoundIndex=Invalid"), TexelFactor * MaxNormalizedSize);
+				UE_LOGF(LogContentStreaming, Log, "    OffScreenSize=%f, BoundIndex=Invalid", TexelFactor * MaxNormalizedSize);
 			}
 		}
 	}
 	else // Negative texel factors relate to forced specific resolution.
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("    ForcedSize=%f"), -TexelFactor);
+		UE_LOGF(LogContentStreaming, Log, "    ForcedSize=%f", -TexelFactor);
 	}
 
 	// Log the bounds
@@ -184,22 +184,22 @@ void FRenderAssetInstanceView::OutputToLog(const FBoxSphereBounds& Bounds, int32
 	{
 		if (TexelFactor >= 0 && TexelFactor < FLT_MAX)
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Origin=(%s), BoxExtent=(%s), TexelSize=%f"), *Bounds.Origin.ToString(), *Bounds.BoxExtent.ToString(), TexelFactor);
+			UE_LOGF(LogContentStreaming, Log, "    Origin=(%ls), BoxExtent=(%ls), TexelSize=%f", *Bounds.Origin.ToString(), *Bounds.BoxExtent.ToString(), TexelFactor);
 		}
 		else
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Origin=(%s), BoxExtent=(%s)"), *Bounds.Origin.ToString(), *Bounds.BoxExtent.ToString());
+			UE_LOGF(LogContentStreaming, Log, "    Origin=(%ls), BoxExtent=(%ls)", *Bounds.Origin.ToString(), *Bounds.BoxExtent.ToString());
 		}
 	}
 	else
 	{
 		if (TexelFactor >= 0 && TexelFactor < FLT_MAX)
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Origin=(%s), SphereRadius=%f, TexelSize=%f"),  *Bounds.Origin.ToString(), Bounds.SphereRadius, TexelFactor);
+			UE_LOGF(LogContentStreaming, Log, "    Origin=(%ls), SphereRadius=%f, TexelSize=%f",  *Bounds.Origin.ToString(), Bounds.SphereRadius, TexelFactor);
 		}
 		else
 		{
-			UE_LOG(LogContentStreaming, Log, TEXT("    Origin=(%s), SphereRadius=%f"),  *Bounds.Origin.ToString(), Bounds.SphereRadius);
+			UE_LOGF(LogContentStreaming, Log, "    Origin=(%ls), SphereRadius=%f",  *Bounds.Origin.ToString(), Bounds.SphereRadius);
 		}
 	}
 #endif // !UE_BUILD_SHIPPING

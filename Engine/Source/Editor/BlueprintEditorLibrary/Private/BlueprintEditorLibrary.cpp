@@ -276,7 +276,7 @@ void UBlueprintEditorLibrary::CompareAssetSaveVersionTo(const UObject* Asset, co
 	
 	if (!Asset)
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] 'Asset' is null! Cannot compare to engine version '%s'"), __func__, *VersionToCheckString);
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] 'Asset' is null! Cannot compare to engine version '%ls'", __func__, *VersionToCheckString);
 		return;
 	}
 
@@ -284,7 +284,7 @@ void UBlueprintEditorLibrary::CompareAssetSaveVersionTo(const UObject* Asset, co
 	const bool bSuccessfulParse = FEngineVersion::Parse(VersionToCheckString, OUT VersionToCheck);
 	if (!bSuccessfulParse)
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] 'VersionToCheckString' value of '%s' is not a valid FEngineVersion!"), __func__, *VersionToCheckString);
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] 'VersionToCheckString' value of '%ls' is not a valid FEngineVersion!", __func__, *VersionToCheckString);
 		return;
 	}
 	
@@ -292,7 +292,7 @@ void UBlueprintEditorLibrary::CompareAssetSaveVersionTo(const UObject* Asset, co
 	FLinkerLoad* Linker = Asset->GetLinker();
 	if (!Linker)
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] Failed to find the linker for asset '%s'"), __func__, *GetNameSafe(Asset));
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] Failed to find the linker for asset '%ls'", __func__, *GetNameSafe(Asset));
 		return;
 	}
 
@@ -310,7 +310,7 @@ void UBlueprintEditorLibrary::CompareSoftObjectSaveVersionTo(const TSoftObjectPt
 
 	if (!ObjectToCheck.IsValid())
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] An invalid ObjectToCheck has been provided, cannot compare save versions."), __func__);
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] An invalid ObjectToCheck has been provided, cannot compare save versions.", __func__);
 		return;
 	}
 	
@@ -318,14 +318,14 @@ void UBlueprintEditorLibrary::CompareSoftObjectSaveVersionTo(const TSoftObjectPt
 	const bool bSuccessfulyFoundFile = FPackageName::DoesPackageExist(ObjectToCheck.GetLongPackageName(), OUT &AbsolutePackageFilePath);
 	if (!bSuccessfulyFoundFile)
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] Failed to find package on disk for soft object '%s'"), __func__, *ObjectToCheck.ToString());
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] Failed to find package on disk for soft object '%ls'", __func__, *ObjectToCheck.ToString());
 		return;
 	}
 	
 	// Ensure that this is indeed a package file path. This should always be true if the above DoesPackageExist function works.
 	if (!ensure(FPackageName::IsPackageFilename(AbsolutePackageFilePath)))
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] '%s' is not a package file path! (FPackageName::IsPackageFilename returned false)"), __func__, *AbsolutePackageFilePath);
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] '%ls' is not a package file path! (FPackageName::IsPackageFilename returned false)", __func__, *AbsolutePackageFilePath);
 		return;
 	}
 
@@ -334,7 +334,7 @@ void UBlueprintEditorLibrary::CompareSoftObjectSaveVersionTo(const TSoftObjectPt
 	const bool bSuccessfulParse = FEngineVersion::Parse(VersionToCheckString, OUT VersionToCheck);
 	if (!bSuccessfulParse)
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] 'VersionToCheckString' value of '%s' is not a valid FEngineVersion!"), __func__, *VersionToCheckString);
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] 'VersionToCheckString' value of '%ls' is not a valid FEngineVersion!", __func__, *VersionToCheckString);
 		return;
 	}
 	
@@ -342,7 +342,7 @@ void UBlueprintEditorLibrary::CompareSoftObjectSaveVersionTo(const TSoftObjectPt
 	TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*AbsolutePackageFilePath));
 	if (!FileReader.IsValid())
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] Failed to open file reader for path '%s'"), __func__, *AbsolutePackageFilePath);
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] Failed to open file reader for path '%ls'", __func__, *AbsolutePackageFilePath);
 		return;
 	}
 	
@@ -367,7 +367,7 @@ FString UBlueprintEditorLibrary::GetSavedByEngineVersion(const UObject* Asset)
 	static const FString InvalidVersion = TEXT("INVALID");
 	if (!Asset)
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] 'Asset' is null! Cannot get the 'saved by' engine version"), __func__);
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] 'Asset' is null! Cannot get the 'saved by' engine version", __func__);
 		return InvalidVersion;
 	}
 
@@ -375,7 +375,7 @@ FString UBlueprintEditorLibrary::GetSavedByEngineVersion(const UObject* Asset)
 	FLinkerLoad* Linker = Asset->GetLinker();
 	if (!Linker)
 	{
-		UE_LOG(LogBlueprintEditorLib, Error, TEXT("[%hs] Failed to find the linker for asset '%s'"), __func__, *GetNameSafe(Asset));
+		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] Failed to find the linker for asset '%ls'", __func__, *GetNameSafe(Asset));
 		return InvalidVersion;
 	}
 	
@@ -465,7 +465,7 @@ void UBlueprintEditorLibrary::UpgradeOperatorNodes(UBlueprint* Blueprint)
 
 	if (!TypePromoDebug::IsTypePromoEnabled())
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Type Promotion is not enabled! Cannot upgrade operator nodes. Set 'BP.TypePromo.IsEnabled' to true and try again."));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Type Promotion is not enabled! Cannot upgrade operator nodes. Set 'BP.TypePromo.IsEnabled' to true and try again.");
 		return;
 	}
 
@@ -547,7 +547,7 @@ void UBlueprintEditorLibrary::UpgradeOperatorNodes(UBlueprint* Blueprint)
 				// then the node will be null
 				if (!NewOpNode)
 				{
-					UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Failed to spawn new operator node!"));
+					UE_LOGF(LogBlueprintEditorLib, Warning, "Failed to spawn new operator node!");
 					continue;
 				}
 
@@ -601,7 +601,7 @@ UEdGraph* UBlueprintEditorLibrary::AddFunctionGraph(UBlueprint* Blueprint, const
 {
 	if (!Blueprint)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Failed to add function graph, ensure that blueprint is not null!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Failed to add function graph, ensure that blueprint is not null!");
 		return nullptr;
 	}
 
@@ -658,7 +658,7 @@ void UBlueprintEditorLibrary::RemoveFunctionGraph(UBlueprint* Blueprint, FName F
 	}
 	else
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Failed to remove function '%s' on blueprint '%s'!"), *FuncName.ToString(), *Blueprint->GetFriendlyName());
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Failed to remove function '%ls' on blueprint '%ls'!", *FuncName.ToString(), *Blueprint->GetFriendlyName());
 	}
 }
 
@@ -727,7 +727,7 @@ void UBlueprintEditorLibrary::RenameGraph(UEdGraph* Graph, const FString& NewNam
 {
 	if (!Graph)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid graph given, failed to rename!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid graph given, failed to rename!");
 		return;
 	}
 	
@@ -735,7 +735,7 @@ void UBlueprintEditorLibrary::RenameGraph(UEdGraph* Graph, const FString& NewNam
 	UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForGraph(Graph);
 	if (!BP)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Failed to find blueprint for graph!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Failed to find blueprint for graph!");
 		return;
 	}
 
@@ -855,20 +855,20 @@ void UBlueprintEditorLibrary::ReparentBlueprint(UBlueprint* Blueprint, UClass* N
 {
 	if (!Blueprint || !NewParentClass)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Failed to reparent blueprint!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Failed to reparent blueprint!");
 		return;
 	}
 
 	if (NewParentClass == Blueprint->ParentClass)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("'%s' is already parented to class '%s'!"), *Blueprint->GetFriendlyName(), *NewParentClass->GetName());
+		UE_LOGF(LogBlueprintEditorLib, Warning, "'%ls' is already parented to class '%ls'!", *Blueprint->GetFriendlyName(), *NewParentClass->GetName());
 		return;
 	}
 
 	// There could be possible data loss if reparenting outside the current class hierarchy
 	if (!Blueprint->ParentClass || !NewParentClass->GetDefaultObject()->IsA(Blueprint->ParentClass))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("'%s' class hierarchy is changing, there could be possible data loss!"), *Blueprint->GetFriendlyName());
+		UE_LOGF(LogBlueprintEditorLib, Warning, "'%ls' class hierarchy is changing, there could be possible data loss!", *Blueprint->GetFriendlyName());
 	}
 
 	Blueprint->ParentClass = NewParentClass;
@@ -974,7 +974,7 @@ int32 UBlueprintEditorLibrary::RemoveUnusedVariables(UBlueprint* Blueprint)
 	// Remove the variables by name
 	FBlueprintEditorUtils::BulkRemoveMemberVariables(Blueprint, VariableNames);
 
-	UE_LOG(LogBlueprintEditorLib, Log, TEXT("The following variable(s) were deleted successfully: %s."), *PropertyList);
+	UE_LOGF(LogBlueprintEditorLib, Log, "The following variable(s) were deleted successfully: %ls.", *PropertyList);
 	return NumRemovedVars;
 }
 
@@ -984,7 +984,7 @@ UClass* UBlueprintEditorLibrary::GeneratedClass(UBlueprint* BlueprintObj)
 	{
 		if(BlueprintObj->GeneratedClass == nullptr)
 		{
-			UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Blueprint %s does not have a generated class - consider compiling it"), *BlueprintObj->GetPathName());
+			UE_LOGF(LogBlueprintEditorLib, Warning, "Blueprint %ls does not have a generated class - consider compiling it", *BlueprintObj->GetPathName());
 			return nullptr;
 		}
 		return BlueprintObj->GeneratedClass->GetAuthoritativeClass();
@@ -996,13 +996,13 @@ void UBlueprintEditorLibrary::SetBlueprintVariableExposeOnSpawn(UBlueprint* Blue
 {
 	if (!Blueprint)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid Blueprint!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
 		return;
 	}
 	
 	if (VariableName == NAME_None)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid variable name!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
 		return;
 	}
 	
@@ -1216,13 +1216,13 @@ void UBlueprintEditorLibrary::SetBlueprintVariableExposeToCinematics(UBlueprint*
 {
 	if (!Blueprint)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid Blueprint!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
 		return;
 	}
 	
 	if (VariableName == NAME_None)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid variable name!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
 		return;
 	}
 
@@ -1233,13 +1233,13 @@ void UBlueprintEditorLibrary::SetBlueprintVariableInstanceEditable(UBlueprint* B
 {
 	if (!Blueprint)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid Blueprint!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
 		return;
 	}
 	
 	if (VariableName == NAME_None)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid variable name!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
 		return;
 	}
 	
@@ -1402,7 +1402,7 @@ bool UBlueprintEditorLibrary::Generic_AddMemberVariableWithValue(UBlueprint* Blu
 {
 	if(!Blueprint)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Attempted to add member variable to null blueprint"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Attempted to add member variable to null blueprint");
 		return false;	
 	}
 
@@ -1452,7 +1452,7 @@ bool UBlueprintEditorLibrary::AddMemberVariable(UBlueprint* Blueprint, FName Mem
 {
 	if(!Blueprint)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Attempted to add member variable to null blueprint"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Attempted to add member variable to null blueprint");
 		return false;	
 	}
 
@@ -1673,7 +1673,7 @@ FEdGraphPinType UBlueprintEditorLibrary::GetBasicTypeByName(FName TypeName)
 	};
 	if(!PrimitiveTypes.Contains(TypeName))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Primitive type: %s not recognized, defaulting to int"), *TypeName.ToString());
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Primitive type: %ls not recognized, defaulting to int", *TypeName.ToString());
 		TypeName = UEdGraphSchema_K2::PC_Int;
 	}
 	Result.PinCategory = TypeName;
@@ -1689,7 +1689,7 @@ FEdGraphPinType UBlueprintEditorLibrary::GetStructType(const UScriptStruct* Stru
 	if(	StructType == nullptr || 
 		!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(StructType))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Struct type: %s not allowed, defaulting to int"), StructType ? *StructType->GetPathName() : TEXT("null"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Struct type: %ls not allowed, defaulting to int", StructType ? *StructType->GetPathName() : TEXT("null"));
 		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
 	}
 	
@@ -1705,7 +1705,7 @@ FEdGraphPinType UBlueprintEditorLibrary::GetClassReferenceType(const UClass* Cla
 	if(	ClassType == nullptr || 
 		!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(ClassType))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Class type: %s not allowed, defaulting to int"), ClassType ? *ClassType->GetPathName() : TEXT("null"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Class type: %ls not allowed, defaulting to int", ClassType ? *ClassType->GetPathName() : TEXT("null"));
 		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
 	}
 	
@@ -1721,7 +1721,7 @@ FEdGraphPinType UBlueprintEditorLibrary::GetObjectReferenceType(const UClass* Ob
 	if(	ObjectType == nullptr || 
 		!UEdGraphSchema_K2::IsAllowableBlueprintVariableType(ObjectType))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Object reference type: %s not allowed, defaulting to int"), ObjectType ? *ObjectType->GetPathName() : TEXT("null"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Object reference type: %ls not allowed, defaulting to int", ObjectType ? *ObjectType->GetPathName() : TEXT("null"));
 		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
 	}
 	
@@ -1736,7 +1736,7 @@ FEdGraphPinType UBlueprintEditorLibrary::GetArrayType(const FEdGraphPinType& Con
 {
 	if(ContainedType.IsContainer())
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Containers cannot be nested directly, an intermediate struct type must be created. Defaulting to int"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Containers cannot be nested directly, an intermediate struct type must be created. Defaulting to int");
 		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
 	}
 
@@ -1749,13 +1749,13 @@ FEdGraphPinType UBlueprintEditorLibrary::GetSetType(const FEdGraphPinType& Conta
 {
 	if(ContainedType.IsContainer())
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Containers cannot be nested directly, an intermediate struct type must be created. Defaulting to int"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Containers cannot be nested directly, an intermediate struct type must be created. Defaulting to int");
 		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
 	}
 
 	if(!FBlueprintEditorUtils::HasGetTypeHash(ContainedType))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Key type must be hashable. Defaulting to int"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Key type must be hashable. Defaulting to int");
 		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
 	}
 
@@ -1768,19 +1768,19 @@ FEdGraphPinType UBlueprintEditorLibrary::GetMapType(const FEdGraphPinType& KeyTy
 {
 	if(KeyType.IsContainer())
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Containers cannot be used as a key type, an intermediate struct type must be created. Defaulting to int"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Containers cannot be used as a key type, an intermediate struct type must be created. Defaulting to int");
 		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
 	}
 
 	if(ValueType.IsContainer())
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Containers cannot be as a value type, an intermediate struct type must be created. Defaulting to int"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Containers cannot be as a value type, an intermediate struct type must be created. Defaulting to int");
 		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
 	}
 
 	if(!FBlueprintEditorUtils::HasGetTypeHash(KeyType))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Key type must be hashable. Defaulting to int"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Key type must be hashable. Defaulting to int");
 		return GetBasicTypeByName(UEdGraphSchema_K2::PC_Int);
 	}
 

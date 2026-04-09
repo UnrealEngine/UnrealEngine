@@ -243,7 +243,7 @@ void LogAmbiguousArrayIndexWarning(const FPropertyNode* PropertyNode, const FStr
 		}
 	}
 	LogMessage += TEXT("This causes ambiguity in the property change notifications!");
-	UE_LOG(LogPropertyNode, Warning, TEXT("%s"), *LogMessage);
+	UE_LOGF(LogPropertyNode, Warning, "%ls", *LogMessage);
 }
 
 
@@ -902,12 +902,12 @@ static int32 GetArrayPropertyLastValidIndex( FObjectPropertyNode* InObjectNode, 
 		}
 		else
 		{
-			UE_LOG(LogPropertyNode, Warning, TEXT("The property (%s) passed for array clamping use is not an array.  Clamp will only ensure greater than zero."), *InArrayName);
+			UE_LOGF(LogPropertyNode, Warning, "The property (%ls) passed for array clamping use is not an array.  Clamp will only ensure greater than zero.", *InArrayName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogPropertyNode, Warning, TEXT("The property (%s) passed for array clamping was not found.  Clamp will only ensure greater than zero."), *InArrayName);
+		UE_LOGF(LogPropertyNode, Warning, "The property (%ls) passed for array clamping was not found.  Clamp will only ensure greater than zero.", *InArrayName);
 	}
 
 	return ClampMax;
@@ -1095,7 +1095,7 @@ static Type ClampIntegerValueFromMetaData(Type InValue, FPropertyHandleBase& InP
 		}
 		else
 		{
-			UE_LOG(LogPropertyNode, Warning, TEXT("Array Clamping isn't supported in multi-select (Param Name: %s)"), *InPropertyHandle.GetProperty()->GetName());
+			UE_LOGF(LogPropertyNode, Warning, "Array Clamping isn't supported in multi-select (Param Name: %ls)", *InPropertyHandle.GetProperty()->GetName());
 		}
 	}
 

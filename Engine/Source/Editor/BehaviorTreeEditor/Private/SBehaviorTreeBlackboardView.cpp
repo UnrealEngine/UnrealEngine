@@ -216,7 +216,7 @@ private:
 
 		if (AsString.Len() >= NAME_SIZE)
 		{
-			UE_LOG(LogBlackboardEditor, Error, TEXT("%s is not a valid Blackboard key name. Needs to be shorter than %d characters."), *NewText.ToString(), NAME_SIZE);
+			UE_LOGF(LogBlackboardEditor, Error, "%ls is not a valid Blackboard key name. Needs to be shorter than %d characters.", *NewText.ToString(), NAME_SIZE);
 			return;
 		}
 

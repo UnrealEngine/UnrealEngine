@@ -223,13 +223,13 @@ TSharedPtr<IAnalyticsProviderET> FAnalyticsET::CreateAnalyticsProvider(const Con
 {
 #ifdef DISABLE_ANALYTICS_PROVIDER
 
-	UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider is disabled in this configuration."));
+	UE_LOGF(LogAnalytics, Warning, "CreateAnalyticsProvider is disabled in this configuration.");
 	return NULL;
 #else
 	// If we didn't have a proper APIKey, return NULL
 	if (ConfigValues.APIKeyET.IsEmpty())
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider config not contain required parameter %s"), *Config::GetKeyNameForAPIKey());
+		UE_LOGF(LogAnalytics, Warning, "CreateAnalyticsProvider config not contain required parameter %ls", *Config::GetKeyNameForAPIKey());
 		return NULL;
 	}
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
@@ -252,7 +252,7 @@ FAnalyticsProviderET::FAnalyticsProviderET(const FAnalyticsET::Config& ConfigVal
 {
 	if (Config.APIKeyET.IsEmpty())
 	{
-		UE_LOG(LogAnalytics, Fatal, TEXT("AnalyticsET: APIKey (%s) cannot be empty!"), *Config.APIKeyET);
+		UE_LOGF(LogAnalytics, Fatal, "AnalyticsET: APIKey (%ls) cannot be empty!", *Config.APIKeyET);
 	}
 
 	// Set the number of retries to the number of retry URLs that have been passed in.
@@ -292,7 +292,7 @@ FAnalyticsProviderET::FAnalyticsProviderET(const FAnalyticsET::Config& ConfigVal
 		bShouldCacheEvents = false;
 	}
 
-	UE_LOG(LogAnalytics, Verbose, TEXT("[%s] Initializing ET Analytics provider"), *Config.APIKeyET);
+	UE_LOGF(LogAnalytics, Verbose, "[%ls] Initializing ET Analytics provider", *Config.APIKeyET);
 
 	// default to FEngineVersion::Current() if one is not provided, append FEngineVersion::Current() otherwise.
 	FString ConfigAppVersion = ConfigValues.AppVersionET;
@@ -309,13 +309,13 @@ FAnalyticsProviderET::FAnalyticsProviderET(const FAnalyticsET::Config& ConfigVal
 
 	if (Config.APIServerET.IsEmpty())
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("AnalyticsET: APIServerET is empty for APIKey (%s), creating as a NULL provider!"), *Config.APIKeyET);
+		UE_LOGF(LogAnalytics, Warning, "AnalyticsET: APIServerET is empty for APIKey (%ls), creating as a NULL provider!", *Config.APIKeyET);
 	}
 
 #if !UE_HTTP_SUPPORT_UNIX_SOCKET
 	if (!Config.APIUnixSocketPathET.IsEmpty())
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("[%s] Specified UnixSocketPath '%s' but that is not supported on this platform"), *Config.APIKeyET, *Config.APIUnixSocketPathET);
+		UE_LOGF(LogAnalytics, Warning, "[%ls] Specified UnixSocketPath '%ls' but that is not supported on this platform", *Config.APIKeyET, *Config.APIUnixSocketPathET);
 	}
 #endif //UE_HTTP_SUPPORT_UNIX_SOCKET
 
@@ -365,7 +365,7 @@ bool FAnalyticsProviderET::Tick(float DeltaSeconds)
 	{
 		if (GFrameCounter == LastFrameCounterFlushed && AnalyticsProviderETCvars::PreventMultipleFlushesInOneFrame)
 		{
-			UE_LOG(LogAnalytics, Verbose, TEXT("[%s] Tried to flush, but another analytics provider has already flushed this frame. Deferring until next frame."), *Config.APIKeyET);
+			UE_LOGF(LogAnalytics, Verbose, "[%ls] Tried to flush, but another analytics provider has already flushed this frame. Deferring until next frame.", *Config.APIKeyET);
 		}
 		else
 		{
@@ -393,7 +393,7 @@ FAnalyticsProviderET::~FAnalyticsProviderET()
 bool FAnalyticsProviderET::StartSession(FString InSessionID, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
-	UE_LOG(LogAnalytics, Display, TEXT("[%s] AnalyticsET::StartSession ( APIServer = %s%s. AppVersion = %s )"), *Config.APIKeyET, *Config.APIServerET, *Config.APIEndpointET, *Config.AppVersionET);
+	UE_LOGF(LogAnalytics, Display, "[%ls] AnalyticsET::StartSession ( APIServer = %ls%ls. AppVersion = %ls )", *Config.APIKeyET, *Config.APIServerET, *Config.APIEndpointET, *Config.AppVersionET);
 
 	// end/flush previous session before staring new one
 	if (bSessionInProgress)
@@ -419,7 +419,7 @@ void FAnalyticsProviderET::EndSession()
 	if (bSessionInProgress)
 	{
 		RecordEvent(TEXT("SessionEnd"), TArray<FAnalyticsEventAttribute>());
-		UE_LOG(LogAnalytics, Display, TEXT("[%s] AnalyticsET::EndSession"), *Config.APIKeyET);
+		UE_LOGF(LogAnalytics, Display, "[%ls] AnalyticsET::EndSession", *Config.APIKeyET);
 	}
 
 	FlushEvents();
@@ -433,7 +433,7 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateReques
 	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	if (!ensure(FModuleManager::Get().IsModuleLoaded("HTTP")))
 	{
-		UE_LOG(LogAnalytics, Display, TEXT("[%s] ET Analytics provider tried to create a new HTTP request when HTTP was shutdown"), *Config.APIKeyET);
+		UE_LOGF(LogAnalytics, Display, "[%ls] ET Analytics provider tried to create a new HTTP request when HTTP was shutdown", *Config.APIKeyET);
 	}
 
 	// TODO add config values for retries, for now, using default
@@ -490,7 +490,7 @@ void FAnalyticsProviderET::ExecuteRequest(TArray<uint8>& Payload, OUT int32& Pay
 
 	// Recreate the URLPath for logging because we do not want to escape the parameters when logging.
 	// We cannot simply UrlEncode the entire Path after logging it because UrlEncode(Params) != UrlEncode(Param1) & UrlEncode(Param2) ...
-	UE_LOG(LogAnalytics, VeryVerbose, TEXT("[%s] AnalyticsET URL:%s?SessionID=%s&AppID=%s&AppVersion=%s&UserID=%s&AppEnvironment=%s&UploadType=%s. Payload:%.*hs"),
+	UE_LOGF(LogAnalytics, VeryVerbose, "[%ls] AnalyticsET URL:%ls?SessionID=%ls&AppID=%ls&AppVersion=%ls&UserID=%ls&AppEnvironment=%ls&UploadType=%ls. Payload:%.*s",
 		*Config.APIKeyET,
 		*Config.APIEndpointET,
 		*SessionID,
@@ -600,7 +600,7 @@ void FAnalyticsProviderET::SetAppVersion(FString&& InAppVersion)
 
 	if (Config.AppVersionET != InAppVersion)
 	{
-		UE_LOG(LogAnalytics, Log, TEXT("[%s] Updating AppVersion to %s from old value of %s"), *Config.APIKeyET, *InAppVersion, *Config.AppVersionET);
+		UE_LOGF(LogAnalytics, Log, "[%ls] Updating AppVersion to %ls from old value of %ls", *Config.APIKeyET, *InAppVersion, *Config.AppVersionET);
 		// Flush any cached events that would be using the old AppVersion.
 		FlushEvents();
 		Config.AppVersionET = MoveTemp(InAppVersion);
@@ -612,14 +612,14 @@ void FAnalyticsProviderET::SetUserID(const FString& InUserID)
 	// command-line specified user ID overrides all attempts to reset it.
 	if (!FParse::Value(FCommandLine::Get(), TEXT("ANALYTICSUSERID="), UserID, false))
 	{
-		UE_LOG(LogAnalytics, Log, TEXT("[%s] SetUserId %s"), *Config.APIKeyET, *InUserID);
+		UE_LOGF(LogAnalytics, Log, "[%ls] SetUserId %ls", *Config.APIKeyET, *InUserID);
 		// Flush any cached events that would be using the old UserID.
 		FlushEvents();
 		UserID = InUserID;
 	}
 	else if (UserID != InUserID)
 	{
-		UE_LOG(LogAnalytics, Log, TEXT("[%s] Overriding SetUserId %s with cmdline UserId of %s."), *Config.APIKeyET, *InUserID, *UserID);
+		UE_LOGF(LogAnalytics, Log, "[%ls] Overriding SetUserId %ls with cmdline UserId of %ls.", *Config.APIKeyET, *InUserID, *UserID);
 	}
 }
 
@@ -640,7 +640,7 @@ bool FAnalyticsProviderET::SetSessionID(const FString& InSessionID)
 		// Flush any cached events that would be using the old SessionID.
 		FlushEvents();
 		SessionID = InSessionID;
-		UE_LOG(LogAnalytics, Log, TEXT("[%s] Forcing SessionID to %s."), *Config.APIKeyET, *SessionID);
+		UE_LOGF(LogAnalytics, Log, "[%ls] Forcing SessionID to %ls.", *Config.APIKeyET, *SessionID);
 	}
 	return true;
 }
@@ -715,12 +715,12 @@ void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyt
 		}
 		else
 		{
-			UE_LOG(LogAnalytics, Verbose, TEXT("Dropping Event %s due to OnAnalyticsEventQueuedDelegate request."), *EventName);
+			UE_LOGF(LogAnalytics, Verbose, "Dropping Event %ls due to OnAnalyticsEventQueuedDelegate request.", *EventName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Verbose, TEXT("Ignoring event named '%s' due to ShouldRecordEvent check"), *EventName);
+		UE_LOGF(LogAnalytics, Verbose, "Ignoring event named '%ls' due to ShouldRecordEvent check", *EventName);
 	}
 }
 
@@ -756,7 +756,7 @@ void FAnalyticsProviderET::EventRequestComplete(FHttpRequestPtr HttpRequest, FHt
 	bool bEventsDelivered = false;
 	if (HttpResponse.IsValid())
 	{
-		UE_LOG(LogAnalytics, VeryVerbose, TEXT("[%s] ET response for [%s]. Code: %d. Payload: %s"), *Config.APIKeyET, *HttpRequest->GetURL(), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+		UE_LOGF(LogAnalytics, VeryVerbose, "[%ls] ET response for [%ls]. Code: %d. Payload: %ls", *Config.APIKeyET, *HttpRequest->GetURL(), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 		if (EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 		{
 			bEventsDelivered = true;
@@ -764,7 +764,7 @@ void FAnalyticsProviderET::EventRequestComplete(FHttpRequestPtr HttpRequest, FHt
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, VeryVerbose, TEXT("[%s] ET response for [%s]. No response"), *Config.APIKeyET, *HttpRequest->GetURL());
+		UE_LOGF(LogAnalytics, VeryVerbose, "[%ls] ET response for [%ls]. No response", *Config.APIKeyET, *HttpRequest->GetURL());
 	}
 }
 
@@ -808,11 +808,11 @@ void FAnalyticsProviderET::SetUrlDomain(const FString& Domain, const TArray<FStr
 
 	if (Config.APIServerET.IsEmpty())
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("AnalyticsET: APIServerET is empty for APIKey (%s), converting to a NULL provider!"), *Config.APIKeyET);
+		UE_LOGF(LogAnalytics, Warning, "AnalyticsET: APIServerET is empty for APIKey (%ls), converting to a NULL provider!", *Config.APIKeyET);
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Log, TEXT("AnalyticsET: Set APIServerET to %s"), *Config.APIServerET);
+		UE_LOGF(LogAnalytics, Log, "AnalyticsET: Set APIServerET to %ls", *Config.APIServerET);
 	}
 }
 
@@ -890,7 +890,7 @@ void FAnalyticsProviderET::FlushEventLegacy(const FString& EventName, const TArr
 			}
 
 			// log out the un-encoded values to make reading the log easier.
-			UE_LOG(LogAnalytics, VeryVerbose, TEXT("[%s] AnalyticsET URL:SendEvent.1?SessionID=%s&AppID=%s&AppVersion=%s&UserID=%s&EventName=%s%s"),
+			UE_LOGF(LogAnalytics, VeryVerbose, "[%ls] AnalyticsET URL:SendEvent.1?SessionID=%ls&AppID=%ls&AppVersion=%ls&UserID=%ls&EventName=%ls%ls",
 				*Config.APIKeyET,
 				*SessionID,
 				*Config.APIKeyET,

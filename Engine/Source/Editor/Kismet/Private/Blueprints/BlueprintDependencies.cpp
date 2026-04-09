@@ -505,10 +505,10 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 
 	if (bDumpNativeClass && NativeClass->GetFName() == ClassNameToDump)
 	{
-		UE_LOG(LogCookBlueprint, Display, TEXT("---Start Blueprint native class serialization---"));
-		UE_LOG(LogCookBlueprint, Display, TEXT("%s"), *ClassToDump);
-		UE_LOG(LogCookBlueprint, Display, TEXT("%hs"), *StringifiedClass);
-		UE_LOG(LogCookBlueprint, Display, TEXT("---End---"));
+		UE_LOGF(LogCookBlueprint, Display, "---Start Blueprint native class serialization---");
+		UE_LOGF(LogCookBlueprint, Display, "%ls", *ClassToDump);
+		UE_LOGF(LogCookBlueprint, Display, "%s", *StringifiedClass);
+		UE_LOGF(LogCookBlueprint, Display, "---End---");
 	}
 
 	FBlake3 Hash;

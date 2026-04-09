@@ -55,7 +55,7 @@ void FTelemetryService::Set(TSharedPtr<ITelemetry> InInstance)
 {
 	if (InInstance == nullptr)
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("Trying to set a null telemetry instance. Operation aborted."));
+		UE_LOGF(LogSubmitTool, Warning, "Trying to set a null telemetry instance. Operation aborted.");
 		return;
 	}
 

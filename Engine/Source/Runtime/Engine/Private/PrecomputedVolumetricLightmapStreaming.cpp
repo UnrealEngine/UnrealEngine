@@ -184,7 +184,7 @@ void FVolumetricLightmapGridManager::ReleaseCellData(FLoadedCellData* LoadedCell
 	if (LoadedCell->Data)
 	{
 		FVolumetricLightMapGridCell* Cell = LoadedCell->Cell;
-		UE_LOG(LogVolumetricLightmapStreaming, Log, TEXT("Releasing cell data for streaming cell %i (%p, %s)"), Cell->CellID, Cell, *World->GetFullName());
+		UE_LOGF(LogVolumetricLightmapStreaming, Log, "Releasing cell data for streaming cell %i (%p, %ls)", Cell->CellID, Cell, *World->GetFullName());
 
 		FPrecomputedVolumetricLightmapData* Data = LoadedCell->Data;
 		LoadedCell->Data = nullptr;
@@ -255,7 +255,7 @@ void FVolumetricLightmapGridManager::RequestVolumetricLightMapCell(FCellRequest&
 					FCellRequest* Request = PendingCellRequests.FindByPredicate([Cell](FCellRequest& Request) { return Request.Cell == Cell; });
 					check(Request);
 					
-					UE_LOG(LogVolumetricLightmapStreaming, Log, TEXT("IO Request Callback for streaming cell %i (%p, %s)"), Cell->CellID, Cell, *this->World->GetFullName());
+					UE_LOGF(LogVolumetricLightmapStreaming, Log, "IO Request Callback for streaming cell %i (%p, %ls)", Cell->CellID, Cell, *this->World->GetFullName());
 
 					check(Data);
 					check(!Request->Data); // redundant check added because this runs in the async thread
@@ -275,14 +275,14 @@ void FVolumetricLightmapGridManager::RequestVolumetricLightMapCell(FCellRequest&
 
 	if (!Cell->BulkData.IsBulkDataLoaded())
 	{
-		UE_LOG(LogVolumetricLightmapStreaming, Log, TEXT("Request streaming for cell %i (%p, %s)"), Cell->CellID, Cell, *World->GetFullName());
+		UE_LOGF(LogVolumetricLightmapStreaming, Log, "Request streaming for cell %i (%p, %ls)", Cell->CellID, Cell, *World->GetFullName());
 		InCellRequest.IORequest = Cell->BulkData.CreateStreamingRequest(AIOP_Normal, &RequestCallback, nullptr);
 		InCellRequest.Status = FCellRequest::Requested;
 	}
 #if WITH_EDITOR
 	else
 	{
-		UE_LOG(LogVolumetricLightmapStreaming, Log, TEXT("Loading streaming cell %i (%p, %s) without streaming it"), Cell->CellID, Cell, *World->GetFullName());
+		UE_LOGF(LogVolumetricLightmapStreaming, Log, "Loading streaming cell %i (%p, %ls) without streaming it", Cell->CellID, Cell, *World->GetFullName());
 		// For unsaved data we can't stream it, we need to do an immediate load (Cell.BulkData.IsBulkDataLoaded() will always return true for unsaved data)
 		Grid->LoadVolumetricLightMapCell(*Cell, InCellRequest.Data);
 		InCellRequest.Status = FCellRequest::Ready;
@@ -299,7 +299,7 @@ void FVolumetricLightmapGridManager::RequestVolumetricLightMapCell(FCellRequest&
 
 void FVolumetricLightmapGridManager::UpdateBounds(const FBox& InBounds)
 {
-	UE_LOG(LogVolumetricLightmapStreaming, Verbose, TEXT("Updating bounds: %s, for : %s"), *InBounds.ToString(), *World->GetFullName());
+	UE_LOGF(LogVolumetricLightmapStreaming, Verbose, "Updating bounds: %ls, for : %ls", *InBounds.ToString(), *World->GetFullName());
 
 	FScopeLock PendingRequestsLock(&PendingRequestsCriticalSection);
 

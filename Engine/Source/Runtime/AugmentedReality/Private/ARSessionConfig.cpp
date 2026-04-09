@@ -129,7 +129,7 @@ void UARSessionConfig::RemoveCandidateImageAtIndex(int Index)
 {
 	if (Index < 0 || Index >= CandidateImages.Num())
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("RemoveCandidateImageAtIndex failed because the index is invalid.  No image removed."));
+		UE_LOGF(LogBlueprint, Warning, "RemoveCandidateImageAtIndex failed because the index is invalid.  No image removed.");
 	}
 	else
 	{

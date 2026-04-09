@@ -95,8 +95,8 @@ void UTimecodeRegressionProvider::ReinitRegressionBuffer()
 
 	UEngineCustomTimeStep* Timestep = OwningEngine->GetCustomTimeStep();
 	IClockedTimeStep* ClockedTimeStep = Timestep ? Cast<IClockedTimeStep>(Timestep) : nullptr;
-	UE_CLOG(Timestep && !ClockedTimeStep, LogTimeManagement, Error,
-		TEXT("Current timestep %s must implement the IClockedTimeStep in order to be used with UTimecodeRegressionProvider"),
+	UE_CLOGF(Timestep && !ClockedTimeStep, LogTimeManagement, Error,
+		"Current timestep %ls must implement the IClockedTimeStep in order to be used with UTimecodeRegressionProvider",
 		*Timestep->GetName()
 		);
 	

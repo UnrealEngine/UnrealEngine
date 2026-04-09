@@ -608,35 +608,35 @@ namespace Audio
 				switch (InVerbosity)
 				{
 					case ELogVerbosity::Fatal:
-						UE_LOG(LogAudioMixer, Fatal, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Fatal, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Error:
-						UE_LOG(LogAudioMixer, Error, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Error, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Warning:
-						UE_LOG(LogAudioMixer, Warning, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Warning, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Display:
-						UE_LOG(LogAudioMixer, Display, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Display, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Log:
-						UE_LOG(LogAudioMixer, Log, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Log, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::Verbose:
-						UE_LOG(LogAudioMixer, Verbose, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Verbose, "%ls", *Message);
 						break;
 
 					case ELogVerbosity::VeryVerbose:
-						UE_LOG(LogAudioMixer, VeryVerbose, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, VeryVerbose, "%ls", *Message);
 						break;
 
 					default:
-						UE_LOG(LogAudioMixer, Error, TEXT("%s"), *Message);
+						UE_LOGF(LogAudioMixer, Error, "%ls", *Message);
 						{
 							static_assert(static_cast<uint8>(ELogVerbosity::NumVerbosity) == 8, "Missing ELogVerbosity case coverage");
 						}

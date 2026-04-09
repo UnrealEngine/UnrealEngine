@@ -484,7 +484,7 @@ static FVector4f ComputeAlphaCoverage(const FVector4f Thresholds, const FVector4
 
 		Coverage[3] = float(CommonResult) / float( (int64) SourceImageData.SizeX * SourceImageData.SizeY);
 		
-		UE_LOG(LogTextureCompressor, VeryVerbose, TEXT("Thresholds = 000 %f Coverage = 000 %f"),  \
+		UE_LOGF(LogTextureCompressor, VeryVerbose, "Thresholds = 000 %f Coverage = 000 %f",  \
 			Thresholds[3], Coverage[3] );
 	}
 	else
@@ -539,7 +539,7 @@ static FVector4f ComputeAlphaCoverage(const FVector4f Thresholds, const FVector4
 			Coverage[i] = float(CommonResults[i]) / float((int64) SourceImageData.SizeX * SourceImageData.SizeY);
 		}
 		
-		UE_LOG(LogTextureCompressor, VeryVerbose, TEXT("Thresholds = %f %f %f %f Coverage = %f %f %f %f"),  \
+		UE_LOGF(LogTextureCompressor, VeryVerbose, "Thresholds = %f %f %f %f Coverage = %f %f %f %f",  \
 			Thresholds[0], Thresholds[1], Thresholds[2], Thresholds[3], \
 			Coverage[0], Coverage[1], Coverage[2], Coverage[3] );
 	}
@@ -568,7 +568,7 @@ static FVector4f ComputeAlphaScale(const FVector4f Coverages, const FVector4f Al
 	{
 		FVector4f ComputedCoverages = ComputeAlphaCoverage(AlphaThresholds, AlphaScales, SourceImageData);
 		
-		UE_LOG(LogTextureCompressor, VeryVerbose, TEXT("Tried AlphaScale = %f ComputedCoverage = %f Goal = %f"), AlphaScales[3], ComputedCoverages[3], Coverages[3] );
+		UE_LOGF(LogTextureCompressor, VeryVerbose, "Tried AlphaScale = %f ComputedCoverage = %f Goal = %f", AlphaScales[3], ComputedCoverages[3], Coverages[3] );
 
 		for (int32 j = 0; j < 4; ++j)
 		{
@@ -598,7 +598,7 @@ static FVector4f ComputeAlphaScale(const FVector4f Coverages, const FVector4f Al
 		}
 	}
 
-	UE_LOG(LogTextureCompressor, VeryVerbose, TEXT("Final AlphaScales = %f %f %f %f"), AlphaScales[0], AlphaScales[1], AlphaScales[2], AlphaScales[3] );
+	UE_LOGF(LogTextureCompressor, VeryVerbose, "Final AlphaScales = %f %f %f %f", AlphaScales[0], AlphaScales[1], AlphaScales[2], AlphaScales[3] );
 
 	return AlphaScales;
 }
@@ -1235,7 +1235,7 @@ static EMipGenAddressMode ComputeAddressMode(const FImage & Image,const FTexture
 			// @todo Oodle: separate wrap/clamp for X&Y ; remove the heavy templating on AddressMode
 			AddressMode = MGTAM_Wrap;
 
-			UE_LOG(LogTextureCompressor, Verbose, TEXT("Not ideal: Heterogeneous XY Wrap/Clamp will generate mips with Wrap on both dimensions") );
+			UE_LOGF(LogTextureCompressor, Verbose, "Not ideal: Heterogeneous XY Wrap/Clamp will generate mips with Wrap on both dimensions" );
 		}
 	}
 
@@ -1265,7 +1265,7 @@ static void GenerateTopMip(const FImage& SrcImage, FImage& DestImage, const FTex
 		// non-Gaussians only support "even" filters
 		//	this causes a half-pixel shift of the top mip
 		// warn but then go ahead and do as requested
-		UE_LOG(LogTextureCompressor, Warning, TEXT("GenerateTopMip used with non-Gaussian blur filter will cause half pixel shift"));
+		UE_LOGF(LogTextureCompressor, Warning, "GenerateTopMip used with non-Gaussian blur filter will cause half pixel shift");
 
 		KernelDownsample.BuildSeparatableGaussWithSharpen( Settings.SharpenMipKernelSize, Settings.MipSharpening );
 	}
@@ -1559,7 +1559,7 @@ static void DownscaleImage(const FImage& SrcImage, FImage& DstImage, const FText
 			break;
 
 		default:
-			UE_LOG(LogTextureCompressor, Warning, TEXT("Downscale option not recognized : %d"),(int)Settings.DownscaleOptions);
+			UE_LOGF(LogTextureCompressor, Warning, "Downscale option not recognized : %d",(int)Settings.DownscaleOptions);
 			Filter = FImageCore::EResizeImageFilter::CubicMitchell;
 			break;
 		}
@@ -1791,7 +1791,7 @@ static void LinearizeToWorkingColorSpace(const FImage& SrcImage, FImage& DstImag
 		const bool bSuccess = Processor.TransformImage(DstImage);
 		if (!bSuccess)
 		{
-			UE_LOG(LogTextureCompressor, Error, TEXT("Failed to linearize the texture to the working color space."));
+			UE_LOGF(LogTextureCompressor, Error, "Failed to linearize the texture to the working color space.");
 		}
 	}
 }
@@ -2628,7 +2628,7 @@ void ITextureCompressorModule::GenerateAngularFilteredMips(TArray<FImage>& InOut
 		// restrict to reasonable range
 		ConeAngle = FMath::Clamp(ConeAngle, 0.002f, (float)PI / 2.0f);
 
-		UE_LOG(LogTextureCompressor, Verbose, TEXT("GenerateAngularFilteredMips  %f %f %f %f %f"), NormalizedMipLevel, AdjustedMipLevel, NormalizedWidth, TexelSize, ConeAngle * 180 / PI);
+		UE_LOGF(LogTextureCompressor, Verbose, "GenerateAngularFilteredMips  %f %f %f %f %f", NormalizedMipLevel, AdjustedMipLevel, NormalizedWidth, TexelSize, ConeAngle * 180 / PI);
 
 		// 0:normal, -1:4x faster, +1:4 times slower but more precise, -2, 2 ...
 		float QualityBias = 3.0f;
@@ -3318,7 +3318,7 @@ static bool ApplyCompositeTexture(FImage& DestRoughness, const FImage& SourceNor
 			TargetValuePtr = &FirstColor->A;
 			break;
 		default:
-			UE_LOG(LogTextureCompressor, Error, TEXT("Invalid CompositeTextureMode"));
+			UE_LOGF(LogTextureCompressor, Error, "Invalid CompositeTextureMode");
 			return false;
 	}
 	
@@ -3344,7 +3344,7 @@ static bool ApplyCompositeTexture(FImage& DestRoughness, const FImage& SourceNor
 		if ( SourceNormals.NumSlices != 1 ||
 			 DestRoughness.NumSlices != 1 )
 		{
-			UE_LOG(LogTextureCompressor, Warning, TEXT("CompositeTexture XY sizes don't match, stretch not supported because slice count is not 1 : %d vs %d"),
+			UE_LOGF(LogTextureCompressor, Warning, "CompositeTexture XY sizes don't match, stretch not supported because slice count is not 1 : %d vs %d",
 				SourceNormals.NumSlices,DestRoughness.NumSlices);
 			return false;
 		}
@@ -3614,7 +3614,7 @@ static bool CompressMipChain(
 	}
 
 	uint32 EndCycles = FPlatformTime::Cycles();
-	UE_LOG(LogTextureCompressor,Verbose,TEXT("Compressed %dx%dx%d %s in %fms"),
+	UE_LOGF(LogTextureCompressor,Verbose,"Compressed %dx%dx%d %ls in %fms",
 		MipChain[0].SizeX,
 		MipChain[0].SizeY,
 		MipChain[0].NumSlices,
@@ -3739,7 +3739,7 @@ bool FTextureBuildSettings::GetOutputMipInfo(
 
 			if (this->bVolume)
 			{
-				UE_LOG(LogTextureCompressor, Error, TEXT("Downscaling volumes not yet supported - should have been handled in GetTextureBuildSettings!"));
+				UE_LOGF(LogTextureCompressor, Error, "Downscaling volumes not yet supported - should have been handled in GetTextureBuildSettings!");
 				return false;
 			}
 
@@ -3883,8 +3883,8 @@ public:
 		}
 		if (TextureFormat == nullptr)
 		{
-			UE_LOG(LogTextureCompressor, Warning,
-				TEXT("Failed to find compressor for texture format '%s'. [%.*s]"),
+			UE_LOGF(LogTextureCompressor, Warning,
+				"Failed to find compressor for texture format '%ls'. [%.*ls]",
 				*BuildSettings.TextureFormatName.ToString(),
 				DebugTexturePathName.Len(),DebugTexturePathName.GetData()
 			);
@@ -3968,7 +3968,7 @@ public:
 					return false;
 				}
 
-				UE_LOG(LogTextureCompressor, Warning, TEXT("Failed to generate texture mips for composite texture [%.*s]"),
+				UE_LOGF(LogTextureCompressor, Warning, "Failed to generate texture mips for composite texture [%.*ls]",
 					DebugTexturePathName.Len(),DebugTexturePathName.GetData());
 
 				return false;
@@ -3988,7 +3988,7 @@ public:
 					return false;
 				}
 
-				UE_LOG(LogTextureCompressor, Display, TEXT("ApplyCompositeTextureToMips failed [%.*s]"),
+				UE_LOGF(LogTextureCompressor, Display, "ApplyCompositeTextureToMips failed [%.*ls]",
 					DebugTexturePathName.Len(),DebugTexturePathName.GetData());
 
 				return false;
@@ -4022,7 +4022,7 @@ public:
 			{
 				// At this time there's no known way to get here. Setting as a warning so hopefully we hear
 				// about it when it happens.
-				UE_LOG(LogTextureCompressor, Warning, TEXT("Scanning intermediate mips for alpha: %.*s"), DebugTexturePathName.Len(), DebugTexturePathName.GetData());
+				UE_LOGF(LogTextureCompressor, Warning, "Scanning intermediate mips for alpha: %.*ls", DebugTexturePathName.Len(), DebugTexturePathName.GetData());
 
 				bool bIntermediateMipsAlphaDetected = FImageCore::DetectAlphaChannel(IntermediateMipChain[0]);
 				bHasTransparentAlpha = BuildSettings.GetTextureExpectsAlphaInPixelFormat(bIntermediateMipsAlphaDetected);
@@ -4053,11 +4053,11 @@ public:
 					BuildSettings.bForceAlphaChannel, 
 					BuildSettings.bForceNoAlphaChannel);
 				
-				UE_LOG(LogTextureCompressor, Warning, TEXT("%s"), *AlphaLogs);
+				UE_LOGF(LogTextureCompressor, Warning, "%ls", *AlphaLogs);
 			}
 			else
 			{
-				UE_LOG(LogTextureCompressor, Display, TEXT("%s"), *AlphaLogs);
+				UE_LOGF(LogTextureCompressor, Display, "%ls", *AlphaLogs);
 			}
 		}
 		
@@ -4096,7 +4096,7 @@ public:
 				int64 CompressedDataSize = CompressedImage.RawData.Num();
 
 				// log what the TextureFormat built :
-				UE_LOG(LogTextureCompressor, Verbose, TEXT("Built texture: [%.*s] Compressed Mip %d PF=%d=%s : %dx%dx%d : CompressedDataSize=%lld"),
+				UE_LOGF(LogTextureCompressor, Verbose, "Built texture: [%.*ls] Compressed Mip %d PF=%d=%ls : %dx%dx%d : CompressedDataSize=%lld",
 					DebugTexturePathName.Len(),DebugTexturePathName.GetData(),
 					MipIndex, (int)CompressedImage.PixelFormat,
 					GetPixelFormatString((EPixelFormat)CompressedImage.PixelFormat),
@@ -4192,7 +4192,7 @@ private:
 				if (BuildSettings.MipGenSettings == TMGS_LeaveExistingMips)
 				{
 					// pad/stretch+leave existing is broken
-					UE_LOG(LogTextureCompressor, Error,	TEXT("Texture padding or resizing is not allowed when leaving existing mips."));
+					UE_LOGF(LogTextureCompressor, Error,	"Texture padding or resizing is not allowed when leaving existing mips.");
 					return false;
 				}
 
@@ -4349,8 +4349,8 @@ private:
 				check( BaseImage.SizeX > MaxTextureResolution || 
 					   BaseImage.SizeY > MaxTextureResolution );
 					   
-				UE_LOG(LogTextureCompressor, Verbose,
-					TEXT("Source image %dx%d too large for compressors max dimension (%d). Resizing."),
+				UE_LOGF(LogTextureCompressor, Verbose,
+					"Source image %dx%d too large for compressors max dimension (%d). Resizing.",
 					BaseImage.SizeX,
 					BaseImage.SizeY,
 					BuildSettings.MaxTextureResolution
@@ -4649,7 +4649,7 @@ private:
 			CalculatedMip0SizeY != OutMipChain[0].SizeY ||
 			CalculatedMip0NumSlices != OutMipChain[0].NumSlices)
 		{
-			UE_LOG(LogTextureCompressor, Error, TEXT("Texture %.*s generated unexpected mip chain: GetMipCountForBuildSettings expected %d mips, %dx%dx%d, got %d mips, %dx%dx%d!"), 
+			UE_LOGF(LogTextureCompressor, Error, "Texture %.*ls generated unexpected mip chain: GetMipCountForBuildSettings expected %d mips, %dx%dx%d, got %d mips, %dx%dx%d!", 
 				DebugTexturePathName.Len(), DebugTexturePathName.GetData(), 
 				CalculatedMipCount, CalculatedMip0SizeX, CalculatedMip0SizeY, CalculatedMip0NumSlices,
 				NumOutputMips, OutMipChain[0].SizeX, OutMipChain[0].SizeY, OutMipChain[0].NumSlices);
@@ -4761,8 +4761,8 @@ private:
 				DestRoughnessMips[DestLevel].SizeX != NormalSourceMips[SourceNormalMipLevel].SizeX ||
 				DestRoughnessMips[DestLevel].SizeY != NormalSourceMips[SourceNormalMipLevel].SizeY )
 			{
-				UE_LOG(LogTextureCompressor, Display, 
-					TEXT( "ApplyCompositeTexture: Couldn't find matching mip size, will stretch.  (dest: %dx%d with %d mips, source: %dx%d with %d mips).  current: (dest: %dx%d at %d, source: %dx%d at %d)" ),
+				UE_LOGF(LogTextureCompressor, Display, 
+					"ApplyCompositeTexture: Couldn't find matching mip size, will stretch.  (dest: %dx%d with %d mips, source: %dx%d with %d mips).  current: (dest: %dx%d at %d, source: %dx%d at %d)",
 					DestRoughnessMips[0].SizeX,
 					DestRoughnessMips[0].SizeY,
 					DestRoughnessMips.Num(),

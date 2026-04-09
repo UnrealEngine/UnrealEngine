@@ -1004,7 +1004,7 @@ void FActorBrowsingMode::OnItemRemoved(FSceneOutlinerTreeItemPtr Item)
 
 void FActorBrowsingMode::OnComponentsUpdated()
 {
-	UE_LOG(LogSceneOutliner, VeryVerbose, TEXT("FullRefresh requested by FActorBrowsingMode::OnComponentsUpdated"));
+	UE_LOGF(LogSceneOutliner, VeryVerbose, "FullRefresh requested by FActorBrowsingMode::OnComponentsUpdated");
 
 	SceneOutliner->FullRefresh();
 }
@@ -1135,7 +1135,7 @@ void FActorBrowsingMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr TreeIt
 			TArray<FTypedElementHandle> ElementsToSelect;
 			for (auto* Actor : ActorsToSelect)
 			{
-				UE_LOG(LogActorBrowser, Verbose, TEXT("Clicking on Actor (world outliner): %s (%s)"), *Actor->GetClass()->GetName(), *Actor->GetActorLabel());
+				UE_LOGF(LogActorBrowser, Verbose, "Clicking on Actor (world outliner): %ls (%ls)", *Actor->GetClass()->GetName(), *Actor->GetActorLabel());
 				ElementsToSelect.Add(UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor));
 			}
 

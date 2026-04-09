@@ -32,7 +32,7 @@ APlayerController* UInputDeviceLibrary::GetPlayerControllerFromPlatformUser(cons
 	}
 	else
 	{
-		UE_LOG(LogInputDevices, Warning, TEXT("Attempting to find the player controller for an invalid Platform User Id"));
+		UE_LOGF(LogInputDevices, Warning, "Attempting to find the player controller for an invalid Platform User Id");
 	}
 
 	return nullptr;

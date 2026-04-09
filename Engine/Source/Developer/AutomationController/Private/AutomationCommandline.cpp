@@ -119,7 +119,7 @@ public:
 		// If the automation controller is no longer processing and we've reached the final stage of testing
 		if ((AutomationController->GetTestState() != EAutomationControllerModuleState::Running) && (AutomationTestState == EAutomationTestState::Complete) && (AutomationCommandQueue.Num() == 0))
 		{
-			UE_LOG(LogAutomationCommandLine, Display, TEXT("...Automation Test Queue Empty %d tests performed."), TestCount);
+			UE_LOGF(LogAutomationCommandLine, Display, "...Automation Test Queue Empty %d tests performed.", TestCount);
 			TestCount = 0;
 			return true;
 		}
@@ -198,14 +198,14 @@ public:
 						}
 						else
 						{
-							UE_LOG(LogAutomationCommandLine, Warning, TEXT("Group %s contains no filters"), *GroupName);
+							UE_LOGF(LogAutomationCommandLine, Warning, "Group %ls contains no filters", *GroupName);
 						}
 					}
 				}
 
 				if (!FoundGroup)
 				{
-					UE_LOG(LogAutomationCommandLine, Error, TEXT("No matching group named %s"), *GroupName);
+					UE_LOGF(LogAutomationCommandLine, Error, "No matching group named %ls", *GroupName);
 				}
 			}
 			else
@@ -276,7 +276,7 @@ public:
 		else
 		{
 			// Go back to looking for workers
-			UE_LOG(LogAutomationCommandLine, Log, TEXT("Can't find any workers! Searching again"));
+			UE_LOGF(LogAutomationCommandLine, Log, "Can't find any workers! Searching again");
 			AutomationTestState = EAutomationTestState::FindWorkers;
 		}
 	}
@@ -290,7 +290,7 @@ public:
 			{
 				FAutomationTestFramework::Get().LoadTestTagMappings();
 
-				UE_LOG(LogAutomationCommandLine, Display, TEXT("Applying Automation Test tag filter '%s'"), *TagFilterValue);
+				UE_LOGF(LogAutomationCommandLine, Display, "Applying Automation Test tag filter '%ls'", *TagFilterValue);
 				FAutomationGroupFilter* FilterTags = new FAutomationGroupFilter();
 				FilterTags->SetTagFilter(GetTestTagFilter(TagFilterValue));
 				AutomationFilters->Add(MakeShareable(FilterTags));
@@ -313,7 +313,7 @@ public:
 		// want to make sure it's called while we're waiting for a response
 		if (AutomationController->GetNumDeviceClusters() == 0 || AutomationTestState != EAutomationTestState::RequestTests)
 		{
-			UE_LOG(LogAutomationCommandLine, Log, TEXT("Ignoring refresh from ControllerManager. NumDeviceClusters=%d, CurrentState=%d"), AutomationController->GetNumDeviceClusters(), int(AutomationTestState));
+			UE_LOGF(LogAutomationCommandLine, Log, "Ignoring refresh from ControllerManager. NumDeviceClusters=%d, CurrentState=%d", AutomationController->GetNumDeviceClusters(), int(AutomationTestState));
 			return;
 		}
 
@@ -330,10 +330,10 @@ public:
 
 		if (AutomationCommand == EAutomationCommand::ListAllTests)
 		{
-			UE_LOG(LogAutomationCommandLine, Display, TEXT("Found %d Automation Tests"), FilteredTestNames.Num());
+			UE_LOGF(LogAutomationCommandLine, Display, "Found %d Automation Tests", FilteredTestNames.Num());
 			for ( const FString& TestName : FilteredTestNames)
 			{
-				UE_LOG(LogAutomationCommandLine, Display, TEXT("\t'%s'"), *TestName);
+				UE_LOGF(LogAutomationCommandLine, Display, "\t'%ls'", *TestName);
 			}
 
 			// Set state to complete
@@ -347,7 +347,7 @@ public:
 			{
 				if (bAllowZeroTestResults)
 				{
-					UE_LOG(LogAutomationCommandLine, Warning, TEXT("No automation tests matched '%s'"), *StringCommand);
+					UE_LOGF(LogAutomationCommandLine, Warning, "No automation tests matched '%ls'", *StringCommand);
 				}
 				else
 				{
@@ -356,12 +356,12 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogAutomationCommandLine, Display, TEXT("Found %d automation tests based on '%s'"), FilteredTestNames.Num(), *StringCommand);
+				UE_LOGF(LogAutomationCommandLine, Display, "Found %d automation tests based on '%ls'", FilteredTestNames.Num(), *StringCommand);
 			}
 							
 			for ( const FString& TestName : FilteredTestNames )
 			{
-				UE_LOG(LogAutomationCommandLine, Display, TEXT("\t%s"), *TestName);
+				UE_LOGF(LogAutomationCommandLine, Display, "\t%ls", *TestName);
 			}
 
 			if (FilteredTestNames.Num())
@@ -377,7 +377,7 @@ public:
 		{
 			if (FilterMaps.Contains(StringCommand))
 			{
-				UE_LOG(LogAutomationCommandLine, Display, TEXT("Running %i Automation Tests"), FilteredTestNames.Num());
+				UE_LOGF(LogAutomationCommandLine, Display, "Running %i Automation Tests", FilteredTestNames.Num());
 				if (FilteredTestNames.Num() > 0)
 				{
 					bRunTests = true;
@@ -390,12 +390,12 @@ public:
 			else
 			{
 				AutomationTestState = EAutomationTestState::Complete;
-				UE_LOG(LogAutomationCommandLine, Display, TEXT("%s is not a valid flag to filter on! Valid options are: "), *StringCommand);
+				UE_LOGF(LogAutomationCommandLine, Display, "%ls is not a valid flag to filter on! Valid options are: ", *StringCommand);
 				TArray<FString> FlagNames;
 				FilterMaps.GetKeys(FlagNames);
 				for (int i = 0; i < FlagNames.Num(); i++)
 				{
-					UE_LOG(LogAutomationCommandLine, Display, TEXT("\t%s"), *FlagNames[i]);
+					UE_LOGF(LogAutomationCommandLine, Display, "\t%ls", *FlagNames[i]);
 				}
 			}
 		}
@@ -446,7 +446,7 @@ public:
 				if (AutomationController->IsReadyForTests())
 				{
 					AutomationTestState = EAutomationTestState::Idle;
-					UE_LOG(LogAutomationCommandLine, Display, TEXT("Ready to start automation"));
+					UE_LOGF(LogAutomationCommandLine, Display, "Ready to start automation");
 				}
 				FindWorkerAttempts = 0;
 				break;
@@ -494,13 +494,13 @@ public:
 					{
 						if (AutomationController->ReportsHaveErrors() || Errors.Num())
 						{
-							UE_LOG(LogAutomationCommandLine, Display, TEXT("Setting GIsCriticalError due to test failures (will cause non-zero exit code)."));
+							UE_LOGF(LogAutomationCommandLine, Display, "Setting GIsCriticalError due to test failures (will cause non-zero exit code).");
 							GIsCriticalError = true;
 						}
 					}
-					UE_LOG(LogAutomationCommandLine, Log, TEXT("Shutting down. GIsCriticalError=%d"), GIsCriticalError ? 1 : 0);
+					UE_LOGF(LogAutomationCommandLine, Log, "Shutting down. GIsCriticalError=%d", GIsCriticalError ? 1 : 0);
 					// some tools parse this.
-					UE_LOG(LogAutomationCommandLine, Display, TEXT("**** TEST COMPLETE. EXIT CODE: %d ****"), GIsCriticalError ? -1 : 0);
+					UE_LOGF(LogAutomationCommandLine, Display, "**** TEST COMPLETE. EXIT CODE: %d ****", GIsCriticalError ? -1 : 0);
 					FPlatformMisc::RequestExitWithStatus(AutomationCommand == EAutomationCommand::SoftQuit ? false : true, GIsCriticalError ? -1 : 0);
 					// We have finished the testing, and results are available
 					AutomationTestState = EAutomationTestState::Complete;
@@ -815,7 +815,7 @@ private:
 	// Logs and tracks an error
 	void LogCommandLineError(const FString& InErrorMsg)
 	{
-		UE_LOG(LogAutomationCommandLine, Error, TEXT("%s"), *InErrorMsg);
+		UE_LOGF(LogAutomationCommandLine, Error, "%ls", *InErrorMsg);
 		Errors.Add(InErrorMsg);
 	}
 

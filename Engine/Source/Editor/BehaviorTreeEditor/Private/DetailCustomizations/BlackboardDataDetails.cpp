@@ -199,7 +199,7 @@ void FBlackboardDataDetails::PopulateKeyCategories()
 	KeyCategorySource.Add(MakeShareable(new FText(LOCTEXT("None", "None"))));
 	if (!BlackboardData.IsValid())
 	{ 
-		UE_LOG(LogBlackboardEditor, Error, TEXT("Unable to populate variable categories without a valid blackboard asset."));
+		UE_LOGF(LogBlackboardEditor, Error, "Unable to populate variable categories without a valid blackboard asset.");
 		return;
 	}
 

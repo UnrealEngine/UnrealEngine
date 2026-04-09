@@ -64,7 +64,7 @@ bool FStreamedAudioChunkSeekTable::Parse(const uint8* InMemory, uint32 InSize, u
 	{
 		int32 Size = Reader.Tell();
 		OutOffset += Size;
-		UE_LOG(LogAudio, VeryVerbose, TEXT("Successfully parsed seektable: Entries=%d, Size=%d"), OutTable.Num(), Size);
+		UE_LOGF(LogAudio, VeryVerbose, "Successfully parsed seektable: Entries=%d, Size=%d", OutTable.Num(), Size);
 		return true;
 	}
 	return false;

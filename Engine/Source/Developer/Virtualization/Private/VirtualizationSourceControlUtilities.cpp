@@ -32,7 +32,7 @@ bool FVirtualizationSourceControlUtilities::SyncPayloadSidecarFile(const FPackag
 
 	if (!ISourceControlModule::Get().IsEnabled())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Attempting to sync a .upayload for '%s' but revision control is disabled!"), *PackagePath.GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "Attempting to sync a .upayload for '%ls' but revision control is disabled!", *PackagePath.GetDebugName());
 		return false;
 	}
 
@@ -40,7 +40,7 @@ bool FVirtualizationSourceControlUtilities::SyncPayloadSidecarFile(const FPackag
 	const FName SourceControlName = ISourceControlModule::Get().GetProvider().GetName();
 	if (SourceControlName != TEXT("Perforce"))
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Attempting to sync a .upayload for '%s' but revision control is '%s' and only Perforce is currently supported!"), *PackagePath.GetDebugName(), *SourceControlName.ToString());
+		UE_LOGF(LogVirtualization, Error, "Attempting to sync a .upayload for '%ls' but revision control is '%ls' and only Perforce is currently supported!", *PackagePath.GetDebugName(), *SourceControlName.ToString());
 		return false;
 	}
 
@@ -77,7 +77,7 @@ bool FVirtualizationSourceControlUtilities::SyncPayloadSidecarFileInternal(const
 		UpdateStatusOperation->SetUpdateHistory(true);
 		if (SCCProvider.Execute(UpdateStatusOperation, AssetFilePath) != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Failed to update revision control state for '%s'"), *PackagePath.GetDebugName());
+			UE_LOGF(LogVirtualization, Error, "Failed to update revision control state for '%ls'", *PackagePath.GetDebugName());
 			return false;
 		}
 	}
@@ -89,7 +89,7 @@ bool FVirtualizationSourceControlUtilities::SyncPayloadSidecarFileInternal(const
 		State = SCCProvider.GetState(AssetFilePath, EStateCacheUsage::Use);
 		if (!State)
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Failed to find revision control state for '%s'"), *PackagePath.GetDebugName());
+			UE_LOGF(LogVirtualization, Error, "Failed to find revision control state for '%ls'", *PackagePath.GetDebugName());
 			return false;
 		}
 	}
@@ -104,7 +104,7 @@ bool FVirtualizationSourceControlUtilities::SyncPayloadSidecarFileInternal(const
 
 	if (LocalRevision == INDEX_NONE)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Failed to find revision control revision for '%s'"), *PackagePath.GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "Failed to find revision control revision for '%ls'", *PackagePath.GetDebugName());
 		return false;
 	}
 
@@ -112,7 +112,7 @@ bool FVirtualizationSourceControlUtilities::SyncPayloadSidecarFileInternal(const
 	TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> Revision = State->FindHistoryRevision(LocalRevision);
 	if (!Revision)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Failed to find the revision (%d) history for '%s'"), LocalRevision, *PackagePath.GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "Failed to find the revision (%d) history for '%ls'", LocalRevision, *PackagePath.GetDebugName());
 		return false;
 	}
 
@@ -120,7 +120,7 @@ bool FVirtualizationSourceControlUtilities::SyncPayloadSidecarFileInternal(const
 	const int32 ChangelistNumber = Revision->GetCheckInIdentifier();
 	if (ChangelistNumber == INDEX_NONE)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Revision (%d) history was invalid for '%s'"), LocalRevision, *PackagePath.GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "Revision (%d) history was invalid for '%ls'", LocalRevision, *PackagePath.GetDebugName());
 		return false;
 	}
 
@@ -135,12 +135,12 @@ bool FVirtualizationSourceControlUtilities::SyncPayloadSidecarFileInternal(const
 
 		if (SCCProvider.Execute(SyncCommand, SidecarFilePath, EConcurrency::Asynchronous) == ECommandResult::Succeeded)
 		{
-			UE_LOG(LogVirtualization, Verbose, TEXT("Successfully synced .upayload file for '%s'"), *PackagePath.GetDebugName());
+			UE_LOGF(LogVirtualization, Verbose, "Successfully synced .upayload file for '%ls'", *PackagePath.GetDebugName());
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Failed to sync .upayload file for '%s'"), *PackagePath.GetDebugName());
+			UE_LOGF(LogVirtualization, Error, "Failed to sync .upayload file for '%ls'", *PackagePath.GetDebugName());
 			return false;
 		}
 	}

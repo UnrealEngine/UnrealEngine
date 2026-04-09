@@ -143,7 +143,7 @@ void UBlueprintSpringMathLibrary::VelocitySpringDampFloat(float& InOutX, float& 
 {
 	if (MaxSpeed < 0.0f)
 	{
-		UE_LOG(LogBlueprintSpingMathLibrary, Warning, TEXT("UBlueprintSpringMathLibrary::VelocitySpringDampFloat TargetSpeed cannot be negative"));
+		UE_LOGF(LogBlueprintSpingMathLibrary, Warning, "UBlueprintSpringMathLibrary::VelocitySpringDampFloat TargetSpeed cannot be negative");
 		return;
 	}
 
@@ -155,7 +155,7 @@ void UBlueprintSpringMathLibrary::VelocitySpringDampVector(FVector& InOutX, FVec
 {
 	if (MaxSpeed < 0.0f)
 	{
-		UE_LOG(LogBlueprintSpingMathLibrary, Warning, TEXT("UBlueprintSpringMathLibrary::VelocitySpringDampVector TargetSpeed cannot be negative"));
+		UE_LOGF(LogBlueprintSpingMathLibrary, Warning, "UBlueprintSpringMathLibrary::VelocitySpringDampVector TargetSpeed cannot be negative");
 		return;
 	}
 
@@ -167,7 +167,7 @@ void UBlueprintSpringMathLibrary::VelocitySpringDampVector2D(FVector2D& InOutX, 
 {
 	if (MaxSpeed < 0.0f)
 	{
-		UE_LOG(LogBlueprintSpingMathLibrary, Warning, TEXT("UBlueprintSpringMathLibrary::VelocitySpringDampVector2D TargetSpeed cannot be negative"));
+		UE_LOGF(LogBlueprintSpingMathLibrary, Warning, "UBlueprintSpringMathLibrary::VelocitySpringDampVector2D TargetSpeed cannot be negative");
 		return;
 	}
 

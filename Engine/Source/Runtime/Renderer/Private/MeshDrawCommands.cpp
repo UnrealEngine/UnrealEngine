@@ -1813,10 +1813,10 @@ void FParallelMeshDrawCommandPass::DumpInstancingStats() const
 {
 	if (!PassNameForStats.IsEmpty() && TaskContext.VisibleMeshDrawCommandsNum > 0)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("Instancing stats for %s"), *PassNameForStats);
-		UE_LOG(LogRenderer, Log, TEXT("   %i Mesh Draw Commands in %i instancing state buckets"), TaskContext.VisibleMeshDrawCommandsNum, TaskContext.NewPassVisibleMeshDrawCommandsNum);
-		UE_LOG(LogRenderer, Log, TEXT("   Largest %i"), TaskContext.MaxInstances);
-		UE_LOG(LogRenderer, Log, TEXT("   %.1f Dynamic Instancing draw call reduction factor"), TaskContext.VisibleMeshDrawCommandsNum / (float)TaskContext.NewPassVisibleMeshDrawCommandsNum);
+		UE_LOGF(LogRenderer, Log, "Instancing stats for %ls", *PassNameForStats);
+		UE_LOGF(LogRenderer, Log, "   %i Mesh Draw Commands in %i instancing state buckets", TaskContext.VisibleMeshDrawCommandsNum, TaskContext.NewPassVisibleMeshDrawCommandsNum);
+		UE_LOGF(LogRenderer, Log, "   Largest %i", TaskContext.MaxInstances);
+		UE_LOGF(LogRenderer, Log, "   %.1f Dynamic Instancing draw call reduction factor", TaskContext.VisibleMeshDrawCommandsNum / (float)TaskContext.NewPassVisibleMeshDrawCommandsNum);
 	}
 }
 

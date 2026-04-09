@@ -144,11 +144,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				BaseDesc = ClassDescRegistry.GetClassDescDefault(FTopLevelAssetPath(TEXT("/Script/Engine.Actor")));
 				check(BaseDesc);
 
-				UE_LOG(LogWorldPartition, Log, TEXT("Can't find class descriptor '%s' for loading '%s', using '%s'"), *ClassPath.ToString(), *ActorDesc->GetActorSoftPath().ToString(), *BaseDesc->GetActorSoftPath().ToString());
+				UE_LOGF(LogWorldPartition, Log, "Can't find class descriptor '%ls' for loading '%ls', using '%ls'", *ClassPath.ToString(), *ActorDesc->GetActorSoftPath().ToString(), *BaseDesc->GetActorSoftPath().ToString());
 			}
 			else
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("Can't find class descriptor '%s' for saving '%s'"), *ClassPath.ToString(), *ActorDesc->GetActorSoftPath().ToString());
+				UE_LOGF(LogWorldPartition, Log, "Can't find class descriptor '%ls' for saving '%ls'", *ClassPath.ToString(), *ActorDesc->GetActorSoftPath().ToString());
 			}
 		}
 	}

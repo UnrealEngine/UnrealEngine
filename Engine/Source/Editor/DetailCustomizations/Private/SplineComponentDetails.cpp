@@ -928,7 +928,7 @@ void FSplinePointDetails::UpdateValues()
 				bValidIndices = false;
 				if (!bAlreadyWarnedInvalidIndex)
 				{
-					UE_LOG(LogSplineComponentDetails, Error, TEXT("Spline component details selected keys contains invalid index %d for spline %s with %d points"),
+					UE_LOGF(LogSplineComponentDetails, Error, "Spline component details selected keys contains invalid index %d for spline %ls with %d points",
 						Index,
 						*SplineComp->GetPathName(),
 						SplineComp->GetNumberOfSplinePoints());
@@ -1102,7 +1102,7 @@ void FSplinePointDetails::OnSetPosition(FVector::FReal NewValue, ETextCommit::Ty
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point location: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point location: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1149,7 +1149,7 @@ void FSplinePointDetails::OnSetArriveTangent(FVector::FReal NewValue, ETextCommi
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point arrive tangent: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point arrive tangent: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1198,7 +1198,7 @@ void FSplinePointDetails::OnSetLeaveTangent(FVector::FReal NewValue, ETextCommit
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point leave tangent: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point leave tangent: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1248,7 +1248,7 @@ void FSplinePointDetails::OnSetRotation(FRotator::FReal NewValue, ETextCommit::T
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point rotation: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point rotation: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1359,7 +1359,7 @@ void FSplinePointDetails::OnSetScale(FVector::FReal NewValue, ETextCommit::Type 
 		{
 			if (Index < 0 || Index >= NumPoints)
 			{
-				UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point scale: invalid index %d in selected points for spline component %s which contains %d spline points."),
+				UE_LOGF(LogSplineComponentDetails, Error, "Set spline point scale: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 					Index, *SplineComp->GetPathName(), NumPoints);
 				continue;
 			}
@@ -1428,7 +1428,7 @@ void FSplinePointDetails::OnSplinePointTypeChanged(TSharedPtr<FString> NewValue,
 			{
 				if (Index < 0 || Index >= NumPoints)
 				{
-					UE_LOG(LogSplineComponentDetails, Error, TEXT("Set spline point type: invalid index %d in selected points for spline component %s which contains %d spline points."),
+					UE_LOGF(LogSplineComponentDetails, Error, "Set spline point type: invalid index %d in selected points for spline component %ls which contains %d spline points.",
 						Index, *SplineComp->GetPathName(), NumPoints);
 					continue;
 				}

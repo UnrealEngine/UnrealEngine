@@ -120,7 +120,7 @@ public:
 		const double Duration = Stopwatch.GetAccumulatedTime();
 		if (Duration > MinDuration)
 		{
-			UE_LOG(LogTimingProfiler, Log, TEXT("%s took %.3f seconds."), Name, Duration);
+			UE_LOGF(LogTimingProfiler, Log, "%ls took %.3f seconds.", Name, Duration);
 		}
 	}
 
@@ -778,7 +778,7 @@ void STimingView::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 				Viewport.AddDirtyFlags(ETimingTrackViewportDirtyFlags::HClippedSessionTimeChanged);
 			}
 
-			//UE_LOG(LogTimingProfiler, Log, TEXT("Session Duration: %g"), DT);
+			//UE_LOGF(LogTimingProfiler, Log, "Session Duration: %g", DT);
 			Viewport.SetMaxValidTime(SessionTime);
 			UpdateHorizontalScrollBar();
 		}
@@ -2017,7 +2017,7 @@ void STimingView::AddTrack(TSharedPtr<FBaseTimingTrack> Track, ETimingTrackLocat
 	if (TrackList.Num() >= MaxNumTracks)
 	{
 		using namespace UE::Insights::TimingProfiler;
-		UE_LOG(LogTimingProfiler, Warning, TEXT("Too many tracks already created (%d tracks)! Ignoring %s track : %s (\"%s\")"),
+		UE_LOGF(LogTimingProfiler, Warning, "Too many tracks already created (%d tracks)! Ignoring %ls track : %ls (\"%ls\")",
 			TrackList.Num(),
 			LocationName,
 			*Track->GetTypeName().ToString(),
@@ -2026,7 +2026,7 @@ void STimingView::AddTrack(TSharedPtr<FBaseTimingTrack> Track, ETimingTrackLocat
 	}
 
 #if 0
-	UE_LOG(LogTimingProfiler, Log, TEXT("New %s Track (%d) : %s (\"%s\")"),
+	UE_LOGF(LogTimingProfiler, Log, "New %ls Track (%d) : %ls (\"%ls\")",
 		LocationName,
 		TrackList.Num() + 1,
 		*Track->GetTypeName().ToString(),
@@ -2079,7 +2079,7 @@ bool STimingView::RemoveTrack(TSharedPtr<FBaseTimingTrack> Track)
 		OnTrackRemovedDelegate.Broadcast(Track);
 
 #if 0
-		UE_LOG(LogTimingProfiler, Log, TEXT("Removed %s Track (%d) : %s (\"%s\")"),
+		UE_LOGF(LogTimingProfiler, Log, "Removed %ls Track (%d) : %ls (\"%ls\")",
 			LocationName,
 			TrackList.Num(),
 			*Track->GetTypeName().ToString(),
@@ -3957,7 +3957,7 @@ void STimingView::SetTimeMarkersVisible(bool bIsMarkersTrackVisible)
 		{
 			if (Viewport.GetScrollPosY() != 0.0f)
 			{
-				UE_LOG(LogTimingProfiler, Log, TEXT("SetTimeMarkersVisible!!!"));
+				UE_LOGF(LogTimingProfiler, Log, "SetTimeMarkersVisible!!!");
 				Viewport.SetScrollPosY(Viewport.GetScrollPosY() + MarkersTrack->GetHeight());
 			}
 
@@ -3965,7 +3965,7 @@ void STimingView::SetTimeMarkersVisible(bool bIsMarkersTrackVisible)
 		}
 		else
 		{
-			UE_LOG(LogTimingProfiler, Log, TEXT("SetTimeMarkersVisible!!!"));
+			UE_LOGF(LogTimingProfiler, Log, "SetTimeMarkersVisible!!!");
 			Viewport.SetScrollPosY(Viewport.GetScrollPosY() - MarkersTrack->GetHeight());
 		}
 	}
@@ -3984,7 +3984,7 @@ void STimingView::SetDrawOnlyBookmarks(bool bIsBookmarksTrack)
 		{
 			if (Viewport.GetScrollPosY() != 0.0f)
 			{
-				UE_LOG(LogTimingProfiler, Log, TEXT("SetDrawOnlyBookmarks!!!"));
+				UE_LOGF(LogTimingProfiler, Log, "SetDrawOnlyBookmarks!!!");
 				Viewport.SetScrollPosY(Viewport.GetScrollPosY() + MarkersTrack->GetHeight() - PrevHeight);
 			}
 
@@ -4102,7 +4102,7 @@ void STimingView::UpdateHoveredTimingEvent(float InMousePosX, float InMousePosY)
 		const double DT = Stopwatch.GetAccumulatedTime();
 		if (DT > 0.001)
 		{
-			UE_LOG(LogTimingProfiler, Log, TEXT("HoveredTrack [%g, %g] GetEvent: %.1f ms"), InMousePosX, InMousePosY, DT * 1000.0);
+			UE_LOGF(LogTimingProfiler, Log, "HoveredTrack [%g, %g] GetEvent: %.1f ms", InMousePosX, InMousePosY, DT * 1000.0);
 		}
 	}
 
@@ -4131,7 +4131,7 @@ void STimingView::UpdateHoveredTimingEvent(float InMousePosX, float InMousePosY)
 			const double T3 = Stopwatch.GetAccumulatedTime();
 			if (T3 > 0.001)
 			{
-				UE_LOG(LogTimingProfiler, Log, TEXT("HoveredTrack [%g, %g] Tooltip: %.1f ms (%.1f + %.1f + %.1f)"),
+				UE_LOGF(LogTimingProfiler, Log, "HoveredTrack [%g, %g] Tooltip: %.1f ms (%.1f + %.1f + %.1f)",
 					InMousePosX, InMousePosY, T3 * 1000.0, T1 * 1000.0, (T2 - T1) * 1000.0, (T3 - T2) * 1000.0);
 			}
 		}
@@ -5664,7 +5664,7 @@ void STimingView::TrimAndSaveAs_Execute()
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = InsightsManager->GetSession();
 	if (!Session)
 	{
-		UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Invalid session!"));
+		UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Invalid session!");
 		return;
 	}
 
@@ -5684,7 +5684,7 @@ void STimingView::TrimAndSaveAs_Execute()
 		UE::Trace::FFileDataStream* FileDataStream = (UE::Trace::FFileDataStream*)InputDataStream.Get();
 		if (!FileDataStream->Open(*InputTraceName))
 		{
-			UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Cannot open the input trace file ('%s')!"), *InputTraceName);
+			UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Cannot open the input trace file ('%ls')!", *InputTraceName);
 			return;
 		}
 	}
@@ -5703,13 +5703,13 @@ void STimingView::TrimAndSaveAs_Execute()
 
 		if (!InputDataStream)
 		{
-			UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Cannot open the input trace stream ('%s')!"), *InputTraceName);
+			UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Cannot open the input trace stream ('%ls')!", *InputTraceName);
 			return;
 		}
 	}
 	else
 	{
-		UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Unsupported input trace stream ('%s')!"), *InsightsManager->GetTraceName());
+		UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Unsupported input trace stream ('%ls')!", *InsightsManager->GetTraceName());
 		return;
 	}
 
@@ -5748,7 +5748,7 @@ void STimingView::TrimAndSaveAs_Execute()
 	TUniquePtr<UE::Trace::FFileOutDataStream> OutputDataStream = MakeUnique<UE::Trace::FFileOutDataStream>();
 	if (!OutputDataStream->Open(*OutputTraceFile))
 	{
-		UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Cannot write the output trace file ('%s')!"), *OutputTraceFile);
+		UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Cannot write the output trace file ('%ls')!", *OutputTraceFile);
 		return;
 	}
 
@@ -5758,11 +5758,11 @@ void STimingView::TrimAndSaveAs_Execute()
 	int32 Result = TraceServices::Trim(TrimParams, *InputDataStream, *OutputDataStream);
 	if (Result == 0)
 	{
-		UE_LOG(LogTimingProfiler, Log, TEXT("[TraceTrimmer] Success!"));
+		UE_LOGF(LogTimingProfiler, Log, "[TraceTrimmer] Success!");
 	}
 	else
 	{
-		UE_LOG(LogTimingProfiler, Error, TEXT("[TraceTrimmer] Failed!"));
+		UE_LOGF(LogTimingProfiler, Error, "[TraceTrimmer] Failed!");
 	}
 }
 

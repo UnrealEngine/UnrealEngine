@@ -222,7 +222,7 @@ void FLogHandler::ReplayLogsFromIncrementallySkipped(FName PackageName,
 			Out = FString::Printf(TEXT("[IncrementalReplay]: %s"), *In);
 			return true;
 		};
-	UE_LOG(LogCook, Display, TEXT("IncrementalReplay of messages for %s"), *WriteToString<256>(PackageName))
+	UE_LOGF(LogCook, Display, "IncrementalReplay of messages for %ls", *WriteToString<256>(PackageName))
 	for (const FReplicatedLogData& LogMessage : LogMessages)
 	{
 		UnMarshalAndLog(LogMessage, MessagePassesFilter, TryTransformMessage);

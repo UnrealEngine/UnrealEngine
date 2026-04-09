@@ -753,7 +753,7 @@ void FGeometryCollectionPhysicsProxy::Initialize(Chaos::FPBDRigidsEvolutionBase 
 				if (Data.CollisionShapesData[0].CollisionParticleData.CollisionParticlesFraction >= ReportHighParticleFraction)
 				{
 					ensureMsgf(false, TEXT("Collection with small particle fraction"));
-					UE_LOG(LogChaos, Warning, TEXT("Collection with small particle fraction(%f):%s"), Data.CollisionShapesData[0].CollisionParticleData.CollisionParticlesFraction, *Parameters.Name);
+					UE_LOGF(LogChaos, Warning, "Collection with small particle fraction(%f):%ls", Data.CollisionShapesData[0].CollisionParticleData.CollisionParticlesFraction, *Parameters.Name);
 				}
 			}
 		}
@@ -1324,7 +1324,7 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 		const TManagedArray<Chaos::FImplicitObjectPtr>* Implicits = DynamicCollection.FindAttribute<Chaos::FImplicitObjectPtr>(FGeometryDynamicCollection::ImplicitsAttribute, FTransformCollection::TransformGroup);
 		if (!ensure(Implicits))
 		{
-			UE_LOG(LogChaos, Error, TEXT("Geometry collection %s - InitializeBodiesPT called with collision missing in the collection "), Owner ? *Owner->GetFullName(): TEXT("Unknown"));
+			UE_LOGF(LogChaos, Error, "Geometry collection %ls - InitializeBodiesPT called with collision missing in the collection ", Owner ? *Owner->GetFullName(): TEXT("Unknown"));
 		}
 
 		using FSimplicialUniquePtr = TUniquePtr<FCollisionStructureManager::FSimplicial>;
@@ -1578,7 +1578,7 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 				{
 					if (ReportTooManyChildrenNum >= 0 && RigidChildren.Num() > ReportTooManyChildrenNum)
 					{
-						UE_LOG(LogChaos, Warning, TEXT("Too many children (%d) in a single cluster:%s"), 
+						UE_LOGF(LogChaos, Warning, "Too many children (%d) in a single cluster:%ls", 
 							RigidChildren.Num(), *Parameters.Name);
 					}
 
@@ -2183,7 +2183,7 @@ FGeometryCollectionPhysicsProxy::BuildClusters_Internal(
 	if (ReportNoLevelsetCluster && Parent->GetGeometry())
 	{
 		//ensureMsgf(false, TEXT("Union object generated for cluster"));
-		UE_LOG(LogChaos, Warning, TEXT("Union object generated for cluster:%s"), *Parameters.Name);
+		UE_LOGF(LogChaos, Warning, "Union object generated for cluster:%ls", *Parameters.Name);
 	}
 
 	if (Parent->InvM() == 0.0)
@@ -3197,7 +3197,7 @@ int32 FGeometryCollectionPhysicsProxy::CalculateEffectiveParticles(const FGeomet
 			else
 			{
 				// This will happen if some particles are being culled (e.g., via data flow) but the MaxSimulatedLevel is set to a level that includes them.
-				UE_LOG(LogChaos, Verbose, TEXT("GeometryCollection Transform %d has no geometry"), TransformIndex);
+				UE_LOGF(LogChaos, Verbose, "GeometryCollection Transform %d has no geometry", TransformIndex);
 				NumMissingGeometry++;
 			}
 		}
@@ -3207,11 +3207,11 @@ int32 FGeometryCollectionPhysicsProxy::CalculateEffectiveParticles(const FGeomet
 	{
 		if (Owner != nullptr)
 		{
-			UE_LOG(LogChaos, Verbose, TEXT("Geometry collection %s tried to create %d particles with no geometry"), *Owner->GetFullName(), NumMissingGeometry);
+			UE_LOGF(LogChaos, Verbose, "Geometry collection %ls tried to create %d particles with no geometry", *Owner->GetFullName(), NumMissingGeometry);
 		}
 		else
 		{
-			UE_LOG(LogChaos, Verbose, TEXT("Geometry collection tried to create %d particles with no geometry"), NumMissingGeometry);
+			UE_LOGF(LogChaos, Verbose, "Geometry collection tried to create %d particles with no geometry", NumMissingGeometry);
 		}
 	}
 
@@ -4688,8 +4688,8 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 	if (NumTransforms != GameThreadCollection.GetNumTransforms())
 	{
 		// At this point the component may be gone and we have no way to get the name of the asset/component
-		UE_LOG(LogChaos, Error, 
-			TEXT("Attempt to update physics state on thegamethread where the number of transform (%d) does not match anymore the rest collection (%d) - skipping physics update"),
+		UE_LOGF(LogChaos, Error, 
+			"Attempt to update physics state on thegamethread where the number of transform (%d) does not match anymore the rest collection (%d) - skipping physics update",
 			NumTransforms, 
 			GameThreadCollection.GetNumTransforms()
 		);
@@ -5455,7 +5455,7 @@ void FGeometryCollectionPhysicsProxy::InitializeSharedCollisionStructures(
 	bool bUseRelativeSize = RestCollection.HasAttribute(TEXT("Size"), FTransformCollection::TransformGroup);
 	if (!bUseRelativeSize)
 	{
-		UE_LOG(LogChaos, Display, TEXT("Relative Size not found on Rest Collection. Using bounds volume for SizeSpecificData indexing instead."));
+		UE_LOGF(LogChaos, Display, "Relative Size not found on Rest Collection. Using bounds volume for SizeSpecificData indexing instead.");
 	}
 
 
@@ -5543,7 +5543,7 @@ void FGeometryCollectionPhysicsProxy::InitializeSharedCollisionStructures(
 	// log any warning necessary
 	if (bSkippedSmallGeometry)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Some geometry is too small to be simulated and has been skipped."));
+		UE_LOGF(LogChaos, Warning, "Some geometry is too small to be simulated and has been skipped.");
 	}
 
 	const TManagedArray<Chaos::FImplicitObjectPtr>* ExternaCollisions = RestCollection.FindAttribute<Chaos::FImplicitObjectPtr>(FGeometryCollection::ExternalCollisionsAttribute, FGeometryCollection::TransformGroup);
@@ -6209,13 +6209,13 @@ void FGeometryCollectionPhysicsProxy::FieldParameterUpdateCallback(Chaos::FPBDRi
 									}
 									else
 									{
-										UE_LOG(LogChaos, Warning, TEXT("Geometry collection : trying to apply a InitialLinearVelocity field but InitialVelocityType is not set to None"))
+										UE_LOGF(LogChaos, Warning, "Geometry collection : trying to apply a InitialLinearVelocity field but InitialVelocityType is not set to None")
 									}
 								}
 							}
 							else
 							{
-								UE_LOG(LogChaos, Error, TEXT("Field based evaluation of the simulations 'InitialLinearVelocity' requires the geometry collection be set to User Defined Initial Velocity"));
+								UE_LOGF(LogChaos, Error, "Field based evaluation of the simulations 'InitialLinearVelocity' requires the geometry collection be set to User Defined Initial Velocity");
 							}
 						}
 						else if (FieldCommand.PhysicsType == EFieldPhysicsType::Field_InitialAngularVelocity)
@@ -6243,13 +6243,13 @@ void FGeometryCollectionPhysicsProxy::FieldParameterUpdateCallback(Chaos::FPBDRi
 									}
 									else
 									{
-										UE_LOG(LogChaos, Warning, TEXT("Geometry collection : trying to apply a InitialLinearVelocity field but InitialVelocityType is not set to None"))
+										UE_LOGF(LogChaos, Warning, "Geometry collection : trying to apply a InitialLinearVelocity field but InitialVelocityType is not set to None")
 									}
 								}
 							}
 							else
 							{
-								UE_LOG(LogChaos, Error, TEXT("Field based evaluation of the simulations 'InitialAngularVelocity' requires the geometry collection be set to User Defined Initial Velocity"));
+								UE_LOGF(LogChaos, Error, "Field based evaluation of the simulations 'InitialAngularVelocity' requires the geometry collection be set to User Defined Initial Velocity");
 							}
 						}
 						else

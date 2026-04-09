@@ -238,12 +238,12 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudioLink, Warning, TEXT("%hs - OpenStreamParams has not been set, all settings will be from the Default Engine settings, not the host."), __func__);
+				UE_LOGF(LogAudioLink, Warning, "%s - OpenStreamParams has not been set, all settings will be from the Default Engine settings, not the host.", __func__);
 			}
 		}
 		else
 		{
-			UE_LOG(LogAudioLink, Warning, TEXT("%hs - Synchronizer does not exist yet."), __func__);
+			UE_LOGF(LogAudioLink, Warning, "%s - Synchronizer does not exist yet.", __func__);
 		}
 		return Settings;;
 #else
@@ -282,8 +282,7 @@ namespace Audio
 	}
 	void FAudioMixerPlatformAudioLink::OnLinkRenderEnd(const IAudioLinkSynchronizer::FOnRenderParams& InParams)
 	{
-		UE_LOG(LogAudioLink, VeryVerbose, TEXT(
-			"FAudioMixerPlatformAudioLink::OnLinkRenderEnd, TickID=%llu, FramesMade=%d, LastBufferTickID=%d, FrameRemainder=%d, AudioMixer.NumFrames=%d, AudioMixer.NumBuffers=%dm This=0x%p"), 
+		UE_LOGF(LogAudioLink, VeryVerbose, "FAudioMixerPlatformAudioLink::OnLinkRenderEnd, TickID=%llu, FramesMade=%d, LastBufferTickID=%d, FrameRemainder=%d, AudioMixer.NumFrames=%d, AudioMixer.NumBuffers=%dm This=0x%p", 
 				InParams.BufferTickID, InParams.NumFrames, LastBufferTickID, FrameRemainder, AudioStreamInfo.NumOutputFrames, AudioStreamInfo.NumBuffers, this);
 
 		if (bAtomicStreamRunning)  // Make sure Unreal is open and ready to receive input.

@@ -187,7 +187,7 @@ void UModelComponent::BuildRenderData()
 						uint32 NumModelVertices = TheModel->VertexBuffer.Buffers.StaticMeshVertexBuffer.GetNumVertices();
 						if (Element.MaxVertexIndex >= NumModelVertices)
 						{
-							UE_LOG(LogModelComponent, Log, TEXT("Model %s has elements that reference missing vertices. MaxVertex=%d, NumModelVertices=%d"),
+							UE_LOGF(LogModelComponent, Log, "Model %ls has elements that reference missing vertices. MaxVertex=%d, NumModelVertices=%d",
 								*GetPathName(), Element.MaxVertexIndex, NumModelVertices);
 						}
 					}

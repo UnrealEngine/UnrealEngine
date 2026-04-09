@@ -110,13 +110,13 @@ namespace Audio
 					}
 				case ECheckBehavior::Log:
 					{
-						UE_LOG(LogInit, Warning, TEXT("Buffer Check Failed. CheckFlags='%s', Failed='%s', Buffer=%s"), 
+						UE_LOGF(LogInit, Warning, "Buffer Check Failed. CheckFlags='%ls', Failed='%ls', Buffer=%ls", 
 							*ToDelimitedString(CheckFlags), *ToDelimitedString(FailedFlags), *DescriptiveName);
 						break;
 					}
 				case ECheckBehavior::Break:
 					{
-						UE_LOG(LogInit, Warning, TEXT("Buffer Check Failed. CheckFlags='%s', Failed='%s', Buffer=%s"),
+						UE_LOGF(LogInit, Warning, "Buffer Check Failed. CheckFlags='%ls', Failed='%ls', Buffer=%ls",
 							*ToDelimitedString(CheckFlags), *ToDelimitedString(FailedFlags), *DescriptiveName);
 
 						UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();

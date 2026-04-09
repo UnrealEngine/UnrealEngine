@@ -41,7 +41,7 @@ static FAutoConsoleCommand WorldBookmarkCaptureToStringCommand(
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		FString Str = FWorldBookmarkModule::CaptureToString();
-		UE_LOG(LogWorldBookmark, Display, TEXT("Restore the bookmark with 'WorldBookmark.Restore' and the following argument:\n%s"), *Str);
+		UE_LOGF(LogWorldBookmark, Display, "Restore the bookmark with 'WorldBookmark.Restore' and the following argument:\n%ls", *Str);
 	})
 );
 
@@ -51,7 +51,7 @@ static FAutoConsoleCommand WorldBookmarkCaptureToClipboardCommand(
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		FWorldBookmarkModule::CaptureToClipboard();
-		UE_LOG(LogWorldBookmark, Display, TEXT("WorldBookmark captured to clipboard"));
+		UE_LOGF(LogWorldBookmark, Display, "WorldBookmark captured to clipboard");
 	})
 );
 
@@ -278,7 +278,7 @@ void FWorldBookmarkModule::OnMapChanged(UWorld* InWorld, EMapChangeType InMapCha
 				// At this point, make sure we are really dealing with a World Bookmark. Otherwise, do nothing.
 				if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(InWorld->GetWorldSettings()->GetDefaultBookmark()))
 				{
-					UE_LOG(LogWorldBookmark, Display, TEXT("Loading default bookmark %s"), *WorldBookmark->GetPathName());
+					UE_LOGF(LogWorldBookmark, Display, "Loading default bookmark %ls", *WorldBookmark->GetPathName());
 					WorldBookmark->Load();
 				}
 			}
@@ -339,7 +339,7 @@ void FWorldBookmarkModule::OnEditorLoadDefaultStartupMap(FCanLoadMap& InOutCanLo
 	{
 		if (UWorldBookmark* HomeBookmark = Settings->HomeBookmark.LoadSynchronous())
 		{
-			UE_LOG(LogWorldBookmark, Display, TEXT("Loading home bookmark %s"), *Settings->HomeBookmark.ToString());
+			UE_LOGF(LogWorldBookmark, Display, "Loading home bookmark %ls", *Settings->HomeBookmark.ToString());
 			HomeBookmark->Load();
 
 			// If the bookmark world was loaded successfully, prevent the loading of the default startup map.
@@ -555,7 +555,7 @@ bool FWorldBookmarkModule::RestoreFromString(const FString& InBookmarkAsString)
 
 	if (!InBookmarkAsString.StartsWith("BM"))
 	{
-		UE_LOG(LogWorldBookmark, Error, TEXT("RestoreFromString: Invalid bookmark string"));
+		UE_LOGF(LogWorldBookmark, Error, "RestoreFromString: Invalid bookmark string");
 		ShowInvalidBookmarkDataNotification();
 		return false;
 	}
@@ -570,7 +570,7 @@ bool FWorldBookmarkModule::RestoreFromString(const FString& InBookmarkAsString)
 	TArray<uint8> ImportBuffer;
 	if (!FBase64::Decode(Base64String, ImportBuffer))
 	{
-		UE_LOG(LogWorldBookmark, Error, TEXT("RestoreFromString: Failed to decode base64 bookmark data"));
+		UE_LOGF(LogWorldBookmark, Error, "RestoreFromString: Failed to decode base64 bookmark data");
 		ShowInvalidBookmarkDataNotification();
 		return false;
 	}
@@ -587,7 +587,7 @@ bool FWorldBookmarkModule::RestoreFromString(const FString& InBookmarkAsString)
 	}
 	else
 	{
-		UE_LOG(LogWorldBookmark, Error, TEXT("RestoreFromString: Failed to read compressed bookmark data"));
+		UE_LOGF(LogWorldBookmark, Error, "RestoreFromString: Failed to read compressed bookmark data");
 		ShowInvalidBookmarkDataNotification();
 		return false;
 	}
@@ -597,7 +597,7 @@ bool FWorldBookmarkModule::RestoreFromString(const FString& InBookmarkAsString)
 	UncompressedData.SetNum(BookmarkTextImport.UncompressedSize);
 	if (!FCompression::UncompressMemory(NAME_Zlib, UncompressedData.GetData(), BookmarkTextImport.UncompressedSize, BookmarkTextImport.CompressedData.GetData(), BookmarkTextImport.CompressedData.Num(), COMPRESS_BiasSize))
 	{
-		UE_LOG(LogWorldBookmark, Error, TEXT("RestoreFromString: Failed to uncompress bookmark data"));
+		UE_LOGF(LogWorldBookmark, Error, "RestoreFromString: Failed to uncompress bookmark data");
 		ShowInvalidBookmarkDataNotification();
 		return false;
 	}
@@ -612,7 +612,7 @@ bool FWorldBookmarkModule::RestoreFromString(const FString& InBookmarkAsString)
 	CustomImportCallback.BindStatic(FBookmarkTextExport::ImportPropertyFromJSon);
 	if (!FJsonObjectConverter::JsonObjectStringToUStruct(BookmarkAsJson, &EditorStateCollectionGCObject.EditorStateCollection, 0, CPF_Deprecated | CPF_Transient | CPF_DuplicateTransient | CPF_TextExportTransient, false, nullptr, &CustomImportCallback))
 	{
-		UE_LOG(LogWorldBookmark, Error, TEXT("RestoreFromString: Failed to restore bookmark data"));
+		UE_LOGF(LogWorldBookmark, Error, "RestoreFromString: Failed to restore bookmark data");
 		ShowInvalidBookmarkDataNotification();
 		return false;
 	}

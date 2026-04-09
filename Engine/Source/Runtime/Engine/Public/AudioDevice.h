@@ -1391,19 +1391,19 @@ public:
 	/** Updates the submix properties of any playing submix instances. Allows editor to make changes to submix properties and hear them propagate live.*/
 	virtual void UpdateSubmixProperties(USoundSubmixBase* InSubmix)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	/** This is called by a USoundSubmix to start recording a submix instance on this device. */
 	virtual void StartRecording(USoundSubmix* InSubmix, float ExpectedRecordingDuration)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submix recording only works with the audio mixer. Please run using -audiomixer to or set INI file use submix recording."));
+		UE_LOGF(LogAudio, Error, "Submix recording only works with the audio mixer. Please run using -audiomixer to or set INI file use submix recording.");
 	}
 
 	/** This is called by a USoundSubmix when we stop recording a submix on this device. */
 	virtual Audio::FAlignedFloatBuffer& StopRecording(USoundSubmix* InSubmix, float& OutNumChannels, float& OutSampleRate)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submix recording only works with the audio mixer. Please run using -audiomixer to or set INI file use submix recording."));
+		UE_LOGF(LogAudio, Error, "Submix recording only works with the audio mixer. Please run using -audiomixer to or set INI file use submix recording.");
 
 		static Audio::FAlignedFloatBuffer InvalidBuffer;
 		return InvalidBuffer;
@@ -1412,77 +1412,77 @@ public:
 	/** This is called by a USoundSubmix to start envelope following on a submix isntance on this device. */
 	virtual void StartEnvelopeFollowing(USoundSubmix* InSubmix)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Envelope following submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+		UE_LOGF(LogAudio, Error, "Envelope following submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 	}
 
 	/** This is called by a USoundSubmix when we stop envelope following a submix instance on this device. */
 	virtual void StopEnvelopeFollowing(USoundSubmix* InSubmix)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Envelope following submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+		UE_LOGF(LogAudio, Error, "Envelope following submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 	}
 
 	/** Set the wet-dry level of the given submix */
 	virtual void SetSubmixWetDryLevel(USoundSubmix* InSoundSubmix, float InOutputVolume, float InWetLevel, float InDryLevel)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	/** Set whether or not a submix is auto-disabled. */
 	virtual void SetSubmixAutoDisable(USoundSubmix* InSoundSubmix, bool bInAutoDisable)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	/** Set what the auto-disable time is. */
 	virtual void SetSubmixAutoDisableTime(USoundSubmix* InSoundSubmix, float InDisableTime)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	UE_DEPRECATED(5.1, "UpdateSubmixModulationSettings taking single modulators is deprecated.  Use the overload that allows for modulator sets")
 	virtual void UpdateSubmixModulationSettings(USoundSubmix* InSoundSubmix, USoundModulatorBase* InOutputModulation, USoundModulatorBase* InWetLevelModulation, USoundModulatorBase* InDryLevelModulation)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer & 'UpdateSubmixModulationSettings' function taking single modulators no longer supported."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer & 'UpdateSubmixModulationSettings' function taking single modulators no longer supported.");
 	}
 
 	virtual void UpdateSubmixModulationSettings(USoundSubmix* InSoundSubmix, const TSet<TObjectPtr<USoundModulatorBase>>& InOutputModulation, const TSet<TObjectPtr<USoundModulatorBase>>& InWetLevelModulation, const TSet<TObjectPtr<USoundModulatorBase>>& InDryLevelModulation)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	virtual void SetSubmixModulationBaseLevels(USoundSubmix* InSoundSubmix, float InVolumeModBase, float InWetModBase, float InDryModBase)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	/** Set the wet-dry level of the given submix */
 	virtual void SetSubmixOutputVolume(USoundSubmix* InSoundSubmix, float InOutputVolume)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	/** Set the wet-dry level of the given submix */
 	virtual void SetSubmixWetLevel(USoundSubmix* InSoundSubmix, float InWetLevel)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	/** Set the wet-dry level of the given submix */
 	virtual void SetSubmixDryLevel(USoundSubmix* InSoundSubmix, float InDryLevel)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	/** Sets a submix effect chain override for the given submix */
 	virtual void SetSubmixEffectChainOverride(USoundSubmix* InSoundSubmix, const TArray<FSoundEffectSubmixPtr>& InSubmixEffectChain, float InCrossfadeTime)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	/** Clears all submix effect chain overrides from the submix. */
 	virtual void ClearSubmixEffectChainOverride(USoundSubmix* InSoundSubmix, float InCrossfadeTime)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Submixes are only supported in audio mixer."));
+		UE_LOGF(LogAudio, Error, "Submixes are only supported in audio mixer.");
 	}
 
 	/** Adds an envelope follower delegate to the submix for this audio device. */

@@ -1106,7 +1106,7 @@ void FChaosEngineInterface::AddImpulseAtLocation_AssumesLocked(const FPhysicsAct
 		{
 			
 			FChaosStateOps<Chaos::FRigidBodyHandle_Internal>::AddImpulseAtLocation(*InActorReference->GetPhysicsThreadAPI(), InImpulse, InLocation);
-			//UE_LOG(LogTemp, Warning, TEXT("AddImpulseAtLocation_AssumesLocked Impulse = %s | State = %d"), *InImpulse.ToString(), InActorReference->GetPhysicsThreadAPI()->ObjectState());
+			//UE_LOGF(LogTemp, Warning, "AddImpulseAtLocation_AssumesLocked Impulse = %ls | State = %d", *InImpulse.ToString(), InActorReference->GetPhysicsThreadAPI()->ObjectState());
 		}
 		else
 		{
@@ -1167,7 +1167,7 @@ void FChaosEngineInterface::AddForceAtPosition_AssumesLocked(const FPhysicsActor
 		if (bIsInternal)
 		{
 			FChaosStateOps<Chaos::FRigidBodyHandle_Internal>::AddForceAtPosition(*InActorReference->GetPhysicsThreadAPI(), Force, Position, bAllowSubstepping, bIsLocalForce);
-			//UE_LOG(LogTemp, Warning, TEXT("AddForceAtPosition_AssumesLocked Force = %s | State = %d"), *Force.ToString(), InActorReference->GetPhysicsThreadAPI()->ObjectState());
+			//UE_LOGF(LogTemp, Warning, "AddForceAtPosition_AssumesLocked Force = %ls | State = %d", *Force.ToString(), InActorReference->GetPhysicsThreadAPI()->ObjectState());
 		}
 		else
 		{
@@ -2178,7 +2178,7 @@ void FChaosEngineInterface::SerializeParticleStateToBuffer(const FPhysicsActorHa
 {
 	if (!IsValid(InActorHandle))
 	{
-		UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize particle | Invalid Actor Handle."), __func__);
+		UE_LOGF(LogChaos, Warning, "[%s]: Failed to serialize particle | Invalid Actor Handle.", __func__);
 		return;
 	}
 
@@ -2199,7 +2199,7 @@ void FChaosEngineInterface::SerializeParticleStateToBuffer(const FPhysicsActorHa
 			else
 			{
 				SerializeParticleStateToBuffer(InActorHandle, OutData, ESerializedDataContext::External);
-				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to get a valid Internal physics state. Falling back to the external state | Owner [%s]."), __func__, *GetNameSafe(InActorHandle->GetOwner()));
+				UE_LOGF(LogChaos, Warning, "[%s]: Failed to get a valid Internal physics state. Falling back to the external state | Owner [%ls].", __func__, *GetNameSafe(InActorHandle->GetOwner()));
 			}
 		}
 	};
@@ -2219,7 +2219,7 @@ void FChaosEngineInterface::SerializeParticleStateToBuffer(const FPhysicsActorHa
 			default:
 				{
 					// Note: We don't support serialize data from both states into a single buffer yet. But we do support apply the same state to External and Internal during deserialization if ESerializedDataContext::Both is used.
-					UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize particle | Unsupported Data Context [%s]."), __func__, Chaos::LexToString(DataContext));
+					UE_LOGF(LogChaos, Warning, "[%s]: Failed to serialize particle | Unsupported Data Context [%ls].", __func__, Chaos::LexToString(DataContext));
 					break;
 				}
 		}
@@ -2267,7 +2267,7 @@ void FChaosEngineInterface::ApplySerializedStateToParticle(const FPhysicsActorHa
 				}
 		case ESerializedDataContext::Invalid:
 		default:
-			UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to apply serialized state to particle | Unsupported Data Context [%s]."), __func__, Chaos::LexToString(DataContext));
+			UE_LOGF(LogChaos, Warning, "[%s]: Failed to apply serialized state to particle | Unsupported Data Context [%ls].", __func__, Chaos::LexToString(DataContext));
 			break;
 		}
 	}
@@ -2277,7 +2277,7 @@ void FChaosEngineInterface::SerializeConstraintStateToBuffer(const FPhysicsConst
 {
 	if (!ConstraintHandle.IsValid())
 	{
-		UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to constraint particle | Invalid Actor Handle."), __func__);
+		UE_LOGF(LogChaos, Warning, "[%s]: Failed to constraint particle | Invalid Actor Handle.", __func__);
 		return;
 	}
 
@@ -2310,7 +2310,7 @@ void FChaosEngineInterface::SerializeConstraintStateToBuffer(const FPhysicsConst
 				else
 				{
 					SerializeConstraintStateToBuffer(ConstraintHandle, OutData, ESerializedDataContext::External);
-					UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to get a valid Internal physics state. Falling back to the external state | Owner [%s]."), __func__, *GetNameSafe(Proxy->GetOwner()));
+					UE_LOGF(LogChaos, Warning, "[%s]: Failed to get a valid Internal physics state. Falling back to the external state | Owner [%ls].", __func__, *GetNameSafe(Proxy->GetOwner()));
 				}
 			}
 		};
@@ -2328,7 +2328,7 @@ void FChaosEngineInterface::SerializeConstraintStateToBuffer(const FPhysicsConst
 		default:
 			{
 				// Note: We don't support serialize data from both states into a single buffer yet. But we do support apply the same state to External and Internal during deserialization if ESerializedDataContext::Both is used.
-				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize constraint | Unsupported Data Context [%s]."), __func__, Chaos::LexToString(DataContext));
+				UE_LOGF(LogChaos, Warning, "[%s]: Failed to serialize constraint | Unsupported Data Context [%ls].", __func__, Chaos::LexToString(DataContext));
 				break;
 			}
 		}
@@ -2378,7 +2378,7 @@ void FChaosEngineInterface::ApplySerializedStateToConstraint(const FPhysicsConst
 				}
 			case ESerializedDataContext::Invalid:
 			default:
-				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to apply serialized state to particle | Unsupported Data Context [%s]."), __func__, Chaos::LexToString(DataContext));
+				UE_LOGF(LogChaos, Warning, "[%s]: Failed to apply serialized state to particle | Unsupported Data Context [%ls].", __func__, Chaos::LexToString(DataContext));
 				break;	
 		}
 	}
@@ -2507,7 +2507,7 @@ void FChaosEngineInterface::ReleaseActor(FPhysicsActorHandle& Handle,FChaosScene
 {
 	if(!Handle)
 	{
-		UE_LOG(LogChaos, Verbose, TEXT("Attempting to release an actor with a null handle"));
+		UE_LOGF(LogChaos, Verbose, "Attempting to release an actor with a null handle");
 		
 		return;
 	}

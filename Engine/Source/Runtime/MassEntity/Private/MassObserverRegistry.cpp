@@ -64,7 +64,7 @@ void UMassObserverRegistry::OnModulePackagesUnloaded(TConstArrayView<UPackage*> 
 
 				if (bRemove)
 				{
-					UE_LOG(LogMass, Log, TEXT("%hs: removed observer %s (%s)"), __FUNCTION__, *ObservedClass.ToString(), *PackageName.ToString());
+					UE_LOGF(LogMass, Log, "%s: removed observer %ls (%ls)", __FUNCTION__, *ObservedClass.ToString(), *PackageName.ToString());
 					ObserverIt.RemoveCurrent();
 				}
 			}

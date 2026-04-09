@@ -763,7 +763,7 @@ void UParticleModuleTypeDataBeam2::CacheModuleInfo(UParticleEmitter* Emitter)
 				{
 					if (LOD_BeamModule_Source[LODIdx])
 					{
-						UE_LOG(LogParticles, Log, TEXT("Warning: Multiple beam source modules!"));
+						UE_LOGF(LogParticles, Log, "Warning: Multiple beam source modules!");
 					}
 					else
 					{
@@ -775,7 +775,7 @@ void UParticleModuleTypeDataBeam2::CacheModuleInfo(UParticleEmitter* Emitter)
 				{
 					if (LOD_BeamModule_Target[LODIdx])
 					{
-						UE_LOG(LogParticles, Log, TEXT("Warning: Multiple beam Target modules!"));
+						UE_LOGF(LogParticles, Log, "Warning: Multiple beam Target modules!");
 					}
 					else
 					{
@@ -787,7 +787,7 @@ void UParticleModuleTypeDataBeam2::CacheModuleInfo(UParticleEmitter* Emitter)
 				{
 					if (LOD_BeamModule_Noise[LODIdx])
 					{
-						UE_LOG(LogParticles, Log, TEXT("Warning: Multiple beam Noise modules!"));
+						UE_LOGF(LogParticles, Log, "Warning: Multiple beam Noise modules!");
 					}
 					else
 					{

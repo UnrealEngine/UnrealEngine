@@ -1087,7 +1087,7 @@ FRealCurve* FCurveTableRowHandle::GetCurve(const FString& ContextString, bool bW
 	{
 		if (RowName != NAME_None)
 		{
-			UE_CLOG(bWarnIfNotFound, LogCurveTable, Warning, TEXT("FCurveTableRowHandle::FindRow : No CurveTable for row %s (%s)."), *RowName.ToString(), *ContextString);
+			UE_CLOGF(bWarnIfNotFound, LogCurveTable, Warning, "FCurveTableRowHandle::FindRow : No CurveTable for row %ls (%ls).", *RowName.ToString(), *ContextString);
 		}
 		return nullptr;
 	}
@@ -1101,7 +1101,7 @@ FRichCurve* FCurveTableRowHandle::GetRichCurve(const FString& ContextString, boo
 	{
 		if (RowName != NAME_None)
 		{
-			UE_CLOG(bWarnIfNotFound, LogCurveTable, Warning, TEXT("FCurveTableRowHandle::FindRow : No CurveTable for row %s (%s)."), *RowName.ToString(), *ContextString);
+			UE_CLOGF(bWarnIfNotFound, LogCurveTable, Warning, "FCurveTableRowHandle::FindRow : No CurveTable for row %ls (%ls).", *RowName.ToString(), *ContextString);
 		}
 		return nullptr;
 	}
@@ -1115,7 +1115,7 @@ FSimpleCurve* FCurveTableRowHandle::GetSimpleCurve(const FString& ContextString,
 	{
 		if (RowName != NAME_None)
 		{
-			UE_CLOG(bWarnIfNotFound, LogCurveTable, Warning, TEXT("FCurveTableRowHandle::FindRow : No CurveTable for row %s (%s)."), *RowName.ToString(), *ContextString);
+			UE_CLOGF(bWarnIfNotFound, LogCurveTable, Warning, "FCurveTableRowHandle::FindRow : No CurveTable for row %ls (%ls).", *RowName.ToString(), *ContextString);
 		}
 		return nullptr;
 	}

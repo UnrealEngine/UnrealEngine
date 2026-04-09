@@ -672,7 +672,7 @@ void FMassObserverManager::OnModulePackagesUnloaded(TConstArrayView<UPackage*> P
 
 			if (Packages.Contains(ObserverPackage))
 			{
-				UE_LOG(LogMass, Verbose, TEXT("%hs: removed observer %s (%s)"), __FUNCTION__, *ObserverClass->GetName(), *ObserverPackage->GetName());
+				UE_LOGF(LogMass, Verbose, "%s: removed observer %ls (%ls)", __FUNCTION__, *ObserverClass->GetName(), *ObserverPackage->GetName());
 				MapIt.RemoveCurrent();
 			}
 		}

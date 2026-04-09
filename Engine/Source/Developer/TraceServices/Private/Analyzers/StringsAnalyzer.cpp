@@ -45,7 +45,7 @@ bool FStringsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventConte
 			}
 			else
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("Empty string definition detected."));
+				UE_LOGF(LogTraceServices, Warning, "Empty string definition detected.");
 				return true;
 			}
 

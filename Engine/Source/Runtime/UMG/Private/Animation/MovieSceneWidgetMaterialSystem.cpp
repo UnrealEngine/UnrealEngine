@@ -41,7 +41,7 @@ FWidgetMaterialAccessor::FWidgetMaterialAccessor(UObject* InObject, FWidgetMater
 	// Object must be a widget
 	if (InObject && !Widget)
 	{
-		UE_LOG(LogUMG, Warning, TEXT("Cannot animate widget material on object %s of type %s"),
+		UE_LOGF(LogUMG, Warning, "Cannot animate widget material on object %ls of type %ls",
 			*InObject->GetName(), *InObject->GetClass()->GetName()
 		);
 	}

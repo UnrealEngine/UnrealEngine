@@ -374,7 +374,7 @@ uint64 FBuildPatchUtils::CalculateDiskSpaceRequirementsWithDeleteDuringInstall(
 			MaxDiskSizeFileIndex = FileIndex;
 		}
 
-		//UE_LOG(LogTemp, Display, TEXT("...@ file %d chunks = %llu, install = %llu"), FileIndex, TotalChunkDbSizeAtLastFile, TotalWrittenSize);
+		//UE_LOGF(LogTemp, Display, "...@ file %d chunks = %llu, install = %llu", FileIndex, TotalChunkDbSizeAtLastFile, TotalWrittenSize);
 
 		// We should take old files into account only if we will overwrite them on the fly.
 		if (InstallMode == EInstallMode::DestructiveInstall)
@@ -390,7 +390,7 @@ uint64 FBuildPatchUtils::CalculateDiskSpaceRequirementsWithDeleteDuringInstall(
 		}
 	}
 
-	//UE_LOG(LogTemp, Display, TEXT("Max disk use %llu (+%llu after d/l) (install size: %llu: +%llu) after file %d"), MaxDiskSize, PostDlSize, TotalWrittenSize, MaxDiskSize - TotalWrittenSize, MaxDiskSizeFileIndex);
+	//UE_LOGF(LogTemp, Display, "Max disk use %llu (+%llu after d/l) (install size: %llu: +%llu) after file %d", MaxDiskSize, PostDlSize, TotalWrittenSize, MaxDiskSize - TotalWrittenSize, MaxDiskSizeFileIndex);
 
 	return static_cast<uint64>(MaxDiskSize);
 }

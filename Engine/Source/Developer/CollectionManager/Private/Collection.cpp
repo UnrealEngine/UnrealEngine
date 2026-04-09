@@ -253,7 +253,7 @@ bool FCollection::Save(const TArray<FText>& AdditionalChangelistText, FText& Out
 		// Checkout the file
 		if ( !CheckoutCollection(OutError) )
 		{
-			UE_LOG(LogCollectionManager, Error, TEXT("Failed to check out a collection file: %s"), *CollectionName.ToString());
+			UE_LOGF(LogCollectionManager, Error, "Failed to check out a collection file: %ls", *CollectionName.ToString());
 			GWarn->EndSlowTask();
 			return false;
 		}
@@ -304,7 +304,7 @@ bool FCollection::Save(const TArray<FText>& AdditionalChangelistText, FText& Out
 		else
 		{
 			OutError = FText::Format(LOCTEXT("Error_WriteFailed", "Failed to write to collection file: {0}"), FText::FromString(SourceFilename));
-			UE_LOG(LogCollectionManager, Error, TEXT("%s"), *OutError.ToString());
+			UE_LOGF(LogCollectionManager, Error, "%ls", *OutError.ToString());
 		}
 	}
 	else
@@ -323,7 +323,7 @@ bool FCollection::Save(const TArray<FText>& AdditionalChangelistText, FText& Out
 			{
 				if ( !CheckinCollection(AdditionalChangelistText, OutError) )
 				{
-					UE_LOG(LogCollectionManager, Error, TEXT("Failed to check in a collection successfully saving: %s"), *CollectionName.ToString());
+					UE_LOGF(LogCollectionManager, Error, "Failed to check in a collection successfully saving: %ls", *CollectionName.ToString());
 					bSaveSuccessful = false;
 				}
 			}
@@ -337,7 +337,7 @@ bool FCollection::Save(const TArray<FText>& AdditionalChangelistText, FText& Out
 					// The revert failed... file will be left on disk as it was saved.
 					// DiskAssetList will still hold the version of the file when this collection was last loaded or saved successfully so nothing will be out of sync.
 					// If the user closes the editor before successfully saving, this file may not be exactly what was seen at the time the editor closed.
-					UE_LOG(LogCollectionManager, Warning, TEXT("Failed to revert a checked out collection after failing to save or checkin: %s"), *CollectionName.ToString());
+					UE_LOGF(LogCollectionManager, Warning, "Failed to revert a checked out collection after failing to save or checkin: %ls", *CollectionName.ToString());
 				}
 			}
 		}
@@ -356,7 +356,7 @@ bool FCollection::Save(const TArray<FText>& AdditionalChangelistText, FText& Out
 
 	GWarn->EndSlowTask();
 
-	UE_LOG(LogCollectionManager, Verbose, TEXT("Saved collection %s in %0.6f seconds"), *CollectionName.ToString(), FPlatformTime::Seconds() - SaveStartTime);
+	UE_LOGF(LogCollectionManager, Verbose, "Saved collection %ls in %0.6f seconds", *CollectionName.ToString(), FPlatformTime::Seconds() - SaveStartTime);
 
 	return bSaveSuccessful;
 }
@@ -683,8 +683,8 @@ void FCollection::PrintCollection() const
 {
 	if (StorageMode == ECollectionStorageMode::Static)
 	{
-		UE_LOG(LogCollectionManager, Log, TEXT("    Printing static elements of collection %s"), *CollectionName.ToString());
-		UE_LOG(LogCollectionManager, Log, TEXT("    ============================="));
+		UE_LOGF(LogCollectionManager, Log, "    Printing static elements of collection %ls", *CollectionName.ToString());
+		UE_LOGF(LogCollectionManager, Log, "    =============================");
 
 		// Print the set as a sorted array to keep things in a sane order
 		TArray<FSoftObjectPath> ObjectList = ObjectSet.Array();
@@ -692,14 +692,14 @@ void FCollection::PrintCollection() const
 
 		for (const FSoftObjectPath& ObjectName : ObjectList)
 		{
-			UE_LOG(LogCollectionManager, Log, TEXT("        %s"), *ObjectName.ToString());
+			UE_LOGF(LogCollectionManager, Log, "        %ls", *ObjectName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogCollectionManager, Log, TEXT("    Printing dynamic query of collection %s"), *CollectionName.ToString());
-		UE_LOG(LogCollectionManager, Log, TEXT("    ============================="));
-		UE_LOG(LogCollectionManager, Log, TEXT("        %s"), *DynamicQueryText);
+		UE_LOGF(LogCollectionManager, Log, "    Printing dynamic query of collection %ls", *CollectionName.ToString());
+		UE_LOGF(LogCollectionManager, Log, "    =============================");
+		UE_LOGF(LogCollectionManager, Log, "        %ls", *DynamicQueryText);
 	}
 }
 
@@ -1300,7 +1300,7 @@ bool FCollection::DeleteFromSourceControl(FText& OutError)
 					FText Unused;
 					if ( !RevertCollection(Unused) )
 					{
-						UE_LOG(LogCollectionManager, Warning, TEXT("Failed to revert collection '%s' after failing to check in the file that was marked for delete."), *CollectionName.ToString());
+						UE_LOGF(LogCollectionManager, Warning, "Failed to revert collection '%ls' after failing to check in the file that was marked for delete.", *CollectionName.ToString());
 					}
 
 					OutError = FText::Format(LOCTEXT("Error_SCCCheckIn", "Failed to check in collection '{0}'."), FText::FromName(CollectionName));

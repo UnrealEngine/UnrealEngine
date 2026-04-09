@@ -65,11 +65,11 @@ FORCENOINLINE UObject* LoadRemotePathName(const PathType& InPathName, const FRem
 	{
 		if (InNameIndex == 0)
 		{
-			UE_LOG(LogRemoteObject, Warning, TEXT("Failed to load asset object %s (%s)"), *LoadPathName, *InPathName.GetSegmentId(InNameIndex, InTables).ToString());
+			UE_LOGF(LogRemoteObject, Warning, "Failed to load asset object %ls (%ls)", *LoadPathName, *InPathName.GetSegmentId(InNameIndex, InTables).ToString());
 		}
 		else
 		{
-			UE_LOG(LogRemoteObject, Warning, TEXT("Failed to load asset object %s which is an outer of remote object %s (%s)"),
+			UE_LOGF(LogRemoteObject, Warning, "Failed to load asset object %ls which is an outer of remote object %ls (%ls)",
 				*LoadPathName,
 				*RemotePathNameToString<PathType>(InPathName, InTables),
 				*InPathName.GetSegmentId(0, InTables).ToString());

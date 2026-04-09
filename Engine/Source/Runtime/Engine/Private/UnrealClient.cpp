@@ -178,7 +178,7 @@ float FRenderTarget::GetEngineDisplayGamma() // static
 	{
 		if (FMath::Abs(GEngine->DisplayGamma) <= 0.0f)
 		{
-			UE_LOG(LogClient, Error, TEXT("Invalid DisplayGamma! Resetting to the default of 2.2"));
+			UE_LOGF(LogClient, Error, "Invalid DisplayGamma! Resetting to the default of 2.2");
 			GEngine->DisplayGamma = 2.2f;
 		}
 		return GEngine->DisplayGamma;
@@ -1465,7 +1465,7 @@ int32 FStatHitchesData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32
 			When[OverwriteIndex] = CurrentTime;
 			OverwriteIndex = (OverwriteIndex + 1) % NumHitches;
 
-			UE_LOG(LogClient, Warning, TEXT("HITCH %d              running cnt = %5d"), int32(DeltaSeconds * 1000), Count++);
+			UE_LOGF(LogClient, Warning, "HITCH %d              running cnt = %5d", int32(DeltaSeconds * 1000), Count++);
 		}
 
 		const int32 MaxY = InCanvas->GetRenderTarget()->GetSizeXY().Y;
@@ -1522,7 +1522,7 @@ FViewport::FViewport(FViewportClient* InViewportClient)
 #if !WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if ( bRequiresHitProxyStorage )
 	{
-		UE_LOG(LogClient, Warning, TEXT("Consoles don't need hitproxy storage - wasting memory!?") );
+		UE_LOGF(LogClient, Warning, "Consoles don't need hitproxy storage - wasting memory!?" );
 	}
 #endif
 
@@ -1557,7 +1557,7 @@ bool FViewport::TakeHighResScreenShot()
 		Info.bUseLargeFont = false;
 		FSlateNotificationManager::Get().AddNotification(Info); 
 
-		UE_LOG(LogClient, Warning, TEXT("The specified multiplier for high resolution screenshot is too large for your system (requested size %ux%u, max size %ux%u)! Please try again with a smaller value."), GScreenshotResolutionX, GScreenshotResolutionY, MaxTextureDimension, MaxTextureDimension);
+		UE_LOGF(LogClient, Warning, "The specified multiplier for high resolution screenshot is too large for your system (requested size %ux%u, max size %ux%u)! Please try again with a smaller value.", GScreenshotResolutionX, GScreenshotResolutionY, MaxTextureDimension, MaxTextureDimension);
 
 		GIsHighResScreenshot = false;
 		return false;
@@ -1716,7 +1716,7 @@ void FViewport::HighResScreenshot()
 		Info.HyperlinkText = FText::FromString(HyperLinkText);
 		
 		FSlateNotificationManager::Get().AddNotification(Info);
-		UE_LOG(LogClient, Log, TEXT("%s %s"), *Message.ToString(), *HyperLinkText);
+		UE_LOGF(LogClient, Log, "%ls %ls", *Message.ToString(), *HyperLinkText);
 	}
 
 	// Start a new frame for the real viewport. Same as above, pass nullptr because BeginRenderFrame will be called

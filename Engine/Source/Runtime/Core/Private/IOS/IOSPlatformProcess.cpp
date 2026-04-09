@@ -52,7 +52,7 @@ FRunnableThread* FIOSPlatformProcess::CreateRunnableThread()
 
 void FIOSPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error )
 {
-	UE_LOG(LogIOS, Log,  TEXT("LaunchURL %s %s"), URL, Parms?Parms:TEXT("") );
+	UE_LOGF(LogIOS, Log,  "LaunchURL %ls %ls", URL, Parms?Parms:TEXT("") );
 
 	if (FCoreDelegates::ShouldLaunchUrl.IsBound() && !FCoreDelegates::ShouldLaunchUrl.Execute(URL))
 	{
@@ -76,7 +76,7 @@ void FIOSPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FStri
 		{
 			if (!Success)
 			{
-				UE_LOG(LogIOS, Warning, TEXT("LaunchURL of %s was NOT successful"), URL);
+				UE_LOGF(LogIOS, Warning, "LaunchURL of %ls was NOT successful", URL);
 			}
 		}
 	];
@@ -98,7 +98,7 @@ void FIOSPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FStri
 **/
 void FIOSPlatformProcess::LaunchSyncURL( const TCHAR* URL, const TCHAR* Parms, float Timeout, FString* Error )
 {
-	UE_LOG(LogIOS, Log, TEXT("LauncSynchURL %s %s"), URL, Parms?Parms:TEXT("") );
+	UE_LOGF(LogIOS, Log, "LauncSynchURL %ls %ls", URL, Parms?Parms:TEXT("") );
 
 	if (FCoreDelegates::ShouldLaunchUrl.IsBound() && !FCoreDelegates::ShouldLaunchUrl.Execute(URL))
 	{

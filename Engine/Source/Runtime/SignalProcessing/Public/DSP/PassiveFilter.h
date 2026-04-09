@@ -123,7 +123,7 @@ namespace Audio
 	{
 		if (!FMath::IsPowerOfTwo(Signal.Num()))
 		{
-			UE_LOG(LogAudio, Error, TEXT("Error in Filter: if using TArrayView<float>, Signal's length should be power of 2."));
+			UE_LOGF(LogAudio, Error, "Error in Filter: if using TArrayView<float>, Signal's length should be power of 2.");
 			return;
 		}
 
@@ -134,7 +134,7 @@ namespace Audio
 		TUniquePtr<IFFTAlgorithm> FFT = FFFTFactory::NewFFTAlgorithm(FFTSettings);
 		if (!FFT.IsValid())
 		{
-			UE_LOG(LogAudio, Error, TEXT("Failed to create an FFT Algorithm with log2size %d"), FFTSettings.Log2Size);
+			UE_LOGF(LogAudio, Error, "Failed to create an FFT Algorithm with log2size %d", FFTSettings.Log2Size);
 			return;
 		}
 

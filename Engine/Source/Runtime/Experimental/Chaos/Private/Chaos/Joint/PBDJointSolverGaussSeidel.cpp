@@ -454,7 +454,7 @@ namespace Chaos
 		const bool bDegenerate = (Twist01Dot < Chaos_Joint_DegenerateRotationLimit);
 		if (bDegenerate)
 		{
-			UE_LOG(LogChaosJoint, VeryVerbose, TEXT(" Degenerate rotation at Swing %f deg"), FMath::RadiansToDegrees(FMath::Acos(Twist01Dot)));
+			UE_LOGF(LogChaosJoint, VeryVerbose, " Degenerate rotation at Swing %f deg", FMath::RadiansToDegrees(FMath::Acos(Twist01Dot)));
 		}
 
 		// Apply twist constraint
@@ -844,7 +844,7 @@ namespace Chaos
 		const bool bDegenerate = (Twist01Dot < Chaos_Joint_DegenerateRotationLimit);
 		if (bDegenerate)
 		{
-			UE_LOG(LogChaosJoint, VeryVerbose, TEXT(" Degenerate rotation at Swing %f deg"), FMath::RadiansToDegrees(FMath::Acos(Twist01Dot)));
+			UE_LOGF(LogChaosJoint, VeryVerbose, " Degenerate rotation at Swing %f deg", FMath::RadiansToDegrees(FMath::Acos(Twist01Dot)));
 		}
 
 		// Apply twist constraint
@@ -1116,7 +1116,7 @@ namespace Chaos
 		const int32 BodyIndex,
 		const FVec3& DP)
 	{
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DP%d %f %f %f"), BodyIndex, DP.X, DP.Y, DP.Z);
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DP%d %f %f %f", BodyIndex, DP.X, DP.Y, DP.Z);
 
 		Body(BodyIndex).ApplyPositionDelta(DP);
 
@@ -1128,8 +1128,8 @@ namespace Chaos
 		const FVec3& DP0,
 		const FVec3& DP1)
 	{
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DP%d %f %f %f"), 0, DP0.X, DP0.Y, DP0.Z);
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DP%d %f %f %f"), 1, DP1.X, DP1.Y, DP1.Z);
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DP%d %f %f %f", 0, DP0.X, DP0.Y, DP0.Z);
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DP%d %f %f %f", 1, DP1.X, DP1.Y, DP1.Z);
 
 		Body(0).ApplyPositionDelta(DP0);
 		Body(1).ApplyPositionDelta(DP1);
@@ -1143,7 +1143,7 @@ namespace Chaos
 		const int32 BodyIndex,
 		const FVec3& DR)
 	{
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DR%d %f %f %f"), BodyIndex, DR.X, DR.Y, DR.Z);
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DR%d %f %f %f", BodyIndex, DR.X, DR.Y, DR.Z);
 
 		Body(BodyIndex).ApplyRotationDelta(DR);
 
@@ -1155,8 +1155,8 @@ namespace Chaos
 		const FVec3& DR0,
 		const FVec3& DR1)
 	{
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DR%d %f %f %f"), 0, DR0.X, DR0.Y, DR0.Z);
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DR%d %f %f %f"), 1, DR1.X, DR1.Y, DR1.Z);
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DR%d %f %f %f", 0, DR0.X, DR0.Y, DR0.Z);
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DR%d %f %f %f", 1, DR1.X, DR1.Y, DR1.Z);
 
 		if (bRealTypeCompatibleWithISPC && bChaos_Joint_ISPC_Enabled)
 		{
@@ -1184,8 +1184,8 @@ namespace Chaos
 		const FVec3& DP,
 		const FVec3& DR)
 	{
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DP%d %f %f %f"), BodyIndex, DP.X, DP.Y, DP.Z);
-		//UE_LOG(LogChaosJoint, VeryVerbose, TEXT("      Apply DR%d %f %f %f"), BodyIndex, DR.X, DR.Y, DR.Z);
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DP%d %f %f %f", BodyIndex, DP.X, DP.Y, DP.Z);
+		//UE_LOGF(LogChaosJoint, VeryVerbose, "      Apply DR%d %f %f %f", BodyIndex, DR.X, DR.Y, DR.Z);
 
 		Body(BodyIndex).ApplyTransformDelta(DP, DR);
 
@@ -1616,7 +1616,7 @@ namespace Chaos
 			TwistAxis = -TwistAxis;
 		}
 
-		UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    Twist Angle %f [Limit %f]"), FMath::RadiansToDegrees(TwistAngle), FMath::RadiansToDegrees(TwistAngleMax));
+		UE_LOGF(LogChaosJoint, VeryVerbose, "    Twist Angle %f [Limit %f]", FMath::RadiansToDegrees(TwistAngle), FMath::RadiansToDegrees(TwistAngleMax));
 
 		// Apply twist correction
 		if (DTwistAngle > AngleTolerance)
@@ -1654,7 +1654,7 @@ namespace Chaos
 		const FReal Swing2Limit = JointSettings.AngularLimits[(int32)EJointAngularConstraintIndex::Swing2];
 		FPBDJointUtilities::GetEllipticalConeAxisErrorLocal(ConnectorRs[0], ConnectorRs[1], Swing2Limit, Swing1Limit, SwingAxisLocal, DSwingAngle);
 
-		UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    Cone Error %f [Limits %f %f]"), FMath::RadiansToDegrees(DSwingAngle), FMath::RadiansToDegrees(Swing2Limit), FMath::RadiansToDegrees(Swing1Limit));
+		UE_LOGF(LogChaosJoint, VeryVerbose, "    Cone Error %f [Limits %f %f]", FMath::RadiansToDegrees(DSwingAngle), FMath::RadiansToDegrees(Swing2Limit), FMath::RadiansToDegrees(Swing1Limit));
 
 		const FVec3 SwingAxis = ConnectorRs[0] * SwingAxisLocal;
 
@@ -1695,7 +1695,7 @@ namespace Chaos
 		FReal SwingAngle;
 		FPBDJointUtilities::GetLockedSwingAxisAngle(ConnectorRs[0], ConnectorRs[1], SwingConstraintIndex, SwingAxis, SwingAngle);
 
-		UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    LockedSwing%d Angle %f [Tolerance %f]"), (SwingConstraintIndex == EJointAngularConstraintIndex::Swing1) ? 1 : 2, FMath::RadiansToDegrees(SwingAngle), FMath::RadiansToDegrees(AngleTolerance));
+		UE_LOGF(LogChaosJoint, VeryVerbose, "    LockedSwing%d Angle %f [Tolerance %f]", (SwingConstraintIndex == EJointAngularConstraintIndex::Swing1) ? 1 : 2, FMath::RadiansToDegrees(SwingAngle), FMath::RadiansToDegrees(AngleTolerance));
 
 		// Apply swing correction
 		FReal DSwingAngle = SwingAngle;
@@ -1747,7 +1747,7 @@ namespace Chaos
 			SwingAxis = -SwingAxis;
 		}
 
-		UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    DualConeSwing%d Angle %f [Limit %f]"), (SwingConstraintIndex == EJointAngularConstraintIndex::Swing1) ? 1 : 2, FMath::RadiansToDegrees(SwingAngle), FMath::RadiansToDegrees(SwingAngleMax));
+		UE_LOGF(LogChaosJoint, VeryVerbose, "    DualConeSwing%d Angle %f [Limit %f]", (SwingConstraintIndex == EJointAngularConstraintIndex::Swing1) ? 1 : 2, FMath::RadiansToDegrees(SwingAngle), FMath::RadiansToDegrees(SwingAngleMax));
 
 		// Apply swing correction
 		if (DSwingAngle > AngleTolerance)
@@ -1798,7 +1798,7 @@ namespace Chaos
 			SwingAxis = -SwingAxis;
 		}
 
-		UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    Swing%d Angle %f [Limit %f]"), (SwingConstraintIndex == EJointAngularConstraintIndex::Swing1) ? 1 : 2, FMath::RadiansToDegrees(SwingAngle), FMath::RadiansToDegrees(SwingAngleMax));
+		UE_LOGF(LogChaosJoint, VeryVerbose, "    Swing%d Angle %f [Limit %f]", (SwingConstraintIndex == EJointAngularConstraintIndex::Swing1) ? 1 : 2, FMath::RadiansToDegrees(SwingAngle), FMath::RadiansToDegrees(SwingAngleMax));
 
 		// Apply swing correction
 		if (DSwingAngle > AngleTolerance)
@@ -1933,7 +1933,7 @@ namespace Chaos
 		FReal Stiffness = SolverStiffness * FPBDJointUtilities::GetLinearStiffness(SolverSettings, JointSettings);
 		const FVec3 CX = ConnectorXs[DIndex] - ConnectorXs[KIndex];
 
-		UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    PointKD Delta %f [Limit %f]"), CX.Size(), PositionTolerance);
+		UE_LOGF(LogChaosJoint, VeryVerbose, "    PointKD Delta %f [Limit %f]", CX.Size(), PositionTolerance);
 
 		const FReal CXSquared = CX.SizeSquared();
 		const FReal PositionToleranceSquared = PositionTolerance * PositionTolerance;
@@ -1981,7 +1981,7 @@ namespace Chaos
 		FReal Stiffness = SolverStiffness * FPBDJointUtilities::GetLinearStiffness(SolverSettings, JointSettings);
 		const FVec3 CX = ConnectorXs[1] - ConnectorXs[0];
 
-		UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    PointDD Delta %f [Limit %f]"), CX.Size(), PositionTolerance);
+		UE_LOGF(LogChaosJoint, VeryVerbose, "    PointDD Delta %f [Limit %f]", CX.Size(), PositionTolerance);
 
 		const FReal CXSquared = CX.SizeSquared();
 		const FReal PositionToleranceSquared = PositionTolerance * PositionTolerance;
@@ -2338,7 +2338,7 @@ namespace Chaos
 			DSwingAngle = SwingAngle + SwingAngleMax;
 		}
 
-		UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    Swing%d Angle %f [Limit %f]"), (SwingConstraintIndex == EJointAngularConstraintIndex::Swing1) ? 1 : 2, FMath::RadiansToDegrees(SwingAngle), FMath::RadiansToDegrees(SwingAngleMax));
+		UE_LOGF(LogChaosJoint, VeryVerbose, "    Swing%d Angle %f [Limit %f]", (SwingConstraintIndex == EJointAngularConstraintIndex::Swing1) ? 1 : 2, FMath::RadiansToDegrees(SwingAngle), FMath::RadiansToDegrees(SwingAngleMax));
 
 		// Apply swing correction
 		if (FMath::Abs(DSwingAngle) > ProjectionAngleTolerance)
@@ -2538,7 +2538,7 @@ namespace Chaos
 			const FVec3 CV1 = V(1) + FVec3::CrossProduct(W(1), ConnectorXs[1] - Body1().P());
 			const FVec3 CV = CV1 - CV0;
 
-			UE_LOG(LogChaosJoint, VeryVerbose, TEXT("    PointVel Delta %f"), CV.Size());
+			UE_LOGF(LogChaosJoint, VeryVerbose, "    PointVel Delta %f", CV.Size());
 			// Calculate constraint correction
 			FMatrix33 M0 = FMatrix33::Zero;
 			FMatrix33 M1 = FMatrix33::Zero;
@@ -2892,7 +2892,7 @@ namespace Chaos
 		const bool bDegenerate = (Twist01Dot < Chaos_Joint_DegenerateRotationLimit);
 		if (bDegenerate)
 		{
-			UE_LOG(LogChaosJoint, VeryVerbose, TEXT(" Degenerate rotation at Swing %f deg"), FMath::RadiansToDegrees(FMath::Acos(Twist01Dot)));
+			UE_LOGF(LogChaosJoint, VeryVerbose, " Degenerate rotation at Swing %f deg", FMath::RadiansToDegrees(FMath::Acos(Twist01Dot)));
 		}
 
 		// Apply twist constraint

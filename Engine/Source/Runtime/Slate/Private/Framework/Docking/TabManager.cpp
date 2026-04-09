@@ -461,7 +461,7 @@ FString FTabManager::FLayout::ToString() const
 	TSharedRef< TJsonWriter<> > Writer = TJsonWriterFactory<>::Create( &LayoutAsString );
 	if (!FJsonSerializer::Serialize(LayoutJson, Writer))
 	{
-		UE_LOG(LogSlate, Error, TEXT("Failed save layout as Json string: %s"), *GetLayoutName().ToString());
+		UE_LOGF(LogSlate, Error, "Failed save layout as Json string: %ls", *GetLayoutName().ToString());
 	}
 
 	return LayoutAsString;
@@ -1195,7 +1195,7 @@ TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, 
 				{
 					if (bIsPrimaryArea)
 					{
-						UE_LOG(LogSlate, Warning, TEXT("Primary area was not valid for RestoreAreaOutputCanBeNullptr = %d."), int(RestoreAreaOutputCanBeNullptr));
+						UE_LOGF(LogSlate, Warning, "Primary area was not valid for RestoreAreaOutputCanBeNullptr = %d.", int(RestoreAreaOutputCanBeNullptr));
 					}
 					SetTabsTo(ThisArea, ETabState::InvalidTab, ETabState::OpenedTab);
 					InvalidDockAreas.Add(ThisArea);
@@ -1216,10 +1216,10 @@ TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, 
 	// Sanity check
 	if (RestoreAreaOutputCanBeNullptr == EOutputCanBeNullptr::Never && !PrimaryDockArea.IsValid())
 	{
-		UE_LOG(LogSlate, Warning, TEXT("FTabManager::RestoreFrom(): RestoreAreaOutputCanBeNullptr was set to EOutputCanBeNullptr::Never but"
+		UE_LOGF(LogSlate, Warning, "FTabManager::RestoreFrom(): RestoreAreaOutputCanBeNullptr was set to EOutputCanBeNullptr::Never but"
 			" RestoreFrom() is returning nullptr. I.e., the PrimaryDockArea could not be created. If returning nullptr is possible, set"
 			" RestoreAreaOutputCanBeNullptr to an option that could return nullptr (e.g., IfNoTabValid, IfNoOpenTabValid). This code might"
-			" ensure(false) or even check(false) in the future."));
+			" ensure(false) or even check(false) in the future.");
 	}
 
 	UpdateStats();
@@ -1470,7 +1470,7 @@ void FTabManager::PopulateTabSpawnerMenu( FMenuBuilder &PopulateMe, const FName&
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("PopulateTabSpawnerMenu failed to find entry for %s"), *(TabType.ToString()));
+		UE_LOGF(LogSlate, Warning, "PopulateTabSpawnerMenu failed to find entry for %ls", *(TabType.ToString()));
 	}
 }
 
@@ -1640,7 +1640,7 @@ bool FTabManager::InvokeTab_CanInvokeTab(const FTabId& TabId) const
 {
 	if (!IsAllowedTab(TabId))
 	{
-		UE_LOG(LogTabManager, Warning, TEXT("Cannot spawn tab for '%s'"), *(TabId.ToString()));
+		UE_LOGF(LogTabManager, Warning, "Cannot spawn tab for '%ls'", *(TabId.ToString()));
 		return false;
 	}
 
@@ -1653,7 +1653,7 @@ TSharedPtr<SDockTab> FTabManager::InvokeTab_FindOrReuseExistingTab(const FTabId&
 
 	if (!Spawner.IsValid())
 	{
-		UE_LOG(LogTabManager, Warning, TEXT("Cannot spawn tab because no spawner is registered for '%s'"), *(TabId.ToString()));
+		UE_LOGF(LogTabManager, Warning, "Cannot spawn tab because no spawner is registered for '%ls'", *(TabId.ToString()));
 	}
 	else
 	{
@@ -1994,7 +1994,7 @@ void FTabManager::OpenUnmanagedTab(FName PlaceholderId, const FSearchPreference&
 		}
 		else
 		{
-			UE_LOG(LogTabManager, Warning, TEXT("Unable to insert tab '%s'."), *(PlaceholderId.ToString()));
+			UE_LOGF(LogTabManager, Warning, "Unable to insert tab '%ls'.", *(PlaceholderId.ToString()));
 			LiveTab = InvokeTab_Internal( FTabId( PlaceholderId ) );
 			if (LiveTab.IsValid())
 			{
@@ -2474,7 +2474,7 @@ bool FTabManager::IsAllowedTabType(const FName TabType) const
 	const bool bIsAllowed = TabType == NAME_None || TabPermissionList->PassesFilter(TabType);
 	if (!bIsAllowed)
 	{
-		UE_LOG(LogSlate, Verbose, TEXT("Disallowed Tab: %s"), *TabType.ToString());
+		UE_LOGF(LogSlate, Verbose, "Disallowed Tab: %ls", *TabType.ToString());
 	}
 	return bIsAllowed;
 }
@@ -2630,8 +2630,8 @@ TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr
 		// If an output must be generated, create an "unrecognized tab" and log it
 		if (!bCanOutputBeNullptr)
 		{
-			UE_LOG(LogSlate, Log,
-				TEXT("The tab \"%s\" attempted to spawn in layout '%s' but failed for some reason. An \"unrecognized tab\" will be returned instead."), *StringToDisplay, *ActiveLayoutName.ToString()
+			UE_LOGF(LogSlate, Log,
+				"The tab \"%ls\" attempted to spawn in layout '%ls' but failed for some reason. An \"unrecognized tab\" will be returned instead.", *StringToDisplay, *ActiveLayoutName.ToString()
 			);
 
 			NewTabWidget = SNew(SDockTab)
@@ -2653,8 +2653,8 @@ TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr
 		// If we can return nullptr, log it
 		else
 		{
-			UE_LOG(LogSlate, Log,
-				TEXT("The tab \"%s\" attempted to spawn in layout '%s' but failed for some reason. It will not be displayed."), *StringToDisplay, *ActiveLayoutName.ToString()
+			UE_LOGF(LogSlate, Log,
+				"The tab \"%ls\" attempted to spawn in layout '%ls' but failed for some reason. It will not be displayed.", *StringToDisplay, *ActiveLayoutName.ToString()
 			);
 		}
 	}
@@ -3501,7 +3501,7 @@ FGlobalTabmanager::FWindowMajorTabsInfo FGlobalTabmanager::GetDockableWindowMajo
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("Could not find docking area for window %s"), *InWindow->GetTitle().ToString())
+		UE_LOGF(LogSlate, Warning, "Could not find docking area for window %ls", *InWindow->GetTitle().ToString())
 	}
 	return TabsInfo;
 }

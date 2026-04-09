@@ -76,7 +76,7 @@ bool FCallstacksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 			{
 				if (NumFrames != Frames.Num())
 				{
-					UE_LOG(LogTraceServices, Warning, TEXT("Callstack with Id=%u has %u frames, but it will be limited to %u frames!"), Id, Frames.Num(), NumFrames);
+					UE_LOGF(LogTraceServices, Warning, "Callstack with Id=%u has %u frames, but it will be limited to %u frames!", Id, Frames.Num(), NumFrames);
 				}
 				Provider->AddCallstack(Id, Frames.GetData(), NumFrames);
 			}
@@ -85,7 +85,7 @@ bool FCallstacksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 			{
 				if (NumFrames != Frames.Num())
 				{
-					UE_LOG(LogTraceServices, Warning, TEXT("Callstack with Hash=%llu has %u frames, but it will be limited to %u frames!"), Hash, Frames.Num(), NumFrames);
+					UE_LOGF(LogTraceServices, Warning, "Callstack with Hash=%llu has %u frames, but it will be limited to %u frames!", Hash, Frames.Num(), NumFrames);
 				}
 				Provider->AddCallstackWithHash(Hash, Frames.GetData(), NumFrames);
 			}

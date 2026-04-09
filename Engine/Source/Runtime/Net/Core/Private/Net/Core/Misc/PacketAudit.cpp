@@ -297,7 +297,7 @@ void FPacketAudit::Init()
 		}
 		else
 		{
-			UE_LOG(LogNetCore, Log, TEXT("%s"), *(FString("Packet auditor already active for a game ") +
+			UE_LOGF(LogNetCore, Log, "%ls", *(FString("Packet auditor already active for a game ") +
 					(GIsServer ? TEXT("server") : TEXT("client")) + TEXT(", can't start multiple instances.")));
 
 			FPlatformProcess::DeleteInterprocessSynchObject(CurGameMutex);
@@ -489,7 +489,7 @@ void FPacketAudit::DumpAuditData(FScopedAuditAccess& AuditLock, uint32 InPacketC
 
 	FinalLogStr += TEXT(")");
 
-	UE_LOG(LogNetCore, Log, TEXT("%s"), *FinalLogStr);
+	UE_LOGF(LogNetCore, Log, "%ls", *FinalLogStr);
 }
 
 

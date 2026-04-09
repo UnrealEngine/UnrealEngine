@@ -127,7 +127,7 @@ void UBTTask_RunEQSQuery::OnQueryFinished(TSharedPtr<FEnvQueryResult> Result)
 	UBehaviorTreeComponent* MyComp = MyOwner ? MyOwner->FindComponentByClass<UBehaviorTreeComponent>() : NULL;
 	if (!MyComp)
 	{
-		UE_LOG(LogBehaviorTree, Warning, TEXT("Unable to find behavior tree to notify about finished query from %s!"), *GetNameSafe(MyOwner));
+		UE_LOGF(LogBehaviorTree, Warning, "Unable to find behavior tree to notify about finished query from %ls!", *GetNameSafe(MyOwner));
 		return;
 	}
 

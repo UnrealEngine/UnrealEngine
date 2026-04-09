@@ -824,14 +824,14 @@ FReply SProjectBrowser::FindProjects()
 	TMap<FString, FString> EngineInstallations;
 	FDesktopPlatformModule::Get()->EnumerateEngineInstallations(EngineInstallations);
 
-	UE_LOG(LogProjectBrowser, Log, TEXT("Looking for projects..."));
+	UE_LOGF(LogProjectBrowser, Log, "Looking for projects...");
 
 	// Add projects from every branch that we know about
 	for (TMap<FString, FString>::TConstIterator Iter(EngineInstallations); Iter; ++Iter)
 	{
 		TArray<FString> ProjectFiles;
 
-		UE_LOG(LogProjectBrowser, Log, TEXT("Found Engine Installation \"%s\"(%s)"), *Iter.Key(), *Iter.Value());
+		UE_LOGF(LogProjectBrowser, Log, "Found Engine Installation \"%ls\"(%ls)", *Iter.Key(), *Iter.Value());
 
 		if (FDesktopPlatformModule::Get()->EnumerateProjectsKnownByEngine(Iter.Key(), false, ProjectFiles))
 		{
@@ -843,11 +843,11 @@ FReply SProjectBrowser::FindProjects()
 	TArray<FString> LauncherSampleProjects;
 	FDesktopPlatformModule::Get()->EnumerateLauncherSampleProjects(LauncherSampleProjects);
 
-	UE_LOG(LogProjectBrowser, Log, TEXT("Enumerating Launcher Sample Projects..."));
+	UE_LOGF(LogProjectBrowser, Log, "Enumerating Launcher Sample Projects...");
 
 	for (const FString& Str : LauncherSampleProjects)
 	{
-		UE_LOG(LogProjectBrowser, Log, TEXT("Found Sample Project:\"%s\""), *Str);
+		UE_LOGF(LogProjectBrowser, Log, "Found Sample Project:\"%ls\"", *Str);
 	}
 
 	AllFoundProjectFiles.Append(MoveTemp(LauncherSampleProjects));

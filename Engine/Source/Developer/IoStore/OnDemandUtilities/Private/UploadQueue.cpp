@@ -93,14 +93,14 @@ void FUploadQueue::ThreadEntry()
 
 		if (Response.IsOk())
 		{
-			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Uploaded chunk '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *Bucket, *Entry.Key);
+			UE_LOGF(LogIoStoreOnDemand, Log, "Uploaded chunk '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *Bucket, *Entry.Key);
 		}
 		else
 		{
 			TStringBuilder<256> ErrorResponse;
 			Response.GetErrorResponse(ErrorResponse);
 
-			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Failed to upload chunk '%s/%s/%s' (%s)"), *Client.GetConfig().ServiceUrl, *Bucket, *Entry.Key, ErrorResponse.ToString());
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Failed to upload chunk '%ls/%ls/%ls' (%ls)", *Client.GetConfig().ServiceUrl, *Bucket, *Entry.Key, ErrorResponse.ToString());
 			ErrorCount++;
 		}
 		ConcurrentUploads--;

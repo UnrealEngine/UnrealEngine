@@ -603,7 +603,7 @@ void SContentBrowser::SetFilterLayout(const EFilterBarLayout InFilterBarLayout) 
 	}
 	else
 	{
-		UE_LOG(LogContentBrowser, Warning, TEXT("SetFilterLayout failed: %s is invalid. FilterListPtr: %s, AssetViewPtr: %s"),
+		UE_LOGF(LogContentBrowser, Warning, "SetFilterLayout failed: %ls is invalid. FilterListPtr: %ls, AssetViewPtr: %ls",
 		       TEXT("SContentBrowser::SetFilterLayout"),
 		       LegacyContentSourceWidgets->FilterListPtr.IsValid() ? TEXT("Valid") : TEXT("Invalid"),
 		       LegacyContentSourceWidgets->AssetViewPtr.IsValid() ? TEXT("Valid") : TEXT("Invalid"));
@@ -617,7 +617,7 @@ EFilterBarLayout SContentBrowser::GetFilterLayout() const
 		return FilterBar->GetFilterLayout();
 	}
 
-	UE_LOG(LogContentBrowser, Warning, TEXT("GetFilterLayout: FilterListPtr is invalid, returning default layout."));
+	UE_LOGF(LogContentBrowser, Warning, "GetFilterLayout: FilterListPtr is invalid, returning default layout.");
 	return EFilterBarLayout::Vertical;
 }
 
@@ -628,7 +628,7 @@ TSharedPtr<SWidget> SContentBrowser::GetActiveFilterContainer() const
 		return FilterBar->GetActiveFilterContainer();
 	}
 
-	UE_LOG(LogContentBrowser, Warning, TEXT("GetFilterLayout: FilterListPtr is invalid, returning nullptr."));
+	UE_LOGF(LogContentBrowser, Warning, "GetFilterLayout: FilterListPtr is invalid, returning nullptr.");
 	return nullptr;
 }
 
@@ -2114,7 +2114,7 @@ void SContentBrowser::LoadSettings(const FName& InInstanceName)
 void SContentBrowser::SourcesChanged(const TArray<FString>& SelectedPaths, const TArray<FCollectionRef>& SelectedCollections)
 {
 	FString NewSource = SelectedPaths.Num() > 0 ? SelectedPaths[0] : (SelectedCollections.Num() > 0 ? SelectedCollections[0].Name.ToString() : TEXT("None"));
-	UE_LOG(LogContentBrowser, VeryVerbose, TEXT("The content browser source was changed by the sources view to '%s'"), *NewSource);
+	UE_LOGF(LogContentBrowser, VeryVerbose, "The content browser source was changed by the sources view to '%ls'", *NewSource);
 
 	FAssetViewContentSources ContentSources;
 	{

@@ -1017,7 +1017,7 @@ void FCompositeNavModifier::CreateAreaModifiers(const UPrimitiveComponent* PrimC
 		}
 		else
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("CreateAreaModifiers called for component %s whose BodySetup contains ConvexElem with no vertex data at index %d. Not adding nav modifier."), *GetPathNameSafe(PrimComp), Idx);
+			UE_LOGF(LogNavigation, Warning, "CreateAreaModifiers called for component %ls whose BodySetup contains ConvexElem with no vertex data at index %d. Not adding nav modifier.", *GetPathNameSafe(PrimComp), Idx);
 		}
 	}
 	
@@ -1062,7 +1062,7 @@ void FCompositeNavModifier::CreateAreaModifiers(const FCollisionShape& Collision
 	}
 	else
 	{
-		UE_LOG(LogNavigation, Error, TEXT("Asked to create a FAreaNavModifier with an unknown collision shape type! Collision Shape Type = %d"), CollisionShape.ShapeType);
+		UE_LOGF(LogNavigation, Error, "Asked to create a FAreaNavModifier with an unknown collision shape type! Collision Shape Type = %d", CollisionShape.ShapeType);
 	}
 }
 

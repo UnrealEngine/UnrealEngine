@@ -126,9 +126,9 @@ FCompressionMemorySummary::~FCompressionMemorySummary()
 			Message = FText::Format(NSLOCTEXT("Engine", "CompressionMemorySummary", "Compressed {NumberOfAnimations} Animation(s)\n\nPre Compression:\n\nRaw: {TotalRaw} - Compressed: {TotalBeforeCompressed}\nSaving: {TotalBeforeSaving} ({OldCompressionRatio})\n\nPost Compression:\n\nRaw: {TotalRaw} - Compressed: {TotalAfterCompressed}\nSaving: {TotalAfterSaving} ({NewCompressionRatio})\n\nTotal Compression Time: {TotalTimeSpentCompressingPretty} (Seconds: {TotalTimeSpentCompressingRawSeconds})\n\nEnd Effector Translation Added By Compression:\n Average: {AverageError} Max:\n{WorstBoneError}\n\nWorst Animation Error Seen:\n{WorstAnimationError}"), Args);
 		}
 
-		UE_LOG(LogAnimationCompression, Display, TEXT("Top 10 Worst Bone Errors:"));
+		UE_LOGF(LogAnimationCompression, Display, "Top 10 Worst Bone Errors:");
 		WorstBoneError.LogErrorStat();
-		UE_LOG(LogAnimationCompression, Display, TEXT("Top 10 Worst Average Animation Errors:"));
+		UE_LOGF(LogAnimationCompression, Display, "Top 10 Worst Average Animation Errors:");
 		WorstAnimationError.LogErrorStat();
 		FMessageDialog::Open(EAppMsgType::Ok, Message);
 	}
@@ -355,7 +355,7 @@ void UAnimCompress::BitwiseCompressAnimationTracks(
 
 		if (NumTracks == 0)
 		{
-			UE_LOG(LogAnimationCompression, Warning, TEXT("When compressing %s: no key-reduced data"), *CompressibleAnimData.Name);
+			UE_LOGF(LogAnimationCompression, Warning, "When compressing %ls: no key-reduced data", *CompressibleAnimData.Name);
 		}
 
 		AnimData.CompressedTrackOffsets.SetNumUninitialized(NumTracks * 4);
@@ -383,7 +383,7 @@ void UAnimCompress::BitwiseCompressAnimationTracks(
 			// Warn on empty data.
 			if (NumKeysTrans == 0)
 			{
-				UE_LOG(LogAnimationCompression, Warning, TEXT("When compressing %s track %i: no translation keys"), *CompressibleAnimData.Name, TrackIndex);
+				UE_LOGF(LogAnimationCompression, Warning, "When compressing %ls track %i: no translation keys", *CompressibleAnimData.Name, TrackIndex);
 			}
 
 			checkf((OffsetTrans % 4) == 0, TEXT("CompressedByteStream not aligned to four bytes"));
@@ -453,7 +453,7 @@ void UAnimCompress::BitwiseCompressAnimationTracks(
 			}
 			else
 			{
-				UE_LOG(LogAnimationCompression, Warning, TEXT("When compressing %s track %i: no translation keys"), *CompressibleAnimData.Name, TrackIndex);
+				UE_LOGF(LogAnimationCompression, Warning, "When compressing %ls track %i: no translation keys", *CompressibleAnimData.Name, TrackIndex);
 			}
 
 			// Align to four bytes.
@@ -558,7 +558,7 @@ void UAnimCompress::BitwiseCompressAnimationTracks(
 			}
 			else
 			{
-				UE_LOG(LogAnimationCompression, Warning, TEXT("When compressing %s track %i: no rotation keys"), *CompressibleAnimData.Name, TrackIndex);
+				UE_LOGF(LogAnimationCompression, Warning, "When compressing %ls track %i: no rotation keys", *CompressibleAnimData.Name, TrackIndex);
 			}
 
 
@@ -641,7 +641,7 @@ void UAnimCompress::BitwiseCompressAnimationTracks(
 				}
 				else
 				{
-					UE_LOG(LogAnimationCompression, Warning, TEXT("When compressing %s track %i: no Scale keys"), *CompressibleAnimData.Name, TrackIndex);
+					UE_LOGF(LogAnimationCompression, Warning, "When compressing %ls track %i: no Scale keys", *CompressibleAnimData.Name, TrackIndex);
 				}
 
 				// Align to four bytes.

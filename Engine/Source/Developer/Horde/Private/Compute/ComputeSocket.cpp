@@ -351,7 +351,7 @@ public:
 			{
 				if (!ReadFrame(CachedWriters, Header.Channel, Header.Size))
 				{
-					UE_LOG(LogHorde, Log, TEXT("Failed to read frame header (Channel %d, Size %d)"), Header.Channel, Header.Size);
+					UE_LOGF(LogHorde, Log, "Failed to read frame header (Channel %d, Size %d)", Header.Channel, Header.Size);
 					return;
 				}
 			}
@@ -361,7 +361,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogHorde, Warning, TEXT("Invalid frame header size received (%d)"), Header.Size);
+				UE_LOGF(LogHorde, Warning, "Invalid frame header size received (%d)", Header.Size);
 				return;
 			}
 		}

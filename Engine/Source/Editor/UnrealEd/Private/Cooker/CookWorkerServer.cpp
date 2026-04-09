@@ -46,8 +46,8 @@ FCookWorkerServer::~FCookWorkerServer()
 	if (ConnectStatus == EConnectStatus::Connected || ConnectStatus == EConnectStatus::PumpingCookComplete
 		|| ConnectStatus == EConnectStatus::WaitForDisconnect)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorkerServer %d was destroyed before it finished Disconnect. The remote process may linger and may interfere with writes of future packages."),
+		UE_LOGF(LogCook, Error,
+			"CookWorkerServer %d was destroyed before it finished Disconnect. The remote process may linger and may interfere with writes of future packages.",
 			ProfileId);
 	}
 	DetachFromRemoteProcess(EWorkerDetachType::StillRunning);
@@ -147,8 +147,8 @@ bool TryParseLogCategoryVerbosityMessage(FStringView Line, FName& OutCategory, E
 void FCookWorkerServer::SendCrashDiagnostics()
 {
 	FString LogFileName = Director.GetWorkerLogFileName(ProfileId);
-	UE_LOG(LogCook, Display,
-		TEXT("LostConnection to CookWorker %d. Log messages written after communication loss:"), ProfileId);
+	UE_LOGF(LogCook, Display,
+		"LostConnection to CookWorker %d. Log messages written after communication loss:", ProfileId);
 	FString LogText;
 	// To be able to open a file for read that might be open for write from another process,
 	// we have to specify FILEREAD_AllowWrite
@@ -156,7 +156,7 @@ void FCookWorkerServer::SendCrashDiagnostics()
 	bool bLoggedErrorMessage = false;
 	if (!FFileHelper::LoadFileToString(LogText, *LogFileName, FFileHelper::EHashOptions::None, ReadFlags))
 	{
-		UE_LOG(LogCook, Warning, TEXT("No log file found for CookWorker %d."), ProfileId);
+		UE_LOGF(LogCook, Warning, "No log file found for CookWorker %d.", ProfileId);
 	}
 	else
 	{
@@ -216,13 +216,13 @@ void FCookWorkerServer::SendCrashDiagnostics()
 	{
 		if (!bLoggedErrorMessage)
 		{
-			UE_LOG(LogCook, Error, TEXT("%s"), *CrashDiagnosticsError);
+			UE_LOGF(LogCook, Error, "%ls", *CrashDiagnosticsError);
 		}
 		else
 		{
 			// When we already logged an error from the crashed worker, log the what-went-wrong as a warning rather
 			// than an error, to avoid making it seem like a separate issue.
-			UE_LOG(LogCook, Warning, TEXT("%s"), *CrashDiagnosticsError);
+			UE_LOGF(LogCook, Warning, "%ls", *CrashDiagnosticsError);
 		}
 	}
 
@@ -442,7 +442,7 @@ bool FCookWorkerServer::TryHandleConnectMessage(FWorkerConnectMessage& Message, 
 	Socket = InSocket;
 
 	SendToState(EConnectStatus::Connected);
-	UE_LOG(LogCook, Display, TEXT("CookWorker %d connected after %.3fs."), ProfileId,
+	UE_LOGF(LogCook, Display, "CookWorker %d connected after %.3fs.", ProfileId,
 		static_cast<float>(FPlatformTime::Seconds() - ConnectStartTimeSeconds));
 	for (UE::CompactBinaryTCP::FMarshalledMessage& OtherMessage : OtherPacketMessages)
 	{
@@ -497,8 +497,8 @@ void FCookWorkerServer::TickCommunication(ECookDirectorThread TickThread)
 				{
 					return; // Try again later
 				}
-				UE_LOG(LogCook, Error,
-					TEXT("CookWorker process of CookWorkerServer %d failed to finalize its cook within %.0f seconds; we will tell it to shutdown."),
+				UE_LOGF(LogCook, Error,
+					"CookWorker process of CookWorkerServer %d failed to finalize its cook within %.0f seconds; we will tell it to shutdown.",
 					ProfileId, WaitForPumpCompleteTimeout);
 				SendMessageInLock(FAbortWorkerMessage(FAbortWorkerMessage::EType::Abort));
 				SendToState(EConnectStatus::WaitForDisconnect);
@@ -565,8 +565,8 @@ void FCookWorkerServer::LaunchProcess()
 		nullptr /* PipeWriteChild */);
 	if (CookWorkerHandle.IsValid())
 	{
-		UE_LOG(LogCook, Display,
-			TEXT("CookWorkerServer %d launched CookWorker as WorkerId %d and PID %u with commandline \"%s\"."),
+		UE_LOGF(LogCook, Display,
+			"CookWorkerServer %d launched CookWorker as WorkerId %d and PID %u with commandline \"%ls\".",
 			ProfileId, WorkerId.GetRemoteIndex(), CookWorkerProcessId, *LaunchInfo.WorkerCommandLine);
 		FCoreDelegates::OnMultiprocessWorkerCreated.Broadcast({WorkerId.GetMultiprocessId()});
 		SendToState(EConnectStatus::WaitForConnect);
@@ -641,8 +641,8 @@ void FCookWorkerServer::TickWaitForDisconnect()
 	if (bTerminateImmediately ||
 		(CurrentTime - ConnectStartTimeSeconds > WaitForDisconnectTimeout && !IsCookIgnoreTimeouts()))
 	{
-		UE_CLOG(!bTerminateImmediately, LogCook, Warning,
-			TEXT("CookWorker process of CookWorkerServer %d failed to disconnect within %.0f seconds; we will terminate it."),
+		UE_CLOGF(!bTerminateImmediately, LogCook, Warning,
+			"CookWorker process of CookWorkerServer %d failed to disconnect within %.0f seconds; we will terminate it.",
 			ProfileId, WaitForDisconnectTimeout);
 		bNeedCrashDiagnostics = true;
 		ShutdownRemoteProcess();
@@ -655,8 +655,8 @@ void FCookWorkerServer::PumpSendMessages()
 	UE::CompactBinaryTCP::EConnectionStatus Status = UE::CompactBinaryTCP::TryFlushBuffer(Socket, SendBuffer);
 	if (Status == UE::CompactBinaryTCP::EConnectionStatus::Failed)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorkerCrash: CookWorker %d failed to write to socket, we will shutdown the remote process. Assigned packages will be returned to the director."),
+		UE_LOGF(LogCook, Error,
+			"CookWorkerCrash: CookWorker %d failed to write to socket, we will shutdown the remote process. Assigned packages will be returned to the director.",
 			ProfileId);
 		bNeedCrashDiagnostics = true;
 		SendToState(EConnectStatus::WaitForDisconnect);
@@ -731,7 +731,7 @@ void FCookWorkerServer::SendPendingPackages()
 						? EReachability::Runtime : EReachability::Build) ? TEXT("true") : TEXT("false"),
 					PlatformPair.Value.IsCommitted() ? TEXT("true") : TEXT("false"));
 			}
-			UE_LOG(LogCook, Warning, TEXT("Package %s was assigned to worker, but at sendmessage time it has no platforms needing commit. State = %s. CookPhase = %s. [ %s ]"),
+			UE_LOGF(LogCook, Warning, "Package %ls was assigned to worker, but at sendmessage time it has no platforms needing commit. State = %ls. CookPhase = %ls. [ %ls ]",
 				*PackageData->GetPackageName().ToString(), LexToString(PackageData->GetState()),
 					LexToString(CookPhase), *PlatformDataText);
 			// SendPendingMessages is called from the communication thread, so we cannot demote this package to idle
@@ -916,8 +916,8 @@ void FCookWorkerServer::HandleReceiveMessagesInternal()
 			}
 			else
 			{
-				UE_LOG(LogCook, Error,
-					TEXT("CookWorkerServer received message of unknown type %s from CookWorker. Ignoring it."),
+				UE_LOGF(LogCook, Error,
+					"CookWorkerServer received message of unknown type %ls from CookWorker. Ignoring it.",
 					*Message.MessageType.ToString());
 			}
 		}
@@ -951,8 +951,8 @@ void FCookWorkerServer::HandleReceivedPackagePlatformMessages(FPackageData& Pack
 		}
 		else
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("CookWorkerServer received PackageMessage of unknown type %s from CookWorker. Ignoring it."),
+			UE_LOGF(LogCook, Error,
+				"CookWorkerServer received PackageMessage of unknown type %ls from CookWorker. Ignoring it.",
 				*Message.MessageType.ToString());
 		}
 	}
@@ -1071,16 +1071,15 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(Result.GetPackageName());
 		if (!PackageData)
 		{
-			UE_LOG(LogCook, Warning,
-				TEXT("CookWorkerServer %d received FPackageResultsMessage for invalid package %s. Ignoring it."),
+			UE_LOGF(LogCook, Warning,
+				"CookWorkerServer %d received FPackageResultsMessage for invalid package %ls. Ignoring it.",
 				ProfileId, *Result.GetPackageName().ToString());
 			continue;
 		}
 		if (PendingPackages.Remove(PackageData) != 1)
 		{
-			UE_LOG(LogCook, Display,
-				TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s which is not a pending package. Ignoring it.")
-				TEXT("\n\tState = %s, WorkerId = %s, CookResults = { %s }, Result.GetSuppressCookReason = %s"),
+			UE_LOGF(LogCook, Display,
+				"CookWorkerServer %d received FPackageResultsMessage for package %ls which is not a pending package. Ignoring it." "\n\tState = %ls, WorkerId = %ls, CookResults = { %ls }, Result.GetSuppressCookReason = %ls",
 				ProfileId, *Result.GetPackageName().ToString(),
 				LexToString(PackageData->GetState()), *Director.GetDisplayName(PackageData->GetWorkerAssignment()),
 				*WriteCookStatus(*PackageData, COTFS.GetSessionPlatforms()), LexToString(Result.GetSuppressCookReason()));
@@ -1089,8 +1088,8 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		int32 NumPlatforms = OrderedSessionPlatforms.Num();
 		if (Result.GetPlatforms().Num() != NumPlatforms)
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s with an invalid number of platform results: expected %d, actual %d. Ignoring it."),
+			UE_LOGF(LogCook, Error,
+				"CookWorkerServer %d received FPackageResultsMessage for package %ls with an invalid number of platform results: expected %d, actual %d. Ignoring it.",
 				ProfileId, *Result.GetPackageName().ToString(), NumPlatforms, Result.GetPlatforms().Num());
 			continue;
 		}
@@ -1124,8 +1123,8 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 				{
 					if (PlatformResult.WasCommitted())
 					{
-						UE_LOG(LogCook, Display,
-							TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been committed. Ignoring the results for that platform."),
+						UE_LOGF(LogCook, Display,
+							"CookWorkerServer %d received FPackageResultsMessage for package %ls, platform %ls, but that platform has already been committed. Ignoring the results for that platform.",
 							ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
 					}
 				}
@@ -1135,8 +1134,8 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 						&& PlatformResult.GetCookResults() != ECookResult::NotAttempted;
 					if (!ExistingData.NeedsCooking(TargetPlatform) && bWasCooked)
 					{
-						UE_LOG(LogCook, Display,
-							TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been cooked. Ignoring the results for that platform."),
+						UE_LOGF(LogCook, Display,
+							"CookWorkerServer %d received FPackageResultsMessage for package %ls, platform %ls, but that platform has already been cooked. Ignoring the results for that platform.",
 							ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
 					}
 					else
@@ -1172,8 +1171,8 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 			TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData->GetOrFindParentGenerationHelper();
 			if (!ParentGenerationHelper)
 			{
-				UE_LOG(LogCook, Warning,
-					TEXT("RecordResults received for generated package %s, but its ParentGenerationHelper has already been destructed so we can not update the save flag. Leaving the save flag unupdated; this might cause workers to run out of memory due to keeping the Generator referenced."),
+				UE_LOGF(LogCook, Warning,
+					"RecordResults received for generated package %ls, but its ParentGenerationHelper has already been destructed so we can not update the save flag. Leaving the save flag unupdated; this might cause workers to run out of memory due to keeping the Generator referenced.",
 					*PackageData->GetPackageName().ToString());
 			}
 			else
@@ -1227,8 +1226,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 			{
 				TArray<const ITargetPlatform*> Remaining;
 				PackageData->GetPlatformsNeedingCommit(Remaining, CookPhase);
-				UE_LOG(LogCook, Display, TEXT("Package %s was completed by CookWorker %d for platforms { %s }, but it still needs to commit platforms { %s }.")
-					TEXT(" Sending it back to the request state."),
+				UE_LOGF(LogCook, Display, "Package %ls was completed by CookWorker %d for platforms { %ls }, but it still needs to commit platforms { %ls }." " Sending it back to the request state.",
 					*PackageData->GetPackageName().ToString(), ProfileId,
 					*PlatformListToString(GetCommittedPlatformListFromPlatformResults(OrderedSessionPlatforms, Result.GetPlatforms())),
 					*PlatformListToString(Remaining));
@@ -1241,8 +1239,8 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		}
 		else if (Result.GetSuppressCookReason() == ESuppressCookReason::RetractedByCookDirector)
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("Package %s was retracted by CookWorker %d, but it still sent a RecordResults message for the package which is supposed to be omitted for RetractedByCookDirector suppressions."),
+			UE_LOGF(LogCook, Error,
+				"Package %ls was retracted by CookWorker %d, but it still sent a RecordResults message for the package which is supposed to be omitted for RetractedByCookDirector suppressions.",
 				*PackageData->GetPackageName().ToString(), ProfileId);
 			if (PackageData->GetWorkerAssignment() == GetWorkerId())
 			{
@@ -1275,8 +1273,8 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 
 void FCookWorkerServer::LogInvalidMessage(const TCHAR* MessageTypeName)
 {
-	UE_LOG(LogCook, Error,
-		TEXT("CookWorkerServer received invalidly formatted message for type %s from CookWorker. Ignoring it."),
+	UE_LOGF(LogCook, Error,
+		"CookWorkerServer received invalidly formatted message for type %ls from CookWorker. Ignoring it.",
 		MessageTypeName);
 }
 
@@ -1366,9 +1364,8 @@ void FCookWorkerServer::HandleGeneratorMessage(FGeneratorEventMessage& Generator
 	if (!PackageData)
 	{
 		// This error should be impossible because GeneratorMessages are only sent in response to assignment from the server.
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorkerServer received unexpected GeneratorMessage for package %s. The PackageData %s does not exist on the CookDirector. ")
-			TEXT("\n\tCook of this generator package and its generated packages will be invalid."),
+		UE_LOGF(LogCook, Error,
+			"CookWorkerServer received unexpected GeneratorMessage for package %ls. The PackageData %ls does not exist on the CookDirector. " "\n\tCook of this generator package and its generated packages will be invalid.",
 			*GeneratorMessage.PackageName.ToString(),
 			(!PackageData ? TEXT("does not exist") : TEXT("is not a valid generator")));
 		return;
@@ -1761,7 +1758,7 @@ bool FInitialConfigMessage::TryRead(FCbObjectView Object)
 				}
 				else
 				{
-					UE_LOG(LogCook, Error, TEXT("Could not find TargetPlatform \"%.*s\" received from CookDirector."),
+					UE_LOGF(LogCook, Error, "Could not find TargetPlatform \"%.*ls\" received from CookDirector.",
 						KeyName.Len(), KeyName.GetData());
 					bOk = false;
 				}
@@ -1969,7 +1966,7 @@ void FLogMessagesMessageHandler::ServerReceiveMessage(FMPCollectorServerMessageC
 
 	if (!LoadFromCompactBinary(InMessage["Messages"], Messages))
 	{
-		UE_LOG(LogCook, Error, TEXT("FLogMessagesMessageHandler received corrupted message from CookWorker"));
+		UE_LOGF(LogCook, Error, "FLogMessagesMessageHandler received corrupted message from CookWorker");
 		return;
 	}
 
@@ -2027,8 +2024,8 @@ void FPackageWriterMPCollector::ServerReceiveMessage(FMPCollectorServerMessageCo
 	ICookedPackageWriter& PackageWriter = COTFS.FindOrCreatePackageWriter(TargetPlatform);
 	if (!PackageWriter.TryReadMPCookMessageForPackage(PackageName, Message))
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorkerServer received invalidly formatted PackageWriter message from CookWorker %d. Ignoring it."),
+		UE_LOGF(LogCook, Error,
+			"CookWorkerServer received invalidly formatted PackageWriter message from CookWorker %d. Ignoring it.",
 			Context.GetProfileId());
 	}
 }

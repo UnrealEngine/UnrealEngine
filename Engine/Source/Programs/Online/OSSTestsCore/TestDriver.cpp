@@ -234,7 +234,7 @@ void FTestDriver::RunToCompletion()
 				});
 		ForeachSubsystemInstance([](IOnlineSubsystem* Subsystem, FTestPipeline& Func)
 			{
-				//UE_LOG(LogOSSTests, Log, TEXT("INFO %s"), *Func.InfoString());
+				//UE_LOGF(LogOSSTests, Log, "INFO %ls", *Func.InfoString());
 				Func(Subsystem);
 			});
 		FlushCompleted();

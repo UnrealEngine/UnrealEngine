@@ -287,7 +287,7 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 			}
 			else
 			{
-				UE_LOG(LogStructUtils, Error, TEXT("Trying to load mismatching BitSet data. Current base class: %s, read base class: %s")
+				UE_LOGF(LogStructUtils, Error, "Trying to load mismatching BitSet data. Current base class: %ls, read base class: %ls"
 					, *GetNameSafe(GetBaseType()), *BaseStructPath.ToString());
 			}
 		}

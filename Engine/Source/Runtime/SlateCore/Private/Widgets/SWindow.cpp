@@ -1419,7 +1419,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Logging to track down window shutdown issues
 	if (IsRegularWindow())
 	{
-		UE_LOG(LogSlate, Log, TEXT("Window '%s' being destroyed"), *GetTitle().ToString());
+		UE_LOGF(LogSlate, Log, "Window '%ls' being destroyed", *GetTitle().ToString());
 	}
 }
 
@@ -1847,7 +1847,7 @@ bool SWindow::ComputeVolatility() const
 void SWindow::OnGlobalInvalidationToggled(bool bGlobalInvalidationEnabled)
 {
 	InvalidateRootChildOrder();
-	UE_LOG(LogSlate, Log, TEXT("Toggling fast path.  New State: %d"), bGlobalInvalidationEnabled);
+	UE_LOGF(LogSlate, Log, "Toggling fast path.  New State: %d", bGlobalInvalidationEnabled);
 }
 
 const TArray< TSharedRef<SWindow> >& SWindow::GetChildWindows() const

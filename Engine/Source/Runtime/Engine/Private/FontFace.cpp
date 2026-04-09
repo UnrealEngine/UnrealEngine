@@ -53,7 +53,7 @@ EFontRasterizationMode GetDeviceFontFaceDistanceFieldRasterizationMode()
 	{
 		return (EFontRasterizationMode) EnumVal;
 	}
-	UE_LOG(LogFontFace, Warning, TEXT("Unexpected value of CVar UI.SlateSDFText.RasterizationMode - falling back to Bitmap."));
+	UE_LOGF(LogFontFace, Warning, "Unexpected value of CVar UI.SlateSDFText.RasterizationMode - falling back to Bitmap.");
 	return EFontRasterizationMode::Bitmap;
 }
 
@@ -174,17 +174,17 @@ void UFontFace::PostLoad()
 			FString DirectoryPath = FPaths::GetPath(Filename);
 			if (!IPlatformFile::GetPlatformPhysical().DirectoryExists(*DirectoryPath))
 			{
-				UE_LOG(LogFontFace, Display, TEXT("Standalone font face directory '%s' does not exist. Creating directory."), *DirectoryPath);
+				UE_LOGF(LogFontFace, Display, "Standalone font face directory '%ls' does not exist. Creating directory.", *DirectoryPath);
 				if (!IPlatformFile::GetPlatformPhysical().CreateDirectoryTree(*DirectoryPath))
 				{
-					UE_LOG(LogFontFace, Warning, TEXT("Unable to create standalone font face directory '%s'. Font face '%s' will not be written and async font loading of font face will be skipped."), *DirectoryPath, *Filename);
+					UE_LOGF(LogFontFace, Warning, "Unable to create standalone font face directory '%ls'. Font face '%ls' will not be written and async font loading of font face will be skipped.", *DirectoryPath, *Filename);
 					return;
 				}
 			}
 
 			if (FFileHelper::SaveArrayToFile(FontFaceData->GetData(), *Filename))
 			{
-				UE_LOG(LogFontFace, Display, TEXT("Written font face file '%s' to simulate loading of cooked font files in standalone mode."), *Filename);
+				UE_LOGF(LogFontFace, Display, "Written font face file '%ls' to simulate loading of cooked font files in standalone mode.", *Filename);
 				SourceFilename = MoveTemp(Filename);
 				// We clear the data in the FFontFaceData so we force a synchronous load of the data 
 				TArray<uint8> EmptyData;
@@ -192,7 +192,7 @@ void UFontFace::PostLoad()
 			}
 			else
 			{
-				UE_LOG(LogFontFace, Warning, TEXT("Failed to write font face file '%s' to simulate loading of cooked font files in standalone mode."), *Filename);
+				UE_LOGF(LogFontFace, Warning, "Failed to write font face file '%ls' to simulate loading of cooked font files in standalone mode.", *Filename);
 			}
 		}
 	}
@@ -259,9 +259,9 @@ void UFontFace::CookAdditionalFilesOverride(const TCHAR* PackageFilename, const 
 		// Iterative COTF can't handle the .ufont files generated when this UFontFace is within a UFont asset (rather than its own asset)
 		if (UFont* OuterFont = GetTypedOuter<UFont>())
 		{
-			UE_LOG(LogFontFace, Warning, 
-				TEXT("The font asset '%s' contains nested font faces which can cause issues for iterative cook-on-the-fly."
-					"Please edit the font asset and split the font faces into their own assets."),
+			UE_LOGF(LogFontFace, Warning, 
+				"The font asset '%ls' contains nested font faces which can cause issues for iterative cook-on-the-fly."
+					"Please edit the font asset and split the font faces into their own assets.",
 				*OuterFont->GetPathName());
 		}
 

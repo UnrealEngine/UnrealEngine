@@ -790,7 +790,7 @@ struct FLevelInstanceMenuUtils
 				{
 					if (PackageToSave->IsDirty())
 					{
-						UE_LOG(LogLevelInstanceEditor, Error, TEXT("Package '%s' failed to save"), *PackageToSave->GetName());
+						UE_LOGF(LogLevelInstanceEditor, Error, "Package '%ls' failed to save", *PackageToSave->GetName());
 						bSuccess = false;
 						break;
 					}

@@ -44,7 +44,7 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 		FString* const DialogTextFileParameterValue = Parameters.Find(TEXT("DialogTextFile"));
 		if (!DialogTextFileParameterValue)
 		{
-			UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Missing argument DialogTextFile."));
+			UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Missing argument DialogTextFile.");
 			return -1;
 		}
 		DialogTextFileName = *DialogTextFileParameterValue;
@@ -54,11 +54,11 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 	FString DialogTextFileContents;
 	if (!FFileHelper::LoadFileToString(DialogTextFileContents, *DialogTextFileName))
 	{
-		UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Failed to load contents of dialog text file (%s)."), *DialogTextFileName);
+		UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Failed to load contents of dialog text file (%ls).", *DialogTextFileName);
 		return -1;
 	}
 
-	UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Log, TEXT("Using dialog text file (%s)."), *DialogTextFileName);
+	UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Log, "Using dialog text file (%ls).", *DialogTextFileName);
 
 	TSharedPtr<FLocalizationSCC> SourceControlInfo;
 	const bool bEnableSourceControl = Switches.Contains(TEXT("EnableSCC"));
@@ -69,7 +69,7 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 		FText SCCErrorStr;
 		if (!SourceControlInfo->IsReady(SCCErrorStr))
 		{
-			UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Revision Control error: %s"), *SCCErrorStr.ToString());
+			UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Revision Control error: %ls", *SCCErrorStr.ToString());
 			return -1;
 		}
 	}
@@ -81,7 +81,7 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 	// Validate row count.
 	if (!Rows.IsValidIndex(CharacterDialogueScript::HeaderRowIndex))
 	{
-		UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file has insufficient rows to be properly formed, expected at least %u rows."), CharacterDialogueScript::HeaderRowIndex + 1);
+		UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file has insufficient rows to be properly formed, expected at least %u rows.", CharacterDialogueScript::HeaderRowIndex + 1);
 		return -1;
 	}
 
@@ -92,7 +92,7 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 	TArray<FAssetData> AllDialogueWaves;
 	if (!FLocalizedAssetUtil::GetAssetsByPathAndClass(AssetRegistry, FName("/Game"), UDialogueWave::StaticClass()->GetClassPathName(), /*bIncludeLocalizedAssets*/false, AllDialogueWaves))
 	{
-		UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Unable to get dialogue wave asset data from asset registry."));
+		UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Unable to get dialogue wave asset data from asset registry.");
 		return -1;
 	}
 
@@ -100,7 +100,7 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 	TArray<FAssetData> AllSoundWaves;
 	if (!FLocalizedAssetUtil::GetAssetsByPathAndClass(AssetRegistry, FName("/Game"), USoundWave::StaticClass()->GetClassPathName(), /*bIncludeLocalizedAssets*/false, AllSoundWaves))
 	{
-		UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Unable to get sound wave asset data from asset registry."));
+		UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Unable to get sound wave asset data from asset registry.");
 		return -1;
 	}
 
@@ -112,35 +112,35 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 		// Validate Dialog Line column.
 		if (!ColumnsInRow.IsValidIndex(CharacterDialogueScript::DialogLineColumn))
 		{
-			UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file row (%d) has insufficient columns to be properly formed, missing dialog file name column (%u)."), i, CharacterDialogueScript::DialogLineColumn + 1);
+			UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file row (%d) has insufficient columns to be properly formed, missing dialog file name column (%u).", i, CharacterDialogueScript::DialogLineColumn + 1);
 			continue;
 		}
 
 		// Validate Voice Inflection column.
 		if (!ColumnsInRow.IsValidIndex(CharacterDialogueScript::VoiceInflectionColumn))
 		{
-			UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file row (%d) has insufficient columns to be properly formed, missing dialog file name column (%u)."), i, CharacterDialogueScript::VoiceInflectionColumn + 1);
+			UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file row (%d) has insufficient columns to be properly formed, missing dialog file name column (%u).", i, CharacterDialogueScript::VoiceInflectionColumn + 1);
 			continue;
 		}
 
 		// Validate Voice Power column.
 		if (!ColumnsInRow.IsValidIndex(CharacterDialogueScript::VoicePowerColumn))
 		{
-			UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file row (%d) has insufficient columns to be properly formed, missing dialog file name column (%u)."), i, CharacterDialogueScript::VoicePowerColumn + 1);
+			UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file row (%d) has insufficient columns to be properly formed, missing dialog file name column (%u).", i, CharacterDialogueScript::VoicePowerColumn + 1);
 			continue;
 		}
 
 		// Validate Audio File Name column.
 		if (!ColumnsInRow.IsValidIndex(CharacterDialogueScript::AudioFileNameColumn))
 		{
-			UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file row (%d) has insufficient columns to be properly formed, missing audio file name column (%u)."), i, CharacterDialogueScript::AudioFileNameColumn + 1);
+			UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file row (%d) has insufficient columns to be properly formed, missing audio file name column (%u).", i, CharacterDialogueScript::AudioFileNameColumn + 1);
 			continue;
 		}
 
 		// Validate Notes column.
 		if (!ColumnsInRow.IsValidIndex(CharacterDialogueScript::NotesColumn))
 		{
-			UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file row (%d) has insufficient columns to be properly formed, missing dialog file name column (%u)."), i, CharacterDialogueScript::NotesColumn + 1);
+			UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file row (%d) has insufficient columns to be properly formed, missing dialog file name column (%u).", i, CharacterDialogueScript::NotesColumn + 1);
 			continue;
 		}
 
@@ -192,11 +192,11 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 		{
 			if (AssetDataArrayForPackageName.Num() < 1)
 			{
-				UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file references absent audio file name (%s) at (%d, %d). No dialogue waves use this name."), *AudioFileName.ToString(), i + 1, CharacterDialogueScript::AudioFileNameColumn + 1);
+				UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file references absent audio file name (%ls) at (%d, %d). No dialogue waves use this name.", *AudioFileName.ToString(), i + 1, CharacterDialogueScript::AudioFileNameColumn + 1);
 			}
 			if (AssetDataArrayForPackageName.Num() > 1)
 			{
-				UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file references ambiguous audio file name (%s) at (%d, %d). Multiple dialogue waves use this name."), *AudioFileName.ToString(), i + 1, CharacterDialogueScript::AudioFileNameColumn + 1);
+				UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file references ambiguous audio file name (%ls) at (%d, %d). Multiple dialogue waves use this name.", *AudioFileName.ToString(), i + 1, CharacterDialogueScript::AudioFileNameColumn + 1);
 			}
 			continue;
 		}
@@ -206,7 +206,7 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 		// Verify that the found asset is a dialogue wave.
 		if (AssetData.GetClass() != UDialogueWave::StaticClass())
 		{
-			UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file references audio file name (%s) at (%u, %u), but the asset with this name is not actually a dialogue wave."), *AudioFileName.ToString(), i + 1, CharacterDialogueScript::AudioFileNameColumn + 1);
+			UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file references audio file name (%ls) at (%u, %u), but the asset with this name is not actually a dialogue wave.", *AudioFileName.ToString(), i + 1, CharacterDialogueScript::AudioFileNameColumn + 1);
 			continue;
 		}
 
@@ -216,7 +216,7 @@ int32 UPopulateDialogueWaveFromCharacterSheetCommandlet::Main(const FString& Par
 		// Verify that the dialogue wave was loaded.
 		if (!DialogueWave)
 		{
-			UE_LOG(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, TEXT("Dialog text file references audio file name (%s) at (%u, %u), but the dialogue wave could not be accessed."), *AudioFileName.ToString(), i + 1, CharacterDialogueScript::AudioFileNameColumn + 1);
+			UE_LOGF(LogPopulateDialogueWaveFromCharacterSheetCommandlet, Error, "Dialog text file references audio file name (%ls) at (%u, %u), but the dialogue wave could not be accessed.", *AudioFileName.ToString(), i + 1, CharacterDialogueScript::AudioFileNameColumn + 1);
 			continue;
 		}
 

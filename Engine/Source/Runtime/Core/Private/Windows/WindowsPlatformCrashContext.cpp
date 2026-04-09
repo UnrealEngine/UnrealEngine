@@ -252,7 +252,7 @@ void FWindowsPlatformCrashContext::CopyOptionalAttachments(const TCHAR* BaseOutp
 	FString OptionalAttachmentsDirectory = FPaths::Combine(BaseOutputDirectory, CrashReportOptionalAttachmentsDirName);
 	if (!IFileManager::Get().MakeDirectory(*OptionalAttachmentsDirectory))
 	{
-		UE_LOG(LogWindows, Error, TEXT("Error creating crash report's optional attachments directory %s"), *OptionalAttachmentsDirectory);
+		UE_LOGF(LogWindows, Error, "Error creating crash report's optional attachments directory %ls", *OptionalAttachmentsDirectory);
 		return;
 	}
 
@@ -267,7 +267,7 @@ void FWindowsPlatformCrashContext::CopyOptionalAttachments(const TCHAR* BaseOutp
 		}
 		else
 		{
-			UE_LOG(LogWindows, Error, TEXT("Error moving crash report's optional attachment file %s to output directory"), *OptionalAttachmentFilepath);
+			UE_LOGF(LogWindows, Error, "Error moving crash report's optional attachment file %ls to output directory", *OptionalAttachmentFilepath);
 		}
 	}
 
@@ -301,7 +301,7 @@ void FWindowsPlatformCrashContext::WriteOptionalAttachmentsXML(const FString& Fi
 
 	if (!FFileHelper::SaveStringToFile(Buffer, *Filepath, FFileHelper::EEncodingOptions::AutoDetect))
 	{
-		UE_LOG(LogWindows, Error, TEXT("Error writing optional attachments XML file %s"), *Filepath);
+		UE_LOGF(LogWindows, Error, "Error writing optional attachments XML file %ls", *Filepath);
 	}
 }
 
@@ -638,7 +638,7 @@ FProcHandle LaunchCrashReportClient(void** OutWritePipe, void** OutReadPipe, uin
 			*OutCrashReportClientProcessId = std::underlying_type_t<UE::HAL::EProcessId>(ProcessId);
 		}
 		
-		UE_LOG(LogWindows, Log, TEXT("Started CrashReportClient (pid=%d)"), std::underlying_type_t<UE::HAL::EProcessId>(ProcessId));
+		UE_LOGF(LogWindows, Log, "Started CrashReportClient (pid=%d)", std::underlying_type_t<UE::HAL::EProcessId>(ProcessId));
 
 		// The CRC instance launched above will respanwn itself to sever the link with the Editor process group. This way, if the user kills the Editor
 		// process group in TaskManager, CRC will not die at the same moment and will be able to capture the Editor exit code and send the session summary.
@@ -1132,7 +1132,7 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 
 		if (!bCrashReporterRan)
 		{
-			UE_LOG(LogWindows, Log, TEXT("Could not start crash report client using %s"), CrashReporterClientPath);
+			UE_LOGF(LogWindows, Log, "Could not start crash report client using %ls", CrashReporterClientPath);
 
 			if (GWarn != nullptr)
 			{
@@ -1451,11 +1451,11 @@ public:
 #if !NOINITCRASHREPORTER
 		if (::signal(SIGABRT, AbortHandler) != SIG_ERR)
 		{
-			UE_LOG(LogWindows, Log, TEXT("Custom abort handler registered for crash reporting."));
+			UE_LOGF(LogWindows, Log, "Custom abort handler registered for crash reporting.");
 		}
 		else
 		{
-			UE_LOG(LogWindows, Error, TEXT("Unable to register custom abort handler for crash reporting."));
+			UE_LOGF(LogWindows, Error, "Unable to register custom abort handler for crash reporting.");
 		}
 #endif
 	}

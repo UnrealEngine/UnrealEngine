@@ -59,7 +59,7 @@ void CheckForDeprecatedPlugin(FPlugin& Plugin)
 {
 	if (const FString& DeprecatedEngineVersion = Plugin.GetDeprecatedEngineVersion(); !DeprecatedEngineVersion.IsEmpty())
 	{
-		UE_LOG(LogPluginManager, Display, TEXT("The Plugin %s has been marked deprecated for %s and will be removed soon. Please update your dependencies."), *Plugin.GetName(), *DeprecatedEngineVersion);
+		UE_LOGF(LogPluginManager, Display, "The Plugin %ls has been marked deprecated for %ls and will be removed soon. Please update your dependencies.", *Plugin.GetName(), *DeprecatedEngineVersion);
 	}
 }
 
@@ -685,7 +685,7 @@ bool FPluginManager::AddToPluginsList(const FString& PluginFilename, FText* OutF
 	else
 	{
 		FailReason = FText::Format(LOCTEXT("AddToPluginsListFailed", "Failed to load plugin '{0}'\n{1}"), FText::FromString(PluginFilename), FailReason);
-		UE_LOG(LogPluginManager, Error, TEXT("%s"), *FailReason.ToString());
+		UE_LOGF(LogPluginManager, Error, "%ls", *FailReason.ToString());
 		if (OutFailReason)
 		{
 			*OutFailReason = MoveTemp(FailReason);
@@ -793,7 +793,7 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 	if (ManifestFileNames.Num() == 0)
 #endif
 	{
-		UE_LOG(LogPluginManager, Verbose, TEXT("No *.upluginmanifest files found, looking for *.uplugin files instead."))
+		UE_LOGF(LogPluginManager, Verbose, "No *.upluginmanifest files found, looking for *.uplugin files instead.")
 
 		SlowTask_ReadAll.EnterProgressFrame(0.5f);
 		// Find "built-in" plugins.  That is, plugins situated right within the Engine directory.
@@ -842,7 +842,7 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 		{
 			SlowTask_ReadManifest.EnterProgressFrame();
 
-			UE_LOG(LogPluginManager, Verbose, TEXT("Reading plugin manifest: %s"), *ManifestFileName);
+			UE_LOGF(LogPluginManager, Verbose, "Reading plugin manifest: %ls", *ManifestFileName);
 			if (OutPluginSources)
 			{
 				OutPluginSources->Add(FString::Printf(TEXT("Manifest: %s"),
@@ -854,7 +854,7 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 			FText FailReason;
 			if (!Manifest.Load(ManifestFileName, FailReason))
 			{
-				UE_LOG(LogPluginManager, Fatal, TEXT("%s"), *FailReason.ToString());
+				UE_LOGF(LogPluginManager, Fatal, "%ls", *FailReason.ToString());
 			}
 
 			// Get all the standard plugin directories
@@ -1006,7 +1006,7 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 				if (!bFound)
 				{
 					Parent->Descriptor.Modules.Add(ChildModule);
-					UE_LOG(LogPluginManager, Log, TEXT("Adding extension module %s from %s to %s"), *ChildModule.Name.ToString(), *Child->Name, *Parent->Name);
+					UE_LOGF(LogPluginManager, Log, "Adding extension module %ls from %ls to %ls", *ChildModule.Name.ToString(), *Child->Name, *Parent->Name);
 				}
 
 			}
@@ -1024,7 +1024,7 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 		}
 		else
 		{
-			UE_LOG(LogPluginManager, Error, TEXT("Child plugin %s was not named properly. It should be in the form <ParentPlugin>_<Platform>.uplugin."), *Child->GetDescriptorFileName());
+			UE_LOGF(LogPluginManager, Error, "Child plugin %ls was not named properly. It should be in the form <ParentPlugin>_<Platform>.uplugin.", *Child->GetDescriptorFileName());
 		}
 	}
 
@@ -1107,7 +1107,7 @@ void FPluginManager::ReadPluginsInDirectory(const FString& PluginsDirectory, con
 				{
 					// NOTE: Even though loading of this plugin failed, we'll keep processing other plugins
 					FString FullPath = FPaths::ConvertRelativePathToFull(FileName);
-					UE_LOG(LogPluginManager, Error, TEXT("Failed to load Plugin (%s); %s"), *FullPath, *Context.FailureReason.ToString());
+					UE_LOGF(LogPluginManager, Error, "Failed to load Plugin (%ls); %ls", *FullPath, *Context.FailureReason.ToString());
 				}
 			}
 		}
@@ -1267,7 +1267,7 @@ void FPluginManager::CreatePluginObject(const FString& FileName, const FPluginDe
 	}
 
 	FString FullPath = FPaths::ConvertRelativePathToFull(FileName);
-	UE_LOG(LogPluginManager, Verbose, TEXT("Read plugin descriptor for %s, from %s"), *Plugin->GetName(), *FullPath);
+	UE_LOGF(LogPluginManager, Verbose, "Read plugin descriptor for %ls, from %ls", *Plugin->GetName(), *FullPath);
 
 	TSharedRef<FPlugin>* ExistingPlugin = DiscoveredPluginMapUtils::FindPluginInMap(Plugins, Plugin->GetName());
 	if (ExistingPlugin == nullptr)
@@ -1277,21 +1277,21 @@ void FPluginManager::CreatePluginObject(const FString& FileName, const FPluginDe
 	// We allow for duplicates of plugins between engine and the project, favoring the project level plugin
 	else if ((*ExistingPlugin)->Type == EPluginType::Engine && Type == EPluginType::Project && !(*ExistingPlugin)->bEnabled)
 	{
-		UE_LOG(LogPluginManager, Display, TEXT("By default, prioritizing project plugin (%s) over the corresponding engine version (%s)."), *Plugin->FileName, *(*ExistingPlugin)->FileName);
+		UE_LOGF(LogPluginManager, Display, "By default, prioritizing project plugin (%ls) over the corresponding engine version (%ls).", *Plugin->FileName, *(*ExistingPlugin)->FileName);
 		DiscoveredPluginMapUtils::InsertPluginIntoMap(Plugins, Plugin->GetName(), Plugin, DiscoveredPluginMapUtils::EInsertionType::AsOfferedPlugin);
 	}
 	else if ((*ExistingPlugin)->FileName != Plugin->FileName)
 	{
 		if ((*ExistingPlugin)->bEnabled)
 		{
-			UE_LOG(LogPluginManager, Display, TEXT("A version of the '%s' plugin has already been enabled (%s); prioritizing that over the newly discovered version (%s)."), *Plugin->Name, *(*ExistingPlugin)->FileName, *Plugin->FileName);
+			UE_LOGF(LogPluginManager, Display, "A version of the '%ls' plugin has already been enabled (%ls); prioritizing that over the newly discovered version (%ls).", *Plugin->Name, *(*ExistingPlugin)->FileName, *Plugin->FileName);
 			DiscoveredPluginMapUtils::InsertPluginIntoMap(Plugins, Plugin->GetName(), Plugin, DiscoveredPluginMapUtils::EInsertionType::AsSuppressedPlugin);
 		}
 		else if ((*ExistingPlugin)->Type == EPluginType::Project && Type == EPluginType::Engine)
 		{
 			// Project plugins are favored over engine plugins, so we don't want to warn in this case
 			// (instead we mimic the Verbose log from above, and just explain which plugin we're favoring)
-			UE_LOG(LogPluginManager, Display, TEXT("By default, prioritizing project plugin (%s) over the corresponding engine version (%s)."), *(*ExistingPlugin)->FileName, *Plugin->FileName);
+			UE_LOGF(LogPluginManager, Display, "By default, prioritizing project plugin (%ls) over the corresponding engine version (%ls).", *(*ExistingPlugin)->FileName, *Plugin->FileName);
 			DiscoveredPluginMapUtils::InsertPluginIntoMap(Plugins, Plugin->GetName(), Plugin, DiscoveredPluginMapUtils::EInsertionType::AsSuppressedPlugin);
 		}
 		else
@@ -1299,10 +1299,10 @@ void FPluginManager::CreatePluginObject(const FString& FileName, const FPluginDe
 			const int32 ExistingVersion = (*ExistingPlugin)->GetDescriptor().Version;
 			if (ExistingVersion != Descriptor.Version)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogPluginManager,
 					Display,
-					TEXT("By default, prioritizing newer version (v%d) of '%s' plugin, over older version (v%d)."),
+					"By default, prioritizing newer version (v%d) of '%ls' plugin, over older version (v%d).",
 					FMath::Max(ExistingVersion, Descriptor.Version),
 					*Plugin->GetName(),
 					FMath::Min(ExistingVersion, Descriptor.Version));
@@ -1318,7 +1318,7 @@ void FPluginManager::CreatePluginObject(const FString& FileName, const FPluginDe
 			}
 			else
 			{
-				UE_LOG(LogPluginManager, Warning, TEXT("The same version (v%d) of plugin '%s' exists at '%s' and '%s' - second location will be ignored."), ExistingVersion, *Plugin->GetName(), *(*ExistingPlugin)->FileName, *Plugin->FileName);
+				UE_LOGF(LogPluginManager, Warning, "The same version (v%d) of plugin '%ls' exists at '%ls' and '%ls' - second location will be ignored.", ExistingVersion, *Plugin->GetName(), *(*ExistingPlugin)->FileName, *Plugin->FileName);
 			}
 		}
 	}
@@ -1391,7 +1391,7 @@ static TUniquePtr<FTargetReceipt> FindMatchingTargetFile (const FString& Receipt
 				// - Otherwise, first editor receipt
 				if (Receipt->TargetType != EBuildTargetType::Editor || Receipt->LaunchesCurrentExecutable())
 				{
-					UE_LOG(LogPluginManager, Log, TEXT("Found matching target receipt: %s"), *TargetFile);
+					UE_LOGF(LogPluginManager, Log, "Found matching target receipt: %ls", *TargetFile);
 					return Receipt;
 				}
 
@@ -1407,11 +1407,11 @@ static TUniquePtr<FTargetReceipt> FindMatchingTargetFile (const FString& Receipt
 
 	if (BestMatch.Value)
 	{
-		UE_LOG(LogPluginManager, Log, TEXT("Found target receipt: %s"), *BestMatch.Key);
+		UE_LOGF(LogPluginManager, Log, "Found target receipt: %ls", *BestMatch.Key);
 	}
 	else
 	{
-		UE_LOG(LogPluginManager, Log, TEXT("Unable to find target receipt in path: %s"), *ReceiptWildcard);
+		UE_LOGF(LogPluginManager, Log, "Unable to find target receipt in path: %ls", *ReceiptWildcard);
 	}
 
 	// Might be null.
@@ -1440,7 +1440,7 @@ void FPluginManager::FindCompileTimePlugins(FPluginDiscoveryContext& Context)
 				return false;
 			};
 
-		UE_LOG(LogPluginManager, Log, TEXT("Looking for build plugins target receipt"));
+		UE_LOGF(LogPluginManager, Log, "Looking for build plugins target receipt");
 		if (!ReadBuildPluginsFromFirstMatchingTargetFile(FPlatformMisc::ProjectDir()))
 		{
 			ReadBuildPluginsFromFirstMatchingTargetFile(FPlatformMisc::EngineDir());
@@ -1644,7 +1644,7 @@ bool FPluginManager::FindTargetPlugins(FPluginDiscoveryContext& Context)
 
 		{
 			SCOPED_BOOT_TIMING("ConfigureTargetEnabledPluginsFromReceipt");
-			UE_LOG(LogPluginManager, Log, TEXT("Looking for enabled plugins target receipt"));
+			UE_LOGF(LogPluginManager, Log, "Looking for enabled plugins target receipt");
 			bool bErrorConfiguring = false;
 			if (!ConfigurePluginsFromFirstMatchingTargetFile(FPlatformMisc::ProjectDir(), bErrorConfiguring))
 			{
@@ -1850,7 +1850,7 @@ void FPluginManager::MarkEnabledPlugins(FPluginDiscoveryContext& Context)
 		// Check the declared engine version. This is a soft requirement, so allow the user to skip over it.
 		if (!IsPluginCompatible(Plugin) && !PromptToLoadIncompatiblePlugin(Plugin))
 		{
-			UE_LOG(LogPluginManager, Display, TEXT("Skipping load of '%s'."), *Plugin.Name);
+			UE_LOGF(LogPluginManager, Display, "Skipping load of '%ls'.", *Plugin.Name);
 			continue;
 		}
 #endif // !IS_MONOLITHIC && !UE_MERGED_MODULES
@@ -1914,8 +1914,8 @@ void FPluginManager::ProcessEnabledPlugins(FPluginDiscoveryContext& Context)
 		FName PluginName(*Plugin.Name);
 		PluginNames.Add(PluginName);
 
-		UE_LOG(LogPluginManager, Log, TEXT("Mounting %s plugin %s"), *EnumToString(Plugin.Type), *Plugin.GetName());
-		UE_LOG(LogPluginManager, Verbose, TEXT("Plugin path: %s"), *Plugin.FileName);
+		UE_LOGF(LogPluginManager, Log, "Mounting %ls plugin %ls", *EnumToString(Plugin.Type), *Plugin.GetName());
+		UE_LOGF(LogPluginManager, Verbose, "Plugin path: %ls", *Plugin.FileName);
 
 		UE::PluginManager::Private::CheckForDeprecatedPlugin(Plugin);
 
@@ -1971,7 +1971,7 @@ void FPluginManager::ProcessEnabledPlugins(FPluginDiscoveryContext& Context)
 						}
 						else
 						{
-							UE_LOG(LogPluginManager, Warning, TEXT("PAK file (%s) could not be mounted because MountPak is not bound"), *PakPath);
+							UE_LOGF(LogPluginManager, Warning, "PAK file (%ls) could not be mounted because MountPak is not bound", *PakPath);
 						}
 					}
 				}
@@ -2209,14 +2209,14 @@ bool FPluginManager::ConfigureEnabledPluginForCurrentTarget(const FPluginReferen
 				// Try to download it from the marketplace
 				if (ResultInfo.PluginReference->MarketplaceURL.Len() > 0 && PromptToDownloadPlugin(ResultInfo.PluginReference->Name, ResultInfo.PluginReference->MarketplaceURL))
 				{
-					UE_LOG(LogPluginManager, Display, TEXT("Downloading '%s' plugin from marketplace (%s)."), *ResultInfo.PluginReference->Name, *ResultInfo.PluginReference->MarketplaceURL);
+					UE_LOGF(LogPluginManager, Display, "Downloading '%ls' plugin from marketplace (%ls).", *ResultInfo.PluginReference->Name, *ResultInfo.PluginReference->MarketplaceURL);
 					return false;
 				}
 
 				// Prompt to disable it in the project file, if possible
 				if (PromptToDisableMissingPlugin(FirstReference.Name, ResultInfo.PluginReference->Name))
 				{
-					UE_LOG(LogPluginManager, Display, TEXT("Disabled plugin '%s' due to missing plugin '%s', continuing."), *FirstReference.Name, *ResultInfo.PluginReference->Name);
+					UE_LOGF(LogPluginManager, Display, "Disabled plugin '%ls' due to missing plugin '%ls', continuing.", *FirstReference.Name, *ResultInfo.PluginReference->Name);
 					return true;
 				}
 			}
@@ -2227,7 +2227,7 @@ bool FPluginManager::ConfigureEnabledPluginForCurrentTarget(const FPluginReferen
 				// Prompt to disable it in the project file, if possible
 				if (PromptToDisableSealedPlugin(FirstReference.Name, ResultInfo.PluginReference->Name))
 				{
-					UE_LOG(LogPluginManager, Display, TEXT("Disabled plugin '%s' due to sealed dependency on plugin '%s', continuing."), *FirstReference.Name, *ResultInfo.PluginReference->Name);
+					UE_LOGF(LogPluginManager, Display, "Disabled plugin '%ls' due to sealed dependency on plugin '%ls', continuing.", *FirstReference.Name, *ResultInfo.PluginReference->Name);
 					return true;
 				}
 			}
@@ -2238,7 +2238,7 @@ bool FPluginManager::ConfigureEnabledPluginForCurrentTarget(const FPluginReferen
 				// Prompt to disable it in the project file, if possible
 				if (PromptToDisableDisalowedPlugin(FirstReference.Name, ResultInfo.PluginReference->Name))
 				{
-					UE_LOG(LogPluginManager, Display, TEXT("Disabled plugin '%s' due to disallowed dependency on plugin '%s', continuing."), *FirstReference.Name, *ResultInfo.PluginReference->Name);
+					UE_LOGF(LogPluginManager, Display, "Disabled plugin '%ls' due to disallowed dependency on plugin '%ls', continuing.", *FirstReference.Name, *ResultInfo.PluginReference->Name);
 					return true;
 				}
 			}
@@ -2341,11 +2341,11 @@ bool FPluginManager::ConfigureEnabledPluginForCurrentTarget(const FPluginReferen
 
 	if (bFatalError)
 	{
-		UE_LOG(LogPluginManager, Fatal, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogPluginManager, Fatal, "%ls", *ErrorMessage);
 	}
 	else
 	{
-		UE_LOG(LogPluginManager, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogPluginManager, Error, "%ls", *ErrorMessage);
 	}
 	return false;
 }
@@ -2362,10 +2362,10 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		// Already enabled. Just verify the version
 		if (FirstReference.RequestedVersion.IsSet())
 		{
-			UE_CLOG(
+			UE_CLOGF(
 				(*EnabledPlugins.Find(FirstReference.Name))->GetDescriptor().Version != FirstReference.RequestedVersion.GetValue(),
 				LogPluginManager, Error,
-				TEXT("Requested explicit version (v%d) of plugin '%s', but a different version (v%d) was already enabled by another source."),
+				"Requested explicit version (v%d) of plugin '%ls', but a different version (v%d) was already enabled by another source.",
 				FirstReference.RequestedVersion.GetValue(), *FirstReference.Name,
 				(*EnabledPlugins.Find(FirstReference.Name))->GetDescriptor().Version
 			);
@@ -2375,7 +2375,7 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 
 	if (FirstReference.TargetsToExplicitlyLoad.Contains(TargetType))
 	{
-		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring plugin '%s' for being set to load-on-demand in project."), *FirstReference.Name);
+		UE_LOGF(LogPluginManager, Verbose, "Ignoring plugin '%ls' for being set to load-on-demand in project.", *FirstReference.Name);
 		return true;
 	}
 
@@ -2415,14 +2415,14 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		// Check if the plugin is required for this platform
 		if(!Reference.IsEnabledForPlatform(Platform) || !Reference.IsEnabledForTargetConfiguration(Configuration) || !Reference.IsEnabledForTarget(TargetType))
 		{
-			UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring plugin '%s' for platform/configuration"), *Reference.Name);
+			UE_LOGF(LogPluginManager, Verbose, "Ignoring plugin '%ls' for platform/configuration", *Reference.Name);
 			continue;
 		}
 
 		// Check if the plugin is required for this platform
 		if(!bLoadPluginsForTargetPlatforms && !Reference.IsSupportedTargetPlatform(Platform))
 		{
-			UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring plugin '%s' due to unsupported platform"), *Reference.Name);
+			UE_LOGF(LogPluginManager, Verbose, "Ignoring plugin '%ls' due to unsupported platform", *Reference.Name);
 			continue;
 		}
 
@@ -2445,14 +2445,14 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 
 			if (!FoundVersion)
 			{
-				UE_LOG(LogPluginManager, Warning, TEXT("Failed to find specific version (v%d) of plugin '%s'. Other versions exist, but the explicit version requested was missing."),
+				UE_LOGF(LogPluginManager, Warning, "Failed to find specific version (v%d) of plugin '%ls'. Other versions exist, but the explicit version requested was missing.",
 					Reference.RequestedVersion.GetValue(), *Reference.Name);
 
 				PluginPtr = nullptr;
 			}
 			else if (FoundVersion != PluginPtr && (*PluginPtr)->bEnabled)
 			{
-				UE_LOG(LogPluginManager, Warning, TEXT("A different version of the %s plugin (v%d : '%s') is already enabled. Cannot switch to v%d (%s) while another version is active."),
+				UE_LOGF(LogPluginManager, Warning, "A different version of the %ls plugin (v%d : '%ls') is already enabled. Cannot switch to v%d (%ls) while another version is active.",
 					*Reference.Name, (*PluginPtr)->Descriptor.Version, *(*PluginPtr)->FileName, Reference.RequestedVersion.GetValue(), *(*FoundVersion)->FileName);
 
 				PluginPtr = nullptr;
@@ -2468,7 +2468,7 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 			// Ignore any optional plugins
 			if (Reference.bOptional)
 			{
-				UE_LOG(LogPluginManager, Verbose, TEXT("Ignored optional reference to '%s' plugin; plugin was not found."), *Reference.Name);
+				UE_LOGF(LogPluginManager, Verbose, "Ignored optional reference to '%ls' plugin; plugin was not found.", *Reference.Name);
 				continue;
 			}
 
@@ -2484,28 +2484,28 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		// Allow the platform to disable it
 		if (FPlatformMisc::ShouldDisablePluginAtRuntime(Plugin.Name))
 		{
-			UE_LOG(LogPluginManager, Verbose, TEXT("Plugin '%s' was disabled by platform."), *Reference.Name);
+			UE_LOGF(LogPluginManager, Verbose, "Plugin '%ls' was disabled by platform.", *Reference.Name);
 			continue;
 		}
 
 		// Check the plugin supports this platform
 		if (!bLoadPluginsForTargetPlatforms && !Plugin.Descriptor.SupportsTargetPlatform(Platform))
 		{
-			UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring plugin '%s' due to unsupported platform in plugin descriptor"), *Reference.Name);
+			UE_LOGF(LogPluginManager, Verbose, "Ignoring plugin '%ls' due to unsupported platform in plugin descriptor", *Reference.Name);
 			continue;
 		}
 
 		// Check that this plugin supports the current program
 		if (TargetType == EBuildTargetType::Program && !Plugin.Descriptor.SupportedPrograms.Contains(TargetName))
 		{
-			UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring plugin '%s' due to absence from the supported programs list"), *Reference.Name);
+			UE_LOGF(LogPluginManager, Verbose, "Ignoring plugin '%ls' due to absence from the supported programs list", *Reference.Name);
 			continue;
 		}
 
 		// Skip loading Enterprise plugins when project is not an Enterprise project
 		if (Plugin.Type == EPluginType::Enterprise && ProjectDescriptor != nullptr && !ProjectDescriptor->bIsEnterpriseProject)
 		{
-			UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring plugin '%s' due to not being an Enterpise project"), *Reference.Name);
+			UE_LOGF(LogPluginManager, Verbose, "Ignoring plugin '%ls' due to not being an Enterpise project", *Reference.Name);
 			continue;
 		}
 
@@ -2525,7 +2525,7 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 
 			if (!bAllModulesAvailable)
 			{
-				UE_LOG(LogPluginManager, Verbose, TEXT("Ignored optional reference to '%s' plugin; plugin's modules were not found."), *Reference.Name);
+				UE_LOGF(LogPluginManager, Verbose, "Ignored optional reference to '%ls' plugin; plugin's modules were not found.", *Reference.Name);
 				continue;
 			}
 		}
@@ -2534,7 +2534,7 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 #if !UE_BUILD_SHIPPING
 		if (Reference.bOptional && !AllowedOptionalDependencies.IsEmpty() && !AllowedOptionalDependencies.Contains(Reference.Name))
 		{
-			UE_LOG(LogPluginManager, Verbose, TEXT("Ignored optional reference to '%s' plugin; plugin was not built by target."), *Reference.Name);
+			UE_LOGF(LogPluginManager, Verbose, "Ignored optional reference to '%ls' plugin; plugin was not built by target.", *Reference.Name);
 			continue;
 		}
 #endif
@@ -2573,7 +2573,7 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 			// Allowed optional plugins are compiled enabled or enabled via the commandline. Ignore those that are not.
 			if (NextReference.bOptional && !AllowedOptionalDependencies.IsEmpty() && !AllowedOptionalDependencies.Contains(NextReference.Name))
 			{
-				UE_LOG(LogPluginManager, Verbose, TEXT("Ignored optional reference to '%s' plugin from '%s' plugin; plugin was not built by target."), *NextReference.Name, *Plugin.GetName());
+				UE_LOGF(LogPluginManager, Verbose, "Ignored optional reference to '%ls' plugin from '%ls' plugin; plugin was not built by target.", *NextReference.Name, *Plugin.GetName());
 				continue;
 			}
 #endif
@@ -2683,14 +2683,14 @@ bool FPluginManager::IsPluginCompatible(const FPlugin& Plugin)
 		FEngineVersion Version;
 		if (!FEngineVersion::Parse(Plugin.Descriptor.EngineVersion, Version))
 		{
-			UE_LOG(LogPluginManager, Warning, TEXT("Engine version string in %s could not be parsed (\"%s\")"), *Plugin.FileName, *Plugin.Descriptor.EngineVersion);
+			UE_LOGF(LogPluginManager, Warning, "Engine version string in %ls could not be parsed (\"%ls\")", *Plugin.FileName, *Plugin.Descriptor.EngineVersion);
 			return true;
 		}
 
 		EVersionComparison Comparison = FEngineVersion::GetNewest(FEngineVersion::CompatibleWith(), Version, nullptr);
 		if (Comparison != EVersionComparison::Neither)
 		{
-			UE_LOG(LogPluginManager, Warning, TEXT("Plugin '%s' requires engine version '%s' and may not be compatible with the current current engine version '%s'"), *Plugin.Name, *Plugin.Descriptor.EngineVersion, *FEngineVersion::CompatibleWith().ToString());
+			UE_LOGF(LogPluginManager, Warning, "Plugin '%ls' requires engine version '%ls' and may not be compatible with the current current engine version '%ls'", *Plugin.Name, *Plugin.Descriptor.EngineVersion, *FEngineVersion::CompatibleWith().ToString());
 			return false;
 		}
 	}
@@ -2766,11 +2766,11 @@ bool FPluginManager::TryLoadModulesForPlugin( const FPlugin& Plugin, const ELoad
 	{
 		if (bAllPluginsEnabledViaCommandLine)
 		{
-			UE_LOG(LogPluginManager, Display, TEXT("%s"), *FailureMessage.ToString());
+			UE_LOGF(LogPluginManager, Display, "%ls", *FailureMessage.ToString());
 		}
 		else
 		{
-			UE_LOG(LogPluginManager, Error, TEXT("%s"), *FailureMessage.ToString());
+			UE_LOGF(LogPluginManager, Error, "%ls", *FailureMessage.ToString());
 		}
 		if (!bAllPluginsEnabledViaCommandLine)
 		{
@@ -2815,7 +2815,7 @@ bool FPluginManager::TryUnloadModulesForPlugin(const FPlugin& Plugin, const ELoa
 
 	if (!FailureMessage.IsEmpty())
 	{
-		UE_LOG(LogPluginManager, Error, TEXT("%s"), *FailureMessage.ToString());
+		UE_LOGF(LogPluginManager, Error, "%ls", *FailureMessage.ToString());
 
 		FMessageDialog::Open(EAppMsgType::Ok, FailureMessage);
 
@@ -2882,7 +2882,7 @@ bool FPluginManager::LoadModulesForEnabledPlugins( const ELoadingPhase::Type Loa
 			{
 				if (!CanEnablePluginInCurrentTarget(PluginPair.Key))
 				{
-					UE_LOG(LogPluginManager, Display, TEXT("Skipping loading modules for %s. Plugin is not enabled for current target."), *PluginPair.Key);
+					UE_LOGF(LogPluginManager, Display, "Skipping loading modules for %ls. Plugin is not enabled for current target.", *PluginPair.Key);
 					continue;
 				}
 				for (auto& ModuleName : DiscoveredPluginMapUtils::ResolvePluginFromMapVal(PluginPair.Value)->Descriptor.Modules)
@@ -2899,8 +2899,8 @@ bool FPluginManager::LoadModulesForEnabledPlugins( const ELoadingPhase::Type Loa
 	}
 	// Some phases such as ELoadingPhase::PreEarlyLoadingScreen are potentially called multiple times,
 	// but we do not return to an earlier phase after calling LoadModulesForEnabledPlugins on a later phase
-	UE_CLOG(LastCompletedLoadingPhase != ELoadingPhase::None && LastCompletedLoadingPhase > LoadingPhase,
-		LogPluginManager, Error, TEXT("LoadModulesForEnabledPlugins called on phase %d after already being called on later phase %d."),
+	UE_CLOGF(LastCompletedLoadingPhase != ELoadingPhase::None && LastCompletedLoadingPhase > LoadingPhase,
+		LogPluginManager, Error, "LoadModulesForEnabledPlugins called on phase %d after already being called on later phase %d.",
 		static_cast<int32>(LoadingPhase), static_cast<int32>(LastCompletedLoadingPhase));
 
 #if WITH_ENGINE
@@ -2912,11 +2912,11 @@ bool FPluginManager::LoadModulesForEnabledPlugins( const ELoadingPhase::Type Loa
 	// sure that every platform processes every phase.
 	// Since the constraint enforced above means we can never go backwards in phases, this constraint means that
 	// every new phase must be the exact successor of the last completed phase (or a repeat of the last phase).
-	UE_CLOG((LastCompletedLoadingPhase == ELoadingPhase::None && LoadingPhase != ELoadingPhase::EarliestPossible)
+	UE_CLOGF((LastCompletedLoadingPhase == ELoadingPhase::None && LoadingPhase != ELoadingPhase::EarliestPossible)
 		|| (LastCompletedLoadingPhase != ELoadingPhase::None
 			&& static_cast<int32>(LoadingPhase) > static_cast<int32>(LastCompletedLoadingPhase) + 1),
 		LogPluginManager, Error,
-		TEXT("LoadModulesForEnabledPlugins called on phase %d after last being called on phase %d, which skipped phase %d."),
+		"LoadModulesForEnabledPlugins called on phase %d after last being called on phase %d, which skipped phase %d.",
 		static_cast<int32>(LoadingPhase), static_cast<int32>(LastCompletedLoadingPhase),
 		static_cast<int32>(LastCompletedLoadingPhase) + 1);
 #endif
@@ -3331,7 +3331,7 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 	if (!Plugin.IsValid() || !Plugin->bIsMounted)
 	{
 		// Does not exist or is not mounted
-		UE_LOG(LogPluginManager, Error, TEXT("Cannot mount plugin localization for '%s' as the plugin is unknown or not mounted. Did you forget to call MountExplicitlyLoadedPlugin?"), *PluginName);
+		UE_LOGF(LogPluginManager, Error, "Cannot mount plugin localization for '%ls' as the plugin is unknown or not mounted. Did you forget to call MountExplicitlyLoadedPlugin?", *PluginName);
 		if (Notification)
 		{
 			Notification(false, PluginName);
@@ -3342,7 +3342,7 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 	if (!Plugin->Descriptor.bExplicitlyLoaded)
 	{
 		// Not supported
-		UE_LOG(LogPluginManager, Warning, TEXT("Cannot mount plugin localization for '%s' as the plugin isn't explicitly loaded."), *PluginName);
+		UE_LOGF(LogPluginManager, Warning, "Cannot mount plugin localization for '%ls' as the plugin isn't explicitly loaded.", *PluginName);
 		if (Notification)
 		{
 			Notification(false, PluginName);
@@ -3353,7 +3353,7 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 	if (Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount > 0)
 	{
 		// Already loaded
-		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to mount plugin localization for '%s' as it was already referenced (ref-count: %d -> %d)."), *PluginName, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount + 1);
+		UE_LOGF(LogPluginManager, Verbose, "Ignoring request to mount plugin localization for '%ls' as it was already referenced (ref-count: %d -> %d).", *PluginName, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount + 1);
 		++Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount;
 		if (Notification)
 		{
@@ -3365,7 +3365,7 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 	if (Plugin->Descriptor.LocalizationTargets.Num() == 0)
 	{
 		// Nothing to load
-		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to mount plugin localization for '%s' as the plugin has no localization targets defined."), *PluginName);
+		UE_LOGF(LogPluginManager, Verbose, "Ignoring request to mount plugin localization for '%ls' as the plugin has no localization targets defined.", *PluginName);
 		if (Notification)
 		{
 			Notification(false, PluginName);
@@ -3373,7 +3373,7 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 		return false;
 	}
 
-	UE_LOG(LogPluginManager, Log, TEXT("Mounting plugin localization for '%s'..."), *PluginName);
+	UE_LOGF(LogPluginManager, Log, "Mounting plugin localization for '%ls'...", *PluginName);
 	Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount = 1;
 
 	// Notify that additional localization data should be loaded
@@ -3401,7 +3401,7 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	if (!Plugin.IsValid() || !Plugin->bIsMounted)
 	{
 		// Does not exist or is not mounted
-		UE_LOG(LogPluginManager, Error, TEXT("Cannot unmount plugin localization for '%s' as the plugin is unknown or not mounted. Did you forget to call MountExplicitlyLoadedPlugin?"), *PluginName);
+		UE_LOGF(LogPluginManager, Error, "Cannot unmount plugin localization for '%ls' as the plugin is unknown or not mounted. Did you forget to call MountExplicitlyLoadedPlugin?", *PluginName);
 		if (Notification)
 		{
 			Notification(false, PluginName);
@@ -3412,7 +3412,7 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	if (!Plugin->Descriptor.bExplicitlyLoaded)
 	{
 		// Not supported
-		UE_LOG(LogPluginManager, Warning, TEXT("Cannot unmount plugin localization for '%s' as the plugin isn't explicitly loaded."), *PluginName);
+		UE_LOGF(LogPluginManager, Warning, "Cannot unmount plugin localization for '%ls' as the plugin isn't explicitly loaded.", *PluginName);
 		if (Notification)
 		{
 			Notification(false, PluginName);
@@ -3423,7 +3423,7 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	if (Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount > 1)
 	{
 		// Not possible to unload yet
-		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to unmount plugin localization for '%s' as it is still referenced (ref-count: %d -> %d)."), *PluginName, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount - 1);
+		UE_LOGF(LogPluginManager, Verbose, "Ignoring request to unmount plugin localization for '%ls' as it is still referenced (ref-count: %d -> %d).", *PluginName, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount - 1);
 		--Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount;
 		if (Notification)
 		{
@@ -3435,7 +3435,7 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	if (Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount == 0)
 	{
 		// Already unloaded
-		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to unmount plugin localization for '%s' as the localization data was not mounted."), *PluginName);
+		UE_LOGF(LogPluginManager, Verbose, "Ignoring request to unmount plugin localization for '%ls' as the localization data was not mounted.", *PluginName);
 		if (Notification)
 		{
 			Notification(false, PluginName);
@@ -3446,7 +3446,7 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	if (Plugin->Descriptor.LocalizationTargets.Num() == 0)
 	{
 		// Nothing to load
-		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to unmount plugin localization for '%s' as the plugin has no localization targets defined."), *PluginName);
+		UE_LOGF(LogPluginManager, Verbose, "Ignoring request to unmount plugin localization for '%ls' as the plugin has no localization targets defined.", *PluginName);
 		if (Notification)
 		{
 			Notification(false, PluginName);
@@ -3457,7 +3457,7 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	if (IsEngineExitRequested())
 	{
 		// Exiting; unloading will be handled by the engine shutdown
-		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to unmount plugin localization for '%s' as the engine is exiting."), *PluginName);
+		UE_LOGF(LogPluginManager, Verbose, "Ignoring request to unmount plugin localization for '%ls' as the engine is exiting.", *PluginName);
 		if (Notification)
 		{
 			Notification(false, PluginName);
@@ -3465,7 +3465,7 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 		return false;
 	}
 
-	UE_LOG(LogPluginManager, Log, TEXT("Unmounting plugin localization for '%s'..."), *PluginName);
+	UE_LOGF(LogPluginManager, Log, "Unmounting plugin localization for '%ls'...", *PluginName);
 	Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount = 0;
 
 	// Notify that additional localization data should be unloaded
@@ -3494,7 +3494,7 @@ bool FPluginManager::TryMountExplicitlyLoadedPluginVersion(TSharedRef<FPlugin>* 
 		TSharedPtr<FPlugin> CurrentPriorityPlugin = FindPluginInstance((*AllPlugins_PluginPtr)->GetName());
 		if (ensure(CurrentPriorityPlugin.IsValid()) && CurrentPriorityPlugin != *AllPlugins_PluginPtr && CurrentPriorityPlugin->IsMounted())
 		{
-			UE_LOG(LogPluginManager, Error, TEXT("Cannot mount plugin '%s' with another version (%s) already mounted."), *(*AllPlugins_PluginPtr)->FileName, *CurrentPriorityPlugin->FileName);
+			UE_LOGF(LogPluginManager, Error, "Cannot mount plugin '%ls' with another version (%ls) already mounted.", *(*AllPlugins_PluginPtr)->FileName, *CurrentPriorityPlugin->FileName);
 		}
 		else
 		{
@@ -3757,7 +3757,7 @@ FName FPluginManager::PackageNameFromModuleName(FName ModuleName)
 			const FModuleDescriptor& Descriptor = Modules[Idx];
 			if (Descriptor.Name == ModuleName)
 			{
-				UE_LOG(LogPluginManager, Verbose, TEXT("Module %s belongs to Plugin %s and we assume that is the name of the package with the UObjects is /Script/%s"), *ModuleName.ToString(), *Plugin->Name, *Plugin->Name);
+				UE_LOGF(LogPluginManager, Verbose, "Module %ls belongs to Plugin %ls and we assume that is the name of the package with the UObjects is /Script/%ls", *ModuleName.ToString(), *Plugin->Name, *Plugin->Name);
 				return FName(*Plugin->Name);
 			}
 		}
@@ -3808,7 +3808,7 @@ void FPluginManager::AddToModuleNameToPluginMap(const TSharedRef<FPlugin>& Plugi
 			{
 				if (*FoundPlugin != Plugin)
 				{
-					UE_LOG(LogPluginManager, Display, TEXT("Module %s from plugin %s is already associated with plugin %s (maybe because the plugin should be using bIsPluginExtension)"), *Module.Name.ToString(), *Plugin->GetName(), *(*FoundPlugin)->GetName());
+					UE_LOGF(LogPluginManager, Display, "Module %ls from plugin %ls is already associated with plugin %ls (maybe because the plugin should be using bIsPluginExtension)", *Module.Name.ToString(), *Plugin->GetName(), *(*FoundPlugin)->GetName());
 				}
 			}
 			else

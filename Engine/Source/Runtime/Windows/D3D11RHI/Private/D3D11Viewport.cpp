@@ -444,28 +444,28 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 	if (FAILED(Result))
 	{
 		PresentFailCount++;
-		UE_LOG(LogRHI, Error, TEXT("Present Fail Count %i"), PresentFailCount);
+		UE_LOGF(LogRHI, Error, "Present Fail Count %i", PresentFailCount);
 		DXGI_SWAP_CHAIN_DESC Desc;
-		UE_LOG(LogRHI, Error, TEXT("SyncInterval %i"), SyncInterval);
+		UE_LOGF(LogRHI, Error, "SyncInterval %i", SyncInterval);
 		if (SwapChain.IsValid())
 		{
 			if (!FAILED(SwapChain->GetDesc(&Desc)))
 			{
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.Width %i"), Desc.BufferDesc.Width);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.Height %i"), Desc.BufferDesc.Height);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.RefreshRate.Numerator %i"), Desc.BufferDesc.RefreshRate.Numerator);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.RefreshRate.Denominator %i"), Desc.BufferDesc.RefreshRate.Denominator);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.Format %i"), Desc.BufferDesc.Format);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.ScanlineOrdering %i"), Desc.BufferDesc.ScanlineOrdering);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferDesc.Scaling %i"), Desc.BufferDesc.Scaling);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.SampleDesc.Count %i"), Desc.SampleDesc.Count);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.SampleDesc.Quality %i"), Desc.SampleDesc.Quality);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferUsage %i"), Desc.BufferUsage);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.BufferCount %i"), Desc.BufferCount);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.OutputWindow %p"), Desc.OutputWindow);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.Windowed %s"), Desc.Windowed ? TEXT("true") : TEXT("false"));
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.SwapEffect %u"), Desc.SwapEffect);
-				UE_LOG(LogRHI, Error, TEXT("SwapChainDesc.Flags %u"), Desc.Flags);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.Width %i", Desc.BufferDesc.Width);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.Height %i", Desc.BufferDesc.Height);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.RefreshRate.Numerator %i", Desc.BufferDesc.RefreshRate.Numerator);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.RefreshRate.Denominator %i", Desc.BufferDesc.RefreshRate.Denominator);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.Format %i", Desc.BufferDesc.Format);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.ScanlineOrdering %i", Desc.BufferDesc.ScanlineOrdering);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferDesc.Scaling %i", Desc.BufferDesc.Scaling);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.SampleDesc.Count %i", Desc.SampleDesc.Count);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.SampleDesc.Quality %i", Desc.SampleDesc.Quality);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferUsage %i", Desc.BufferUsage);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.BufferCount %i", Desc.BufferCount);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.OutputWindow %p", Desc.OutputWindow);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.Windowed %ls", Desc.Windowed ? TEXT("true") : TEXT("false"));
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.SwapEffect %u", Desc.SwapEffect);
+				UE_LOGF(LogRHI, Error, "SwapChainDesc.Flags %u", Desc.Flags);
 			}
 		}
 		if (PresentFailCount > 10)
@@ -613,7 +613,7 @@ void FD3D11Viewport::PresentWithVsyncDWM(IRHICommandContext& RHICmdContext)
 
 	if (bSync != bSyncedLastFrame || UE_LOG_ACTIVE(LogRHI,VeryVerbose))
 	{
-		UE_LOG(LogRHI,Verbose,TEXT("BlockForVsync[%d]: CPUTime:%.2fms GPUTime[%d]:%.2fms Blocked:%.2fms Pending/Complete:%d/%d"),
+		UE_LOGF(LogRHI,Verbose,"BlockForVsync[%d]: CPUTime:%.2fms GPUTime[%d]:%.2fms Blocked:%.2fms Pending/Complete:%d/%d",
 			bSync,
 			CPUTime,
 			bValidGPUTime,

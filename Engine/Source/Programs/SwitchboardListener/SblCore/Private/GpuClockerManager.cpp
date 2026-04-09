@@ -41,7 +41,7 @@ bool FGpuClockerManager::LockGpuClocksForPid(uint32 Pid)
 	}
 
 	// If SBLH is not available then we attempt to do it locally.
-	UE_LOG(LogSwitchboard, Display, TEXT("Locking Gpu Clocks"));
+	UE_LOGF(LogSwitchboard, Display, "Locking Gpu Clocks");
 	bLockManagedLocally = true;
 
 	FGpuClocker GpuClocker;
@@ -49,9 +49,8 @@ bool FGpuClockerManager::LockGpuClocksForPid(uint32 Pid)
 
 	if (!bLocked)
 	{
-		UE_LOG(LogSwitchboard, Warning, TEXT(
-			"Unable to lock Gpu clocks as requested in Switchboard settings for process with id %d. Please run SwitchboardListenerHelper "
-			"or SwitchboardListener with elevated privileges because NVML requires this in order to lock the Gpu clocks."), Pid);
+		UE_LOGF(LogSwitchboard, Warning, "Unable to lock Gpu clocks as requested in Switchboard settings for process with id %d. Please run SwitchboardListenerHelper "
+			"or SwitchboardListener with elevated privileges because NVML requires this in order to lock the Gpu clocks.", Pid);
 	}
 
 	return bLocked;
@@ -70,7 +69,7 @@ void FGpuClockerManager::PidEnded(uint32 Pid)
 	// If we just emptied the pids and are locally managing the lock, then we locally unlock the gpu clocks.
 	if (bLockManagedLocally && LockingPids.IsEmpty())
 	{
-		UE_LOG(LogSwitchboard, Display, TEXT("Unlocking Gpu Clocks"));
+		UE_LOGF(LogSwitchboard, Display, "Unlocking Gpu Clocks");
 
 		// Since we're unlocking, we cease to assert that we are managing the lock locally.
 		// This makes it so that it tries SBL Helper first next time.
@@ -139,7 +138,7 @@ bool FGpuClockerManager::LockGpuClocksUsingSBLHelper(uint32 Pid)
 
 	if (!bSentMessage)
 	{
-		UE_LOG(LogSwitchboard, Error, TEXT("Failed to send message to SBLHelper server to request gpu clock locking"));
+		UE_LOGF(LogSwitchboard, Error, "Failed to send message to SBLHelper server to request gpu clock locking");
 	}
 
 	// We disconnect right away because launches happen only far and in between.

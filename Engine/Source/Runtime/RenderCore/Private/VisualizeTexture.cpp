@@ -469,19 +469,19 @@ void FVisualizeTexture::DisplayPoolResourceListToLog(FVisualizeTexture::ESortBy 
 	{
 		const FSortedLines& Entry = SortedLines[Index];
 
-		UE_LOG(LogConsoleResponse, Log, TEXT("   %3d = %s"), Entry.PoolIndex + 1, *Entry.Line);
+		UE_LOGF(LogConsoleResponse, Log, "   %3d = %ls", Entry.PoolIndex + 1, *Entry.Line);
 	}
 
-	UE_LOG(LogConsoleResponse, Log, TEXT(""));
+	UE_LOGF(LogConsoleResponse, Log, "");
 
 	uint32 WholeCount;
 	uint32 WholePoolInKB;
 	uint32 UsedInKB;
 	GRenderTargetPool.GetStats(WholeCount, WholePoolInKB, UsedInKB);
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("Pool: %d/%d MB (referenced/allocated)"), (UsedInKB + 1023) / 1024, (WholePoolInKB + 1023) / 1024);
+	UE_LOGF(LogConsoleResponse, Log, "Pool: %d/%d MB (referenced/allocated)", (UsedInKB + 1023) / 1024, (WholePoolInKB + 1023) / 1024);
 
-	UE_LOG(LogConsoleResponse, Log, TEXT(""));
+	UE_LOGF(LogConsoleResponse, Log, "");
 }
 
 void FVisualizeTexture::DisplayResourceListToLog(const TOptional<FWildcardString>& Wildcard)
@@ -493,7 +493,7 @@ void FVisualizeTexture::DisplayResourceListToLog(const TOptional<FWildcardString
 		return;
 	}
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("RDGResourceName (what was rendered this frame, use <RDGResourceName>@<Version> to get intermediate versions):"));
+	UE_LOGF(LogConsoleResponse, Log, "RDGResourceName (what was rendered this frame, use <RDGResourceName>@<Version> to get intermediate versions):");
 
 	TArray<FString> Entries;
 	Entries.Reserve(VersionCountMap.Num());
@@ -564,10 +564,10 @@ void FVisualizeTexture::DisplayResourceListToLog(const TOptional<FWildcardString
 			ColumnAlignment += SpaceBetweenColumns + ColumnWidths[ColumnId];
 		}
 
-		UE_LOG(LogConsoleResponse, Log, TEXT("   %s"), *Line);
+		UE_LOGF(LogConsoleResponse, Log, "   %ls", *Line);
 	}
 
-	UE_LOG(LogConsoleResponse, Log, TEXT(""));
+	UE_LOGF(LogConsoleResponse, Log, "");
 }
 
 void FVisualizeTexture::DisplayViewListToLog()
@@ -591,11 +591,11 @@ void FVisualizeTexture::DisplayViewListToLog()
 		return ViewDescriptionMap.Get(A).Key < ViewDescriptionMap.Get(B).Key;
 	});
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("Visualize Texture available views:"));
+	UE_LOGF(LogConsoleResponse, Log, "Visualize Texture available views:");
 
 	for (FSetElementId ElementId : Entries)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("   %d  %s"), ViewDescriptionMap.Get(ElementId).Key, *ViewDescriptionMap.Get(ElementId).Value);
+		UE_LOGF(LogConsoleResponse, Log, "   %d  %ls", ViewDescriptionMap.Get(ElementId).Key, *ViewDescriptionMap.Get(ElementId).Value);
 	}
 }
 
@@ -944,11 +944,11 @@ void FVisualizeTexture::CreateContentCapturePass(FRDGBuilder& GraphBuilder, cons
 				// Save the contents of the array to a bitmap file. (24bit only so alpha channel is dropped)
 				FFileHelper::CreateBitmap(*Filename, ExtendXWithMSAA, Extent.Y, Bitmap.GetData());
 
-				UE_LOG(LogRendererCore, Display, TEXT("Content was saved to \"%s\""), *FPaths::ScreenShotDir());
+				UE_LOGF(LogRendererCore, Display, "Content was saved to \"%ls\"", *FPaths::ScreenShotDir());
 			}
 			else
 			{
-				UE_LOG(LogRendererCore, Error, TEXT("Failed to save BMP for VisualizeTexture, format or texture type is not supported"));
+				UE_LOGF(LogRendererCore, Error, "Failed to save BMP for VisualizeTexture, format or texture type is not supported");
 			}
 		});
 	}

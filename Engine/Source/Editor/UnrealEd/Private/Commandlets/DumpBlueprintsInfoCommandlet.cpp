@@ -23,7 +23,7 @@ UDumpBlueprintsInfoCommandlet::UDumpBlueprintsInfoCommandlet(FObjectInitializer 
 //------------------------------------------------------------------------------
 int32 UDumpBlueprintsInfoCommandlet::Main(FString const& Params)
 {
-	UE_LOG(LogBlueprintInfoDump, Error, TEXT("DumpBlueprintsInfo has been removed - consider using the GenerateBlueprintAPI commandlet instead\n"));
+	UE_LOGF(LogBlueprintInfoDump, Error, "DumpBlueprintsInfo has been removed - consider using the GenerateBlueprintAPI commandlet instead\n");
 	return 0;
 }
 

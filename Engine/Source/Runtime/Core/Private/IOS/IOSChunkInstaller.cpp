@@ -81,7 +81,7 @@ float FIOSChunkInstall::GetChunkProgress( uint32 ChunkID, EChunkProgressReportin
             Val = GetChunkPercentComplete(ChunkID);
             break;
         default:
-            UE_LOG(LogChunkInstaller, Error, TEXT("Unsupported ProgressReportType: %i"), (int)ReportType);
+            UE_LOGF(LogChunkInstaller, Error, "Unsupported ProgressReportType: %i", (int)ReportType);
             Val = 0.0f;
             break;
     }
@@ -161,7 +161,7 @@ bool FIOSChunkInstall::PrioritizeChunk( uint32 ChunkID, EChunkPriority::Type Pri
                 }
                 else
                 {
-                    UE_LOG(LogChunkInstaller, Warning, TEXT("NSBundle Chunk %i couldn't be mounted."), ChunkID);
+                    UE_LOGF(LogChunkInstaller, Warning, "NSBundle Chunk %i couldn't be mounted.", ChunkID);
 					InstallDelegate.Broadcast(ChunkID, false);
                 }
             }

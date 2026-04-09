@@ -74,7 +74,7 @@ namespace
 			return lhs < rhs;
 		}
 
-		UE_LOG(LogFunctionalTest, Error, TEXT("Invalid comparison method"));
+		UE_LOGF(LogFunctionalTest, Error, "Invalid comparison method");
 		return false;
 	}
 
@@ -513,7 +513,7 @@ void AFunctionalTest::FinishTest(EFunctionalTestResult TestResult, const FString
 	//if (AdditionalDetails.IsEmpty() == false)
 	//{
 	//	const FString AdditionalDetails = FString::Printf(TEXT("%s %s, time %.2fs"), *GetAdditionalTestFinishedMessage(TestResult), *OnAdditionalTestFinishedMessageRequest(TestResult), TotalTime);
-	//	UE_LOG(LogFunctionalTest, Log, TEXT("%s"), *AdditionalDetails);
+	//	UE_LOGF(LogFunctionalTest, Log, "%ls", *AdditionalDetails);
 	//}
 
 	TestFinishedObserver.ExecuteIfBound(this);
@@ -565,7 +565,7 @@ bool AFunctionalTest::IsEnabledInWorld(const UWorld* World) const
 //@todo add "warning" level here
 void AFunctionalTest::LogMessage(const FString& Message)
 {
-	UE_LOG(LogFunctionalTest, Log, TEXT("%s"), *Message);
+	UE_LOGF(LogFunctionalTest, Log, "%ls", *Message);
 	UE_VLOG(this, LogFunctionalTest, Log
 		, TEXT("%s> %s")
 		, *TestLabel, *Message);
@@ -1322,7 +1322,7 @@ void AFunctionalTest::LogStep(ELogVerbosity::Type Verbosity, const FString& Mess
 	// Warn if we do not have a current functional test. Such a situation prevents Warning/Error results from being associated with an actual test
 	if (!CurrentFunctionalTest)
 	{
-		UE_LOG(LogFunctionalTest, Warning, TEXT("FunctionalTest '%s' ran test '%s' when no functional test was active. This result will not be tracked."), *TestLabel, *Message);
+		UE_LOGF(LogFunctionalTest, Warning, "FunctionalTest '%ls' ran test '%ls' when no functional test was active. This result will not be tracked.", *TestLabel, *Message);
 	}
 
 	/* 
@@ -1341,7 +1341,7 @@ void AFunctionalTest::LogStep(ELogVerbosity::Type Verbosity, const FString& Mess
 		else
 		{
 			UE_VLOG(this, LogFunctionalTest, Log, TEXT("%s"), *FullMessage);
-			UE_LOG(LogFunctionalTest, Log, TEXT("%s"), *FullMessage);
+			UE_LOGF(LogFunctionalTest, Log, "%ls", *FullMessage);
 		}
 		break;
 
@@ -1353,7 +1353,7 @@ void AFunctionalTest::LogStep(ELogVerbosity::Type Verbosity, const FString& Mess
 		else
 		{
 			UE_VLOG(this, LogFunctionalTest, Display, TEXT("%s"), *FullMessage);
-			UE_LOG(LogFunctionalTest, Display, TEXT("%s"), *FullMessage);
+			UE_LOGF(LogFunctionalTest, Display, "%ls", *FullMessage);
 		}
 		break;
 
@@ -1365,7 +1365,7 @@ void AFunctionalTest::LogStep(ELogVerbosity::Type Verbosity, const FString& Mess
 		else
 		{
 			UE_VLOG(this, LogFunctionalTest, Warning, TEXT("%s"), *FullMessage);
-			UE_LOG(LogFunctionalTest, Warning, TEXT("%s"), *FullMessage);
+			UE_LOGF(LogFunctionalTest, Warning, "%ls", *FullMessage);
 		}
 		break;
 
@@ -1377,7 +1377,7 @@ void AFunctionalTest::LogStep(ELogVerbosity::Type Verbosity, const FString& Mess
 		else
 		{
 			UE_VLOG(this, LogFunctionalTest, Error, TEXT("%s"), *FullMessage);
-			UE_LOG(LogFunctionalTest, Error, TEXT("%s"), *FullMessage);
+			UE_LOGF(LogFunctionalTest, Error, "%ls", *FullMessage);
 		}
 		break;
 	}
@@ -1637,7 +1637,7 @@ void UAutomationPerformaceHelper::EndRecording()
 {
 	if (const FPerfStatsRecord* Record = GetCurrentRecord())
 	{
-		UE_LOG(LogFunctionalTest, Log, TEXT("Finished Perf Stats Record:\n%s"), *Record->GetReportString());
+		UE_LOGF(LogFunctionalTest, Log, "Finished Perf Stats Record:\n%ls", *Record->GetReportString());
 	}
 	bRecordingBasicStats = false;
 }
@@ -1655,7 +1655,7 @@ void UAutomationPerformaceHelper::Tick(float DeltaSeconds)
 		{
 			FString PathName = FPaths::ProfilingDir();			
 			GGPUTraceFileName = PathName / CreateProfileFilename(GetCurrentRecord()->Name, TEXT(".rtt"), true);
-			UE_LOG(LogFunctionalTest, Log, TEXT("Functional Test has fallen below GPU budget. Performing GPU trace."));
+			UE_LOGF(LogFunctionalTest, Log, "Functional Test has fallen below GPU budget. Performing GPU trace.");
 
 			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red, TEXT("Performed GPU Thred Trace!"));
 
@@ -1720,7 +1720,7 @@ void UAutomationPerformaceHelper::WriteLogFile(const FString& CaptureDir, const 
 
 	FFileHelper::SaveStringToFile(FileContents, *FilenameFull);
 
-	UE_LOG(LogTemp, Display, TEXT("Finished test, wrote file to %s"), *FilenameFull);
+	UE_LOGF(LogTemp, Display, "Finished test, wrote file to %ls", *FilenameFull);
 
 	Records.Empty();
 	bRecordingBasicStats = false;
@@ -1817,7 +1817,7 @@ FPerfStatsRecord* UAutomationPerformaceHelper::GetCurrentRecord()
 void UAutomationPerformaceHelper::StartCPUProfiling()
 {
 #if UE_EXTERNAL_PROFILING_ENABLED
-	UE_LOG(LogFunctionalTest, Log, TEXT("START PROFILING..."));
+	UE_LOGF(LogFunctionalTest, Log, "START PROFILING...");
 	ExternalProfiler.StartProfiler(false);
 #endif
 }
@@ -1825,7 +1825,7 @@ void UAutomationPerformaceHelper::StartCPUProfiling()
 void UAutomationPerformaceHelper::StopCPUProfiling()
 {
 #if UE_EXTERNAL_PROFILING_ENABLED
-	UE_LOG(LogFunctionalTest, Log, TEXT("STOP PROFILING..."));
+	UE_LOGF(LogFunctionalTest, Log, "STOP PROFILING...");
 	ExternalProfiler.StopProfiler();
 #endif
 }

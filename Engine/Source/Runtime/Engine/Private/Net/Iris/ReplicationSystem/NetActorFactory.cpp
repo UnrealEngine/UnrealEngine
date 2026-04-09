@@ -361,13 +361,13 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 			if (UE_LOG_ACTIVE(LogIris, Error))
 			{
 				const FString FailedObjectReferenceStr = ActorBridge->DescribeObjectReference(StaticHeader->ObjectReference, Context.ResolveContext);
-				UE_LOG(LogIris, Error, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader Failed to resolve ObjectReference: %s . Could not find static actor."), *FailedObjectReferenceStr);
+				UE_LOGF(LogIris, Error, "UNetActorFactory::InstantiateNetObjectFromHeader Failed to resolve ObjectReference: %ls . Could not find static actor.", *FailedObjectReferenceStr);
 				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Static actor not found. ObjectReference: %s"), *FailedObjectReferenceStr);
 			}
 			return InstantiateResult;
 		}
 
-		UE_LOG(LogIris, Verbose, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader Found static Actor: %s using ObjectReference: %s"), ToCStr(Actor->GetPathName()), *ActorBridge->DescribeObjectReference(StaticHeader->ObjectReference, Context.ResolveContext));
+		UE_LOGF(LogIris, Verbose, "UNetActorFactory::InstantiateNetObjectFromHeader Found static Actor: %ls using ObjectReference: %ls", ToCStr(Actor->GetPathName()), *ActorBridge->DescribeObjectReference(StaticHeader->ObjectReference, Context.ResolveContext));
 
 		FInstantiateResult Result {  .Instance = Actor };
 			
@@ -390,7 +390,7 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 			FInstantiateResult InstantiateResult;
 			if (UE_LOG_ACTIVE(LogIris, Error))
 			{
-				UE_LOG(LogIris, Error, TEXT("UNetActorFactory::InstantiateReplicatedObjectFromHeader Unable to find pre-registered actor: %s"), *Context.Handle.ToString());
+				UE_LOGF(LogIris, Error, "UNetActorFactory::InstantiateReplicatedObjectFromHeader Unable to find pre-registered actor: %ls", *Context.Handle.ToString());
 				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Pre-registered actor not found. Handle: %s"), *Context.Handle.ToString());
 			}
 			return InstantiateResult;
@@ -417,7 +417,7 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 		if (UE_LOG_ACTIVE(LogIris, Error))
 		{
 			const FString FailedArchetypeReferenceStr = Bridge->DescribeObjectReference(DynamicHeader->ArchetypeReference, Context.ResolveContext);
-			UE_LOG(LogIris, Error, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader Unable to instantiate actor, failed to resolve archetype: %s"), *FailedArchetypeReferenceStr);
+			UE_LOGF(LogIris, Error, "UNetActorFactory::InstantiateNetObjectFromHeader Unable to instantiate actor, failed to resolve archetype: %ls", *FailedArchetypeReferenceStr);
 			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Actor archetype not found. Archetype: %s"), *FailedArchetypeReferenceStr);
 		}
 		return InstantiateResult;
@@ -493,7 +493,7 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 		Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("UNetActorFactory::InstantiateNetObjectFromHeader Spawned Actor: %s using Archetype: %s"), *Actor->GetPathName(), *GetNameSafe(Archetype));
+	UE_LOGF(LogIris, Verbose, "UNetActorFactory::InstantiateNetObjectFromHeader Spawned Actor: %ls using Archetype: %ls", *Actor->GetPathName(), *GetNameSafe(Archetype));
 
 	// Mark actor as pending its PostNetInit
 	Actor->SetActorIsPendingPostNetInit(true);
@@ -524,7 +524,7 @@ void UNetActorFactory::PostInstantiation(const FPostInstantiationContext& Contex
 
 		if (Bunch.IsError() || Bunch.GetBitsLeft() != 0)
 		{
-			UE_LOG(LogIris, Error, TEXT("UNetActorFactory::PostInstantiation deserialization error in OnActorChannelOpen for Actor: %s"), *Actor->GetPathName());
+			UE_LOGF(LogIris, Error, "UNetActorFactory::PostInstantiation deserialization error in OnActorChannelOpen for Actor: %ls", *Actor->GetPathName());
 			check(false);
 			return;
 		}
@@ -709,10 +709,10 @@ TOptional<UNetActorFactory::FWorldInfoData> UNetActorFactory::GetWorldInfo(const
 	if (!Actor)
 	{
 		// This is typical when an actor has been destroyed locally but not replicated to all clients yet.
-		UE_LOG(
+		UE_LOGF(
 			LogIris,
 			VeryVerbose,
-			TEXT("UNetActorFactory::GetWorldInfo requested for non-existent actor (likely destroyed): %s | NetRefHandle: %s"),
+			"UNetActorFactory::GetWorldInfo requested for non-existent actor (likely destroyed): %ls | NetRefHandle: %ls",
 			*GetNameSafe(Context.Instance),
 			*Context.Handle.ToString());
 		return NullOpt;

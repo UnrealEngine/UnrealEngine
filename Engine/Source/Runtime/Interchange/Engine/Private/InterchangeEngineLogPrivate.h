@@ -26,7 +26,7 @@ public:
 			+ TEXT(" Execute Start on ")
 			+ (IsInGameThread() ? TraceAsyncGameThreadStr : TraceAsyncBackgroundThreadStr);
 
-		UE_LOG(LogInterchangeEngine, Warning, TEXT("%s"), *MessageStr);
+		UE_LOGF(LogInterchangeEngine, Warning, "%ls", *MessageStr);
 	}
 
 	~FScopeInterchangeTraceAsyncTask()
@@ -41,7 +41,7 @@ public:
 			+ FString::FromInt(DeltaTime)
 			+ TEXT("ms");
 
-		UE_LOG(LogInterchangeEngine, Warning, TEXT("%s"), *MessageStr);
+		UE_LOGF(LogInterchangeEngine, Warning, "%ls", *MessageStr);
 	}
 private:
 	double StartTime = 0;

@@ -603,7 +603,7 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
 				}
 				else
 				{
-					UE_LOG(LogMaterialParameter, Log, TEXT("%s material parameter hasn't found on the component %s"), *ParameterName.ToString(), *GetPathName());
+					UE_LOGF(LogMaterialParameter, Log, "%ls material parameter hasn't found on the component %ls", *ParameterName.ToString(), *GetPathName());
 				}
 			};
 

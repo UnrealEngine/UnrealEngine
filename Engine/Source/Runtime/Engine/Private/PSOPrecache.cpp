@@ -61,7 +61,7 @@ static void TranslateOldProxyCreationCVarValueToNew()
 		CVarPSOPrecacheProxyCreationStrategy->Set((int32)EPSOPrecacheProxyCreationStrategy::AlwaysCreate);
 	}
 
-	UE_LOG(LogEngine, Warning, TEXT("CVar 'r.PSOPrecache.ProxyCreationWhenPSOReady' and 'r.PSOPrecache.ProxyCreationDelayStrategy' are deprecated. Please use 'r.PSOPrecache.ProxyCreationStrategy'."));
+	UE_LOGF(LogEngine, Warning, "CVar 'r.PSOPrecache.ProxyCreationWhenPSOReady' and 'r.PSOPrecache.ProxyCreationDelayStrategy' are deprecated. Please use 'r.PSOPrecache.ProxyCreationStrategy'.");
 }
 
 static FAutoConsoleVariableRef CVarPSOProxyCreationWhenPSOReady(

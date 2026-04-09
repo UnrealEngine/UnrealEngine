@@ -243,7 +243,7 @@ void SWidgetSwitcher::SetActiveWidgetIndexInternal()
 		InvalidateChildRemovedFromTree(OldActiveWidget);
 
 #if WITH_SLATE_DEBUGGING
-		UE_LOG(LogSlate, Verbose, TEXT("WidgetSwitcher ('%s') Active Slot Changed: %d(%s) -FROM- %d(%s)"), *FReflectionMetaData::GetWidgetDebugInfo(this), 
+		UE_LOGF(LogSlate, Verbose, "WidgetSwitcher ('%ls') Active Slot Changed: %d(%ls) -FROM- %d(%ls)", *FReflectionMetaData::GetWidgetDebugInfo(this), 
 			NewIndex, *FReflectionMetaData::GetWidgetDebugInfo(GetWidget(NewIndex).Get()),
 			PreviousWidgetIndex, *FReflectionMetaData::GetWidgetDebugInfo(OldActiveWidget));
 #endif
@@ -251,7 +251,7 @@ void SWidgetSwitcher::SetActiveWidgetIndexInternal()
 	else
 	{
 #if WITH_SLATE_DEBUGGING
-		UE_LOG(LogSlate, Verbose, TEXT("WidgetSwitcher ('%s') Active Slot Changed: %d(%s)"), *FReflectionMetaData::GetWidgetDebugInfo(this), NewIndex, *FReflectionMetaData::GetWidgetDebugInfo(GetWidget(NewIndex).Get()));
+		UE_LOGF(LogSlate, Verbose, "WidgetSwitcher ('%ls') Active Slot Changed: %d(%ls)", *FReflectionMetaData::GetWidgetDebugInfo(this), NewIndex, *FReflectionMetaData::GetWidgetDebugInfo(GetWidget(NewIndex).Get()));
 #endif
 	}
 

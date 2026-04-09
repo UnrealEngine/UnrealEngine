@@ -276,7 +276,7 @@ bool InitializeEPA(TArray<TVec3<T>>& VertsA, TArray<TVec3<T>>& VertsB, TFunction
 			if(!bValid)
 			{
 				CHAOS_ENSURE(false);	//expect user to give us valid tetrahedron
-				UE_LOG(LogChaos, Log, TEXT("Invalid tetrahedron encountered in InitializeEPA"));
+				UE_LOGF(LogChaos, Log, "Invalid tetrahedron encountered in InitializeEPA");
 			}
 
 			break;
@@ -371,7 +371,7 @@ void EPAComputeVisibilityBorder(TEPAWorkingArray<TEPAEntry<T>>& Entries, int32 E
 
 	if(Iteration >= MaxIteration)
 	{
-		UE_LOG(LogChaos,Warning,TEXT("EPAComputeVisibilityBorder reached max iteration - something is wrong"));
+		UE_LOGF(LogChaos,Warning,"EPAComputeVisibilityBorder reached max iteration - something is wrong");
 	}
 }
 
@@ -520,7 +520,7 @@ EEPAResult EPA(TArray<TVec3<T>>& VertsABuffer, TArray<TVec3<T>>& VertsBBuffer, c
 		TEPAEntry<T>& Entry = Entries[EntryIdx];
 		//bool bBadFace = Entry.IsOriginProjectedInside(VertsABuffer.GetData(), VertsBBuffer.GetData());
 		{
-			//UE_LOG(LogChaos, Warning, TEXT("%d BestW:%f, Distance:%f, bObsolete:%d, InTriangle:%d"),
+			//UE_LOGF(LogChaos, Warning, "%d BestW:%f, Distance:%f, bObsolete:%d, InTriangle:%d",
 			//	Iteration, BestW.Size(), Entry.Distance, Entry.bObsolete, bBadFace);
 		}
 		if (Entry.bObsolete)

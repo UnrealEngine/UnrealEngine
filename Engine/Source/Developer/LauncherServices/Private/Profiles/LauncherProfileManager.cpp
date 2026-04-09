@@ -19,7 +19,7 @@ LAUNCHERSERVICES_API bool HasPromotedTarget(const TCHAR* BaseDir, const TCHAR* T
 	const FString ReceiptPath = FTargetReceipt::GetDefaultPath(BaseDir, TargetName, Platform, Configuration, Architecture);
 	if (!FPaths::FileExists(ReceiptPath))
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("Unable to use promoted target - %s does not exist."), *ReceiptPath);
+		UE_LOGF(LogLauncherProfile, Log, "Unable to use promoted target - %ls does not exist.", *ReceiptPath);
 		return false;
 	}
 
@@ -27,14 +27,14 @@ LAUNCHERSERVICES_API bool HasPromotedTarget(const TCHAR* BaseDir, const TCHAR* T
 	FTargetReceipt Receipt;
 	if (!Receipt.Read(ReceiptPath))
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("Unable to use promoted target - cannot read %s"), *ReceiptPath);
+		UE_LOGF(LogLauncherProfile, Log, "Unable to use promoted target - cannot read %ls", *ReceiptPath);
 		return false;
 	}
 
 	// Check the receipt is for a promoted build
 	if (!Receipt.Version.IsPromotedBuild)
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("Unable to use promoted target - receipt %s is not for a promoted target"), *ReceiptPath);
+		UE_LOGF(LogLauncherProfile, Log, "Unable to use promoted target - receipt %ls is not for a promoted target", *ReceiptPath);
 		return false;
 	}
 
@@ -43,12 +43,12 @@ LAUNCHERSERVICES_API bool HasPromotedTarget(const TCHAR* BaseDir, const TCHAR* T
 	FEngineVersion CurrentVersion = FEngineVersion::Current();
 	if (!ReceiptVersion.ExactMatch(CurrentVersion))
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("Unable to use promoted target - receipt version (%s) is not exact match with current engine version (%s)"), *ReceiptVersion.ToString(), *CurrentVersion.ToString());
+		UE_LOGF(LogLauncherProfile, Log, "Unable to use promoted target - receipt version (%ls) is not exact match with current engine version (%ls)", *ReceiptVersion.ToString(), *CurrentVersion.ToString());
 		return false;
 	}
 
 	// Print the matching target info
-	UE_LOG(LogLauncherProfile, Log, TEXT("Found promoted target with matching version at %s"), *ReceiptPath);
+	UE_LOGF(LogLauncherProfile, Log, "Found promoted target with matching version at %ls", *ReceiptPath);
 	return true;
 }
 
@@ -634,7 +634,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogLauncherProfile, Warning, TEXT("could not load %s - ignoring"), *ProfileFilePath);
+				UE_LOGF(LogLauncherProfile, Warning, "could not load %ls - ignoring", *ProfileFilePath);
 			}
 		}
 	}

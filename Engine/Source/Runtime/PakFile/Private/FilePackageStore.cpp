@@ -363,7 +363,7 @@ bool FFilePackageStoreBackend::GetPackageRedirectInfo(FPackageId PackageId, FNam
 	{
 		OutSourcePackageName = FindRedirect->Get<0>();
 		OutRedirectedToPackageId = FindRedirect->Get<1>();
-		UE_LOG(LogFilePackageStore, Verbose, TEXT("Redirecting from %s to 0x%s"), *OutSourcePackageName.ToString(), *LexToString(OutRedirectedToPackageId));
+		UE_LOGF(LogFilePackageStore, Verbose, "Redirecting from %ls to 0x%ls", *OutSourcePackageName.ToString(), *LexToString(OutRedirectedToPackageId));
 		return true;
 	}
 	
@@ -380,7 +380,7 @@ bool FFilePackageStoreBackend::GetPackageRedirectInfo(FPackageId PackageId, FNam
 				{
 					OutSourcePackageName = *FindLocalizedPackageSourceName;
 					OutRedirectedToPackageId = LocalizedPackageId;
-					UE_LOG(LogFilePackageStore, Verbose, TEXT("Redirecting from localized package %s to 0x%s"), *OutSourcePackageName.ToString(), *LexToString(OutRedirectedToPackageId));
+					UE_LOGF(LogFilePackageStore, Verbose, "Redirecting from localized package %ls to 0x%ls", *OutSourcePackageName.ToString(), *LexToString(OutRedirectedToPackageId));
 					return true;
 				}
 			}
@@ -410,14 +410,14 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 				// to do: figure out a better way to make sure softreference information wasn't loaded for this container, also this should make the outer request fail completely and error with appropriate information
 				if (!Container->ContainerHeader->SoftPackageReferences.bLoadedSoftPackageReferences)
 				{
-					UE_LOG(LogFilePackageStore, Error, TEXT("Attempting to read softreference information for package %s but container %s never loaded softreference information"), *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
+					UE_LOGF(LogFilePackageStore, Error, "Attempting to read softreference information for package %ls but container %ls never loaded softreference information", *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
 				}
 				OutPackageIds = Container->ContainerHeader->SoftPackageReferences.PackageIds;
 				return GetSoftReferenceIndices(*Entry);
 			}
 			else
 			{
-				UE_LOG(LogFilePackageStore, Warning, TEXT("Failed to find container with soft references for package ID '%s'"), *LexToString(PackageId));
+				UE_LOGF(LogFilePackageStore, Warning, "Failed to find container with soft references for package ID '%ls'", *LexToString(PackageId));
 			}
 		}
 		else
@@ -433,7 +433,7 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 //				// to do: figure out a better way to make sure softreference information wasn't loaded for this container, also this should make the outer request fail completely and error with appropriate information
 //				if (!Container->ContainerHeader->SoftPackageReferences.bLoadedSoftPackageReferences)
 //				{
-//					UE_LOG(LogFilePackageStore, Error, TEXT("Attempting to read softreference information for package %s but container %s never loaded softreference information"), *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
+//					UE_LOGF(LogFilePackageStore, Error, "Attempting to read softreference information for package %ls but container %ls never loaded softreference information", *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
 //				}
 //			}
 //#endif
@@ -459,7 +459,7 @@ void FFilePackageStoreBackend::Mount(FIoContainerHeader* ContainerHeader, uint32
 		});
 	bNeedsContainerUpdate = true;
 
-	UE_LOG(LogFilePackageStore, Log, TEXT("Mounting container: Id=%s, Order=%u, NumPackages=%d"),
+	UE_LOGF(LogFilePackageStore, Log, "Mounting container: Id=%ls, Order=%u, NumPackages=%d",
 		*LexToString(ContainerHeader->ContainerId), Order, ContainerHeader->PackageIds.Num());
 }
 
@@ -829,7 +829,7 @@ void FFilePackageStoreBackend::Update()
 
 		bNeedsContainerUpdate = false;	
 
-		UE_LOG(LogFilePackageStore, Log, TEXT("Updated: NewPackages=%u, OldPackages=%u, TotalPackages=%u"),
+		UE_LOGF(LogFilePackageStore, Log, "Updated: NewPackages=%u, OldPackages=%u, TotalPackages=%u",
 			TotalNewPackages, TotalOldPackages, PackageEntries.GetCapacity());
 	}
 }

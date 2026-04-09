@@ -31,7 +31,7 @@ static FAutoConsoleVariableRef CVarNewEvaluation(
 	TEXT("Set constraints new evaluation scheme."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Constraints' new evaluation scheme %s"), bNewEvaluation ? TEXT("enabled.") : TEXT("disabled."));
+		UE_LOGF(LogTemp, Warning, "Constraints' new evaluation scheme %ls", bNewEvaluation ? TEXT("enabled.") : TEXT("disabled."));
 		SkeletalMeshTickingMode = bNewEvaluation ? 0 : 2;
 	})
 );

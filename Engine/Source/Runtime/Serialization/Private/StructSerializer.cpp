@@ -427,7 +427,7 @@ void FStructSerializer::SerializeElement(const void* Address, FProperty* Propert
 
 	if (Policies.MapSerialization == EStructSerializerMapPolicies::KeyValuePair && ElementIndex != INDEX_NONE)
 	{
-		UE_LOG(LogSerialization, Warning, TEXT("SerializeElement skipped map property %s. Only supports maps as array."), *Property->GetFName().ToString());
+		UE_LOGF(LogSerialization, Warning, "SerializeElement skipped map property %ls. Only supports maps as array.", *Property->GetFName().ToString());
 		return;
 	}
 

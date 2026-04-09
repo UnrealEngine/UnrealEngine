@@ -163,7 +163,7 @@ TArray<FString> GatherAssetsInPaths(TConstArrayView<FString> Roots, bool bRecurs
 		}
 		else
 		{
-			UE_LOG(LogUnrealPackageTool, Error, TEXT("Input path %s is neither a file nor directory"), *Path);
+			UE_LOGF(LogUnrealPackageTool, Error, "Input path %ls is neither a file nor directory", *Path);
 		}
 		
 	}, EParallelForFlags::Unbalanced);
@@ -201,7 +201,7 @@ struct FSubcommand_LicenseeVersionIsError
 	
 	void Main()
 	{
-		UE_LOG(LogUnrealPackageTool, Log, TEXT("Checking packages for licensee version"));
+		UE_LOGF(LogUnrealPackageTool, Log, "Checking packages for licensee version");
 
 		TArray<FString> PackagePaths = GatherAssetsInPaths(PackageRoots, true);
 
@@ -215,24 +215,24 @@ struct FSubcommand_LicenseeVersionIsError
 	{
 		if (TUniquePtr<FArchive> Ar{IFileManager::Get().CreateFileReader(Path, FILEREAD_Silent)})
 		{
-			UE_LOG(LogUnrealPackageTool, Log, TEXT("Scanning package %s"), Path);
+			UE_LOGF(LogUnrealPackageTool, Log, "Scanning package %ls", Path);
 			FPackageFileSummary Summary;
 			*Ar << Summary;
 			if (Ar->Close())
 			{
 				if (Summary.CompatibleWithEngineVersion.IsLicenseeVersion())
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Package has a licensee version: %s"), Path);
+					UE_LOGF(LogUnrealPackageTool, Error, "Package has a licensee version: %ls", Path);
 				}
 			}
 			else
 			{
-				UE_LOG(LogUnrealPackageTool, Warning, TEXT("Failed to read package file summary: %s"), Path);
+				UE_LOGF(LogUnrealPackageTool, Warning, "Failed to read package file summary: %ls", Path);
 			}
 		}
 		else
 		{
-			UE_LOG(LogUnrealPackageTool, Warning, TEXT("Failed to open package: %s"), Path);
+			UE_LOGF(LogUnrealPackageTool, Warning, "Failed to open package: %ls", Path);
 		}
 	}
 };
@@ -800,12 +800,12 @@ struct FSubcommand_PackageInfo
 		{
 			if (FM.FileExists(*OutPath))
 			{
-				UE_LOG(LogUnrealPackageTool, Error, TEXT("Cannot output multiple packages to directory %s, a file with that name exists"), *OutPath);
+				UE_LOGF(LogUnrealPackageTool, Error, "Cannot output multiple packages to directory %ls, a file with that name exists", *OutPath);
 				return;
 			}
 			else if (!IFileManager::Get().MakeDirectory(*OutPath, true))
 			{
-				UE_LOG(LogUnrealPackageTool, Error, TEXT("Failed to create output directory %s"), *OutPath);
+				UE_LOGF(LogUnrealPackageTool, Error, "Failed to create output directory %ls", *OutPath);
 				return;
 			}
 		}
@@ -859,7 +859,7 @@ struct FSubcommand_PackageInfo
 							TOptional<FCustomVersion> CurrentVersion = FCurrentCustomVersions::Get(Version.Key);
 							if (!CurrentVersion.IsSet())
 							{
-								UE_LOG(LogUnrealPackageTool, Verbose, TEXT("Continuing to load package %s with missing custom version %s"), *PackagePath, *WriteToString<128>(Version.Key));
+								UE_LOGF(LogUnrealPackageTool, Verbose, "Continuing to load package %ls with missing custom version %ls", *PackagePath, *WriteToString<128>(Version.Key));
 								MissingCustomVersions.Add(Version.Key);
 							}
 						}
@@ -872,7 +872,7 @@ struct FSubcommand_PackageInfo
 
 			if (!bContinue)
 			{
-				UE_LOG(LogUnrealPackageTool, Error, TEXT("Error opening package file %s: %s"), *PackagePath, LexToString(ErrorCode)); 
+				UE_LOGF(LogUnrealPackageTool, Error, "Error opening package file %ls: %ls", *PackagePath, LexToString(ErrorCode)); 
 				continue;
 			}
 			
@@ -910,7 +910,7 @@ struct FSubcommand_PackageInfo
 				Output.Reset(FM.CreateFileWriter(*OutFilePath));
 				if (!Output.IsValid())
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error opening output file %s"), *OutFilePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error opening output file %ls", *OutFilePath);
 					continue;
 				}
 
@@ -946,7 +946,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error reading name table for package file %s"), *PackagePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error reading name table for package file %ls", *PackagePath);
 				}
 			}
 
@@ -959,7 +959,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error reading soft object path table for package file %s"), *PackagePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error reading soft object path table for package file %ls", *PackagePath);
 				}
 			}
 			
@@ -968,19 +968,19 @@ struct FSubcommand_PackageInfo
 			{
 				if (!Reader.GetImports(Tables.ImportMap))
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error reading import table for package file %s"), *PackagePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error reading import table for package file %ls", *PackagePath);
 				}
 				if (!Reader.GetExports(Tables.ExportMap))
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error reading export table for package file %s"), *PackagePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error reading export table for package file %ls", *PackagePath);
 				}
 				if (!Reader.GetDependsMap(Tables.DependsMap))
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error reading depends map for package file %s"), *PackagePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error reading depends map for package file %ls", *PackagePath);
 				}
 				if (!Reader.GetSoftPackageReferenceList(Tables.SoftPackageReferenceList))
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error reading soft package reference list for package file %s"), *PackagePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error reading soft package reference list for package file %ls", *PackagePath);
 				}
 			}
 			
@@ -1156,7 +1156,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error reading gatherable text data map for package file %s"), *PackagePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error reading gatherable text data map for package file %ls", *PackagePath);
 				}
 			}
 
@@ -1176,7 +1176,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error reading thumbnail map package file %s"), *PackagePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error reading thumbnail map package file %ls", *PackagePath);
 				}
 			}
 			
@@ -1231,7 +1231,7 @@ struct FSubcommand_PackageInfo
 				}
 				else
 				{
-					UE_LOG(LogUnrealPackageTool, Error, TEXT("Error reading asset registry data from package file %s"), *PackagePath);
+					UE_LOGF(LogUnrealPackageTool, Error, "Error reading asset registry data from package file %ls", *PackagePath);
 				}
 			}
 		}

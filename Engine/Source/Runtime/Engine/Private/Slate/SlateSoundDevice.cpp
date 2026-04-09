@@ -36,7 +36,7 @@ void FSlateSoundDevice::PlaySound(const FSlateSound& Sound, int32 UserIndex) con
 			else if(Object)
 			{
 				// An Object but no SoundResource means that the FSlateSound is holding an invalid object; report that as an error
-				UE_LOG(LogSlateSoundDevice, Error, TEXT("A sound contains a non-sound resource '%s'"), *Object->GetName());
+				UE_LOGF(LogSlateSoundDevice, Error, "A sound contains a non-sound resource '%ls'", *Object->GetName());
 			}
 		}
 	}

@@ -163,9 +163,9 @@ public:
 				DigitTotal += Value;
 				GrandTotal += Value;
 			}
-			UE_LOG(LogGPUSort, Log, TEXT("%s = %u"), *GroupOffsets, DigitTotal);
+			UE_LOGF(LogGPUSort, Log, "%ls = %u", *GroupOffsets, DigitTotal);
 		}
-		UE_LOG(LogGPUSort, Log, TEXT("Total: %u"), GrandTotal);
+		UE_LOGF(LogGPUSort, Log, "Total: %u", GrandTotal);
 	}
 };
 
@@ -623,7 +623,7 @@ int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, i
 
 			if (bDebugOffsets)
 			{
-				UE_LOG(LogGPUSort, Log, TEXT("\n========== UPSWEEP =========="));
+				UE_LOGF(LogGPUSort, Log, "\n========== UPSWEEP ==========");
 				GSortOffsetBuffers.DumpOffsets(RHICmdList, 0);
 			}
 
@@ -637,7 +637,7 @@ int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, i
 
 			if (bDebugOffsets)
 			{
-				UE_LOG(LogGPUSort, Log, TEXT("\n========== SPINE =========="));
+				UE_LOGF(LogGPUSort, Log, "\n========== SPINE ==========");
 				GSortOffsetBuffers.DumpOffsets(RHICmdList, 1);
 			}
 
@@ -834,20 +834,20 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
 
 	if (bSucceeded)
 	{
-		UE_LOG(LogGPUSort, Log, TEXT("GPU Sort Test (%d keys+values) succeeded."), TestSize);
+		UE_LOGF(LogGPUSort, Log, "GPU Sort Test (%d keys+values) succeeded.", TestSize);
 	}
 	else
 	{
-		UE_LOG(LogGPUSort, Log, TEXT("GPU Sort Test (%d keys+values) FAILED."), TestSize);
+		UE_LOGF(LogGPUSort, Log, "GPU Sort Test (%d keys+values) FAILED.", TestSize);
 
 		if (bDebugSort || !bDebugOffsets)
 		{
 			const int32 FirstKeyIndex = FMath::Max<int32>(IncorrectKeyIndex - 8, 0);
 			const int32 LastKeyIndex = FMath::Min<int32>(FirstKeyIndex + 1024, TestSize - 1);
-			UE_LOG(LogGPUSort, Log, TEXT("       Input    : S.Keys   : S.Values : Ref Sorted Keys"));
+			UE_LOGF(LogGPUSort, Log, "       Input    : S.Keys   : S.Values : Ref Sorted Keys");
 			for (int32 KeyIndex = FirstKeyIndex; KeyIndex <= LastKeyIndex; ++KeyIndex)
 			{
-				UE_LOG(LogGPUSort, Log, TEXT("%04u : %08X : %08X : %08X : %08X%s"),
+				UE_LOGF(LogGPUSort, Log, "%04u : %08X : %08X : %08X : %08X%ls",
 					KeyIndex,
 					Keys[KeyIndex],
 					SortedKeys[KeyIndex],

@@ -295,7 +295,7 @@ bool FStructureEditorUtils::AddVariable(UUserDefinedStruct* Struct, const FEdGra
 		FString ErrorMessage;
 		if (!CanHaveAMemberVariableOfType(Struct, VarType, &ErrorMessage))
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogBlueprint, Warning, "%ls", *ErrorMessage);
 			return false;
 		}
 
@@ -338,7 +338,7 @@ bool FStructureEditorUtils::RemoveVariable(UUserDefinedStruct* Struct, FGuid Var
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("Member variable cannot be removed. User Defined Structure cannot be empty"));
+			UE_LOGF(LogBlueprint, Log, "Member variable cannot be removed. User Defined Structure cannot be empty");
 		}
 	}
 	return false;
@@ -403,7 +403,7 @@ bool FStructureEditorUtils::ChangeVariableType(UUserDefinedStruct* Struct, FGuid
 		FString ErrorMessage;
 		if(!CanHaveAMemberVariableOfType(Struct, NewType, &ErrorMessage))
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogBlueprint, Warning, "%ls", *ErrorMessage);
 			return false;
 		}
 
@@ -618,7 +618,7 @@ void FStructureEditorUtils::RemoveInvalidStructureMemberVariableFromBlueprint(UB
 
 		if (ZombieMemberNames.Num())
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("The following member variables in blueprint '%s' have invalid type. Removing them.\n\n%s"), *Blueprint->GetFullName(), *DisplayList);
+			UE_LOGF(LogBlueprint, Warning, "The following member variables in blueprint '%ls' have invalid type. Removing them.\n\n%ls", *Blueprint->GetFullName(), *DisplayList);
 
 			Blueprint->Modify();
 

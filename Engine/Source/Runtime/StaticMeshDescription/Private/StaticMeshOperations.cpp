@@ -183,7 +183,7 @@ void FStaticMeshOperations::ComputeTriangleTangentsAndNormals(FMeshDescription& 
 
 				if (!TriangleVertexIDs.IsValidIndex(TriIndex + 2))
 				{
-					UE_LOG(LogStaticMeshOperations, Warning, TEXT("Static Mesh %s has invalid TriangleVertexIDs length! TriIndex %d. Skipping"),
+					UE_LOGF(LogStaticMeshOperations, Warning, "Static Mesh %ls has invalid TriangleVertexIDs length! TriIndex %d. Skipping",
 						DebugName ? DebugName : TEXT("UnknownMesh"), TriIndex + 2);
 					TriangleNormals[StartIndex] = FVector3f(1, 0, 0);
 					TriangleTangents[StartIndex] = FVector3f(0, 1, 0);
@@ -196,7 +196,7 @@ void FStaticMeshOperations::ComputeTriangleTangentsAndNormals(FMeshDescription& 
 					!VertexPositions.IsValidIndex(TriangleVertexIDs[TriIndex + 2])
 					)
 				{
-					UE_LOG(LogStaticMeshOperations, Warning, TEXT("Static Mesh %s has invalid vertex ids! StartIndex %d. VertId0=%d, VertId1=%d, VertId2=%d. Skipping"),
+					UE_LOGF(LogStaticMeshOperations, Warning, "Static Mesh %ls has invalid vertex ids! StartIndex %d. VertId0=%d, VertId1=%d, VertId2=%d. Skipping",
 						DebugName ? DebugName : TEXT("UnknownMesh"), StartIndex, TriangleVertexIDs[TriIndex].GetValue(), TriangleVertexIDs[TriIndex + 1].GetValue(), TriangleVertexIDs[TriIndex + 2].GetValue());
 					TriangleNormals[StartIndex] = FVector3f(1, 0, 0);
 					TriangleTangents[StartIndex] = FVector3f(0, 1, 0);
@@ -215,7 +215,7 @@ void FStaticMeshOperations::ComputeTriangleTangentsAndNormals(FMeshDescription& 
 					TriangleVertexPositions[1].ContainsNaN() ||
 					TriangleVertexPositions[2].ContainsNaN())
 				{
-					UE_CLOG(DebugName != nullptr, LogStaticMeshOperations, Warning, TEXT("Static Mesh %s has NaNs in it's vertex positions! Triangle index %d -- using identity for tangent basis."), DebugName, StartIndex);
+					UE_CLOGF(DebugName != nullptr, LogStaticMeshOperations, Warning, "Static Mesh %ls has NaNs in it's vertex positions! Triangle index %d -- using identity for tangent basis.", DebugName, StartIndex);
 					TriangleNormals[StartIndex] = FVector3f(1, 0, 0);
 					TriangleTangents[StartIndex] = FVector3f(0, 1, 0);
 					TriangleBinormals[StartIndex] = FVector3f(0, 0, 1);
@@ -227,7 +227,7 @@ void FStaticMeshOperations::ComputeTriangleTangentsAndNormals(FMeshDescription& 
 				{
 					if (!TriangleVertexInstanceIDs.IsValidIndex(TriIndex + 2))
 					{
-						UE_LOG(LogStaticMeshOperations, Warning, TEXT("Static Mesh %s has invalid TriangleVertexInstanceIDs length! TriIndex %d. Skipping"),
+						UE_LOGF(LogStaticMeshOperations, Warning, "Static Mesh %ls has invalid TriangleVertexInstanceIDs length! TriIndex %d. Skipping",
 							DebugName ? DebugName : TEXT("UnknownMesh"), TriIndex + 2);
 						TriangleNormals[StartIndex] = FVector3f(1, 0, 0);
 						TriangleTangents[StartIndex] = FVector3f(0, 1, 0);
@@ -240,7 +240,7 @@ void FStaticMeshOperations::ComputeTriangleTangentsAndNormals(FMeshDescription& 
 						!VertexUVs.IsValidIndex(TriangleVertexInstanceIDs[TriIndex + 2])
 						)
 					{
-						UE_LOG(LogStaticMeshOperations, Warning, TEXT("Static Mesh %s has invalid vertex instance ids! Triangle index %d. InstanceId0=%d, InstanceId1=%d, InstanceId2=%d. Skipping"),
+						UE_LOGF(LogStaticMeshOperations, Warning, "Static Mesh %ls has invalid vertex instance ids! Triangle index %d. InstanceId0=%d, InstanceId1=%d, InstanceId2=%d. Skipping",
 							DebugName ? DebugName : TEXT("UnknownMesh"), StartIndex, TriangleVertexInstanceIDs[TriIndex].GetValue(), TriangleVertexInstanceIDs[TriIndex + 1].GetValue(), TriangleVertexInstanceIDs[TriIndex + 2].GetValue());
 						TriangleNormals[StartIndex] = FVector3f(1, 0, 0);
 						TriangleTangents[StartIndex] = FVector3f(0, 1, 0);
@@ -259,7 +259,7 @@ void FStaticMeshOperations::ComputeTriangleTangentsAndNormals(FMeshDescription& 
 						TriangleUVs[1].ContainsNaN() ||
 						TriangleUVs[2].ContainsNaN())
 					{
-						UE_CLOG(DebugName != nullptr, LogStaticMeshOperations, Warning, TEXT("Static Mesh %s has NaNs in it's vertex uvs! Triangle index %d -- using identity for tangent basis."), DebugName, StartIndex);
+						UE_CLOGF(DebugName != nullptr, LogStaticMeshOperations, Warning, "Static Mesh %ls has NaNs in it's vertex uvs! Triangle index %d -- using identity for tangent basis.", DebugName, StartIndex);
 						TriangleNormals[StartIndex] = FVector3f(1, 0, 0);
 						TriangleTangents[StartIndex] = FVector3f(0, 1, 0);
 						TriangleBinormals[StartIndex] = FVector3f(0, 0, 1);
@@ -2304,7 +2304,7 @@ bool FStaticMeshOperations::AddUVChannel(FMeshDescription& MeshDescription)
 	TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
 	if (VertexInstanceUVs.GetNumChannels() >= MAX_MESH_TEXTURE_COORDS)
 	{
-		UE_LOG(LogStaticMeshOperations, Error, TEXT("AddUVChannel: Cannot add UV channel. Maximum number of UV channels reached (%d)."), MAX_MESH_TEXTURE_COORDS);
+		UE_LOGF(LogStaticMeshOperations, Error, "AddUVChannel: Cannot add UV channel. Maximum number of UV channels reached (%d).", MAX_MESH_TEXTURE_COORDS);
 		return false;
 	}
 
@@ -2317,13 +2317,13 @@ bool FStaticMeshOperations::InsertUVChannel(FMeshDescription& MeshDescription, i
 	TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
 	if (UVChannelIndex < 0 || UVChannelIndex > VertexInstanceUVs.GetNumChannels())
 	{
-		UE_LOG(LogStaticMeshOperations, Error, TEXT("InsertUVChannel: Cannot insert UV channel. Given UV channel index %d is out of bounds."), UVChannelIndex);
+		UE_LOGF(LogStaticMeshOperations, Error, "InsertUVChannel: Cannot insert UV channel. Given UV channel index %d is out of bounds.", UVChannelIndex);
 		return false;
 	}
 
 	if (VertexInstanceUVs.GetNumChannels() >= MAX_MESH_TEXTURE_COORDS)
 	{
-		UE_LOG(LogStaticMeshOperations, Error, TEXT("InsertUVChannel: Cannot insert UV channel. Maximum number of UV channels reached (%d)."), MAX_MESH_TEXTURE_COORDS);
+		UE_LOGF(LogStaticMeshOperations, Error, "InsertUVChannel: Cannot insert UV channel. Maximum number of UV channels reached (%d).", MAX_MESH_TEXTURE_COORDS);
 		return false;
 	}
 
@@ -2336,13 +2336,13 @@ bool FStaticMeshOperations::RemoveUVChannel(FMeshDescription& MeshDescription, i
 	TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
 	if (VertexInstanceUVs.GetNumChannels() == 1)
 	{
-		UE_LOG(LogStaticMeshOperations, Error, TEXT("RemoveUVChannel: Cannot remove UV channel. There must be at least one channel."));
+		UE_LOGF(LogStaticMeshOperations, Error, "RemoveUVChannel: Cannot remove UV channel. There must be at least one channel.");
 		return false;
 	}
 
 	if (UVChannelIndex < 0 || UVChannelIndex >= VertexInstanceUVs.GetNumChannels())
 	{
-		UE_LOG(LogStaticMeshOperations, Error, TEXT("RemoveUVChannel: Cannot remove UV channel. Given UV channel index %d is out of bounds."), UVChannelIndex);
+		UE_LOGF(LogStaticMeshOperations, Error, "RemoveUVChannel: Cannot remove UV channel. Given UV channel index %d is out of bounds.", UVChannelIndex);
 		return false;
 	}
 
@@ -2954,7 +2954,7 @@ void FStaticMeshOperations::ReorderMeshDescriptionPolygonGroups(const FMeshDescr
 	{
 		if(DestinationPolygonGroupCountDifferFromSource_Msg.IsSet())
 		{
-			UE_LOG(LogStaticMeshOperations, Warning, TEXT("%s"), *DestinationPolygonGroupCountDifferFromSource_Msg.GetValue());
+			UE_LOGF(LogStaticMeshOperations, Warning, "%ls", *DestinationPolygonGroupCountDifferFromSource_Msg.GetValue());
 		}
 		return;
 	}
@@ -3005,7 +3005,7 @@ void FStaticMeshOperations::ReorderMeshDescriptionPolygonGroups(const FMeshDescr
 
 	if (MatchPolygonGroupsDestSource.Num() < DestinationMaterialMatched.Num() && DestinationUnmatchMaterialName_Msg.IsSet())
 	{
-		UE_LOG(LogStaticMeshOperations, Warning, TEXT("%s"), *DestinationUnmatchMaterialName_Msg.GetValue());
+		UE_LOGF(LogStaticMeshOperations, Warning, "%ls", *DestinationUnmatchMaterialName_Msg.GetValue());
 	}
 
 	//Iterate the unmatched destination and use the first unmatched source
@@ -3102,19 +3102,19 @@ bool FStaticMeshOperations::ValidateAndFixData(FMeshDescription& MeshDescription
 	{
 		if (bHasInvalidPositions)
 		{
-			UE_LOG(LogStaticMeshOperations, Display, TEXT("Mesh %s has NaNs in it's vertex positions! Offending positions are set to zero."), *DebugName);
+			UE_LOGF(LogStaticMeshOperations, Display, "Mesh %ls has NaNs in it's vertex positions! Offending positions are set to zero.", *DebugName);
 		}
 		if (bHasInvalidTangentSpaces)
 		{
-			UE_LOG(LogStaticMeshOperations, Display, TEXT("Mesh %s has NaNs in it's vertex instance tangent space! Offending tangents are set to zero."), *DebugName);
+			UE_LOGF(LogStaticMeshOperations, Display, "Mesh %ls has NaNs in it's vertex instance tangent space! Offending tangents are set to zero.", *DebugName);
 		}
 		if (bHasInvalidUVs)
 		{
-			UE_LOG(LogStaticMeshOperations, Display, TEXT("Mesh %s has NaNs in it's vertex instance uvs! Offending uvs are set to zero."), *DebugName);
+			UE_LOGF(LogStaticMeshOperations, Display, "Mesh %ls has NaNs in it's vertex instance uvs! Offending uvs are set to zero.", *DebugName);
 		}
 		if (bHasInvalidVertexColors)
 		{
-			UE_LOG(LogStaticMeshOperations, Display, TEXT("Mesh %s has NaNs in it's vertex instance colors! Offending colors are set to white."), *DebugName);
+			UE_LOGF(LogStaticMeshOperations, Display, "Mesh %ls has NaNs in it's vertex instance colors! Offending colors are set to white.", *DebugName);
 		}
 	}
 

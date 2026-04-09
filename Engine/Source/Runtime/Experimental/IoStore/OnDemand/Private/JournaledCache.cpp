@@ -237,7 +237,7 @@ bool FMemCache::Evict(uint64 Key, bool bAlways)
 ////////////////////////////////////////////////////////////////////////////////
 void FMemCache::Drop()
 {
-	UE_LOG(LogIas, Display, TEXT("Dropping FMemCache"));
+	UE_LOGF(LogIas, Display, "Dropping FMemCache");
 
 	Items.Empty();
 	UsedSize = 0;
@@ -493,7 +493,7 @@ void FDiskJournal::Drop()
 		TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
 		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
 
-		UE_LOG(LogIas, Error, TEXT("Failed to delete '%s' for FDiskJournal ('%d' - '%s'"), *JrnPath, SystemError, SystemErrorMsg);
+		UE_LOGF(LogIas, Error, "Failed to delete '%ls' for FDiskJournal ('%d' - '%ls'", *JrnPath, SystemError, SystemErrorMsg);
 	}
 
 	Cursor = 0;
@@ -517,7 +517,7 @@ void FDiskJournal::OpenJrnFile()
 	}
 	else
 	{
-		UE_LOG(LogIas, Error, TEXT("Failed to open '%s' for FDiskJournal (%s)"), *JrnPath, *Result.GetError().GetMessage());
+		UE_LOGF(LogIas, Error, "Failed to open '%ls' for FDiskJournal (%ls)", *JrnPath, *Result.GetError().GetMessage());
 	}
 }
 
@@ -969,7 +969,7 @@ int32 FDiskCache::Flush()
 ////////////////////////////////////////////////////////////////////////////////
 void FDiskCache::Drop()
 {
-	UE_LOG(LogIas, Display, TEXT("Dropping FDiskCache"));
+	UE_LOGF(LogIas, Display, "Dropping FDiskCache");
 
 	DataHandle.Reset();
 
@@ -1004,8 +1004,8 @@ void FDiskCache::Spam()
 {
 	FReadScopeLock _(Lock);
 
-	UE_LOG(LogIas, VeryVerbose,
-		TEXT("JournaledCache: MappedKiB=%llu Entries=%d DataCur=%llu JournalCur=%u Marker=%u)"),
+	UE_LOGF(LogIas, VeryVerbose,
+		"JournaledCache: MappedKiB=%llu Entries=%d DataCur=%llu JournalCur=%u Marker=%u)",
 		(MappedBytes >> 10),
 		DataMap.Num(),
 		DataCursor,
@@ -1053,7 +1053,7 @@ static int32 LoadCache(FDiskCache& DiskCache)
 		Handle->Seek(0);
 		if (!Handle->Read(Data.Get(), DataSize))
 		{
-			UE_LOG(LogIas, Error, TEXT("JournaledCache: failed reading journal"));
+			UE_LOGF(LogIas, Error, "JournaledCache: failed reading journal");
 		}
 	}
 
@@ -1062,7 +1062,7 @@ static int32 LoadCache(FDiskCache& DiskCache)
 		return 0;
 	}
 
-	UE_LOG(LogIas, VeryVerbose, TEXT("JournaledCache: %u byte journal found"), DataSize);
+	UE_LOGF(LogIas, VeryVerbose, "JournaledCache: %u byte journal found", DataSize);
 	
 	uint64 BootTimestamp = FPlatformTime::Cycles64();
 	ON_SCOPE_EXIT
@@ -1166,7 +1166,7 @@ static int32 LoadCache(FDiskCache& DiskCache)
 		Right = Next;
 	}
 
-	UE_LOG(LogIas, VeryVerbose, TEXT("JournaledCache: %d paragraphs discovered"), Paragraphs.Num());
+	UE_LOGF(LogIas, VeryVerbose, "JournaledCache: %d paragraphs discovered", Paragraphs.Num());
 
 	if (Paragraphs.IsEmpty())
 	{
@@ -1209,15 +1209,15 @@ static int32 LoadCache(FDiskCache& DiskCache)
 
 	if (!DiskCache.DataHandle.IsValid())
 	{
-		UE_LOG(LogIas, VeryVerbose, TEXT("JournaledCache: unable to open '%s'"), *DiskCache.BinPath);
+		UE_LOGF(LogIas, VeryVerbose, "JournaledCache: unable to open '%ls'", *DiskCache.BinPath);
 		return -1;
 	}
 
 	IFileHandle* File = DiskCache.DataHandle.Get();
 	if (uint64(File->Size()) > DiskCache.MaxDataSize)
 	{
-		UE_LOG(LogIas, VeryVerbose,
-			TEXT("JournaledCache: Dropping - existing cache to bi; %llu/%llu"),
+		UE_LOGF(LogIas, VeryVerbose,
+			"JournaledCache: Dropping - existing cache to bi; %llu/%llu",
 			uint64(File->Size()), DiskCache.MaxDataSize
 		);
 		return -1;
@@ -1296,7 +1296,7 @@ static int32 LoadCache(FDiskCache& DiskCache)
 		MappedBytes += DiskCache.Insert(Holm.DataCursor, Holm.Entries, EntryCount);
 	}
 	
-	UE_LOG(LogIas, VeryVerbose, TEXT("JournaledCache: Mapped %u items with %llu bytes"), MappedItems, MappedBytes);
+	UE_LOGF(LogIas, VeryVerbose, "JournaledCache: Mapped %u items with %llu bytes", MappedItems, MappedBytes);
 	
 	// Prime the journal's state
 	const FParagraph& LastPara = Paragraphs.Last();
@@ -1309,8 +1309,8 @@ static int32 LoadCache(FDiskCache& DiskCache)
 	}
 	else
 	{
-		UE_LOG(LogIas, VeryVerbose,
-			TEXT("JournaledCache: Journal exceeds given size - dropping; %u/%u"),
+		UE_LOGF(LogIas, VeryVerbose,
+			"JournaledCache: Journal exceeds given size - dropping; %u/%u",
 			DataSize, Journal.MaxSize
 		);
 		return -1;
@@ -1320,8 +1320,8 @@ static int32 LoadCache(FDiskCache& DiskCache)
 	DiskCache.DataCursor = LastPhrase->DataCursor + LastPara.DataSize;
 	if (DiskCache.DataCursor > DiskCache.MaxDataSize)
 	{
-		UE_LOG(LogIas, VeryVerbose,
-			TEXT("JournaledCache: Dropping - DataCursor too big; %llu/%llu"),
+		UE_LOGF(LogIas, VeryVerbose,
+			"JournaledCache: Dropping - DataCursor too big; %llu/%llu",
 			DiskCache.DataCursor, DiskCache.MaxDataSize
 		);
 		return -1;
@@ -2213,7 +2213,7 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 
 	if (IFileManager& Ifm = IFileManager::Get(); !Ifm.MakeDirectory(CachePath.ToString(), true))
 	{
-		UE_LOG(LogIas, Error, TEXT("JournaledCache: Unable to create directory '%s'"), CachePath.ToString());
+		UE_LOGF(LogIas, Error, "JournaledCache: Unable to create directory '%ls'", CachePath.ToString());
 		return false;
 	}
 
@@ -2243,7 +2243,7 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 
 	if (uint32 Ailments = NewCache->GetAilments(); Ailments != 0)
 	{
-		UE_LOG(LogIas, Error, TEXT("JournaledCache: Error initialising inner cache '%x'"), Ailments);
+		UE_LOGF(LogIas, Error, "JournaledCache: Error initialising inner cache '%x'", Ailments);
 		return false;
 	}
 
@@ -2874,7 +2874,7 @@ static void CacheTests(FSupport& Support)
 			}
 		}
 
-		UE_LOG(LogIas, Display, TEXT("Journal wrap test found %u correct entries. %u entries were lost."), Found, Lost);
+		UE_LOGF(LogIas, Display, "Journal wrap test found %u correct entries. %u entries were lost.", Found, Lost);
 		check(Found > 40);
 	}
 	
@@ -2940,7 +2940,7 @@ static void CacheTests(FSupport& Support)
 			}
 		}
 
-		UE_LOG(LogIas, Display, TEXT("Journal wrap test 2 found %u correct entries. %u entries were lost."), Found, Lost);
+		UE_LOGF(LogIas, Display, "Journal wrap test 2 found %u correct entries. %u entries were lost.", Found, Lost);
 		check(Found > 40);
 	}
 
@@ -3058,7 +3058,7 @@ static void CacheTests(FSupport& Support)
 
 			uint32 FoundAfter = CheckCommitted(CommittedBuffers);
 
-			UE_LOG(LogIas, Display, TEXT("Random cache test found %u correct entries before reload and %u after out of %d."), FoundBefore, FoundAfter, CommittedBuffers.Num());
+			UE_LOGF(LogIas, Display, "Random cache test found %u correct entries before reload and %u after out of %d.", FoundBefore, FoundAfter, CommittedBuffers.Num());
 			check(FoundBefore > 10 && FoundAfter > 10);
 		}
 	}

@@ -210,7 +210,7 @@ void VerifyLightmassIni(const ANSICHAR* Code,const ANSICHAR* Filename,uint32 Lin
 {
 	if (FApp::IsUnattended())
 	{
-		UE_LOG(LogLightmassSolver, Fatal,TEXT("%s failed \n at %s:%u"),ANSI_TO_TCHAR(Code),ANSI_TO_TCHAR(Filename),Line);
+		UE_LOGF(LogLightmassSolver, Fatal,"%ls failed \n at %ls:%u",ANSI_TO_TCHAR(Code),ANSI_TO_TCHAR(Filename),Line);
 	}
 	else
 	{
@@ -804,7 +804,7 @@ void FLightmassExporter::WriteToChannel( FLightmassStatistics& Stats, FGuid& Deb
 		}
 		else
 		{
-			UE_LOG(LogLightmassSolver, Log,  TEXT("Error, OpenChannel failed to open %s with error code %d"), *ChannelName, Channel );
+			UE_LOGF(LogLightmassSolver, Log,  "Error, OpenChannel failed to open %ls with error code %d", *ChannelName, Channel );
 		}
 	}
 }
@@ -872,7 +872,7 @@ bool FLightmassExporter::WriteToMaterialChannel(FLightmassStatistics& Stats)
 					}
 				}
 				break;
-			default: UE_LOG(LogLightmassSolver, Fatal, TEXT("Invalid amortization stage hit."));
+			default: UE_LOGF(LogLightmassSolver, Fatal, "Invalid amortization stage hit.");
 			}
 		}
 
@@ -1415,7 +1415,7 @@ void FLightmassExporter::WriteStaticMeshes()
 			}
 			else
 			{
-				UE_LOG(LogLightmassSolver, Log,  TEXT("Error, OpenChannel failed to open %s with error code %d"), *NewChannelName, Channel );
+				UE_LOGF(LogLightmassSolver, Log,  "Error, OpenChannel failed to open %ls with error code %d", *NewChannelName, Channel );
 			}
 		}
 		UpdateExportProgress();
@@ -1485,7 +1485,7 @@ void FLightmassExporter::BuildMaterialMap(UMaterialInterface* Material)
 			}
 			else
 			{
-				UE_LOG(LogLightmassSolver, Warning, TEXT("Error in TestChannel() for %s: %s"), *(MaterialHash.ToString()), *(Material->GetPathName()));
+				UE_LOGF(LogLightmassSolver, Warning, "Error in TestChannel() for %ls: %ls", *(MaterialHash.ToString()), *(Material->GetPathName()));
 			}
 		}
 	}
@@ -1579,12 +1579,12 @@ void FLightmassExporter::ExportMaterial(UMaterialInterface* Material, const FLig
 			}
 			else
 			{
-				UE_LOG(LogLightmassSolver, Warning, TEXT("Failed to open channel for material data for %s: %s"), *(Material->GetLightingGuid().ToString()), *(Material->GetPathName()));
+				UE_LOGF(LogLightmassSolver, Warning, "Failed to open channel for material data for %ls: %ls", *(Material->GetLightingGuid().ToString()), *(Material->GetPathName()));
 			}
 		}
 		else
 		{
-			UE_LOG(LogLightmassSolver, Warning, TEXT("Failed to generate material data for %s: %s"), *(Material->GetLightingGuid().ToString()), *(Material->GetPathName()));
+			UE_LOGF(LogLightmassSolver, Warning, "Failed to generate material data for %ls: %ls", *(Material->GetLightingGuid().ToString()), *(Material->GetPathName()));
 		}
 	}
 		
@@ -1626,7 +1626,7 @@ void FLightmassExporter::WriteBaseMeshInstanceData( int32 Channel, int32 MeshInd
 	
 	if (!bFoundLevel)
 	{
-		UE_LOG(LogLightmassSolver, Warning, TEXT("Couldn't determine level for component %s during Lightmass export, it will be considered in the persistent level!"), *Mesh->Component->GetPathName());
+		UE_LOGF(LogLightmassSolver, Warning, "Couldn't determine level for component %ls during Lightmass export, it will be considered in the persistent level!", *Mesh->Component->GetPathName());
 	}
 
 	MeshInstanceData.LightingFlags = 0;
@@ -2173,8 +2173,8 @@ void FLightmassExporter::SetVolumetricLightmapSettings(Lightmass::FVolumetricLig
 	const int32 MaxGridDimension = FMath::Pow(2048000000 / 4, 1.0f / 3) * OutSettings.BrickSize;
 	if (FullGridSize.GetMax() > MaxGridDimension)
 	{
-		UE_LOG(LogLightmassSolver, Warning, 
-			TEXT("Volumetric lightmap grid size is too large which can cause potential crashes or long build time, clamping from (%d, %d, %d) to (%d, %d, %d)"),
+		UE_LOGF(LogLightmassSolver, Warning, 
+			"Volumetric lightmap grid size is too large which can cause potential crashes or long build time, clamping from (%d, %d, %d) to (%d, %d, %d)",
 			FullGridSize.X,
 			FullGridSize.Y,
 			FullGridSize.Z,
@@ -2235,10 +2235,10 @@ void FLightmassExporter::WriteSceneSettings( Lightmass::FSceneFileHeader& Scene 
 		int32 CheckQualityLevel;
 		GConfig->GetInt( TEXT("LightingBuildOptions"), TEXT("QualityLevel"), CheckQualityLevel, GEditorPerProjectIni);
 		CheckQualityLevel = FMath::Clamp<int32>(CheckQualityLevel, Quality_Preview, Quality_Production);
-		UE_LOG(LogLightmassSolver, Log, TEXT("LIGHTMASS: Writing scene settings: Quality level %d (%d in INI)"), (int32)(QualityLevel), CheckQualityLevel);
+		UE_LOGF(LogLightmassSolver, Log, "LIGHTMASS: Writing scene settings: Quality level %d (%d in INI)", (int32)(QualityLevel), CheckQualityLevel);
 		if (CheckQualityLevel != QualityLevel)
 		{
-			UE_LOG(LogLightmassSolver, Warning, TEXT("LIGHTMASS: Writing scene settings w/ QualityLevel mismatch! %d vs %d (ini setting)"), (int32)QualityLevel, CheckQualityLevel);
+			UE_LOGF(LogLightmassSolver, Warning, "LIGHTMASS: Writing scene settings w/ QualityLevel mismatch! %d vs %d (ini setting)", (int32)QualityLevel, CheckQualityLevel);
 		}
 
 		switch (QualityLevel)
@@ -2629,7 +2629,7 @@ void FLightmassExporter::WriteDebugInput( Lightmass::FDebugLightingInputData& In
 					}
 					else if (DebugVisibilityId != Component->VisibilityId)
 					{
-						UE_LOG(LogLightmassSolver, Warning, TEXT("Not debugging visibility for component %s with vis id %u, as it was not the first component on the selected actor."),
+						UE_LOGF(LogLightmassSolver, Warning, "Not debugging visibility for component %ls with vis id %u, as it was not the first component on the selected actor.",
 							*Component->GetPathName(), Component->VisibilityId);
 					}
 				}
@@ -2656,7 +2656,7 @@ void FLightmassExporter::WriteDebugInput( Lightmass::FDebugLightingInputData& In
 							}
 							else if (DebugVisibilityId != SomeModelComponent->VisibilityId)
 							{
-								UE_LOG(LogLightmassSolver, Warning, TEXT("Not debugging visibility for model component %s with vis id %u!"),
+								UE_LOGF(LogLightmassSolver, Warning, "Not debugging visibility for model component %ls with vis id %u!",
 									*SomeModelComponent->GetPathName(), SomeModelComponent->VisibilityId);
 							}
 						}
@@ -2830,7 +2830,7 @@ bool FLightmassProcessor::OpenJob()
 	int32 ErrorCode = Swarm.OpenJob( Exporter->SceneGuid );
 	if( ErrorCode < 0 )
 	{
-		UE_LOG(LogLightmassSolver, Log,  TEXT("Error, OpenJob failed with error code %d"), ErrorCode );
+		UE_LOGF(LogLightmassSolver, Log,  "Error, OpenJob failed with error code %d", ErrorCode );
 		return false;
 	}
 	return true;
@@ -2842,7 +2842,7 @@ bool FLightmassProcessor::CloseJob()
 	int32 ErrorCode = Swarm.CloseJob();
 	if( ErrorCode < 0 )
 	{
-		UE_LOG(LogLightmassSolver, Log,  TEXT("Error, CloseJob failed with error code %d"), ErrorCode );
+		UE_LOGF(LogLightmassSolver, Log,  "Error, CloseJob failed with error code %d", ErrorCode );
 		return false;
 	}
 	return true;
@@ -2931,7 +2931,7 @@ void FLightmassProcessor::IssueStaticShadowDepthMapTask(const ULightComponent* L
 		}
 		else
 		{
-			UE_LOG(LogLightmassSolver, Warning,  TEXT("Error, AddTask for StaticShadowDepthMaps failed with error code %d"), ErrorCode );
+			UE_LOGF(LogLightmassSolver, Warning,  "Error, AddTask for StaticShadowDepthMaps failed with error code %d", ErrorCode );
 			bProcessingFailed = true;
 		}
 	}
@@ -3107,7 +3107,7 @@ bool FLightmassProcessor::BeginRun()
 	
 	Statistics.SwarmJobOpenTime += FPlatformTime::Seconds() - SwarmJobStartTime;
 	
-	UE_LOG(LogLightmassSolver, Log,  TEXT("Swarm launching: %s %s"), bUse64bitProcess ? *LightmassExecutable64 : *LightmassExecutable32, *Exporter->SceneGuid.ToString() );
+	UE_LOGF(LogLightmassSolver, Log,  "Swarm launching: %ls %ls", bUse64bitProcess ? *LightmassExecutable64 : *LightmassExecutable32, *Exporter->SceneGuid.ToString() );
 
 	SwarmJobStartTime = FPlatformTime::Seconds();
 
@@ -3120,8 +3120,8 @@ bool FLightmassProcessor::BeginRun()
 	int32 JobFlags = NSwarm::JOB_FLAG_USE_DEFAULTS;
 	if (GLightmassDebugOptions.bDebugMode)
 	{
-		UE_LOG(LogLightmassSolver, Log,  TEXT("Waiting for UnrealLightmass.exe to be launched manually...") );
-		UE_LOG(LogLightmassSolver, Log,  TEXT("Note: This Job will not be distributed") );
+		UE_LOGF(LogLightmassSolver, Log,  "Waiting for UnrealLightmass.exe to be launched manually..." );
+		UE_LOGF(LogLightmassSolver, Log,  "Note: This Job will not be distributed" );
 		JobFlags |= NSwarm::JOB_FLAG_MANUAL_START;
 	}
 	else
@@ -3129,12 +3129,12 @@ bool FLightmassProcessor::BeginRun()
 		// Enable Swarm Job distribution, if requested
 		if (GSwarmDebugOptions.bDistributionEnabled)
 		{
-			UE_LOG(LogLightmassSolver, Log,  TEXT("Swarm will be allowed to distribute this job") );
+			UE_LOGF(LogLightmassSolver, Log,  "Swarm will be allowed to distribute this job" );
 			JobFlags |= NSwarm::JOB_FLAG_ALLOW_REMOTE;
 		}
 		else
 		{
-			UE_LOG(LogLightmassSolver, Log,  TEXT("Swarm will be not be allowed to distribute this job; it will run locally only") );
+			UE_LOGF(LogLightmassSolver, Log,  "Swarm will be not be allowed to distribute this job; it will run locally only" );
 		}
 	}
 
@@ -3143,7 +3143,7 @@ bool FLightmassProcessor::BeginRun()
 	GConfig->GetBool(TEXT("LightingBuildOptions"), TEXT("MinimizeSwarm"), bMinimizeSwarm, GEditorSettingsIni);
 	if ( bMinimizeSwarm )
 	{
-		UE_LOG(LogLightmassSolver, Log,  TEXT("Swarm will be run minimized") );
+		UE_LOGF(LogLightmassSolver, Log,  "Swarm will be run minimized" );
 		JobFlags |= NSwarm::JOB_FLAG_MINIMIZED;
 	}
 
@@ -3169,7 +3169,7 @@ bool FLightmassProcessor::BeginRun()
 	int32 ErrorCode = Swarm.BeginJobSpecification( JobSpecification32, JobSpecification64 );
 	if( ErrorCode < 0 )
 	{
-		UE_LOG(LogLightmassSolver, Log,  TEXT("Error, BeginJobSpecification failed with error code %d"), ErrorCode );
+		UE_LOGF(LogLightmassSolver, Log,  "Error, BeginJobSpecification failed with error code %d", ErrorCode );
 		bProcessingFailed = true;
 	}
 
@@ -3190,7 +3190,7 @@ bool FLightmassProcessor::BeginRun()
 			}
 			else
 			{
-				UE_LOG(LogLightmassSolver, Log,  TEXT("Error, AddTask failed with error code %d"), ErrorCode );
+				UE_LOGF(LogLightmassSolver, Log,  "Error, AddTask failed with error code %d", ErrorCode );
 			}
 		}
 	}
@@ -3208,7 +3208,7 @@ bool FLightmassProcessor::BeginRun()
 				NewTaskSpecification.Cost = 10000;
 				ErrorCode = Swarm.AddTask( NewTaskSpecification );
 
-				UE_LOG(LogLightmassSolver, Verbose, TEXT("AddTask VLM %s"), *It.Key().ToString() );
+				UE_LOGF(LogLightmassSolver, Verbose, "AddTask VLM %ls", *It.Key().ToString() );
 
 				if( ErrorCode >= 0 )
 				{
@@ -3216,7 +3216,7 @@ bool FLightmassProcessor::BeginRun()
 				}
 				else
 				{
-					UE_LOG(LogLightmassSolver, Warning,  TEXT("Error, AddTask failed with error code %d"), ErrorCode );
+					UE_LOGF(LogLightmassSolver, Warning,  "Error, AddTask failed with error code %d", ErrorCode );
 					bProcessingFailed = true;
 				}
 			}
@@ -3235,7 +3235,7 @@ bool FLightmassProcessor::BeginRun()
 			}
 			else
 			{
-				UE_LOG(LogLightmassSolver, Warning,  TEXT("Error, AddTask failed with error code %d"), ErrorCode );
+				UE_LOGF(LogLightmassSolver, Warning,  "Error, AddTask failed with error code %d", ErrorCode );
 				bProcessingFailed = true;
 			}
 		}
@@ -3244,7 +3244,7 @@ bool FLightmassProcessor::BeginRun()
 			NSwarm::FTaskSpecification NewTaskSpecification( Lightmass::MeshAreaLightDataGuid, TEXT("MeshAreaLightData"), NSwarm::JOB_TASK_FLAG_USE_DEFAULTS );
 			NewTaskSpecification.Cost = 1000;
 			ErrorCode = Swarm.AddTask( NewTaskSpecification );
-			UE_LOG(LogLightmassSolver, Verbose, TEXT("AddTask MeshAreasLights %s"), *Lightmass::MeshAreaLightDataGuid.ToString());
+			UE_LOGF(LogLightmassSolver, Verbose, "AddTask MeshAreasLights %ls", *Lightmass::MeshAreaLightDataGuid.ToString());
 
 			if( ErrorCode >= 0 )
 			{
@@ -3252,7 +3252,7 @@ bool FLightmassProcessor::BeginRun()
 			}
 			else
 			{
-				UE_LOG(LogLightmassSolver, Log,  TEXT("Error, AddTask failed with error code %d"), ErrorCode );
+				UE_LOGF(LogLightmassSolver, Log,  "Error, AddTask failed with error code %d", ErrorCode );
 				bProcessingFailed = true;
 			}
 		}
@@ -3300,7 +3300,7 @@ bool FLightmassProcessor::BeginRun()
 				}
 				else
 				{
-					UE_LOG(LogLightmassSolver, Log,  TEXT("Error, AddTask failed with error code %d"), ErrorCode );
+					UE_LOGF(LogLightmassSolver, Log,  "Error, AddTask failed with error code %d", ErrorCode );
 				}
 			}
 		}
@@ -3317,7 +3317,7 @@ bool FLightmassProcessor::BeginRun()
 				NewTaskSpecification.Cost = SMTextureMapping->GetTexelCount();
 				ErrorCode = Swarm.AddTask( NewTaskSpecification );
 
-				UE_LOG(LogLightmassSolver, Verbose, TEXT("AddTask Mapping %s"), *SMTextureMapping->GetLightingGuid().ToString());
+				UE_LOGF(LogLightmassSolver, Verbose, "AddTask Mapping %ls", *SMTextureMapping->GetLightingGuid().ToString());
 
 				if( ErrorCode >= 0 )
 				{
@@ -3325,7 +3325,7 @@ bool FLightmassProcessor::BeginRun()
 				}
 				else
 				{
-					UE_LOG(LogLightmassSolver, Log,  TEXT("Error, AddTask failed with error code %d"), ErrorCode );
+					UE_LOGF(LogLightmassSolver, Log,  "Error, AddTask failed with error code %d", ErrorCode );
 				}
 			}
 		}
@@ -3342,7 +3342,7 @@ bool FLightmassProcessor::BeginRun()
 				NewTaskSpecification.Cost = LandscapeMapping->GetTexelCount();
 				ErrorCode = Swarm.AddTask( NewTaskSpecification );
 
-				UE_LOG(LogLightmassSolver, Verbose, TEXT("AddTask Landscape Mapping %s"), *LandscapeMapping->GetLightingGuid().ToString());
+				UE_LOGF(LogLightmassSolver, Verbose, "AddTask Landscape Mapping %ls", *LandscapeMapping->GetLightingGuid().ToString());
 
 				if( ErrorCode >= 0 )
 				{
@@ -3350,7 +3350,7 @@ bool FLightmassProcessor::BeginRun()
 				}
 				else
 				{
-					UE_LOG(LogLightmassSolver, Log,  TEXT("Error, AddTask failed with error code %d"), ErrorCode );
+					UE_LOGF(LogLightmassSolver, Log,  "Error, AddTask failed with error code %d", ErrorCode );
 				}
 			}
 		}
@@ -3359,7 +3359,7 @@ bool FLightmassProcessor::BeginRun()
 	int32 EndJobErrorCode = Swarm.EndJobSpecification();
 	if( EndJobErrorCode < 0 )
 	{
-		UE_LOG(LogLightmassSolver, Log,  TEXT("Error, EndJobSpecification failed with error code %d"), ErrorCode );
+		UE_LOGF(LogLightmassSolver, Log,  "Error, EndJobSpecification failed with error code %d", ErrorCode );
 	}
 
 	if ( ErrorCode < 0 || EndJobErrorCode < 0 )
@@ -3472,7 +3472,7 @@ void FLightmassProcessor::ImportDeferredMappings()
 		}
 		else
 		{
-			UE_LOG(LogLightmassSolver, Warning, TEXT("Error, couldn't import deferred mapping %s"), *FullFileName);
+			UE_LOGF(LogLightmassSolver, Warning, "Error, couldn't import deferred mapping %ls", *FullFileName);
 			bProcessingFailed = true;
 		}
 	}
@@ -3514,7 +3514,7 @@ void FLightmassProcessor::ExportDeferredMappings()
 
 		if (!FFileHelper::SaveArrayToFile(FileData, *FullFileName))
 		{
-			UE_LOG(LogLightmassSolver, Warning, TEXT("Error, couldn't export deferred mapping %s"), *FullFileName);
+			UE_LOGF(LogLightmassSolver, Warning, "Error, couldn't export deferred mapping %ls", *FullFileName);
 			bProcessingFailed = true;
 		}
 	}
@@ -3737,7 +3737,7 @@ void FLightmassProcessor::ImportVolumeSamples()
 		}
 		else
 		{
-			UE_LOG(LogLightmassSolver, Log,  TEXT("Error, OpenChannel failed to open %s with error code %d"), *ChannelName, Channel );
+			UE_LOGF(LogLightmassSolver, Log,  "Error, OpenChannel failed to open %ls with error code %d", *ChannelName, Channel );
 		}
 		FPlatformAtomics::InterlockedExchange(&VolumeSampleTaskCompleted, 0);
 	}
@@ -3804,7 +3804,7 @@ void FLightmassProcessor::ImportPrecomputedVisibility()
 		}
 		else
 		{
-			UE_LOG(LogLightmassSolver, Log,  TEXT("Error, OpenChannel failed to open %s with error code %d"), *ChannelName, Channel );
+			UE_LOGF(LogLightmassSolver, Log,  "Error, OpenChannel failed to open %ls with error code %d", *ChannelName, Channel );
 		}
 
 		delete Element;
@@ -4089,7 +4089,7 @@ void FLightmassProcessor::ApplyPrecomputedVisibility()
 
 		System.GetWorld()->PersistentLevel->PrecomputedVisibilityHandler.UpdateVisibilityStats(true);
 
-		UE_LOG(LogStaticLightingSystem, Log, TEXT("ApplyPrecomputedVisibility %.1fs with %u cells, %.1f%% of all queries changed to visible from spreading neighbors, compressed %.3fMb to %.3fMb (%.1f ratio)"),
+		UE_LOGF(LogStaticLightingSystem, Log, "ApplyPrecomputedVisibility %.1fs with %u cells, %.1f%% of all queries changed to visible from spreading neighbors, compressed %.3fMb to %.3fMb (%.1f ratio)",
 			FPlatformTime::Seconds() - StartTime,
 			CombinedPrecomputedVisibilityCells.Num(),
 			100.0f * QueriesVisibleFromSpreadingNeighbors / TotalNumQueries,
@@ -4145,7 +4145,7 @@ void FLightmassProcessor::ImportMeshAreaLightData()
 		}
 		else
 		{
-			UE_LOG(LogLightmassSolver, Log,  TEXT("Error, OpenChannel failed to open %s with error code %d"), *ChannelName, Channel );
+			UE_LOGF(LogLightmassSolver, Log,  "Error, OpenChannel failed to open %ls with error code %d", *ChannelName, Channel );
 		}
 		FPlatformAtomics::InterlockedExchange(&MeshAreaLightDataTaskCompleted, 0);
 	}
@@ -4179,7 +4179,7 @@ void FLightmassProcessor::ImportVolumeDistanceFieldData()
 		}
 		else
 		{
-			UE_LOG(LogLightmassSolver, Log,  TEXT("Error, OpenChannel failed to open %s with error code %d"), *ChannelName, Channel );
+			UE_LOGF(LogLightmassSolver, Log,  "Error, OpenChannel failed to open %ls with error code %d", *ChannelName, Channel );
 		}
 		FPlatformAtomics::InterlockedExchange(&VolumeDistanceFieldTaskCompleted, 0);
 	}
@@ -4245,13 +4245,13 @@ void FLightmassProcessor::ImportStaticLightingTextureMapping( const FGuid& Mappi
 				bReimporting = true;
 				if ( GLightmassStatsMode )
 				{
-					UE_LOG(LogLightmassSolver, Log, TEXT("Re-importing texture mapping: %s"), *NextMappingGuid.ToString());
+					UE_LOGF(LogLightmassSolver, Log, "Re-importing texture mapping: %ls", *NextMappingGuid.ToString());
 				}
 			}
 
 			if( ensureMsgf( (TextureMapping != NULL), TEXT("Opened mapping channel %s to Swarm, then tried to find texture mapping %s (number %d of %d) and failed."), *MappingGuid.ToString(), *NextMappingGuid.ToString(), MappingsImported, NumMappings) )
 			{
-				//UE_LOG(LogLightmassSolver, Log, TEXT("Importing %32s %s"), *(TextureMapping->GetDescription()), *(TextureMapping->GetLightingGuid().ToString()));
+				//UE_LOGF(LogLightmassSolver, Log, "Importing %32ls %ls", *(TextureMapping->GetDescription()), *(TextureMapping->GetLightingGuid().ToString()));
 
 				FTextureMappingImportHelper* ImportData = new FTextureMappingImportHelper();
 				ImportData->TextureMapping = TextureMapping;
@@ -4269,7 +4269,7 @@ void FLightmassProcessor::ImportStaticLightingTextureMapping( const FGuid& Mappi
 				}
 				else
 				{
-					UE_LOG(LogLightmassSolver, Warning, TEXT("Failed to import TEXTure mapping results!"));
+					UE_LOGF(LogLightmassSolver, Warning, "Failed to import TEXTure mapping results!");
 				}
 
 				// Completed this mapping, increment
@@ -4306,7 +4306,7 @@ void FLightmassProcessor::ImportStaticLightingTextureMapping( const FGuid& Mappi
 	// Other error
 	else
 	{
-		UE_LOG(LogLightmassSolver, Log,  TEXT("Error, OpenChannel failed to open %s with error code %d"), *ChannelName, Channel );
+		UE_LOGF(LogLightmassSolver, Log,  "Error, OpenChannel failed to open %ls with error code %d", *ChannelName, Channel );
 	}
 }
 
@@ -4384,7 +4384,7 @@ void FLightmassProcessor::ImportStaticShadowDepthMap(ULightComponent* Light)
 	}
 	else
 	{
-		UE_LOG(LogLightmassSolver, Log,  TEXT("Error, OpenChannel failed to open %s with error code %d"), *ChannelName, Channel );
+		UE_LOGF(LogLightmassSolver, Log,  "Error, OpenChannel failed to open %ls with error code %d", *ChannelName, Channel );
 	}
 }
 
@@ -4416,7 +4416,7 @@ void FLightmassProcessor::ImportMapping( const FGuid& MappingGuid, bool bProcess
 			FMappingImportHelper** pImportData = ImportedMappings.Find(MappingGuid);
 			if ((pImportData == NULL) || (*pImportData == NULL))
 			{
-				UE_LOG(LogLightmassSolver, Warning, TEXT("Mapping not found for %s"), *(MappingGuid.ToString()));
+				UE_LOGF(LogLightmassSolver, Warning, "Mapping not found for %ls", *(MappingGuid.ToString()));
 			}
 		}
 	}
@@ -4450,18 +4450,18 @@ void FLightmassProcessor::ProcessMapping( const FGuid& MappingGuid )
 					FTextureMappingImportHelper* TImportData = (FTextureMappingImportHelper*)ImportData;
 					if(TImportData->TextureMapping)
 					{
-						//UE_LOG(LogLightmassSolver, Log, TEXT("Processing %32s: %s"), *(TImportData->TextureMapping->GetDescription()), *(TImportData->TextureMapping->GetLightingGuid().ToString()));
+						//UE_LOGF(LogLightmassSolver, Log, "Processing %32ls: %ls", *(TImportData->TextureMapping->GetDescription()), *(TImportData->TextureMapping->GetLightingGuid().ToString()));
 						System.ApplyMapping(TImportData->TextureMapping, TImportData->QuantizedData, TImportData->ShadowMapData);
 					}
 					else
 					{
-						//UE_LOG(LogLightmassSolver, Log, TEXT("Processing texture mapping %s failed due to missing mapping!"), *MappingGuid.ToString());
+						//UE_LOGF(LogLightmassSolver, Log, "Processing texture mapping %ls failed due to missing mapping!", *MappingGuid.ToString());
 					}
 				}
 				break;
 			default:
 				{
-					UE_LOG(LogLightmassSolver, Warning, TEXT("Unknown mapping type in the ImportedMappings: 0x%08x"), (uint32)(ImportData->Type));
+					UE_LOGF(LogLightmassSolver, Warning, "Unknown mapping type in the ImportedMappings: 0x%08x", (uint32)(ImportData->Type));
 				}
 			}
 
@@ -4475,7 +4475,7 @@ void FLightmassProcessor::ProcessMapping( const FGuid& MappingGuid )
 	}
 	else
 	{
-		UE_LOG(LogLightmassSolver, Warning, TEXT("Failed to find imported mapping %s"), *(MappingGuid.ToString()));
+		UE_LOGF(LogLightmassSolver, Warning, "Failed to find imported mapping %ls", *(MappingGuid.ToString()));
 	}
 
 	if ( !bRunningLightmass )
@@ -4538,7 +4538,7 @@ void FLightmassProcessor::ImportDebugOutputStruct(int32 Channel)
 	{
 		if (GDebugStaticLightingInfo.bValid)
 		{
-			UE_LOG(LogLightmassSolver, Log, TEXT("Error, importing valid debug info, but GDebugStaticLightingInfo was already valid (multiple sources of debug info from Lightmass)"));
+			UE_LOGF(LogLightmassSolver, Log, "Error, importing valid debug info, but GDebugStaticLightingInfo was already valid (multiple sources of debug info from Lightmass)");
 		}
 
 		GDebugStaticLightingInfo.bValid = true;
@@ -4710,7 +4710,7 @@ bool FLightmassProcessor::ImportSignedDistanceFieldShadowMapData2D(int32 Channel
 		ULightComponent* LightComp = FindLight(LightGuid);
 		if (LightComp == NULL)
 		{
-			UE_LOG(LogLightmassSolver, Warning, TEXT("Failed to find light for texture mapping: %s"), *LightGuid.ToString());
+			UE_LOGF(LogLightmassSolver, Warning, "Failed to find light for texture mapping: %ls", *LightGuid.ToString());
 		}
 
 		Lightmass::FShadowMapData2DData SMData(0,0);

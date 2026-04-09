@@ -3375,14 +3375,14 @@ void SSubobjectEditor::DumpTree()
 		ProjectileMovement (Inherited)
 	*/
 
-	UE_LOG(LogSubobjectEditor, Log, TEXT("---------------------"));
-	UE_LOG(LogSubobjectEditor, Log, TEXT(" STreeView NODE DUMP"));
-	UE_LOG(LogSubobjectEditor, Log, TEXT("---------------------"));
+	UE_LOGF(LogSubobjectEditor, Log, "---------------------");
+	UE_LOGF(LogSubobjectEditor, Log, " STreeView NODE DUMP");
+	UE_LOGF(LogSubobjectEditor, Log, "---------------------");
 
 	//TSet<FSubobjectEditorTreeNodePtrType> VisitedNodes;
 	//DepthFirstTraversal(RootNodes[0], VisitedNodes, [](const FSubobjectEditorTreeNodePtrType& InNode)
 	//{
-	//	UE_LOG(LogSubobjectEditor, Log, TEXT(""));
+	//	UE_LOGF(LogSubobjectEditor, Log, "");
 	//});
 }
 

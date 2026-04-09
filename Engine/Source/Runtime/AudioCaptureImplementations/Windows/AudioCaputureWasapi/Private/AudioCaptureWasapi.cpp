@@ -43,7 +43,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioCaptureCore, Display, TEXT("FAudioCaptureWasapiStream::GetCaptureDeviceInfo: no default capture device found"));
+			UE_LOGF(LogAudioCaptureCore, Display, "FAudioCaptureWasapiStream::GetCaptureDeviceInfo: no default capture device found");
 		}
 
 		return false;
@@ -94,7 +94,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioCaptureCore, Display, TEXT("FAudioCaptureWasapiStream::OpenAudioCaptureStream: no default capture device found"));
+			UE_LOGF(LogAudioCaptureCore, Display, "FAudioCaptureWasapiStream::OpenAudioCaptureStream: no default capture device found");
 		}
 
 		return false;

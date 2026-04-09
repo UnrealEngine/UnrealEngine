@@ -225,7 +225,7 @@ struct FTranscodeTask
 
 			if (!bDecodeResult && GShowDecodeErrors)
 			{
-				UE_LOG(LogVirtualTexturing, Error, TEXT("Failed to decode VT tile (vAddress %08X, vLevel %d) for '%s'"), Params.vAddress, Params.vLevel, *Params.Name.ToString());
+				UE_LOGF(LogVirtualTexturing, Error, "Failed to decode VT tile (vAddress %08X, vLevel %d) for '%ls'", Params.vAddress, Params.vLevel, *Params.Name.ToString());
 				UniformColorPixels(StagingBufferForLayer, TilePixelSize, TilePixelSize, LayerFormat, ErrorColor);
 			}
 

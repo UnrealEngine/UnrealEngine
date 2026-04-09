@@ -221,7 +221,7 @@ FPlatformErrorReport LoadErrorReport()
 {
 	if (FoundReportDirectoryAbsolutePaths.Num() == 0)
 	{
-		UE_LOG(CrashReportClientLog, Warning, TEXT("No error report found"));
+		UE_LOGF(CrashReportClientLog, Warning, "No error report found");
 		return FPlatformErrorReport();
 	}
 

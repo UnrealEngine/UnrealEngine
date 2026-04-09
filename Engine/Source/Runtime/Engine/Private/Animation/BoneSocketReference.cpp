@@ -34,7 +34,7 @@ void FSocketReference::InitializeSocketInfo(const FAnimInstanceProxy* InAnimInst
 		else
 		{
 			// @todo : move to graph node warning
-			UE_LOG(LogAnimation, Warning, TEXT("%s: socket doesn't exist"), *SocketName.ToString());
+			UE_LOGF(LogAnimation, Warning, "%ls: socket doesn't exist", *SocketName.ToString());
 		}
 	}
 }

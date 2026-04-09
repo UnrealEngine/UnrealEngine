@@ -22,7 +22,7 @@ FLocMetadataValue::~FLocMetadataValue() = default;
 
 void FLocMetadataValue::ErrorMessage( const FString& InType )
 {
-	UE_LOG(LogInternationalizationMetadata, Fatal, TEXT("LocMetadata Value of type '%s' used as a '%s'."), *GetTypeString(), *InType);
+	UE_LOGF(LogInternationalizationMetadata, Fatal, "LocMetadata Value of type '%ls' used as a '%ls'.", *GetTypeString(), *InType);
 }
 
 FLocMetadataObject::FLocMetadataObject( const FLocMetadataObject& Other )

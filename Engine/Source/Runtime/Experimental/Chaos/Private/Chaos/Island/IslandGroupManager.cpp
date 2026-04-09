@@ -122,7 +122,7 @@ namespace Chaos
 				{
 					if(bIsResimming)
 					{ 
-						UE_LOG(LogChaos, Log, TEXT("Chaos Island[%d] needs resim = %d"), IslandIndex, Island->NeedsResim());
+						UE_LOGF(LogChaos, Log, "Chaos Island[%d] needs resim = %d", IslandIndex, Island->NeedsResim());
 					}
 				}
 #endif

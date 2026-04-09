@@ -206,7 +206,7 @@ struct FRemoteSessionsManager : TSharedFromThis<FRemoteSessionsManager>
 	{
 		if (!MessageEndpoint)
 		{
-			UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to send command | Invalid endpoint."), __FUNCTION__);
+			UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to send command | Invalid endpoint.", __FUNCTION__);
 			return;
 		}
 

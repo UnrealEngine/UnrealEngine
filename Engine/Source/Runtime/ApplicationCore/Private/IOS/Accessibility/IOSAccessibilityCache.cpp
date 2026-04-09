@@ -166,10 +166,10 @@ static void DumpAccessibilityStatsForwarder()
 //			+ malloc_size([NSString stringWithFString : Leaf.Value]);
 //	}
 //
-//	UE_LOG(LogAccessibility, Log, TEXT("Number of Accessibility Elements: %i"), NumContainers * 2);
-//	UE_LOG(LogAccessibility, Log, TEXT("Size of FIOSAccessibilityContainer: %u"), SizeOfContainer);
-//	UE_LOG(LogAccessibility, Log, TEXT("Size of FIOSAccessibilityLeaf: %u"), SizeOfLeaf);
-//	UE_LOG(LogAccessibility, Log, TEXT("Memory stored in cache: %u kb"), CacheSize / 1000);
+//	UE_LOGF(LogAccessibility, Log, "Number of Accessibility Elements: %i", NumContainers * 2);
+//	UE_LOGF(LogAccessibility, Log, "Size of FIOSAccessibilityContainer: %u", SizeOfContainer);
+//	UE_LOGF(LogAccessibility, Log, "Size of FIOSAccessibilityLeaf: %u", SizeOfLeaf);
+//	UE_LOGF(LogAccessibility, Log, "Memory stored in cache: %u kb", CacheSize / 1000);
 }
 #endif
 

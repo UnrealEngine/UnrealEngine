@@ -145,7 +145,7 @@ void FSkinWeightProfileManager::RequestSkinWeightProfileStack(
 		ProfileRequest.WeakSkeletalMesh = Mesh;
 		ProfileRequest.IdentifyingObject = Requester;
 
-		UE_LOG(LogSkinWeightProfileManager, Display, TEXT("RequestSkinWeightProfile [%s | %s]"), *Mesh->GetName(), *Requester->GetName());
+		UE_LOGF(LogSkinWeightProfileManager, Display, "RequestSkinWeightProfile [%ls | %ls]", *Mesh->GetName(), *Requester->GetName());
 
 		if (LODIndex == INDEX_NONE)
 		{
@@ -185,7 +185,7 @@ void FSkinWeightProfileManager::CancelSkinWeightProfileRequest(UObject* Requeste
 		{
 			WaitingForStreaming = false;
 			CanceledRequest.Add(Request);
-			UE_LOG(LogSkinWeightProfileManager, Display, TEXT("Cancel [%s]"), *Requester->GetName());			
+			UE_LOGF(LogSkinWeightProfileManager, Display, "Cancel [%ls]", *Requester->GetName());			
 		}
 	}
 }
@@ -276,7 +276,7 @@ void FSkinWeightProfileManager::DoTick(float DeltaTime, ENamedThreads::Type Curr
 				{
 					if (Request.IdentifyingObject.IsValid())
 					{
-						UE_LOG(LogSkinWeightProfileManager, Display, TEXT("Callback [%s | %s]"), *SkeletalMesh->GetName(), *Request.IdentifyingObject->GetName());
+						UE_LOGF(LogSkinWeightProfileManager, Display, "Callback [%ls | %ls]", *SkeletalMesh->GetName(), *Request.IdentifyingObject->GetName());
 						Request.Callback(Request.WeakSkeletalMesh, Request.ProfileStack);
 						bRemove = true;
 					}

@@ -109,7 +109,7 @@ namespace UnattendedLoadTestImpl
 			FName PackageName;
 			if (PackagesToLoad.Dequeue(PackageName))
 			{
-				UE_LOG(LogTemp, Display, TEXT("Loading %s (Remaining: %d)"), *PackageName.ToString(), PackagesToLoad.Num());
+				UE_LOGF(LogTemp, Display, "Loading %ls (Remaining: %d)", *PackageName.ToString(), PackagesToLoad.Num());
 				LoadPackageAsync(PackageName.ToString(),
 					{
 						.ProgressDelegate = MakeShared<FLoadPackageAsyncProgressDelegate>(
@@ -158,7 +158,7 @@ namespace UnattendedLoadTestImpl
 			}
 			else
 			{
-				UE_LOG(LogTemp, Display, TEXT("Loading finished"));
+				UE_LOGF(LogTemp, Display, "Loading finished");
 				bFinished = true;
 			}
 		}

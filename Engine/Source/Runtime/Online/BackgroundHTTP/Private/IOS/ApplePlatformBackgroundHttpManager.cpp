@@ -226,5 +226,5 @@ void FApplePlatformBackgroundHttpManager::OnDownloadMetricsExtended(const uint64
 			}
 		}
 	}
-	UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Fail to NotifyRequestMetricsExtendedAvailable - RequestID:%llu | TotalBytesDownloaded:%d | DownloadDuration:%f"), DownloadId, MetricsExtended.TotalBytesDownloaded, MetricsExtended.DownloadDuration);
+	UE_LOGF(LogBackgroundHttpManager, Warning, "Fail to NotifyRequestMetricsExtendedAvailable - RequestID:%llu | TotalBytesDownloaded:%d | DownloadDuration:%f", DownloadId, MetricsExtended.TotalBytesDownloaded, MetricsExtended.DownloadDuration);
 }

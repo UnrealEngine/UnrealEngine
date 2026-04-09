@@ -52,7 +52,7 @@ void FSubmitToolCoreUtils::CopyDiagnosticFilesToClipboard(TConstArrayView<FStrin
 		DROPFILES* Drop = (DROPFILES*)Data;
 		if (Drop == NULL)
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("GlobalLock Failed with error code: %i"), (uint32)GetLastError());
+			UE_LOGF(LogSubmitTool, Error, "GlobalLock Failed with error code: %i", (uint32)GetLastError());
 			GlobalFree(GlobalMem);
 			return;
 		}
@@ -70,7 +70,7 @@ void FSubmitToolCoreUtils::CopyDiagnosticFilesToClipboard(TConstArrayView<FStrin
 
 		if (SetClipboardData(CF_HDROP, GlobalMem) == NULL)
 		{
-			UE_LOG(LogSubmitTool, Warning, TEXT("SetClipboardData failed with error code %i"), (uint32)GetLastError());
+			UE_LOGF(LogSubmitTool, Warning, "SetClipboardData failed with error code %i", (uint32)GetLastError());
 			GlobalFree(GlobalMem);
 			return;
 		}
@@ -81,7 +81,7 @@ void FSubmitToolCoreUtils::CopyDiagnosticFilesToClipboard(TConstArrayView<FStrin
 	}
 	else
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("OpenClipboard failed with error code %i"), (uint32)GetLastError());
+		UE_LOGF(LogSubmitTool, Warning, "OpenClipboard failed with error code %i", (uint32)GetLastError());
 	}
 #endif
 }
@@ -127,7 +127,7 @@ bool FSubmitToolCoreUtils::IsFileInHierarchy(const FString& InWildcard, const FS
 			{
 				// Add only the directory with the file to the found cache since we will test the whole tree with IsUnderDirectory
 				HierarchyWildcardsCache[InWildcard].FindOrAdd(true).Add(CurrentDirectory);
-				UE_LOG(LogSubmitToolDebug, Log, TEXT("File '%s' found in directory '%s' for wildcard '%s'. Tested path: '%s'"), *FilesInFolder[0], *CurrentDirectory, *InWildcard, *InPath);
+				UE_LOGF(LogSubmitToolDebug, Log, "File '%ls' found in directory '%ls' for wildcard '%ls'. Tested path: '%ls'", *FilesInFolder[0], *CurrentDirectory, *InWildcard, *InPath);
 				break;
 			}
 		}

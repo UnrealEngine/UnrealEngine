@@ -42,21 +42,21 @@ public:
 
 		if (!Transport->SendPayload(HandshakeRequestPayload))
 		{
-			UE_LOG(LogCotfServerConnection, Fatal, TEXT("Failed to send handshake request to server"));
+			UE_LOGF(LogCotfServerConnection, Fatal, "Failed to send handshake request to server");
 			return;
 		}
 
 		FArrayReader ResponsePayload;
 		if (!Transport->ReceivePayload(ResponsePayload))
 		{
-			UE_LOG(LogCotfServerConnection, Fatal, TEXT("Failed to receive handshake response from server"));
+			UE_LOGF(LogCotfServerConnection, Fatal, "Failed to receive handshake response from server");
 			return;
 		}
 		bool bIsOk;
 		ResponsePayload << bIsOk;
 		if (!bIsOk)
 		{
-			UE_LOG(LogCotfServerConnection, Fatal, TEXT("Couldn't handshake with server"));
+			UE_LOGF(LogCotfServerConnection, Fatal, "Couldn't handshake with server");
 			return;
 		}
 		FString ZenHostName;
@@ -163,7 +163,7 @@ public:
 		bool bOk = false;
 		if (Transport)
 		{
-			UE_LOG(LogCotfServerConnection, Verbose, TEXT("Sending: %s, Size='%lld'"), *RequestHeader.ToString(), Request.TotalSize());
+			UE_LOGF(LogCotfServerConnection, Verbose, "Sending: %ls, Size='%lld'", *RequestHeader.ToString(), Request.TotalSize());
 
 			FScopeLock _(&TransportCritical);
 			if (Transport->SendPayload(RequestPayload))
@@ -180,7 +180,7 @@ public:
 		}
 		if (!bOk)
 		{
-			UE_LOG(LogCotfServerConnection, Warning, TEXT("Failed to send: %s, Size='%lld'"), *RequestHeader.ToString(), Request.TotalSize());
+			UE_LOGF(LogCotfServerConnection, Warning, "Failed to send: %ls, Size='%lld'", *RequestHeader.ToString(), Request.TotalSize());
 
 			FCookOnTheFlyResponse ErrorResponse(Request);
 			ErrorResponse.SetStatus(ECookOnTheFlyMessageStatus::Error);
@@ -238,7 +238,7 @@ private:
 			FArrayReader MessagePayload;
 			if (!Transport || !Transport->ReceivePayload(MessagePayload))
 			{
-				UE_LOG(LogCotfServerConnection, Warning, TEXT("Failed to receive message from server"));
+				UE_LOGF(LogCotfServerConnection, Warning, "Failed to receive message from server");
 				return false;
 			}
 
@@ -248,21 +248,21 @@ private:
 			MessagePayload << MessageHeader;
 			MessagePayload << MessageBody;
 
-			UE_LOG(LogCotfServerConnection, Verbose, TEXT("Received: %s, Size='%lld'"), *MessageHeader.ToString(), MessagePayload.Num());
+			UE_LOGF(LogCotfServerConnection, Verbose, "Received: %ls, Size='%lld'", *MessageHeader.ToString(), MessagePayload.Num());
 
 			const bool bIsResponse = EnumHasAnyFlags(MessageHeader.MessageType, ECookOnTheFlyMessage::Response);
 			const bool bIsRequest = EnumHasAnyFlags(MessageHeader.MessageType, ECookOnTheFlyMessage::Request);
 
 			if (bIsRequest)
 			{
-				UE_LOG(LogCotfServerConnection, Warning, TEXT("Received request from server, ignoring"));
+				UE_LOGF(LogCotfServerConnection, Warning, "Received request from server, ignoring");
 			}
 			else if (bIsResponse)
 			{
 				FPendingRequest* PendingRequest = GetRequest(MessageHeader.CorrelationId);
 				if (!PendingRequest)
 				{
-					UE_LOG(LogCotfServerConnection, Warning, TEXT("Failed to match response with id '%u' to an existing request"), MessageHeader.CorrelationId);
+					UE_LOGF(LogCotfServerConnection, Warning, "Failed to match response with id '%u' to an existing request", MessageHeader.CorrelationId);
 					return false;
 				}
 
@@ -299,7 +299,7 @@ private:
 				return !bStopRequested.Load();
 			});
 
-		UE_LOG(LogCotfServerConnection, Display, TEXT("Terminating connection to server"));
+		UE_LOGF(LogCotfServerConnection, Display, "Terminating connection to server");
 		Flush();
 		Transport.Reset();
 	}

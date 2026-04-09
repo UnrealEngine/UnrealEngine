@@ -83,10 +83,10 @@ void UAutomatedAssetImportData::Initialize(TSharedPtr<FJsonObject> InImportGroup
 
 					if(InvalidFilesForFactory.Num() > 0)
 					{
-						UE_LOG(LogAutomatedImport, Error, TEXT("Factory %s could not import one or more of the source files"), *FactoryName);
+						UE_LOGF(LogAutomatedImport, Error, "Factory %ls could not import one or more of the source files", *FactoryName);
 						for(const FString& InvalidFiles : InvalidFilesForFactory)
 						{
-							UE_LOG(LogAutomatedImport, Error, TEXT("    %s"), *InvalidFiles);
+							UE_LOGF(LogAutomatedImport, Error, "    %ls", *InvalidFiles);
 						}
 					}
 					else
@@ -98,12 +98,12 @@ void UAutomatedAssetImportData::Initialize(TSharedPtr<FJsonObject> InImportGroup
 			}
 			else
 			{
-				UE_LOG(LogAutomatedImport, Error, TEXT("Factory %s could not be found"), *FactoryName);
+				UE_LOGF(LogAutomatedImport, Error, "Factory %ls could not be found", *FactoryName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogAutomatedImport, Log, TEXT("Factory was not specified, will be set automatically"));
+			UE_LOGF(LogAutomatedImport, Log, "Factory was not specified, will be set automatically");
 		}
 	}
 
@@ -112,7 +112,7 @@ void UAutomatedAssetImportData::Initialize(TSharedPtr<FJsonObject> InImportGroup
 		// Path doesnt have a valid moint point.  assume it is in /Game
 		DestinationPath = TEXT("/Game") / DestinationPath;
 
-		UE_LOG(LogAutomatedImport, Warning, TEXT("DestinationPath has no valid mount point.  Assuming /Game is the mount point"));
+		UE_LOGF(LogAutomatedImport, Warning, "DestinationPath has no valid mount point.  Assuming /Game is the mount point");
 	}
 
 	if (!LevelToLoad.IsEmpty())
@@ -121,7 +121,7 @@ void UAutomatedAssetImportData::Initialize(TSharedPtr<FJsonObject> InImportGroup
 
 		if (!FPackageName::IsValidLongPackageName(LevelToLoad, false, &FailReason))
 		{
-			UE_LOG(LogAutomatedImport, Error, TEXT("Invalid level specified: %s"), *FailReason.ToString());
+			UE_LOGF(LogAutomatedImport, Error, "Invalid level specified: %ls", *FailReason.ToString());
 		}
 	}
 
@@ -129,7 +129,7 @@ void UAutomatedAssetImportData::Initialize(TSharedPtr<FJsonObject> InImportGroup
 	FString FailureReason;
 	if(!FPackageName::TryConvertFilenameToLongPackageName(DestinationPath, PackagePath, &FailureReason))
 	{
-		UE_LOG(LogAutomatedImport, Error, TEXT("Invalid Destination Path (%s): %s"), *DestinationPath, *FailureReason);
+		UE_LOGF(LogAutomatedImport, Error, "Invalid Destination Path (%ls): %ls", *DestinationPath, *FailureReason);
 		DestinationPath.Empty();
 	}
 	else

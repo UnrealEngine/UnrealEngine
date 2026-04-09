@@ -906,7 +906,7 @@ void SWorldPartitionEditorGrid2D::BugItHere()
 		const FRotator ViewRotation = GCurrentLevelEditingViewportClient->GetViewRotation();
 		const FString GoString = FString::Printf(TEXT("BugItGo %f %f %f %f %f %f"), MouseCursorPosWorld.X, MouseCursorPosWorld.Y, HitResult.Location.Z + 1000.0f, ViewRotation.Pitch, ViewRotation.Yaw, ViewRotation.Roll);
 		
-		UE_LOG(LogWorldPartition, Log, TEXT("%s"), *GoString);
+		UE_LOGF(LogWorldPartition, Log, "%ls", *GoString);
 
 		FPlatformApplicationMisc::ClipboardCopy(*GoString);
 	}

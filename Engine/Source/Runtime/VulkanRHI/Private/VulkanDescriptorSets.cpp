@@ -484,7 +484,7 @@ void FVulkanDescriptorSetWriter::CheckAllWritten()
 				Descriptors += FString::Printf(TEXT("\t\tDescriptorWrite %d/%d Was not written(Type %s)\n"), i, NumWrites, *TypeString);
 			}
 		}
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Not All descriptors where filled out. this can/will cause a driver crash\n%s\n"), *Descriptors);
+		UE_LOGF(LogVulkanRHI, Warning, "Not All descriptors where filled out. this can/will cause a driver crash\n%ls\n", *Descriptors);
 		ensureMsgf(false, TEXT("Not All descriptors where filled out. this can/will cause a driver crash\n%s\n"), *Descriptors);
 	}
 #endif

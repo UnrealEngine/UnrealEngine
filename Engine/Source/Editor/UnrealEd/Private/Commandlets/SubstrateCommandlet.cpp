@@ -32,9 +32,9 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogSubstrateCommandlet, Log, TEXT("SubstrateCommandlet"));
-		UE_LOG(LogSubstrateCommandlet, Log, TEXT("This commandlet will dump information about Substrate materials."));
-		UE_LOG(LogSubstrateCommandlet, Log, TEXT("A typical way to invoke it is: <YourProject> -run=Substrate -DumpSubstrateMaterials -targetplatform=Windows ,"));
+		UE_LOGF(LogSubstrateCommandlet, Log, "SubstrateCommandlet");
+		UE_LOGF(LogSubstrateCommandlet, Log, "This commandlet will dump information about Substrate materials.");
+		UE_LOGF(LogSubstrateCommandlet, Log, "A typical way to invoke it is: <YourProject> -run=Substrate -DumpSubstrateMaterials -targetplatform=Windows ,");
 		// Note in case later we want to compile material to look at the result of the compilation (relevance, Substrate Closure Count etc.):
 		//  - Check See DumpLightFunctionMaterialInfo.cpp or CompileShadersTestBedCommandlet.cpp on how to do that. Right now, the code is hidden behind behind SUBSTRATER_COMMANDLET_SKIP_SHADER_COMPILATION
 		//  - We will need extra parameters such as " -sm6 -unattended -allowcommandletrendering -nomaterialshaderddc".
@@ -49,7 +49,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 
 
 
-	UE_LOG(LogSubstrateCommandlet, Log, TEXT("Searching for materials within the project..."));
+	UE_LOGF(LogSubstrateCommandlet, Log, "Searching for materials within the project...");
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -57,7 +57,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 
 	TArray<FAssetData> MaterialAssets;
 	AssetRegistry.GetAssetsByClass(UMaterial::StaticClass()->GetClassPathName(), MaterialAssets, true);
-	UE_LOG(LogSubstrateCommandlet, Log, TEXT("Found %d materials"), MaterialAssets.Num());
+	UE_LOGF(LogSubstrateCommandlet, Log, "Found %d materials", MaterialAssets.Num());
 
 	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 	const TArray<ITargetPlatform*>& Platforms = TPM->GetActiveTargetPlatforms();
@@ -72,7 +72,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 	if (Platforms.Num() > 0)
 	{
 		ITargetPlatform* Platform = Platforms[0];
-		UE_LOG(LogSubstrateCommandlet, Display, TEXT("Compiling shaders for %s..."), *Platform->PlatformName());
+		UE_LOGF(LogSubstrateCommandlet, Display, "Compiling shaders for %ls...", *Platform->PlatformName());
 		for (const FAssetData& AssetData : MaterialAssets)
 		{
 			if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(AssetData.GetAsset()))
@@ -85,7 +85,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 						SubstrateMaterials.Add(MaterialInterface);
 					}
 #if SUBSTRATER_COMMANDLET_SHADER_COMPILATION
-					UE_LOG(LogSubstrateCommandlet, Display, TEXT("BeginCache for %s"), *MaterialInterface->GetFullName());
+					UE_LOGF(LogSubstrateCommandlet, Display, "BeginCache for %ls", *MaterialInterface->GetFullName());
 					MaterialInterface->BeginCacheForCookedPlatformData(Platform);
 					// need to call this once for all objects before any calls to ProcessAsyncResults as otherwise we'll potentially upload
 					// incremental/incomplete shadermaps to DDC (as this function actually triggers compilation, some compiles for a particular
@@ -104,7 +104,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 #if SUBSTRATER_COMMANDLET_SHADER_COMPILATION
 		SubstrateMaterials.Reserve(MaterialsToCompile.Num());
 
-		UE_LOG(LogSubstrateCommandlet, Log, TEXT("Found %d materials to compile and check."), MaterialsToCompile.Num());
+		UE_LOGF(LogSubstrateCommandlet, Log, "Found %d materials to compile and check.", MaterialsToCompile.Num());
 
 		static constexpr bool bLimitExecutationTime = false;
 		int32 PreviousOutstandingJobs = 0;
@@ -113,7 +113,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SubmitJobs);
 
-			UE_LOG(LogSubstrateCommandlet, Display, TEXT("Submit Jobs"));
+			UE_LOGF(LogSubstrateCommandlet, Display, "Submit Jobs");
 
 			while (MaterialsToCompile.Num())
 			{
@@ -123,8 +123,8 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 					if (MaterialInterface->IsCachedCookedPlatformDataLoaded(Platform))
 					{
 						It.RemoveCurrent();
-						UE_LOG(LogSubstrateCommandlet, Display, TEXT("Finished cache for %s."), *MaterialInterface->GetFullName());
-						UE_LOG(LogSubstrateCommandlet, Display, TEXT("Materials remaining: %d"), MaterialsToCompile.Num());
+						UE_LOGF(LogSubstrateCommandlet, Display, "Finished cache for %ls.", *MaterialInterface->GetFullName());
+						UE_LOGF(LogSubstrateCommandlet, Display, "Materials remaining: %d", MaterialsToCompile.Num());
 					}
 
 					GShaderCompilingManager->ProcessAsyncResults(bLimitExecutationTime, false /* bBlockOnGlobalShaderCompilation */);
@@ -134,7 +134,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 						const int32 CurrentOutstandingJobs = GShaderCompilingManager->GetNumOutstandingJobs();
 						if (CurrentOutstandingJobs != PreviousOutstandingJobs)
 						{
-							UE_LOG(LogSubstrateCommandlet, Display, TEXT("Outstanding Jobs: %d"), CurrentOutstandingJobs);
+							UE_LOGF(LogSubstrateCommandlet, Display, "Outstanding Jobs: %d", CurrentOutstandingJobs);
 							PreviousOutstandingJobs = CurrentOutstandingJobs;
 						}
 
@@ -158,7 +158,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ProcessShaderCompileResults);
 
-			UE_LOG(LogSubstrateCommandlet, Log, TEXT("ProcessAsyncResults"));
+			UE_LOGF(LogSubstrateCommandlet, Log, "ProcessAsyncResults");
 
 			while (GShaderCompilingManager->IsCompiling())
 			{
@@ -169,7 +169,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 					const int32 CurrentOutstandingJobs = GShaderCompilingManager->GetNumOutstandingJobs();
 					if (CurrentOutstandingJobs != PreviousOutstandingJobs)
 					{
-						UE_LOG(LogSubstrateCommandlet, Display, TEXT("Outstanding Jobs: %d"), CurrentOutstandingJobs);
+						UE_LOGF(LogSubstrateCommandlet, Display, "Outstanding Jobs: %d", CurrentOutstandingJobs);
 						PreviousOutstandingJobs = CurrentOutstandingJobs;
 					}
 
@@ -214,7 +214,7 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ClearCachedCookedPlatformData);
 
-			UE_LOG(LogSubstrateCommandlet, Display, TEXT("Clear Cached Cooked Platform Data"));
+			UE_LOGF(LogSubstrateCommandlet, Display, "Clear Cached Cooked Platform Data");
 
 			for (const FAssetData& AssetData : MaterialAssets)
 			{
@@ -230,16 +230,16 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 
 	if (Switches.Contains("DumpSubstrateMaterials"))
 	{
-		UE_LOG(LogSubstrateCommandlet, Log, TEXT("***********************"));
-		UE_LOG(LogSubstrateCommandlet, Log, TEXT("* Substrate Materials *"));
-		UE_LOG(LogSubstrateCommandlet, Log, TEXT("***********************"));
+		UE_LOGF(LogSubstrateCommandlet, Log, "***********************");
+		UE_LOGF(LogSubstrateCommandlet, Log, "* Substrate Materials *");
+		UE_LOGF(LogSubstrateCommandlet, Log, "***********************");
 		for (UMaterialInterface* MaterialInterface : SubstrateMaterials)
 		{
-			UE_LOG(LogSubstrateCommandlet, Log, TEXT("  - %s"), *MaterialInterface->GetPathName());
+			UE_LOGF(LogSubstrateCommandlet, Log, "  - %ls", *MaterialInterface->GetPathName());
 		}
 
-		UE_LOG(LogSubstrateCommandlet, Log, TEXT("Substrate Material Count:.........%d."), SubstrateMaterials.Num());
-		UE_LOG(LogSubstrateCommandlet, Log, TEXT("Non Substrate Material Count:.....%d."), MaterialAssets.Num() - SubstrateMaterials.Num());
+		UE_LOGF(LogSubstrateCommandlet, Log, "Substrate Material Count:.........%d.", SubstrateMaterials.Num());
+		UE_LOGF(LogSubstrateCommandlet, Log, "Non Substrate Material Count:.....%d.", MaterialAssets.Num() - SubstrateMaterials.Num());
 	}
 	return 0;
 }

@@ -79,7 +79,7 @@ void UAudioMixerBlueprintLibrary::AddMasterSubmixEffect(const UObject* WorldCont
 {
 	if (!SubmixEffectPreset)
 	{
-		UE_LOG(LogAudioMixer, Warning, TEXT("AddMasterSubmixEffect was passed invalid submix effect preset"));
+		UE_LOGF(LogAudioMixer, Warning, "AddMasterSubmixEffect was passed invalid submix effect preset");
 		return;
 	}
 
@@ -103,7 +103,7 @@ void UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(const UObject* WorldC
 {
 	if (!SubmixEffectPreset)
 	{
-		UE_LOG(LogAudioMixer, Warning, TEXT("RemoveMasterSubmixEffect was passed invalid submix effect preset"));
+		UE_LOGF(LogAudioMixer, Warning, "RemoveMasterSubmixEffect was passed invalid submix effect preset");
 		return;
 	}
 
@@ -251,7 +251,7 @@ void UAudioMixerBlueprintLibrary::StartRecordingOutput(const UObject* WorldConte
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Output recording is an audio mixer only feature."));
+		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
 	}
 }
 
@@ -259,7 +259,7 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 {
 	if (RecordingData.IsValid())
 	{
-		UE_LOG(LogAudioMixer, Warning, TEXT("Abandoning existing write operation. If you'd like to export multiple submix recordings at the same time, use Start/Finish Recording Submix Output instead."));
+		UE_LOGF(LogAudioMixer, Warning, "Abandoning existing write operation. If you'd like to export multiple submix recordings at the same time, use Start/Finish Recording Submix Output instead.");
 	}
 
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
@@ -272,7 +272,7 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 
 		if (RecordedBuffer.Num() == 0)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("No audio data. Did you call Start Recording Output?"));
+			UE_LOGF(LogAudioMixer, Warning, "No audio data. Did you call Start Recording Output?");
 			return nullptr;
 		}
 
@@ -308,7 +308,7 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Output recording is an audio mixer only feature."));
+		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
 	}
 
 	return nullptr;
@@ -322,7 +322,7 @@ void UAudioMixerBlueprintLibrary::PauseRecordingOutput(const UObject* WorldConte
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Output recording is an audio mixer only feature."));
+		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
 	}
 }
 
@@ -334,7 +334,7 @@ void UAudioMixerBlueprintLibrary::ResumeRecordingOutput(const UObject* WorldCont
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Output recording is an audio mixer only feature."));
+		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
 	}
 }
 
@@ -347,7 +347,7 @@ void UAudioMixerBlueprintLibrary::StartAnalyzingOutput(const UObject* WorldConte
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Spectrum Analysis is an audio mixer only feature."));
+		UE_LOGF(LogAudioMixer, Error, "Spectrum Analysis is an audio mixer only feature.");
 	}
 }
 
@@ -359,7 +359,7 @@ void UAudioMixerBlueprintLibrary::StopAnalyzingOutput(const UObject* WorldContex
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Spectrum Analysis is an audio mixer only feature."));
+		UE_LOGF(LogAudioMixer, Error, "Spectrum Analysis is an audio mixer only feature.");
 	}
 }
 
@@ -477,7 +477,7 @@ void UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(const UObject* Worl
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Getting magnitude for frequencies is an audio mixer only feature."));
+		UE_LOGF(LogAudioMixer, Error, "Getting magnitude for frequencies is an audio mixer only feature.");
 	}
 }
 
@@ -489,7 +489,7 @@ void UAudioMixerBlueprintLibrary::GetPhaseForFrequencies(const UObject* WorldCon
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Output recording is an audio mixer only feature."));
+		UE_LOGF(LogAudioMixer, Error, "Output recording is an audio mixer only feature.");
 	}
 }
 
@@ -497,7 +497,7 @@ void UAudioMixerBlueprintLibrary::AddSourceEffectToPresetChain(const UObject* Wo
 {
 	if (!PresetChain)
 	{
-		UE_LOG(LogAudioMixer, Warning, TEXT("AddSourceEffectToPresetChain was passed invalid preset chain"));
+		UE_LOGF(LogAudioMixer, Warning, "AddSourceEffectToPresetChain was passed invalid preset chain");
 		return;
 	}
 
@@ -521,7 +521,7 @@ void UAudioMixerBlueprintLibrary::RemoveSourceEffectFromPresetChain(const UObjec
 {
 	if (!PresetChain)
 	{
-		UE_LOG(LogAudioMixer, Warning, TEXT("RemoveSourceEffectFromPresetChain was passed invalid preset chain"));
+		UE_LOGF(LogAudioMixer, Warning, "RemoveSourceEffectFromPresetChain was passed invalid preset chain");
 		return;
 	}
 
@@ -549,7 +549,7 @@ void UAudioMixerBlueprintLibrary::SetBypassSourceEffectChainEntry(const UObject*
 {
 	if (!PresetChain)
 	{
-		UE_LOG(LogAudioMixer, Warning, TEXT("SetBypassSourceEffectChainEntry was passed invalid preset chain"));
+		UE_LOGF(LogAudioMixer, Warning, "SetBypassSourceEffectChainEntry was passed invalid preset chain");
 		return;
 	}
 
@@ -576,7 +576,7 @@ int32 UAudioMixerBlueprintLibrary::GetNumberOfEntriesInSourceEffectChain(const U
 {
 	if (!PresetChain)
 	{
-		UE_LOG(LogAudioMixer, Warning, TEXT("GetNumberOfEntriesInSourceEffectChain was passed invalid preset chain"));
+		UE_LOGF(LogAudioMixer, Warning, "GetNumberOfEntriesInSourceEffectChain was passed invalid preset chain");
 		return 0;
 	}
 
@@ -601,7 +601,7 @@ void UAudioMixerBlueprintLibrary::PrimeSoundForPlayback(USoundWave* SoundWave, c
 {
 	if (!SoundWave)
 	{
-		UE_LOG(LogAudioMixer, Warning, TEXT("Prime Sound For Playback called with a null SoundWave pointer."));
+		UE_LOGF(LogAudioMixer, Warning, "Prime Sound For Playback called with a null SoundWave pointer.");
 	}
 	else
 	{
@@ -640,7 +640,7 @@ void UAudioMixerBlueprintLibrary::StartAudioBus(const UObject* WorldContextObjec
 {
 	if (!AudioBus)
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Start Audio Bus called with an invalid Audio Bus."));
+		UE_LOGF(LogAudioMixer, Error, "Start Audio Bus called with an invalid Audio Bus.");
 		return;
 	}
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
@@ -654,7 +654,7 @@ void UAudioMixerBlueprintLibrary::StartAudioBus(const UObject* WorldContextObjec
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Audio buses are an audio mixer only feature. Please run the game with audio mixer enabled for this feature."));
+		UE_LOGF(LogAudioMixer, Error, "Audio buses are an audio mixer only feature. Please run the game with audio mixer enabled for this feature.");
 	}
 }
 
@@ -662,7 +662,7 @@ void UAudioMixerBlueprintLibrary::StopAudioBus(const UObject* WorldContextObject
 {
 	if (!AudioBus)
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Stop Audio Bus called with an invalid Audio Bus."));
+		UE_LOGF(LogAudioMixer, Error, "Stop Audio Bus called with an invalid Audio Bus.");
 		return;
 	}
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
@@ -674,7 +674,7 @@ void UAudioMixerBlueprintLibrary::StopAudioBus(const UObject* WorldContextObject
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Audio buses are an audio mixer only feature. Please run the game with audio mixer enabled for this feature."));
+		UE_LOGF(LogAudioMixer, Error, "Audio buses are an audio mixer only feature. Please run the game with audio mixer enabled for this feature.");
 	}
 }
 
@@ -682,7 +682,7 @@ bool UAudioMixerBlueprintLibrary::IsAudioBusActive(const UObject* WorldContextOb
 {
 	if (!AudioBus)
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Is Audio Bus Active called with an invalid Audio Bus."));
+		UE_LOGF(LogAudioMixer, Error, "Is Audio Bus Active called with an invalid Audio Bus.");
 		return false;
 	}
 	if (Audio::FMixerDevice* MixerDevice = FAudioDeviceManager::GetAudioMixerDeviceFromWorldContext(WorldContextObject))
@@ -694,7 +694,7 @@ bool UAudioMixerBlueprintLibrary::IsAudioBusActive(const UObject* WorldContextOb
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Audio buses are an audio mixer only feature. Please run the game with audio mixer enabled for this feature."));
+		UE_LOGF(LogAudioMixer, Error, "Audio buses are an audio mixer only feature. Please run the game with audio mixer enabled for this feature.");
 		return false;
 	}
 }
@@ -703,13 +703,13 @@ void UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(const UObject* WorldC
 {
 	if (!SoundSubmix)
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("RegisterAudioBusToSubmix called with an invalid Submix."));
+		UE_LOGF(LogAudioMixer, Error, "RegisterAudioBusToSubmix called with an invalid Submix.");
 		return;
 	}
 
 	if (!AudioBus)
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("RegisterAudioBusToSubmix called with an invalid Audio Bus."));
+		UE_LOGF(LogAudioMixer, Error, "RegisterAudioBusToSubmix called with an invalid Audio Bus.");
 		return;
 	}
 
@@ -738,12 +738,12 @@ void UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(const UObject* WorldC
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Submix not found in audio mixer."));
+			UE_LOGF(LogAudioMixer, Error, "Submix not found in audio mixer.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Audio mixer device not found."));
+		UE_LOGF(LogAudioMixer, Error, "Audio mixer device not found.");
 	}
 }
 
@@ -751,13 +751,13 @@ void UAudioMixerBlueprintLibrary::UnregisterAudioBusFromSubmix(const UObject* Wo
 {
 	if (!SoundSubmix)
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("UnregisterAudioBusToSubmix called with an invalid Submix."));
+		UE_LOGF(LogAudioMixer, Error, "UnregisterAudioBusToSubmix called with an invalid Submix.");
 		return;
 	}
 
 	if (!AudioBus)
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("UnregisterAudioBusToSubmix called with an invalid Audio Bus."));
+		UE_LOGF(LogAudioMixer, Error, "UnregisterAudioBusToSubmix called with an invalid Audio Bus.");
 		return;
 	}
 
@@ -783,12 +783,12 @@ void UAudioMixerBlueprintLibrary::UnregisterAudioBusFromSubmix(const UObject* Wo
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Submix not found in audio mixer."));
+			UE_LOGF(LogAudioMixer, Error, "Submix not found in audio mixer.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogAudioMixer, Error, TEXT("Audio mixer device not found."));
+		UE_LOGF(LogAudioMixer, Error, "Audio mixer device not found.");
 	}
 }
 

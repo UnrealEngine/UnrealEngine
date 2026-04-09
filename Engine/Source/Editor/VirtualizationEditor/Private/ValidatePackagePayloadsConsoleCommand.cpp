@@ -15,13 +15,13 @@ bool ValidatePayload(FIoHash Id, FCompressedBuffer CompressedPayload)
 {
 	if (CompressedPayload.IsNull())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("\tCould not load payload '%s'"), *LexToString(Id));
+		UE_LOGF(LogVirtualization, Error, "\tCould not load payload '%ls'", *LexToString(Id));
 		return false;
 	}
 
 	if (CompressedPayload.GetRawHash() != Id)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("\tPayload '%s' had the wrong hash (%s) after loading"), *LexToString(Id), *LexToString(CompressedPayload.GetRawHash()));
+		UE_LOGF(LogVirtualization, Error, "\tPayload '%ls' had the wrong hash (%ls) after loading", *LexToString(Id), *LexToString(CompressedPayload.GetRawHash()));
 		return false;
 	}
 
@@ -29,14 +29,14 @@ bool ValidatePayload(FIoHash Id, FCompressedBuffer CompressedPayload)
 
 	if (UncompressedPayload.IsNull())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("\tCould not decompress payload '%s'"), *LexToString(Id));
+		UE_LOGF(LogVirtualization, Error, "\tCould not decompress payload '%ls'", *LexToString(Id));
 		return false;
 	}
 
 	FIoHash UncompressedHash = FIoHash::HashBuffer(UncompressedPayload);
 	if (UncompressedHash != Id)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("\tPayload '%s' had the wrong hash (%s) after decompression"), *LexToString(Id), *LexToString(UncompressedHash));
+		UE_LOGF(LogVirtualization, Error, "\tPayload '%ls' had the wrong hash (%ls) after decompression", *LexToString(Id), *LexToString(UncompressedHash));
 		return false;
 	}
 
@@ -46,7 +46,7 @@ void ValidatePackagePayloads(const TArray<FString>& Args)
 {
 	if (Args.IsEmpty())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Command 'ValidatePackagePayloads' called without any arguments"));
+		UE_LOGF(LogVirtualization, Error, "Command 'ValidatePackagePayloads' called without any arguments");
 		return;
 	}
 
@@ -54,7 +54,7 @@ void ValidatePackagePayloads(const TArray<FString>& Args)
 
 	if (Packages.IsEmpty())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Command 'ValidatePackagePayloads' failed to find any valid packages from the provided arguments"));
+		UE_LOGF(LogVirtualization, Error, "Command 'ValidatePackagePayloads' failed to find any valid packages from the provided arguments");
 		return;
 	}
 
@@ -63,14 +63,14 @@ void ValidatePackagePayloads(const TArray<FString>& Args)
 		const FString& PackagePath = Package.Key;
 		const UE::FPackageTrailer& Trailer = Package.Value;
 
-		UE_LOG(LogVirtualization, Display, TEXT("Validating package '%s'"), *PackagePath);
+		UE_LOGF(LogVirtualization, Display, "Validating package '%ls'", *PackagePath);
 
 		int32 ValidLocalPayloads = 0;
 		TArray<FIoHash> LocalPayloads = Trailer.GetPayloads(EPayloadStorageType::Local);
 
 		if (!LocalPayloads.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("Checking Local Payloads..."));
+			UE_LOGF(LogVirtualization, Display, "Checking Local Payloads...");
 
 			TUniquePtr<FArchive> Ar = IPackageResourceManager::Get().OpenReadExternalResource(EPackageExternalResource::WorkspaceDomainFile, Package.Key);
 			check(Ar.IsValid());
@@ -91,7 +91,7 @@ void ValidatePackagePayloads(const TArray<FString>& Args)
 
 		if (!VirtualizedPayloads.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("Checking Virtualized Payloads..."));
+			UE_LOGF(LogVirtualization, Display, "Checking Virtualized Payloads...");
 
 			TArray<FPullRequest> Requests = ToRequestArray(VirtualizedPayloads);
 			IVirtualizationSystem::Get().PullData(Requests);
@@ -109,8 +109,8 @@ void ValidatePackagePayloads(const TArray<FString>& Args)
 			}
 		}
 
-		UE_CLOG(!LocalPayloads.IsEmpty(), LogVirtualization, Display, TEXT("%d/%d local payloads are valid"), ValidLocalPayloads, LocalPayloads.Num());
-		UE_CLOG(!VirtualizedPayloads.IsEmpty(), LogVirtualization, Display, TEXT("%d/%d virtualized payloads are valid"), ValidVirtualizedPayloads, VirtualizedPayloads.Num());
+		UE_CLOGF(!LocalPayloads.IsEmpty(), LogVirtualization, Display, "%d/%d local payloads are valid", ValidLocalPayloads, LocalPayloads.Num());
+		UE_CLOGF(!VirtualizedPayloads.IsEmpty(), LogVirtualization, Display, "%d/%d virtualized payloads are valid", ValidVirtualizedPayloads, VirtualizedPayloads.Num());
 	}
 }
 

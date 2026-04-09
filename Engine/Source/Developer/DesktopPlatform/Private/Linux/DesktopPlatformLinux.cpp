@@ -114,7 +114,7 @@ bool FDesktopPlatformLinux::OpenFontDialog(const void* ParentWindowHandle, FStri
 	}
 	else
 	{
-		UE_LOG(LogLinux, Warning, TEXT("Error reading results of font dialog"));
+		UE_LOGF(LogLinux, Warning, "Error reading results of font dialog");
 	}
 	
 	return false;

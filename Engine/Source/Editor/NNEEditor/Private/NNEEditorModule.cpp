@@ -14,7 +14,7 @@ namespace UE::NNEEditor::Private::OnnxHelper
 	{
 		if (!FPaths::FileExists(SharedLibPath))
 		{
-			UE_LOG(LogNNE, Error, TEXT("Failed to find the NNEEditorOnnxTools shared library %s."), *SharedLibPath);
+			UE_LOGF(LogNNE, Error, "Failed to find the NNEEditorOnnxTools shared library %ls.", *SharedLibPath);
 			return nullptr;
 		}
 
@@ -22,7 +22,7 @@ namespace UE::NNEEditor::Private::OnnxHelper
 
 		if (!SharedLibHandle)
 		{
-			UE_LOG(LogNNE, Error, TEXT("Failed to load the NNEEditorOnnxTools shared library %s."), *SharedLibPath);
+			UE_LOGF(LogNNE, Error, "Failed to load the NNEEditorOnnxTools shared library %ls.", *SharedLibPath);
 		}
 
 		return SharedLibHandle;

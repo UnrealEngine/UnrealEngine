@@ -802,7 +802,7 @@ void FKismetEditorUtilities::CompileBlueprint(UBlueprint* BlueprintObj, EBluepri
 		&& !EnumHasAnyFlags(CompileFlags, EBlueprintCompileOptions::IsRegeneratingOnLoad))
 	{
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogBlueprint, ELogVerbosity::Log);
-		UE_LOG(LogBlueprint, Log, TEXT("Compiling Blueprint '%s'"), *GetPathNameSafe(BlueprintObj));
+		UE_LOGF(LogBlueprint, Log, "Compiling Blueprint '%ls'", *GetPathNameSafe(BlueprintObj));
 	}
 	FBlueprintCompilationManager::CompileSynchronously(FBPCompileRequest(BlueprintObj, CompileFlags, pResults));
 }

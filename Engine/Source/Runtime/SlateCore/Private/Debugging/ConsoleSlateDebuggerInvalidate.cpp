@@ -218,12 +218,12 @@ void FConsoleSlateDebuggerInvalidate::HandleSetInvalidateWidgetReasonFilter(cons
 	const TCHAR* UsageMessage = TEXT("Usage: SetInvalidateWidgetReasonFilter None|Layout|Paint|Volatility|ChildOrder|RenderTransform|Visibility|Any");
 	if (Params.Num() == 0)
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), UsageMessage);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", UsageMessage);
 
 		TStringBuilder<512> MessageBuilder;
 		MessageBuilder << TEXT("Current Invalidate Widget Reason set: ");
 		MessageBuilder << LexToString(InvalidateWidgetReasonFilter);
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), MessageBuilder.GetData());
+		UE_LOGF(LogSlateDebugger, Log, "%ls", MessageBuilder.GetData());
 	}
 	else
 	{
@@ -232,7 +232,7 @@ void FConsoleSlateDebuggerInvalidate::HandleSetInvalidateWidgetReasonFilter(cons
 		EInvalidateWidgetReason NewInvalidateWidgetReasonFilter;
 		if (!LexTryParseString(NewInvalidateWidgetReasonFilter, MessageBuilder.ToString()))
 		{
-			UE_LOG(LogSlateDebugger, Log, TEXT("%s"), UsageMessage);
+			UE_LOGF(LogSlateDebugger, Log, "%ls", UsageMessage);
 		}
 		else
 		{
@@ -247,12 +247,12 @@ void FConsoleSlateDebuggerInvalidate::HandleSetInvalidateRootReasonFilter(const 
 	const TCHAR* UsageMessage = TEXT("Usage: SetInvalidateRootReasonFilter None|ChildOrder|Root|ScreenPosition|Any");
 	if (Params.Num() == 0)
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), UsageMessage);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", UsageMessage);
 
 		TStringBuilder<512> MessageBuilder;
 		MessageBuilder << TEXT("Current Invalidate Root Reason set: ");
 		MessageBuilder << LexToString(InvalidateRootReasonFilter);
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), MessageBuilder.GetData());
+		UE_LOGF(LogSlateDebugger, Log, "%ls", MessageBuilder.GetData());
 	}
 	else
 	{
@@ -261,7 +261,7 @@ void FConsoleSlateDebuggerInvalidate::HandleSetInvalidateRootReasonFilter(const 
 		ESlateDebuggingInvalidateRootReason NewInvalidateRootReasonFilter;
 		if (!LexTryParseString(NewInvalidateRootReasonFilter, MessageBuilder.ToString()))
 		{
-			UE_LOG(LogSlateDebugger, Log, TEXT("%s"), UsageMessage);
+			UE_LOGF(LogSlateDebugger, Log, "%ls", UsageMessage);
 		}
 		else
 		{
@@ -568,8 +568,7 @@ void FConsoleSlateDebuggerInvalidate::CleanFrameList()
 					{
 						const FSlateInvalidationRoot::FPerformanceStat PerformanceStat = RootHandle.Advanced_GetInvalidationRootNoCheck()->GetPerformanceStat();
 
-						UE_LOG(LogSlateDebugger, Log, TEXT("InvalidationRoot: '%s' Total: %f")
-							TEXT("   PreUpdate: %f  Attribute: %f  Prepass: %f  Update: %f")
+						UE_LOGF(LogSlateDebugger, Log, "InvalidationRoot: '%ls' Total: %f" "   PreUpdate: %f  Attribute: %f  Prepass: %f  Update: %f"
 							, *(bUseWidgetPathAsName ? FReflectionMetaData::GetWidgetPath(InvalidationRootAsWidget) : FReflectionMetaData::GetWidgetDebugInfo(InvalidationRootAsWidget))
 							, PerformanceStat.InvalidationProcessing
 							, PerformanceStat.WidgetsPreUpdate
@@ -621,7 +620,7 @@ void FConsoleSlateDebuggerInvalidate::ProcessFrameList()
 			MessageBuilder << LexToString(FrameInvalidationInfo.WidgetReason);
 			MessageBuilder << TEXT("'");
 
-			UE_LOG(LogSlateDebugger, Log, TEXT("%s"), MessageBuilder.ToString());
+			UE_LOGF(LogSlateDebugger, Log, "%ls", MessageBuilder.ToString());
 		}
 
 		if (InvalidatedWidget)

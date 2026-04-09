@@ -769,7 +769,7 @@ FSpatializationParams FSoundSource::GetSpatializationParams()
 					}
 				}
 
-				//UE_LOG(LogTemp, Log, TEXT("Distance: %.2f, NonSpatializedRadiusStart: %.2f, NonSpatializedRadiusEnd: %.2f, NonSpatializedAmount: %.2f"), Params.Distance, WaveInstance->NonSpatializedRadiusStart, WaveInstance->NonSpatializedRadiusEnd, Params.NonSpatializedAmount);
+				//UE_LOGF(LogTemp, Log, "Distance: %.2f, NonSpatializedRadiusStart: %.2f, NonSpatializedRadiusEnd: %.2f, NonSpatializedAmount: %.2f", Params.Distance, WaveInstance->NonSpatializedRadiusStart, WaveInstance->NonSpatializedRadiusEnd, Params.NonSpatializedAmount);
 
 			}
 		}
@@ -1154,7 +1154,7 @@ void FWaveInstance::NotifyFinished( const bool bStopped )
 		// Can't have a source finishing that hasn't started
 		if( !bIsStarted )
 		{
-			UE_LOG(LogAudio, Warning, TEXT( "Received finished notification from waveinstance that hasn't started!" ) );
+			UE_LOGF(LogAudio, Warning, "Received finished notification from waveinstance that hasn't started!" );
 		}
 
 		// We are finished.

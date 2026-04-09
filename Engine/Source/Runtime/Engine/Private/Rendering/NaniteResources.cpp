@@ -1697,7 +1697,7 @@ void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views,
 					{
 						// Catch this here or otherwise GeomTransform below will assert
 						// This spams so commented out
-						//UE_LOG(LogNanite, Log, TEXT("Zero scaling not supported (%s)"), *StaticMesh->GetPathName());
+						//UE_LOGF(LogNanite, Log, "Zero scaling not supported (%ls)", *StaticMesh->GetPathName());
 					}
 					else
 					{
@@ -2199,7 +2199,7 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 		if (bWarnOnce)
 		{
 			bWarnOnce = false;
-			UE_LOG(LogStaticMesh, Warning, TEXT("Nanite instanced static mesh using World Position Offset not supported in ray tracing yet (%s)."), *StaticMesh->GetPathName());
+			UE_LOGF(LogStaticMesh, Warning, "Nanite instanced static mesh using World Position Offset not supported in ray tracing yet (%ls).", *StaticMesh->GetPathName());
 		}
 
 		return;

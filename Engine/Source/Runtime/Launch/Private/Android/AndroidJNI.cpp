@@ -650,7 +650,7 @@ void EngineCrashHandler(const FGenericCrashContext& GenericContext)
 
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 0, Context.Context);
-		UE_LOG(LogEngine, Error, TEXT("\n%s\n"), ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogEngine, Error, "\n%ls\n", ANSI_TO_TCHAR(StackTrace));
 
 		if (GLog)
 		{
@@ -2328,7 +2328,7 @@ void AndroidThunkCpp_OnNativeToEmbeddedReply(FString ID, const FEmbeddedCommunic
 	{
 		// marshall some data
 #if !UE_BUILD_SHIPPING
-		UE_LOG(LogInit, Display, TEXT("Java call Id: %s, Routing Function: %s, Error %s, Params:"), *ID, *RoutingFunction, *InError);
+		UE_LOGF(LogInit, Display, "Java call Id: %ls, Routing Function: %ls, Error %ls, Params:", *ID, *RoutingFunction, *InError);
 #endif
 
 		// create a string array for the pairs
@@ -2342,7 +2342,7 @@ void AndroidThunkCpp_OnNativeToEmbeddedReply(FString ID, const FEmbeddedCommunic
 			Env->SetObjectArrayElement(*ReturnValues, Index++, *KeyString);
 			Env->SetObjectArrayElement(*ReturnValues, Index++, *ValueString);
 #if !UE_BUILD_SHIPPING
-			UE_LOG(LogInit, Display, TEXT("  %s : %s"), *It.Key, *It.Value);
+			UE_LOGF(LogInit, Display, "  %ls : %ls", *It.Key, *It.Value);
 #endif
 		}
 		auto Error = FJavaHelper::ToJavaString(Env, InError);
@@ -2501,7 +2501,7 @@ void FJavaWrapper::SetupEmbeddedCommunication(JNIEnv* Env)
 
 	FEmbeddedDelegates::GetEmbeddedToNativeParamsDelegateForSubsystem(TEXT("webview")).AddLambda([](const FEmbeddedCallParamsHelper& InMessage)
 	{
-		UE_LOG(LogAndroid, Display, TEXT("Calling out from embedded to native for 'webview' subsystem:"));
+		UE_LOGF(LogAndroid, Display, "Calling out from embedded to native for 'webview' subsystem:");
 
 		AndroidThunkCpp_OnNativeToEmbeddedReply(InMessage.Command, InMessage.Parameters, TEXT(""), TEXT("webviewnotification"));
 
@@ -2515,7 +2515,7 @@ void FJavaWrapper::SetupEmbeddedCommunication(JNIEnv* Env)
 
 	FEmbeddedDelegates::GetEmbeddedToNativeParamsDelegateForSubsystem(TEXT("native")).AddLambda([](const FEmbeddedCallParamsHelper& InMessage)
 	{
-		UE_LOG(LogAndroid, Display, TEXT("Calling out from embedded to native for 'native' subsystem:"));
+		UE_LOGF(LogAndroid, Display, "Calling out from embedded to native for 'native' subsystem:");
 
 		AndroidThunkCpp_OnNativeToEmbeddedReply(InMessage.Command, InMessage.Parameters, TEXT(""), TEXT("native"));
 

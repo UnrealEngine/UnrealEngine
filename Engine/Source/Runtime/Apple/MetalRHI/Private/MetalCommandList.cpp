@@ -51,7 +51,7 @@ static void ReportMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer,
 	FString RecoveryString = RecoveryDesc ? FString(RecoveryDesc->cString(NS::UTF8StringEncoding)) : FString("Unknown");
 	
 	NS::String* Desc = CompletedBuffer->debugDescription();
-	UE_LOG(LogMetal, Warning, TEXT("Metal Command Buffer Failure: %s, %s"), ErrorType, *FString(Desc->cString(NS::UTF8StringEncoding)));
+	UE_LOGF(LogMetal, Warning, "Metal Command Buffer Failure: %ls, %ls", ErrorType, *FString(Desc->cString(NS::UTF8StringEncoding)));
 	
 #if PLATFORM_IOS
     if (bDoCheck && !GIsSuspended)
@@ -64,19 +64,19 @@ static void ReportMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer,
             NS::Array* EncoderInfoArray = (NS::Array*)ErrorDict->object(MTL::CommandBufferEncoderInfoErrorKey);
             if (EncoderInfoArray)
             {
-                UE_LOG(LogMetal, Warning, TEXT("GPU Encoder Crash Info:"));
+                UE_LOGF(LogMetal, Warning, "GPU Encoder Crash Info:");
                 for(uint32 Idx = 0; Idx < EncoderInfoArray->count(); ++Idx)
                 {
                     MTL::CommandBufferEncoderInfo* EncoderInfo = (MTL::CommandBufferEncoderInfo*)EncoderInfoArray->object(Idx);
-                    UE_LOG(LogMetal, Warning, TEXT("MTLCommandBufferEncoder - Label: %s, State: %s"), *NSStringToFString(EncoderInfo->label()), StringFromCommandEncoderError(EncoderInfo->errorState()));
+                    UE_LOGF(LogMetal, Warning, "MTLCommandBufferEncoder - Label: %ls, State: %ls", *NSStringToFString(EncoderInfo->label()), StringFromCommandEncoderError(EncoderInfo->errorState()));
                     NS::Array* SignPosts = EncoderInfo->debugSignposts();
                     if (SignPosts->count() > 0)
                     {
-                        UE_LOG(LogMetal, Warning, TEXT("    Signposts:"));
+                        UE_LOGF(LogMetal, Warning, "    Signposts:");
                         for (uint32_t SignPostIdx = 0; SignPostIdx < SignPosts->count(); ++SignPostIdx)
                         {
                             NS::String* Signpost = (NS::String*)SignPosts->object(SignPostIdx);
-                            UE_LOG(LogMetal, Warning, TEXT("    - %s"), *NSStringToFString(Signpost));
+                            UE_LOGF(LogMetal, Warning, "    - %ls", *NSStringToFString(Signpost));
                         }
                     }
                 }
@@ -84,10 +84,10 @@ static void ReportMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer,
         }
         
 #if PLATFORM_IOS
-        UE_LOG(LogMetal, Warning, TEXT("Command Buffer %s Failed with %s Error! Error Domain: %s Code: %d Description %s %s %s"), *LabelString, ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
+        UE_LOGF(LogMetal, Warning, "Command Buffer %ls Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls", *LabelString, ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
         FIOSPlatformMisc::GPUAssert();
 #else
-		UE_LOG(LogMetal, Fatal, TEXT("Command Buffer %s Failed with %s Error! Error Domain: %s Code: %d Description %s %s %s"), *LabelString, ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
+		UE_LOGF(LogMetal, Fatal, "Command Buffer %ls Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls", *LabelString, ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString);
 #endif
     }
 }

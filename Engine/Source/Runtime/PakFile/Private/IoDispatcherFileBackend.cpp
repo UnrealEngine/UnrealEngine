@@ -676,7 +676,7 @@ IMappedFileHandle* FFileIoStoreContainerFilePartition::BorrowMappedFileHandle()
 			}
 			else
 			{
-				UE_LOG(LogIoDispatcher, Error, TEXT("OpenMappedEx failed on: %s"), *FilePath);
+				UE_LOGF(LogIoDispatcher, Error, "OpenMappedEx failed on: %ls", *FilePath);
 			}
 		}
 	}
@@ -713,7 +713,7 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 
 	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 
-	UE_LOG(LogIoDispatcher, Verbose, TEXT("Reading toc: %s"), InTocFilePath);
+	UE_LOGF(LogIoDispatcher, Verbose, "Reading toc: %ls", InTocFilePath);
 
 	FIoStoreTocResourceView TocResource;
 	FIoStoreTocResourceStorage TocStorage;
@@ -757,7 +757,7 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 	}
 	else
 	{
-		UE_LOG(LogIoDispatcher, Warning, TEXT("Falling back to imperfect hashmap for container '%s'"), InTocFilePath);
+		UE_LOGF(LogIoDispatcher, Warning, "Falling back to imperfect hashmap for container '%ls'", InTocFilePath);
 		for (uint32 ChunkIndex = 0; ChunkIndex < TocResource.Header.TocEntryCount; ++ChunkIndex)
 		{
 			TocImperfectHashMapFallback.Add(TocResource.ChunkIds[ChunkIndex], TocResource.ChunkOffsetLengths[ChunkIndex]);
@@ -775,7 +775,7 @@ FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrd
 
 	Stats.OnTocMounted(GetTocAllocatedSize());
 
-	UE_LOG(LogIoDispatcher, Verbose, TEXT("Toc loaded : %s, Id=%s, Order=%d, EntryCount=%u, SignatureHash=%s"),
+	UE_LOGF(LogIoDispatcher, Verbose, "Toc loaded : %ls, Id=%ls, Order=%d, EntryCount=%u, SignatureHash=%ls",
 		InTocFilePath, *LexToString(TocResource.Header.ContainerId), InOrder, TocResource.Header.TocEntryCount, *TocResource.SignatureHash.ToString());
 
 	// Hold onto the handle and mapped regions
@@ -982,7 +982,7 @@ TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader(bool bRe
 	Ar << ContainerHeader;
 	if (Ar.IsError())
 	{
-		UE_LOG(LogIoDispatcher, Warning, TEXT("Invalid container header in file '%s'"), *ContainerFile.FilePath);
+		UE_LOGF(LogIoDispatcher, Warning, "Invalid container header in file '%ls'", *ContainerFile.FilePath);
 		ContainerHeader = FIoContainerHeader();
 	}
 
@@ -1301,7 +1301,7 @@ FFileIoStoreReadersToUnload::~FFileIoStoreReadersToUnload()
 
 		if (double WaitTime = FPlatformTime::Seconds() - StartTime; WaitTime > MaxWaitTime)
 		{
-			UE_LOG(LogIoDispatcher, Error, TEXT("Shutting down file I/O dispatcher backend with %d referenced container(s)."), Pending);
+			UE_LOGF(LogIoDispatcher, Error, "Shutting down file I/O dispatcher backend with %d referenced container(s).", Pending);
 			break;
 		}
 
@@ -1328,7 +1328,7 @@ void FFileIoStoreReadersToUnload::TryUnload()
 
 			if (RefCount > 0)
 			{
-				UE_LOG(LogIoDispatcher, Warning, TEXT("Waiting on %d pending I/O request before unloading container '%s'"),
+				UE_LOGF(LogIoDispatcher, Warning, "Waiting on %d pending I/O request before unloading container '%ls'",
 					RefCount, *Container.FilePath);
 			}
 			else
@@ -1342,7 +1342,7 @@ void FFileIoStoreReadersToUnload::TryUnload()
 
 	for (TUniquePtr<FFileIoStoreReader>& Reader : ToUnload)
 	{
-		UE_LOG(LogIoDispatcher, Display, TEXT("Unloading container '%s'"), *Reader->GetContainerFile()->FilePath);
+		UE_LOGF(LogIoDispatcher, Display, "Unloading container '%ls'", *Reader->GetContainerFile()->FilePath);
 	}
 }
 
@@ -1475,7 +1475,7 @@ TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(
 		});
 		const EIoContainerFlags ContainerFlags = Reader->GetContainerFile() != nullptr ? Reader->GetContainerFile()->ContainerFlags : EIoContainerFlags::None;
 		IoStoreReaders.Insert(MoveTemp(Reader), InsertionIndex);
-		UE_LOG(LogIoDispatcher, Display, TEXT("Mounted container '%s', Id='%s', Order=%d, Slot=%d, Options=(%s), Flags=(%s), HasSoftRefs=%s"),
+		UE_LOGF(LogIoDispatcher, Display, "Mounted container '%ls', Id='%ls', Order=%d, Slot=%d, Options=(%ls), Flags=(%ls), HasSoftRefs=%ls",
 			InTocPath, *LexToString(ContainerHeader.ContainerId), Order, InsertionIndex, LexToString(Options), *LexToString(ContainerFlags),
 			ContainerHeader.SoftPackageReferences.bContainsSoftPackageReferences ? TEXT("True") : TEXT("False"));
 	}
@@ -1502,11 +1502,11 @@ bool FFileIoStore::Unmount(const TCHAR* InTocPath)
 	}
 	if (ReaderToUnmount)
 	{
-		UE_LOG(LogIoDispatcher, Display, TEXT("Unmounting container '%s'"), InTocPath);
+		UE_LOGF(LogIoDispatcher, Display, "Unmounting container '%ls'", InTocPath);
 
 		int32 FailedRequestsCount = RequestQueue.HandleContainerUnmounted(*ReaderToUnmount->GetContainerFile());
 
-		UE_CLOG(FailedRequestsCount > 0, LogIoDispatcher, Warning, TEXT("Marking %d queued requests from unmounted container as failed"), FailedRequestsCount);
+		UE_CLOGF(FailedRequestsCount > 0, LogIoDispatcher, Warning, "Marking %d queued requests from unmounted container as failed", FailedRequestsCount);
 
 		if (GFileIoStoreAsyncUnmountEnabled)
 		{
@@ -1520,7 +1520,7 @@ bool FFileIoStore::Unmount(const TCHAR* InTocPath)
 		{
 			if (Partition.StartedReadRequestsCount.load(std::memory_order_acquire) != 0)
 			{
-				UE_CLOG(!bHasWarned, LogIoDispatcher, Warning, TEXT("Waiting for read requests to finish before unmounting container"));
+				UE_CLOGF(!bHasWarned, LogIoDispatcher, Warning, "Waiting for read requests to finish before unmounting container");
 				bHasWarned = true;
 				while (Partition.StartedReadRequestsCount.load(std::memory_order_acquire) != 0)
 				{
@@ -1532,7 +1532,7 @@ bool FFileIoStore::Unmount(const TCHAR* InTocPath)
 		// Perform a second reference count check that also includes pending scatter tasks
 		FFileIoStoreContainerFile& Container = *ReaderToUnmount->GetContainerFile();
 		int32 RefCount = Container.RefCount.load(std::memory_order_acquire);
-		UE_CLOG(RefCount > 0, LogIoDispatcher, Warning, TEXT("Waiting for %d request(s) before unmounting container '%s'"),
+		UE_CLOGF(RefCount > 0, LogIoDispatcher, Warning, "Waiting for %d request(s) before unmounting container '%ls'",
 			RefCount, InTocPath);
 
 		const double MaxWaitTime = FMath::Clamp(GFileIoStoreUnmountTimeoutSeconds, 1.0, 10.0);
@@ -1541,7 +1541,7 @@ bool FFileIoStore::Unmount(const TCHAR* InTocPath)
 		{
 			if (FPlatformTime::Seconds() - StartTime > MaxWaitTime)
 			{
-				UE_LOG(LogIoDispatcher, Warning, TEXT("Unmounting container '%s' with %d remaining requests(s) after waiting for %.2f seconds(s)."),
+				UE_LOGF(LogIoDispatcher, Warning, "Unmounting container '%ls' with %d remaining requests(s) after waiting for %.2f seconds(s).",
 					InTocPath, RefCount, GFileIoStoreUnmountTimeoutSeconds);
 				break;
 			}
@@ -1553,7 +1553,7 @@ bool FFileIoStore::Unmount(const TCHAR* InTocPath)
 	}
 	else
 	{
-		UE_LOG(LogIoDispatcher, Display, TEXT("Failed to unmount container '%s'"), InTocPath);
+		UE_LOGF(LogIoDispatcher, Display, "Failed to unmount container '%ls'", InTocPath);
 	}
 	
 	return false;
@@ -1741,7 +1741,7 @@ void FFileIoStore::ScatterBlock(FFileIoStoreCompressedBlock* CompressedBlock, bo
 					Error.ActualHash = BlockHash;
 				}
 
-				UE_LOG(LogIoDispatcher, Warning, TEXT("Signature error detected in container '%s' at block index '%d'"), *Error.ContainerName, Error.BlockIndex);
+				UE_LOGF(LogIoDispatcher, Warning, "Signature error detected in container '%ls' at block index '%d'", *Error.ContainerName, Error.BlockIndex);
 
 				check(BackendContext);
 				if (BackendContext->SignatureErrorDelegate.IsBound())
@@ -1773,7 +1773,7 @@ void FFileIoStore::ScatterBlock(FFileIoStoreCompressedBlock* CompressedBlock, bo
 			bool bFailed = !FCompression::UncompressMemory(CompressedBlock->CompressionMethod, UncompressedBuffer, int32(CompressedBlock->UncompressedSize), CompressedBuffer, int32(CompressedBlock->CompressedSize));
 			if (bFailed)
 			{
-				UE_LOG(LogIoDispatcher, Warning, TEXT("Failed decompressing block"));
+				UE_LOGF(LogIoDispatcher, Warning, "Failed decompressing block");
 				CompressedBlock->bFailed = true;
 			}
 		}
@@ -2178,7 +2178,7 @@ const TCHAR* FFileIoStore::GetName() const
 
 void FFileIoStore::ReopenAllFileHandles()
 {
-	UE_CLOG(RequestTracker.GetLiveReadRequestsCount(), LogIoDispatcher, Warning, TEXT("Calling ReopenAllFileHandles with read requests in flight"));
+	UE_CLOGF(RequestTracker.GetLiveReadRequestsCount(), LogIoDispatcher, Warning, "Calling ReopenAllFileHandles with read requests in flight");
 	FWriteScopeLock _(IoStoreReadersLock);
 	for (const TUniquePtr<FFileIoStoreReader>& Reader : IoStoreReaders)
 	{

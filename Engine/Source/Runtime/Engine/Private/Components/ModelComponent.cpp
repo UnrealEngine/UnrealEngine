@@ -619,7 +619,7 @@ void UModelComponent::InvalidateCollisionData()
 	CreateModelBodySetup(); 
 	check(ModelBodySetup != NULL);
 
-	UE_LOG(LogPhysics, Log, TEXT("Invalidate ModelComponent: %s"), *GetPathName());
+	UE_LOGF(LogPhysics, Log, "Invalidate ModelComponent: %ls", *GetPathName());
 
 	// Then give it a new GUID
 	ModelBodySetup->InvalidatePhysicsData();
@@ -673,7 +673,7 @@ bool UModelComponent::GetPhysicsTriMeshData(struct FTriMeshCollisionData* Collis
 		FRawIndexBuffer16or32* IndexBuffer = Element.IndexBuffer;
 		if (IndexBuffer == nullptr)
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("Found NULL index buffer when cooking UModelComponent physics data! Component: %s, Element: %d, NumTriangles: %d."), *GetPathName(), ElementIndex, Element.NumTriangles);
+			UE_LOGF(LogPhysics, Warning, "Found NULL index buffer when cooking UModelComponent physics data! Component: %ls, Element: %d, NumTriangles: %d.", *GetPathName(), ElementIndex, Element.NumTriangles);
 			continue;
 		}
 
@@ -682,14 +682,14 @@ bool UModelComponent::GetPhysicsTriMeshData(struct FTriMeshCollisionData* Collis
 
 		if (NumVertices < (int32)Element.MaxVertexIndex)
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("Found bad vertex buffer when cooking UModelComponent physics data! Component: %s, Element: %d. Expected Vertex Count: %d, Actual Vertex Count: %d"),
+			UE_LOGF(LogPhysics, Warning, "Found bad vertex buffer when cooking UModelComponent physics data! Component: %ls, Element: %d. Expected Vertex Count: %d, Actual Vertex Count: %d",
 				*GetPathName(), ElementIndex, Element.MaxVertexIndex, NumVertices);
 			continue;
 		}
 
 		if (NumIndices < (int32)(Element.FirstIndex + Element.NumTriangles * 3 - 1))
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("Found bad index buffer when cooking UModelComponent physics data! Not enough indices in buffer for Element triangles. Component: %s, Element: %d, Index Start: %d, Tri Count: %d, Index Count: %d"),
+			UE_LOGF(LogPhysics, Warning, "Found bad index buffer when cooking UModelComponent physics data! Not enough indices in buffer for Element triangles. Component: %ls, Element: %d, Index Start: %d, Tri Count: %d, Index Count: %d",
 				*GetPathName(), ElementIndex, Element.FirstIndex, Element.NumTriangles, NumIndices);
 			continue;
 		}
@@ -726,7 +726,7 @@ bool UModelComponent::GetPhysicsTriMeshData(struct FTriMeshCollisionData* Collis
 
 	if (nBadArea > 0)
 	{
-		UE_LOG(LogPhysics, Log, TEXT("Cooking removed %d triangle%s with area <= %f (%s)"), nBadArea, (nBadArea > 1 ? TEXT("s") : TEXT("")), AreaThreshold, *GetPathName(GetOuter()));
+		UE_LOGF(LogPhysics, Log, "Cooking removed %d triangle%ls with area <= %f (%ls)", nBadArea, (nBadArea > 1 ? TEXT("s") : TEXT("")), AreaThreshold, *GetPathName(GetOuter()));
 	}
 
 	CollisionData->bFlipNormals = true;

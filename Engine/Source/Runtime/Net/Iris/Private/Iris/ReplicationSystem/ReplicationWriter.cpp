@@ -456,7 +456,7 @@ void FReplicationWriter::Init(const FReplicationParameters& InParameters)
 	// Store copy of parameters
 	Parameters = InParameters;
 
-	UE_LOG(LogIris, Verbose, TEXT("ReplicationWriter: Configured with MaxInternalNetRefIndex=%d and MaxReplicationWriterObjectCount=%d."), 
+	UE_LOGF(LogIris, Verbose, "ReplicationWriter: Configured with MaxInternalNetRefIndex=%d and MaxReplicationWriterObjectCount=%d.", 
 		Parameters.MaxInternalNetRefIndex, Parameters.MaxReplicationWriterObjectCount);
 
 	// Cache internal systems
@@ -533,14 +533,14 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 
 	if (InternalIndex == ObjectIndexForOOBAttachment || !NetRefHandleManager->GetAssignedInternalIndices().GetBit(InternalIndex))
 	{
-		UE_LOG(LogIris, Error, TEXT("FReplicationWriter::StartReplication - Unexpected call to StartReplication for not assigned index ( InternalIndex: %u )"), InternalIndex);
+		UE_LOGF(LogIris, Error, "FReplicationWriter::StartReplication - Unexpected call to StartReplication for not assigned index ( InternalIndex: %u )", InternalIndex);
 		ensure(false);
 		return;
 	}
 
 	if (Attachments.HasUnsentAttachments(ENetObjectAttachmentType::Normal, InternalIndex))
 	{
-		UE_LOG(LogIris, Error, TEXT("FReplicationWriter::StartReplication - Expected object %s to not to have any queued up attachments"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
+		UE_LOGF(LogIris, Error, "FReplicationWriter::StartReplication - Expected object %ls to not to have any queued up attachments", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 		ensure(false);
 		Attachments.DropAllAttachments(ENetObjectAttachmentType::Normal, InternalIndex);
 	}
@@ -577,7 +577,7 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 	const FNetRefHandleManager::FReplicatedObjectData& Data = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);	
 	if (!Data.Protocol)
 	{
-		UE_LOG(LogIris, Error, TEXT("FReplicationWriter::StartReplication - Unexpected call to StartReplication for object ( InternalIndex: %u ) with no ReplicationProtocol"), InternalIndex);
+		UE_LOGF(LogIris, Error, "FReplicationWriter::StartReplication - Unexpected call to StartReplication for object ( InternalIndex: %u ) with no ReplicationProtocol", InternalIndex);
 		ensure(Data.Protocol);
 		return;	
 	}
@@ -2255,7 +2255,7 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 		// We do not support destroying an object that is currently being sent as a huge object.
 		if (IsObjectPartOfActiveHugeObject(InternalIndex))
 		{
-			UE_LOG(LogIris, Verbose, TEXT("Skipping writing destroy for object %s which is part of active huge object."), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
+			UE_LOGF(LogIris, Verbose, "Skipping writing destroy for object %ls which is part of active huge object.", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 			bWroteAllDestroyedObjects = false;
 			continue;
 		}
@@ -2493,7 +2493,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 				// if we cannot send the initial dependent object we must wait until we can.
 				if (!CanSendObject(DependentInternalIndex))
 				{
-					UE_LOG(LogIris, Verbose, TEXT("ReplicationWriter: Cannot send: %s due to waiting on init dependency of: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
+					UE_LOGF(LogIris, Verbose, "ReplicationWriter: Cannot send: %ls due to waiting on init dependency of: %ls", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on init dependency %s "), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 
 					return false;
@@ -2502,7 +2502,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 				// if the dependent object are scheduled before parent and did not fit in this packet, we cannot write the parent either and have to wait until creation is confirmed
 				if ((DependentObjectInfo.SchedulingHint == EDependentObjectSchedulingHint::ScheduleBeforeParent) && ObjectsWithDirtyChanges.GetBit(DependentInternalIndex))
 				{
-					UE_LOG(LogIris, Verbose, TEXT("ReplicationWriter: Cannot send: %s due to waiting on ScheduleBefore dependency of: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
+					UE_LOGF(LogIris, Verbose, "ReplicationWriter: Cannot send: %ls due to waiting on ScheduleBefore dependency of: %ls", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on ScheduleBefore dependency %s "), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
 
 					return false;
@@ -2641,7 +2641,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 				const FNetRefHandle ParentHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(ParentInternalIndex);
 				ensureMsgf(ParentHandle.IsValid(), TEXT("Invalid parent found in CreationDependency of child: %s. Stored parent was:  (InternalIndex: %u)"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), ParentInternalIndex);
 
-				//UE_LOG(LogIris, Verbose, TEXT("Writing CreationDependency to child: %s | Parent: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(ParentInternalIndex));
+				//UE_LOGF(LogIris, Verbose, "Writing CreationDependency to child: %ls | Parent: %ls", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *NetRefHandleManager->PrintObjectFromIndex(ParentInternalIndex));
 				
 				WriteNetRefHandle(Context, ParentHandle);
 			}
@@ -2963,7 +2963,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 					const bool bFallbackToHugeObjectPath = !(BatchEntry.AttachmentType == ENetObjectAttachmentType::HugeObject || BatchEntry.AttachmentType == ENetObjectAttachmentType::DebugObject) && BatchEntry.bHasUnsentAttachments && (BitsThatWasAvailableForAttachements >= SplitThreshold);
 					if (bFallbackToHugeObjectPath)
 					{
-						UE_LOG(LogIris, Verbose, TEXT("Failed to write large attachment for object %s ( InternalIndex: %u ), forcing fallback on hugeobject for attachments"), *NetRefHandle.ToString(), InternalIndex);
+						UE_LOGF(LogIris, Verbose, "Failed to write large attachment for object %ls ( InternalIndex: %u ), forcing fallback on hugeobject for attachments", *NetRefHandle.ToString(), InternalIndex);
 						Writer.DoOverflow();
 					}
 					else if (!(BatchEntry.bSentState || bSentTearOff || Info.SubObjectPendingDestroy || Info.HasDirtySubObjects || bWriteBatchHeader))
@@ -3141,7 +3141,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			// Validate size written (excluding exports)
 			if (WrittenBitsInBatch >= MaxBatchSize)
 			{
-				UE_LOG(LogIris, Error, TEXT("FReplicationWriter::WriteObjectAndSubObjects batch too large Conn: %u, WrittenBitsInBatch: %u >= MaxBatchSize:%u when writing object %s ( InternalIndex: %u )"), Parameters.ConnectionId, WrittenBitsInBatch, MaxBatchSize, *NetRefHandle.ToString(), InternalIndex);
+				UE_LOGF(LogIris, Error, "FReplicationWriter::WriteObjectAndSubObjects batch too large Conn: %u, WrittenBitsInBatch: %u >= MaxBatchSize:%u when writing object %ls ( InternalIndex: %u )", Parameters.ConnectionId, WrittenBitsInBatch, MaxBatchSize, *NetRefHandle.ToString(), InternalIndex);
 				ensureMsgf(WrittenBitsInBatch >= MaxBatchSize, TEXT("FReplicationWriter::WriteObjectAndSubObjects batch too large WrittenBitsInBatch: %u >= MaxBatchSize:%u when writing object %s ( InternalIndex: %u )"), WrittenBitsInBatch, MaxBatchSize, *NetRefHandle.ToString(), InternalIndex);
 				Context.SetError(NetError_ObjectStateTooLarge);
 				Writer.DoOverflow();
@@ -3314,7 +3314,7 @@ FReplicationWriter::EWriteStatus FReplicationWriter::PrepareAndSendHugeObjectPay
 			HandleObjectBatchFailure(WriteHugeObjectStatus, BatchInfo, WriteBitStreamInfo);
 
 			const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
-			UE_LOG(LogIris, Error, TEXT("Unable to fit %s (protocol: %s) in maximum combined payload of %u bytes. Connection %u will be disconnected."), 
+			UE_LOGF(LogIris, Error, "Unable to fit %ls (protocol: %ls) in maximum combined payload of %u bytes. Connection %u will be disconnected.", 
 				*NetRefHandleManager->PrintObjectFromIndex(InternalIndex), ToCStr(ObjectData.Protocol ? ObjectData.Protocol->DebugName : nullptr), 
 				MaxHugeObjectPayLoadBytes, Context.GetLocalConnectionId());
 			ensure(false);
@@ -3330,7 +3330,7 @@ FReplicationWriter::EWriteStatus FReplicationWriter::PrepareAndSendHugeObjectPay
 			// Cleanup data from batch
 			HandleObjectBatchFailure(WriteHugeObjectStatus, BatchInfo, WriteBitStreamInfo);
 
-			UE_LOG(LogIris, Verbose, TEXT("Problem writing huge object %s. WriteObjectStatus: %u. Trying smaller object."), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), unsigned(WriteHugeObjectStatus));
+			UE_LOGF(LogIris, Verbose, "Problem writing huge object %ls. WriteObjectStatus: %u. Trying smaller object.", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), unsigned(WriteHugeObjectStatus));
 			return EWriteStatus::Skipped;
 		}
 	}
@@ -3367,7 +3367,7 @@ FReplicationWriter::EWriteStatus FReplicationWriter::PrepareAndSendHugeObjectPay
 	const bool bSplitSuccess = PartialNetObjectAttachmentHandler->SplitRawDataNetBlob(TRefCountPtr<FRawDataNetBlob>(NetObjectBlob.GetReference()), PartialNetBlobs, InHugeObjectSendQueue.DebugName);
 	if (!bSplitSuccess)
 	{
-		UE_LOG(LogIris, Error, TEXT("Unable to split huge object %s payload. Connection %u will be disconnected."), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Context.GetLocalConnectionId());
+		UE_LOGF(LogIris, Error, "Unable to split huge object %ls payload. Connection %u will be disconnected.", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Context.GetLocalConnectionId());
 		Context.SetError(NetError_ObjectStateTooLarge);
 		return EWriteStatus::Abort;
 	}
@@ -3375,7 +3375,7 @@ FReplicationWriter::EWriteStatus FReplicationWriter::PrepareAndSendHugeObjectPay
 	const bool bEnqueueSuccess = Attachments.Enqueue(AttachmentType, ObjectIndexForOOBAttachment, MakeArrayView(PartialNetBlobs.GetData(), PartialNetBlobs.Num()));
 	if (!bEnqueueSuccess)
 	{
-		UE_LOG(LogIris, Error, TEXT("Unable to enqueue huge object attachments: %s. Connection %u will be disconnected."), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Context.GetLocalConnectionId());
+		UE_LOGF(LogIris, Error, "Unable to enqueue huge object attachments: %ls. Connection %u will be disconnected.", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Context.GetLocalConnectionId());
 		Context.SetError(GNetError_InternalError);
 		return EWriteStatus::Abort;
 	}
@@ -3386,7 +3386,7 @@ FReplicationWriter::EWriteStatus FReplicationWriter::PrepareAndSendHugeObjectPay
 	check(bHugeObjectWasEnqueued);
 	if (!bHugeObjectWasEnqueued)
 	{
-		UE_LOG(LogIris, Error, TEXT("Unable to enqueue huge object: %s. Connection %u will be disconnected."), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Context.GetLocalConnectionId());
+		UE_LOGF(LogIris, Error, "Unable to enqueue huge object: %ls. Connection %u will be disconnected.", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Context.GetLocalConnectionId());
 		Context.SetError(GNetError_InternalError);
 		return EWriteStatus::Abort;
 	}
@@ -3671,7 +3671,7 @@ bool FReplicationWriter::WriteNetRefHandleDestructionInfo(FNetSerializationConte
 	const FStaticDestructionInfo* Info = FBridgeSerialization::GetStaticDestructionInfo(ReplicationBridge, Handle);
 	if (Info)
 	{
-		UE_LOG(LogIris, VeryVerbose, TEXT("WriteNetRefHandleDestructionInfo on %s | %s | NetFactoryId: %u"), *Handle.ToString(), *Info->StaticRef.ToString(), Info->NetFactoryId);
+		UE_LOGF(LogIris, VeryVerbose, "WriteNetRefHandleDestructionInfo on %ls | %ls | NetFactoryId: %u", *Handle.ToString(), *Info->StaticRef.ToString(), Info->NetFactoryId);
 		// Write destruction info
 		WriteFullNetObjectReference(Context, Info->StaticRef);
 		Context.GetBitStreamWriter()->WriteBits(Info->NetFactoryId, FNetObjectFactoryRegistry::GetMaxBits());
@@ -3680,7 +3680,7 @@ bool FReplicationWriter::WriteNetRefHandleDestructionInfo(FNetSerializationConte
 	{
 		UE_CALL_ONCE([&]()
 		{
-			UE_LOG(LogIris, Error, TEXT("Unable to write destruction info object %s in state %s representing destroyed object %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *PrintObjectInfo(NetRefHandleManager->GetInternalIndex(Handle)), *NetRefHandleManager->PrintObjectFromIndex(NetRefHandleManager->GetOriginalDestroyedStartupObjectIndex(NetRefHandleManager->GetInternalIndex(Handle))));
+			UE_LOGF(LogIris, Error, "Unable to write destruction info object %ls in state %ls representing destroyed object %ls", *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *PrintObjectInfo(NetRefHandleManager->GetInternalIndex(Handle)), *NetRefHandleManager->PrintObjectFromIndex(NetRefHandleManager->GetOriginalDestroyedStartupObjectIndex(NetRefHandleManager->GetInternalIndex(Handle))));
 		}
 		);
 		ensureMsgf(false, TEXT("Unable to write destruction info object %s in state %s representing destroyed object %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *PrintObjectInfo(NetRefHandleManager->GetInternalIndex(Handle)), *NetRefHandleManager->PrintObjectFromIndex(NetRefHandleManager->GetOriginalDestroyedStartupObjectIndex(NetRefHandleManager->GetInternalIndex(Handle))));
@@ -4340,7 +4340,7 @@ void FReplicationWriter::Update(const UDataStream::FUpdateParameters& Params)
 			if (UnreliableCount >= GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick)
 			{
 				Attachments.DropUnreliableAttachments(ENetObjectAttachmentType::OutOfBand, ObjectIndexForOOBAttachment, bHasUnsentReliable);
-				UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::Discarded %d unsent ordered unreliable attachments"), UnreliableCount);
+				UE_LOGF(LogIris, Warning, "FReplicationWriter::Discarded %d unsent ordered unreliable attachments", UnreliableCount);
 			}
 		}
 	}
@@ -4476,7 +4476,7 @@ UDataStream::EWriteResult FReplicationWriter::Write(FNetSerializationContext& Co
 		Writer.DoOverflow();
 		WriteResult = UDataStream::EWriteResult::NoData;
 
-		UE_CLOG(WrittenObjectCount > 0, LogIris, Verbose, TEXT("Packet overflow when writing"));
+		UE_CLOGF(WrittenObjectCount > 0, LogIris, Verbose, "Packet overflow when writing");
 	}
 
 	// Report packet stats

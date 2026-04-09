@@ -44,8 +44,8 @@ FConnectionPool::~FConnectionPool()
 		{
 			StrBuf ErrorMsg;
 			P4Error.Fmt(&ErrorMsg);
-			UE_LOG(LogSubmitToolP4, Error, TEXT("P4ERROR: Invalid connection to server."));
-			UE_LOG(LogSubmitToolP4, Error, TEXT("%s"), ANSI_TO_TCHAR(ErrorMsg.Text()));
+			UE_LOGF(LogSubmitToolP4, Error, "P4ERROR: Invalid connection to server.");
+			UE_LOGF(LogSubmitToolP4, Error, "%ls", ANSI_TO_TCHAR(ErrorMsg.Text()));
 		}
 	}
 }
@@ -61,12 +61,12 @@ TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 		FClientApiWrapper* ConWrapper = It->Get();
 		if (ConWrapper->Connection->Dropped() == 1)
 		{
-			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Connection #%d dropped."), I);
+			UE_LOGF(LogSubmitToolP4Debug, Log, "Connection #%d dropped.", I);
 			It.RemoveCurrent();
 		}
 		else if (ConWrapper->bWantsCancel)
 		{
-			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Connection #%d is cancelling."), I);
+			UE_LOGF(LogSubmitToolP4Debug, Log, "Connection #%d is cancelling.", I);
 			ClosingConnections++;
 		}
 		else if (ConWrapper->bIsReady)
@@ -78,7 +78,7 @@ TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 	const int32 NumConnections = P4Connections.Num() - ClosingConnections;
 	if (NumConnections < MaxConnections)
 	{
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Creating new p4 connection %d/%d."), NumConnections + 1, MaxConnections);
+		UE_LOGF(LogSubmitToolP4Debug, Log, "Creating new p4 connection %d/%d.", NumConnections + 1, MaxConnections);
 		int32 NewIdx = CreateConnection();
 		if (NewIdx != -1)
 		{
@@ -96,7 +96,7 @@ void FConnectionPool::CancelCurrentRequests()
 		const TUniquePtr<FClientApiWrapper>& Connection = P4Connections[I];
 		if (!Connection->bIsReady)
 		{
-			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Cancelling connection #%d."), I);
+			UE_LOGF(LogSubmitToolP4Debug, Log, "Cancelling connection #%d.", I);
 			Connection->bWantsCancel = true;
 		}
 	}
@@ -120,8 +120,8 @@ int32 FConnectionPool::CreateConnection()
 	{
 		StrBuf ErrorMsg;
 		P4Error.Fmt(&ErrorMsg);
-		UE_LOG(LogSubmitToolP4, Error, TEXT("P4ERROR: Invalid connection to server."));
-		UE_LOG(LogSubmitToolP4, Error, TEXT("%s"), ANSI_TO_TCHAR(ErrorMsg.Text()));
+		UE_LOGF(LogSubmitToolP4, Error, "P4ERROR: Invalid connection to server.");
+		UE_LOGF(LogSubmitToolP4, Error, "%ls", ANSI_TO_TCHAR(ErrorMsg.Text()));
 		bConnectionFailed = true;
 		return -1;
 	}
@@ -293,7 +293,7 @@ void FSubmitToolPerforce::LoadRecentUsers()
 			// Check Versions here
 			if(Version != RecentUsersDatVersion)
 			{
-				UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unexpected Recent Users Version, aborting issues loading."));
+				UE_LOGF(LogSubmitToolDebug, Warning, "Unexpected Recent Users Version, aborting issues loading.");
 				File->Close();
 				delete File;
 				File = nullptr;
@@ -320,12 +320,12 @@ void FSubmitToolPerforce::LoadRecentUsers()
 		}
 		else
 		{
-			UE_LOG(LogSubmitTool, Warning, TEXT("Could not read file '%s'."), *FilePath);
+			UE_LOGF(LogSubmitTool, Warning, "Could not read file '%ls'.", *FilePath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("File %s does not exists, no recent users were loaded"), *FilePath);
+		UE_LOGF(LogSubmitToolDebug, Log, "File %ls does not exists, no recent users were loaded", *FilePath);
 	}
 
 	TArray<FString> Usernames;
@@ -360,7 +360,7 @@ void FSubmitToolPerforce::SaveRecentUsers()
 
 	if(File == nullptr)
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("Could not create file '%s'."), *FilePath);
+		UE_LOGF(LogSubmitTool, Warning, "Could not create file '%ls'.", *FilePath);
 		return;
 	}
 
@@ -532,20 +532,20 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::RunP4Command_groups);
-					UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Running command: p4 -p %s -u %s -c %s -ztag groups"), TO_TCHAR(P4Client.GetPort().Text(), bIsUnicodeServer), *UserName, *Client);
+					UE_LOGF(LogSubmitToolP4Debug, Log, "Running command: p4 -p %ls -u %ls -c %ls -ztag groups", TO_TCHAR(P4Client.GetPort().Text(), bIsUnicodeServer), *UserName, *Client);
 					P4Client.Run("groups", &P4User);
 				}
 
 				for(const FText& Msg : Command.Results.InfoMessages)
 				{
-					UE_LOG(LogSubmitToolP4Debug, Verbose, TEXT("p4 groups: %s"), *Msg.ToString());
+					UE_LOGF(LogSubmitToolP4Debug, Verbose, "p4 groups: %ls", *Msg.ToString());
 				}
 
 				if(Command.Results.HasErrors())
 				{
 					for(const FText& Error : Command.Results.ErrorMessages)
 					{
-						UE_LOG(LogSubmitToolP4, Error, TEXT("p4 groups: %s"), *Error.ToString());
+						UE_LOGF(LogSubmitToolP4, Error, "p4 groups: %ls", *Error.ToString());
 					}
 				}
 
@@ -589,7 +589,7 @@ void FSubmitToolPerforce::LoadRecentGroups()
 			// Check Versions here
 			if(Version != RecentGroupsDatVersion)
 			{
-				UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unexpected Recent Groups Version, aborting issues loading."));
+				UE_LOGF(LogSubmitToolDebug, Warning, "Unexpected Recent Groups Version, aborting issues loading.");
 				File->Close();
 				delete File;
 				File = nullptr;
@@ -616,12 +616,12 @@ void FSubmitToolPerforce::LoadRecentGroups()
 		}
 		else
 		{
-			UE_LOG(LogSubmitTool, Warning, TEXT("Could not read file '%s'."), *FilePath);
+			UE_LOGF(LogSubmitTool, Warning, "Could not read file '%ls'.", *FilePath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("File %s does not exists, no recent groups were loaded"), *FilePath);
+		UE_LOGF(LogSubmitToolDebug, Log, "File %ls does not exists, no recent groups were loaded", *FilePath);
 	}
 
 	TArray<FString> GroupNames;
@@ -647,7 +647,7 @@ void FSubmitToolPerforce::SaveRecentGroups()
 
 	if(File == nullptr)
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("Could not create file '%s'."), *FilePath);
+		UE_LOGF(LogSubmitTool, Warning, "Could not create file '%ls'.", *FilePath);
 		return;
 	}
 
@@ -957,18 +957,18 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 	P4Client.SetArgv(ArgC, (char**)ArgV);
 	FSTClientUser P4User(Command, CmdFlags);
 
-	UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Running command: %s"), *FullCommand);
+	UE_LOGF(LogSubmitToolP4Debug, Log, "Running command: %ls", *FullCommand);
 	P4Client.Run(FROM_TCHAR(*Command.Command, bIsUnicodeServer), &P4User);
 
 	if (P4Client.Dropped())
 	{
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("P4 connection dropped: %s"), *Command.Command);
+		UE_LOGF(LogSubmitToolP4Debug, Log, "P4 connection dropped: %ls", *Command.Command);
 		Command.bDroppedConnection = true;
 	}
 
 	for(const FText& Msg : Command.Results.InfoMessages)
 	{
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("%s: %s"), *FullCommand, *Msg.ToString());
+		UE_LOGF(LogSubmitToolP4Debug, Log, "%ls: %ls", *FullCommand, *Msg.ToString());
 	}
 
 	if(Command.Results.HasErrors())
@@ -977,12 +977,12 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 		{
 			if (EnumHasAnyFlags(CmdFlags, EP4ClientUserFlags::SilentErrors))
 			{
-				UE_LOG(LogSubmitToolP4Debug, Error, TEXT("%s: %s"), *FullCommand, *Error.ToString());
+				UE_LOGF(LogSubmitToolP4Debug, Error, "%ls: %ls", *FullCommand, *Error.ToString());
 			}
 			else
 			{
-				UE_LOG(LogSubmitToolP4Debug, Error, TEXT("%s: %s"), *FullCommand, *Error.ToString());
-				UE_LOG(LogSubmitToolP4, Error, TEXT("%s: %s"), *ShortCommand, *Error.ToString());
+				UE_LOGF(LogSubmitToolP4Debug, Error, "%ls: %ls", *FullCommand, *Error.ToString());
+				UE_LOGF(LogSubmitToolP4, Error, "%ls: %ls", *ShortCommand, *Error.ToString());
 			}
 		}
 	}

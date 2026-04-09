@@ -491,7 +491,7 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar, UStruct* DefaultsStruct,
 
 	if (Version > EVersion::LatestVersion)
 	{
-		UE_LOG(LogCore, Error, TEXT("Invalid Version: %hhu"), int(Version));
+		UE_LOGF(LogCore, Error, "Invalid Version: %hhu", int(Version));
 		Ar.SetError();
 		return false;
 	}
@@ -618,7 +618,7 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar, UStruct* DefaultsStruct,
 					// In this case we manually seek in the archive to skip its serialized content. 
 					// We don't want to rely on TaggedSerialization that will mark an error in the archive that
 					// may cause other serialization to fail (e.g. FArchive& operator<<(FArchive& Ar, TArray& A))
-					UE_LOG(LogCore, Warning, TEXT("Unable to find serialized UScriptStruct -> Advance %u bytes in the archive and reset to empty FInstancedStructContainer. LinkerRoot:%s"), SerialSize, Ar.GetLinker() ? *GetPathNameSafe(Ar.GetLinker()->LinkerRoot) : TEXT("NoLinker"));
+					UE_LOGF(LogCore, Warning, "Unable to find serialized UScriptStruct -> Advance %u bytes in the archive and reset to empty FInstancedStructContainer. LinkerRoot:%ls", SerialSize, Ar.GetLinker() ? *GetPathNameSafe(Ar.GetLinker()->LinkerRoot) : TEXT("NoLinker"));
 					Ar.Seek(Ar.Tell() + SerialSize);
 				}
 				else if (Item.ScriptStruct != nullptr)

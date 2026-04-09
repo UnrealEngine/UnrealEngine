@@ -18,13 +18,13 @@ FVector2D UStaticMeshDescription::GetVertexInstanceUV(FVertexInstanceID VertexIn
 {
 	if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexInstanceUV: VertexInstanceID %d doesn't exist."), VertexInstanceID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexInstanceUV: VertexInstanceID %d doesn't exist.", VertexInstanceID.GetValue());
 		return FVector2D::ZeroVector;
 	}
 
 	if (!GetMeshDescription().VertexInstanceAttributes().HasAttribute(MeshAttribute::VertexInstance::TextureCoordinate))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexInstanceUV: VertexInstanceAttribute TextureCoordinate doesn't exist."));
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexInstanceUV: VertexInstanceAttribute TextureCoordinate doesn't exist.");
 		return FVector2D::ZeroVector;
 	}
 
@@ -36,13 +36,13 @@ void UStaticMeshDescription::SetVertexInstanceUV(FVertexInstanceID VertexInstanc
 {
 	if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("SetVertexInstanceUV: VertexInstanceID %d doesn't exist."), VertexInstanceID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "SetVertexInstanceUV: VertexInstanceID %d doesn't exist.", VertexInstanceID.GetValue());
 		return;
 	}
 
 	if (!GetMeshDescription().VertexInstanceAttributes().HasAttribute(MeshAttribute::VertexInstance::TextureCoordinate))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("SetVertexInstanceUV: VertexInstanceAttribute TextureCoordinate doesn't exist."));
+		UE_LOGF(LogMeshDescription, Warning, "SetVertexInstanceUV: VertexInstanceAttribute TextureCoordinate doesn't exist.");
 		return;
 	}
 
@@ -54,13 +54,13 @@ void UStaticMeshDescription::SetPolygonGroupMaterialSlotName(FPolygonGroupID Pol
 {
 	if (!GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("SetPolygonGroupMaterialSlotName: PolygonGroupID %d doesn't exist."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "SetPolygonGroupMaterialSlotName: PolygonGroupID %d doesn't exist.", PolygonGroupID.GetValue());
 		return;
 	}
 
 	if (!GetMeshDescription().PolygonGroupAttributes().HasAttribute(MeshAttribute::PolygonGroup::ImportedMaterialSlotName))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("SetPolygonGroupMaterialSlotName: PolygonGroupAttribute ImportedMaterialSlotName doesn't exist."));
+		UE_LOGF(LogMeshDescription, Warning, "SetPolygonGroupMaterialSlotName: PolygonGroupAttribute ImportedMaterialSlotName doesn't exist.");
 		return;
 	}
 

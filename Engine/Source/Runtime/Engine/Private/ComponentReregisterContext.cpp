@@ -38,7 +38,7 @@ void FComponentReregisterContextBase::ReRegister(UActorComponent* InComponent, U
 			// The component has been registered already but external code is
 			// going to expect the reregister to happen now. So unregister and
 			// re-register.
-			UE_LOG(LogActorComponent, Log, TEXT("~FComponentReregisterContext: (%s) Component already registered."), *InComponent->GetPathName());
+			UE_LOGF(LogActorComponent, Log, "~FComponentReregisterContext: (%ls) Component already registered.", *InComponent->GetPathName());
 			InComponent->ExecuteUnregisterEvents();
 		}
 

@@ -43,7 +43,7 @@ static bool IsResourceObjectValid(UObject*& InObject)
 {
 	if (InObject != nullptr && (!IsValidChecked(InObject) || InObject->IsUnreachable() || InObject->HasAnyFlags(RF_BeginDestroyed)))
 	{
-		UE_LOG(LogSlate, Warning, TEXT("Attempted to access resource for %s which is pending kill, unreachable or pending destroy"), *InObject->GetName());
+		UE_LOGF(LogSlate, Warning, "Attempted to access resource for %ls which is pending kill, unreachable or pending destroy", *InObject->GetName());
 		return false;
 	}
 
@@ -413,7 +413,7 @@ void FSlateDrawElement::MakeText( FSlateWindowElementList& ElementList, uint32 I
 #if !UE_BUILD_SHIPPING
 	if (UE::Slate::Private::GLogPaintedText)
 	{
-		UE_LOG(LogSlate, Log, TEXT("MakeText: '%s'."), *InText);
+		UE_LOGF(LogSlate, Log, "MakeText: '%ls'.", *InText);
 	}
 #endif
 	FSlateTextElement& Element = ElementList.AddUninitialized<EElementType::ET_Text>();
@@ -435,7 +435,7 @@ namespace SlateDrawElement
 			bool bIsValidLowLevel = InMaterialResource->IsValidLowLevelFast(false);
 			if (!bIsValidLowLevel || !IsValid(InMaterialResource) || InMaterialResource->GetClass()->GetFName() == MaterialInterfaceClassName)
 			{
-				UE_LOG(LogSlate, Error, TEXT("Material '%s' is not valid. PendingKill:'%d'. ValidLowLevelFast:'%d'. InvalidClass:'%d'")
+				UE_LOGF(LogSlate, Error, "Material '%ls' is not valid. PendingKill:'%d'. ValidLowLevelFast:'%d'. InvalidClass:'%d'"
 					, MaterialMessage
 					, (bIsValidLowLevel ? !IsValid(InMaterialResource) : false)
 					, bIsValidLowLevel
@@ -443,13 +443,13 @@ namespace SlateDrawElement
 
 				if (bIsValidLowLevel)
 				{
-					UE_LOG(LogSlate, Error, TEXT("Material name: '%s'"), *InMaterialResource->GetFullName());
+					UE_LOGF(LogSlate, Error, "Material name: '%ls'", *InMaterialResource->GetFullName());
 				}
 
 				const TCHAR* Message = TEXT("We detected an invalid resource in FSlateDrawElement. Check the log for more detail.");
 				if (GSlateCheckUObjectRenderResourcesShouldLogFatal)
 				{
-					UE_LOG(LogSlate, Fatal, TEXT("%s"), Message);
+					UE_LOGF(LogSlate, Fatal, "%ls", Message);
 				}
 				else
 				{

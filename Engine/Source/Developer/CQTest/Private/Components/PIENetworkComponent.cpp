@@ -287,7 +287,7 @@ FTimespan FBasePIENetworkComponent::MakeTimeout(TOptional<FTimespan> Timeout)
 	}
 	else
 	{
-		UE_LOG(LogNetworkTest, Warning, TEXT("CVar '%s' was not found. Defaulting to %f seconds."), CQTestConsoleVariables::NetworkTimeoutName, CQTestConsoleVariables::NetworkTimeout);
+		UE_LOGF(LogNetworkTest, Warning, "CVar '%ls' was not found. Defaulting to %f seconds.", CQTestConsoleVariables::NetworkTimeoutName, CQTestConsoleVariables::NetworkTimeout);
 		return FTimespan::FromSeconds(CQTestConsoleVariables::NetworkTimeout);
 	}
 }

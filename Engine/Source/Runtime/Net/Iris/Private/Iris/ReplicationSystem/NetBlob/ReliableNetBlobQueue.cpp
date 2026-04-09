@@ -285,7 +285,7 @@ uint32 FReliableNetBlobQueue::DeserializeInternal(FNetSerializationContext& Cont
 
 		if (!IsValidReceiveSequence(ReceivedSeq) || IsIndexAcked(Index))
 		{
-			UE_LOG(LogIris, Warning, TEXT("Invalid reliable sequence number. ReceivedSeq: %u FirstSeq: %u LastSeq: %u IsAcked: %u"), ReceivedSeq, FirstSeq, LastSeq, unsigned(IsIndexAcked(Index)));
+			UE_LOGF(LogIris, Warning, "Invalid reliable sequence number. ReceivedSeq: %u FirstSeq: %u LastSeq: %u IsAcked: %u", ReceivedSeq, FirstSeq, LastSeq, unsigned(IsIndexAcked(Index)));
 			Context.SetError(NetError_InvalidSequence);
 
 			return DeserializedCount;
@@ -301,7 +301,7 @@ uint32 FReliableNetBlobQueue::DeserializeInternal(FNetSerializationContext& Cont
 			Blob = BlobReceiver->CreateNetBlob(CreationInfo);
 			if (!Blob.IsValid())
 			{
-				UE_LOG(LogIris, Warning, TEXT("%hs"), "Unable to create blob.");
+				UE_LOGF(LogIris, Warning, "%s", "Unable to create blob.");
 				Context.SetError(GNetError_UnsupportedNetBlob);
 
 				return DeserializedCount;
@@ -324,7 +324,7 @@ uint32 FReliableNetBlobQueue::DeserializeInternal(FNetSerializationContext& Cont
 		// Break if something went wrong with deserialization.
 		if (Context.HasErrorOrOverflow())
 		{
-			UE_LOG(LogIris, Warning, TEXT("Failed to deserialize reliable attachments for %s"), *RefHandle.ToString());
+			UE_LOGF(LogIris, Warning, "Failed to deserialize reliable attachments for %ls", *RefHandle.ToString());
 			break;
 		}
 

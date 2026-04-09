@@ -762,7 +762,7 @@ public:
 			// Can't just log directly here.  Use LowLevelOutputDebugString if logging isn't hooked up.
 			if (GLog && FPlatformOutputDevices::GetLog() && GLog->IsRedirectingTo(FPlatformOutputDevices::GetLog()))
 			{
-				UE_LOG(LogUnixPlatformFile, Log, TEXT("FUnixFileMapper::MapCaseInsensitiveFile: Lookup:%s Found:%s\n"), *PossiblyWrongFilename, *ExistingFilename);
+				UE_LOGF(LogUnixPlatformFile, Log, "FUnixFileMapper::MapCaseInsensitiveFile: Lookup:%ls Found:%ls\n", *PossiblyWrongFilename, *ExistingFilename);
 			}
 			else
 			{
@@ -804,7 +804,7 @@ public:
 			// log non-standard errors only
 			if (ENOENT != ErrNo)
 			{
-				UE_LOG(LogUnixPlatformFile, Warning, TEXT( "open('%s', O_RDONLY | O_CLOEXEC) failed: errno=%d (%s)" ), *Filename, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogUnixPlatformFile, Warning, "open('%ls', O_RDONLY | O_CLOEXEC) failed: errno=%d (%ls)", *Filename, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 			}
 			else
 			{
@@ -833,7 +833,7 @@ public:
 							MappedToFilename = FoundFilename;
 							if (!Filename.Equals(MappedToFilename, ESearchCase::CaseSensitive))
 							{
-								UE_LOG(LogUnixPlatformFile, Log, TEXT("FUnixFileMapper::OpenCaseInsensitiveRead: '%s' to '%s'"), *Filename, *MappedToFilename);
+								UE_LOGF(LogUnixPlatformFile, Log, "FUnixFileMapper::OpenCaseInsensitiveRead: '%ls' to '%ls'", *Filename, *MappedToFilename);
 								TRACE_COUNTER_ADD(FUnixFileMapper_NecessaryFileRemapping, 1);
 							}
 						}
@@ -924,7 +924,7 @@ public:
 		const uint8* AlignedMapPtr = static_cast<const uint8*>(mmap(nullptr, AlignedSize, Protection, InternalFlags, FileHandle, AlignedOffset));
 		if (AlignedMapPtr == MAP_FAILED || AlignedMapPtr == nullptr)
 		{
-			UE_LOG(LogUnixPlatformFile, Warning, TEXT("Failed to map memory %s, error is %d"), *Filename, errno);
+			UE_LOGF(LogUnixPlatformFile, Warning, "Failed to map memory %ls, error is %d", *Filename, errno);
 			return nullptr;
 		}
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, AlignedMapPtr, AlignedSize));
@@ -1484,7 +1484,7 @@ bool FUnixPlatformFile::DeleteDirectory(const TCHAR* Directory)
 	// removing mapped directory is too dangerous
 	if (IntendedFilename != CaseSensitiveFilename)
 	{
-		UE_LOG(LogUnixPlatformFile, Warning, TEXT("Could not find directory '%s', deleting '%s' instead (for consistency with the rest of file ops)"), *IntendedFilename, *CaseSensitiveFilename);
+		UE_LOGF(LogUnixPlatformFile, Warning, "Could not find directory '%ls', deleting '%ls' instead (for consistency with the rest of file ops)", *IntendedFilename, *CaseSensitiveFilename);
 	}
 	return rmdir(TCHAR_TO_UTF8(*CaseSensitiveFilename)) == 0;
 }
@@ -1533,7 +1533,7 @@ bool FUnixPlatformFile::IterateDirectory(const TCHAR* Directory, FDirectoryVisit
 			else
 			{
 				int ErrNo = errno;
-				UE_LOG(LogUnixPlatformFile, Warning, TEXT( "Cannot determine whether '%s' is a directory - d_type not supported and stat() failed with errno=%d (%s)"), *AbsoluteUnicodeName, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogUnixPlatformFile, Warning, "Cannot determine whether '%ls' is a directory - d_type not supported and stat() failed with errno=%d (%ls)", *AbsoluteUnicodeName, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 			}
 		}
 
@@ -1667,13 +1667,13 @@ bool FUnixFileRegistry::PlatformReopenFile(FRegisteredFileHandle* Handle)
 	{
 		if (lseek(UnixHandle->FileHandle, UnixHandle->FileOffset, SEEK_SET) == -1)
 		{
-			UE_LOG(LogUnixPlatformFile, Warning, TEXT("Could not seek to the previous position on handle for file '%s'"), *(UnixHandle->Filename));
+			UE_LOGF(LogUnixPlatformFile, Warning, "Could not seek to the previous position on handle for file '%ls'", *(UnixHandle->Filename));
 			bSuccess = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogUnixPlatformFile, Warning, TEXT("Could not reopen handle for file '%s'"), *(UnixHandle->Filename));
+		UE_LOGF(LogUnixPlatformFile, Warning, "Could not reopen handle for file '%ls'", *(UnixHandle->Filename));
 		bSuccess = false;
 	}
 

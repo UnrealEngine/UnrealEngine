@@ -149,7 +149,7 @@ namespace GameProjectAutomationUtils
 						if (!GameProjectUtils::CreateProject(ProjectInfo, FailReason, FailLog, &CreatedFiles))
 						{
 							// Failed, report the reason
-							UE_LOG(LogGameProjectGenerationTests, Error, TEXT("Failed to create %s project %s based on %s. Reason: %s\nProject Creation Failure Log:\n%s"), *InCategory.ToString(), *DesiredProjectFilename, *Item->GetDisplayName().ToString(), *FailReason.ToString(), *FailLog.ToString());
+							UE_LOGF(LogGameProjectGenerationTests, Error, "Failed to create %ls project %ls based on %ls. Reason: %ls\nProject Creation Failure Log:\n%ls", *InCategory.ToString(), *DesiredProjectFilename, *Item->GetDisplayName().ToString(), *FailReason.ToString(), *FailLog.ToString());
 						}
 						else
 						{
@@ -183,17 +183,17 @@ bool FBuildPromotionNewProjectCleanupTest::RunTest(const FString& Parameters)
 
 	if (FPaths::FileExists(DesiredProjectFilename))
 	{
-		UE_LOG(LogGameProjectGenerationTests, Display, TEXT("Found an old project file at %s"), *DesiredProjectFilename);
+		UE_LOGF(LogGameProjectGenerationTests, Display, "Found an old project file at %ls", *DesiredProjectFilename);
 		if (FPaths::IsProjectFilePathSet())
 		{
 			FString CurrentProjectPath = FPaths::GetProjectFilePath();
 			if (CurrentProjectPath == DesiredProjectFilename)
 			{
-				UE_LOG(LogGameProjectGenerationTests, Warning, TEXT("Can not clean up the target project location because it is the current active project."));
+				UE_LOGF(LogGameProjectGenerationTests, Warning, "Can not clean up the target project location because it is the current active project.");
 			}
 			else
 			{
-				UE_LOG(LogGameProjectGenerationTests, Display, TEXT("Removing files from old project path: %s"), *FPaths::GetPath(DesiredProjectFilename));
+				UE_LOGF(LogGameProjectGenerationTests, Display, "Removing files from old project path: %ls", *FPaths::GetPath(DesiredProjectFilename));
 				bool bEnsureExists = false;
 				bool bDeleteEntireTree = true;
 				IFileManager::Get().DeleteDirectory(*FPaths::GetPath(DesiredProjectFilename), bEnsureExists, bDeleteEntireTree);
@@ -202,7 +202,7 @@ bool FBuildPromotionNewProjectCleanupTest::RunTest(const FString& Parameters)
 	}
 	else
 	{
-		UE_LOG(LogGameProjectGenerationTests, Display, TEXT("Target project location is clear"));
+		UE_LOGF(LogGameProjectGenerationTests, Display, "Target project location is clear");
 	}
 
 	return true;
@@ -218,7 +218,7 @@ bool FBuildPromotionNewProjectCreateTest::RunTest(const FString& Parameters)
 
 	if (FPaths::FileExists(DesiredProjectFilename))
 	{
-		UE_LOG(LogGameProjectGenerationTests, Warning, TEXT("A project already exists at the target location: %s"), *DesiredProjectFilename);
+		UE_LOGF(LogGameProjectGenerationTests, Warning, "A project already exists at the target location: %ls", *DesiredProjectFilename);
 		const FString OldProjectFolder = FPaths::GetPath(DesiredProjectFilename);
 		const FString OldProjectName = FPaths::GetBaseFilename(DesiredProjectFilename);
 		const FString RootFolder = FPaths::GetPath(OldProjectFolder);
@@ -231,7 +231,7 @@ bool FBuildPromotionNewProjectCreateTest::RunTest(const FString& Parameters)
 			if (!FPaths::FileExists(PossibleProjectFilename))
 			{
 				DesiredProjectFilename = PossibleProjectFilename;
-				UE_LOG(LogGameProjectGenerationTests, Warning, TEXT("Changing the target project name to: %s"), *FPaths::GetBaseFilename(DesiredProjectFilename));
+				UE_LOGF(LogGameProjectGenerationTests, Warning, "Changing the target project name to: %ls", *FPaths::GetBaseFilename(DesiredProjectFilename));
 				break;
 			}
 		}
@@ -242,14 +242,14 @@ bool FBuildPromotionNewProjectCreateTest::RunTest(const FString& Parameters)
 	ProjectInfo.ProjectFilename = DesiredProjectFilename;
 	if (GameProjectUtils::CreateProject(ProjectInfo, FailReason, FailLog))
 	{
-		UE_LOG(LogGameProjectGenerationTests, Display, TEXT("Generated a new project: %s"), *DesiredProjectFilename);
-		UE_LOG(LogGameProjectGenerationTests, Display, TEXT("Test successful!"));
-		UE_LOG(LogGameProjectGenerationTests, Display, TEXT("\nPlease switch to the new project and continue to Step 2."));
+		UE_LOGF(LogGameProjectGenerationTests, Display, "Generated a new project: %ls", *DesiredProjectFilename);
+		UE_LOGF(LogGameProjectGenerationTests, Display, "Test successful!");
+		UE_LOGF(LogGameProjectGenerationTests, Display, "\nPlease switch to the new project and continue to Step 2.");
 	}
 	else
 	{
-		UE_LOG(LogGameProjectGenerationTests, Error, TEXT("Could not generate new project: %s - %s"), *FailReason.ToString(), *FailLog.ToString());
-		UE_LOG(LogGameProjectGenerationTests, Display, TEXT("Test failed!"));
+		UE_LOGF(LogGameProjectGenerationTests, Error, "Could not generate new project: %ls - %ls", *FailReason.ToString(), *FailLog.ToString());
+		UE_LOGF(LogGameProjectGenerationTests, Display, "Test failed!");
 	}
 
 	return true;
@@ -265,11 +265,11 @@ bool FBuildPromotionNewProjectMapTest::RunTest(const FString& Parameters)
 	UWorld* CurrentWorld = FAutomationEditorCommonUtils::CreateNewMap();
 	if (!CurrentWorld)
 	{
-		UE_LOG(LogGameProjectGenerationTests, Error, TEXT("Failed to create an empty level"));
+		UE_LOGF(LogGameProjectGenerationTests, Error, "Failed to create an empty level");
 		return false;
 	}
 
-	UE_LOG(LogGameProjectGenerationTests, Display, TEXT("Adding Level Geometry"));
+	UE_LOGF(LogGameProjectGenerationTests, Display, "Adding Level Geometry");
 
 	//Add some bsp and a player start
 	GEditor->Exec(CurrentWorld, TEXT("BRUSH Scale 1 1 1"));
@@ -297,17 +297,17 @@ bool FBuildPromotionNewProjectMapTest::RunTest(const FString& Parameters)
 	AActor* PlayerStart = GEditor->AddActor(CurrentWorld->GetCurrentLevel(), APlayerStart::StaticClass(), Transform);
 	if (PlayerStart)
 	{
-		UE_LOG(LogGameProjectGenerationTests, Display, TEXT("Added a player start"));
+		UE_LOGF(LogGameProjectGenerationTests, Display, "Added a player start");
 	}
 	else
 	{
-		UE_LOG(LogGameProjectGenerationTests, Error, TEXT("Failed to add a player start"));
+		UE_LOGF(LogGameProjectGenerationTests, Error, "Failed to add a player start");
 	}
 
 	// Save the map
     FString PathToSave = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() + TEXT("Maps/NewProjectTest.umap"));
 	FEditorFileUtils::SaveLevel(CurrentLevel, PathToSave);
-	UE_LOG(LogGameProjectGenerationTests, Display, TEXT("Saved map"));
+	UE_LOGF(LogGameProjectGenerationTests, Display, "Saved map");
 
 	return true;
 }

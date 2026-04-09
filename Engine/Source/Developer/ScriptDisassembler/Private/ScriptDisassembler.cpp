@@ -1258,7 +1258,7 @@ void FKismetBytecodeDisassembler::ProcessCommon(int32& ScriptIndex, EExprToken O
 	default:
 		{
 			// This should never occur.
-			UE_LOG(LogScriptDisassembler, Warning, TEXT("Unknown bytecode 0x%02X; ignoring it"), (uint8)Opcode );
+			UE_LOGF(LogScriptDisassembler, Warning, "Unknown bytecode 0x%02X; ignoring it", (uint8)Opcode );
 			break;
 		}
 	}

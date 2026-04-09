@@ -278,7 +278,7 @@ private:
 					if (ShaderType == nullptr || ShaderType->GetGlobalShaderType() == nullptr)
 					{
 						// This global shader doesn't actually exist
-						UE_LOG(LogShaders, Warning, TEXT("Global shader definition '%s' found in engine config for global shader '%s', which does not exist"), *DefineName, *ShaderName);
+						UE_LOGF(LogShaders, Warning, "Global shader definition '%ls' found in engine config for global shader '%ls', which does not exist", *DefineName, *ShaderName);
 						continue;
 					}
 
@@ -361,10 +361,7 @@ private:
 		if (ShadersWithError.Num() > 0)
 		{
 			FString ShaderListString = *FString::JoinBy(ShadersWithError, TEXT("\n    "), [](const FName& A) { return A.ToString(); });
-			UE_LOG(LogShaders, Fatal, TEXT("It has been detected that one or more global shaders are configured differently between platform '%s' and '%s' for ")
-				TEXT("shader format '%s'. This is unsupported, and could result in data mismatches in the Derived Data Cache. Please check that all entries ")
-				TEXT("of '[GlobalShaderDefines]` in the various engine config .ini files are the same for these shaders on all platforms that use this shader ")
-				TEXT("model.\n\nGlobal shaders with errors:\n    %s\n"),
+			UE_LOGF(LogShaders, Fatal, "It has been detected that one or more global shaders are configured differently between platform '%ls' and '%ls' for " "shader format '%ls'. This is unsupported, and could result in data mismatches in the Derived Data Cache. Please check that all entries " "of '[GlobalShaderDefines]` in the various engine config .ini files are the same for these shaders on all platforms that use this shader " "model.\n\nGlobal shaders with errors:\n    %ls\n",
 				*PlatformA.Name.ToString(), *PlatformB.Name.ToString(), *ShaderFormat.ToString(), *ShaderListString);
 		}
 	}
@@ -894,7 +891,7 @@ void FGlobalShaderMap::LoadFromGlobalArchive(FArchive& Ar)
 		}
 		else
 		{
-			UE_LOG(LogShaders, Fatal, TEXT("Could not load section %d (of %d) of the global shadermap."), i, NumSections);
+			UE_LOGF(LogShaders, Fatal, "Could not load section %d (of %d) of the global shadermap.", i, NumSections);
 		}
 	}
 }

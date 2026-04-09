@@ -147,7 +147,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_CLOG(SoundModulationDestinationPrivate::IsPluginEnabled(),LogAudio, Warning, TEXT("Modulation Parameter %s not found while Initializing Modulation Destination. Using default parameter instead."), *InParameterName.ToString());
+			UE_CLOGF(SoundModulationDestinationPrivate::IsPluginEnabled(),LogAudio, Warning, "Modulation Parameter %ls not found while Initializing Modulation Destination. Using default parameter instead.", *InParameterName.ToString());
 			DestinationData->Parameter = Audio::GetDefaultModulationParameter();
 		}
 

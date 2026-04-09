@@ -85,7 +85,7 @@ void FLinuxPlatformMisc::StartNetworkConnectionMonitoring()
 	GNetlinkSocket = socket(AF_NETLINK, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, NETLINK_ROUTE);
 	if (GNetlinkSocket == -1)
 	{
-		UE_LOG(LogInit, Warning, TEXT("Failed to create netlink socket for network monitoring (errno=%d)"), errno);
+		UE_LOGF(LogInit, Warning, "Failed to create netlink socket for network monitoring (errno=%d)", errno);
 		return;
 	}
 
@@ -96,7 +96,7 @@ void FLinuxPlatformMisc::StartNetworkConnectionMonitoring()
 
 	if (bind(GNetlinkSocket, (struct sockaddr*)&Addr, sizeof(Addr)) < 0)
 	{
-		UE_LOG(LogInit, Warning, TEXT("Failed to bind netlink socket for network monitoring (errno=%d)"), errno);
+		UE_LOGF(LogInit, Warning, "Failed to bind netlink socket for network monitoring (errno=%d)", errno);
 		close(GNetlinkSocket);
 		GNetlinkSocket = -1;
 		return;
@@ -160,7 +160,7 @@ void FLinuxPlatformMisc::CheckNetworkConnectionEvents()
 		}
 
 		// Real socket error. Close the socket so we don't keep retrying a broken socket every frame.
-		UE_LOG(LogInit, Warning, TEXT("Netlink recv() failed (errno=%d). Disabling network connection monitoring."), errno);
+		UE_LOGF(LogInit, Warning, "Netlink recv() failed (errno=%d). Disabling network connection monitoring.", errno);
 		close(GNetlinkSocket);
 		GNetlinkSocket = -1;
 		return;

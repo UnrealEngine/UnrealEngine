@@ -275,7 +275,7 @@ void FD3D12DynamicRHI::PostInit()
 
 FD3D12DynamicRHI::~FD3D12DynamicRHI()
 {
-	UE_LOG(LogD3D12RHI, Log, TEXT("~FD3D12DynamicRHI"));
+	UE_LOGF(LogD3D12RHI, Log, "~FD3D12DynamicRHI");
 
 	check(!ChosenAdapter.IsValid());
 }
@@ -796,7 +796,7 @@ void FD3D12DynamicRHI::RHIFinishExternalComputeWork(FRHICommandListBase& Executi
 
 void FD3D12DynamicRHI::RHITransitionResource(FRHICommandList& RHICmdList, FRHITexture* InTexture, D3D12_RESOURCE_STATES InState, uint32 InSubResource)
 {
-	UE_LOG(LogD3D12RHI, Error, TEXT("RHITransitionResource is no longer functional. Please use RHICmdList.Transition() instead."));
+	UE_LOGF(LogD3D12RHI, Error, "RHITransitionResource is no longer functional. Please use RHICmdList.Transition() instead.");
 }
 
 void FD3D12DynamicRHI::RHISignalManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value)
@@ -911,8 +911,8 @@ void FD3D12DynamicRHI::RHIGetSupportedResolution(uint32& Width, uint32& Height)
 			}
 			else if (HResult == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
 			{
-				UE_LOG(LogD3D12RHI, Fatal,
-					TEXT("This application cannot be run over a remote desktop configuration")
+				UE_LOGF(LogD3D12RHI, Fatal,
+					"This application cannot be run over a remote desktop configuration"
 					);
 				return;
 			}
@@ -966,7 +966,7 @@ void FD3D12DynamicRHI::GetBestSupportedMSAASetting(DXGI_FORMAT PlatformFormat, u
 
 void FD3D12DynamicRHI::HandleGpuTimeout(FD3D12Payload* Payload, double SecondsSinceSubmission)
 {
-	UE_LOG(LogD3D12RHI, Warning, TEXT("GPU timeout: A payload (0x%p) on the [0x%p, %s] queue has not completed after %f seconds.")
+	UE_LOGF(LogD3D12RHI, Warning, "GPU timeout: A payload (0x%p) on the [0x%p, %ls] queue has not completed after %f seconds."
 		, Payload
 		, &Payload->Queue
 		, GetD3DCommandQueueTypeName(Payload->Queue.QueueType)

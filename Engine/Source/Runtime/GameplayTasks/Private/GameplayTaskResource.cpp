@@ -74,7 +74,7 @@ void UGameplayTaskResource::UpdateAutoResourceID()
 		AutoResourceID = static_cast<int8>(NextAutoResID++);
 		if (AutoResourceID >= FGameplayResourceSet::MaxResources)
 		{
-			UE_LOG(LogGameplayTasks, Error, TEXT("AutoResourceID out of bounds (probably too much GameplayTaskResource classes, consider manually assigning values if you can split all classes into non-overlapping sets"));
+			UE_LOGF(LogGameplayTasks, Error, "AutoResourceID out of bounds (probably too much GameplayTaskResource classes, consider manually assigning values if you can split all classes into non-overlapping sets");
 		}
 	}
 }

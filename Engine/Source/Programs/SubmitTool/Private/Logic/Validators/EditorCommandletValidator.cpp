@@ -35,7 +35,7 @@ void FEditorCommandletValidator::ParseDefinition(const FString& InDefinition)
 
 	if(!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorName(), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "[%ls] Error loading parameter file %ls", *GetValidatorName(), *Errors);
 		FModelInterface::SetErrorState();
 	}
 }

@@ -56,7 +56,7 @@ void FModifyCurveObjectDetector::OnObjectModified(UObject* Object) const
 	{
 	case EnsureAlways: ensureAlways(!bWasModified); [[fallthrough]]; // Will trigger double ensure once... whatever.
 	case Ensure: ensure(!bWasModified);
-	case Warn: UE_CLOG(bWasModified, LogCurveEditor, Warning, TEXT("%s"), *WarningMessage)break;
+	case Warn: UE_CLOGF(bWasModified, LogCurveEditor, Warning, "%ls", *WarningMessage)break;
 		
 	case None: [[fallthrough]];
 	default: break;

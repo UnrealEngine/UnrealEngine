@@ -786,7 +786,7 @@ void UWorldPartitionSubsystem::RegisterStreamingSourceProvider(IWorldPartitionSt
 {
 	bool bIsAlreadyInSet = false;
 	StreamingSourceProviders.Add(StreamingSource, &bIsAlreadyInSet);
-	UE_CLOG(bIsAlreadyInSet, LogWorldPartition, Warning, TEXT("Streaming source provider already registered."));
+	UE_CLOGF(bIsAlreadyInSet, LogWorldPartition, Warning, "Streaming source provider already registered.");
 }
 
 bool UWorldPartitionSubsystem::IsStreamingSourceProviderRegistered(IWorldPartitionStreamingSourceProvider* StreamingSource) const
@@ -1820,7 +1820,7 @@ FVector FStreamingSourceVelocity::GetAverageVelocity(const FVector& NewPosition,
 
 	if (DeltaSeconds <= 0.0)
 	{
-		UE_LOG(LogWorldPartition, Verbose, TEXT("Detected Invalid Delta Time: %s"), *SourceName.ToString());
+		UE_LOGF(LogWorldPartition, Verbose, "Detected Invalid Delta Time: %ls", *SourceName.ToString());
 		AvgVelocity = FVector::Zero();
 	}
 	else
@@ -1837,17 +1837,17 @@ FVector FStreamingSourceVelocity::GetAverageVelocity(const FVector& NewPosition,
 
 		if (bNewSource)
 		{
-			UE_LOG(LogWorldPartition, Verbose, TEXT("New Streaming Source: %s -> Position: %s"), *SourceName.ToString(), *NewPosition.ToString());
+			UE_LOGF(LogWorldPartition, Verbose, "New Streaming Source: %ls -> Position: %ls", *SourceName.ToString(), *NewPosition.ToString());
 			AvgVelocity = FVector::Zero();
 		}
 		else if (Distance > TeleportDistance)
 		{
-			UE_LOG(LogWorldPartition, Verbose, TEXT("Detected Streaming Source Teleport: %s -> Last Position: %s -> New Position: %s"), *SourceName.ToString(), *LastPosition.ToString(), *NewPosition.ToString());
+			UE_LOGF(LogWorldPartition, Verbose, "Detected Streaming Source Teleport: %ls -> Last Position: %ls -> New Position: %ls", *SourceName.ToString(), *LastPosition.ToString(), *NewPosition.ToString());
 			AvgVelocity = FVector::Zero();
 		}
 		else if  (DeltaSeconds > MaxDeltaSeconds)
 		{
-			UE_LOG(LogWorldPartition, Verbose, TEXT("Detected Inactive Streaming Source: %s -> Last Position: %s -> New Position: %s"), *SourceName.ToString(), *LastPosition.ToString(), *NewPosition.ToString());
+			UE_LOGF(LogWorldPartition, Verbose, "Detected Inactive Streaming Source: %ls -> Last Position: %ls -> New Position: %ls", *SourceName.ToString(), *LastPosition.ToString(), *NewPosition.ToString());
 			AvgVelocity = FVector::Zero();
 		}
 		else

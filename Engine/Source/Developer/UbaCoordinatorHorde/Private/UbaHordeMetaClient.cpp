@@ -17,11 +17,11 @@ bool FUbaHordeMetaClient::RefreshHttpClient()
 	FString ServerUrlConfigSource;
 	if (FHorde::GetServerUrl(ServerUrl, &ServerUrlConfigSource))
 	{
-		UE_LOG(LogUbaHorde, Display, TEXT("Getting Horde server URL succeeded [URL: %s, Source: %s]"), *ServerUrl, *ServerUrlConfigSource);
+		UE_LOGF(LogUbaHorde, Display, "Getting Horde server URL succeeded [URL: %ls, Source: %ls]", *ServerUrl, *ServerUrlConfigSource);
 	}
 	else
 	{
-		UE_LOG(LogUbaHorde, Warning, TEXT("Getting Horde server URL failed [Source: %s]"), *ServerUrlConfigSource);
+		UE_LOGF(LogUbaHorde, Warning, "Getting Horde server URL failed [Source: %ls]", *ServerUrlConfigSource);
 		return false;
 	}
 
@@ -30,7 +30,7 @@ bool FUbaHordeMetaClient::RefreshHttpClient()
 
 	if (!HttpClient->Login(FApp::IsUnattended()))
 	{
-		UE_LOG(LogUbaHorde, Warning, TEXT("Login to Horde server [URL: %s, Source: %s] failed"), *ServerUrl, *ServerUrlConfigSource);
+		UE_LOGF(LogUbaHorde, Warning, "Login to Horde server [URL: %ls, Source: %ls] failed", *ServerUrl, *ServerUrlConfigSource);
 		return false;
 	}
 
@@ -123,7 +123,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 
 			if (!bConnectedSuccessfully || !HttpResponse.IsValid())
 			{
-				UE_LOG(LogUbaHorde, Display, TEXT("No response from Horde"));
+				UE_LOGF(LogUbaHorde, Display, "No response from Horde");
 				return;
 			}
 
@@ -134,13 +134,13 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 				ResponseCode == EHttpServerResponseCodes::TooManyRequests)
 			{
 				// Service Unavailable
-				UE_LOG(LogUbaHorde, Display, TEXT("Horde agent request returned with HTTP/%d: %s"), (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Horde agent request returned with HTTP/%d: %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
 			if (ResponseCode == EHttpServerResponseCodes::Denied)
 			{
-				UE_LOG(LogUbaHorde, Display, TEXT("Token expired, refreshing"));
+				UE_LOGF(LogUbaHorde, Display, "Token expired, refreshing");
 				bClientNeedsRefresh.store(true);
 				return;
 			}
@@ -151,7 +151,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 			if (!FJsonSerializer::Deserialize(Reader, OutJson, FJsonSerializer::EFlags::None))
 			{
 				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
-				UE_LOG(LogUbaHorde, Display, TEXT("Invalid response body for cluster Id resolution (HTTP/%d): %s"), (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Invalid response body for cluster Id resolution (HTTP/%d): %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
@@ -159,7 +159,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 			if (!ClusterIdValue.Get())
 			{
 				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
-				UE_LOG(LogUbaHorde, Display, TEXT("Missing \"clusterId\" entry in response body (HTTP/%d): %s"), (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Missing \"clusterId\" entry in response body (HTTP/%d): %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
@@ -205,7 +205,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 
 			if (!bConnectedSuccessfully || !HttpResponse.IsValid())
 			{
-				UE_LOG(LogUbaHorde, Display, TEXT("No response from Horde"));
+				UE_LOGF(LogUbaHorde, Display, "No response from Horde");
 				return;
 			}
 
@@ -217,13 +217,13 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 				ResponseCode == EHttpServerResponseCodes::TooManyRequests)
 			{
 				// Service Unavailable
-				UE_LOG(LogUbaHorde, Display, TEXT("Horde agent request returned with HTTP/%d: %s"), ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Horde agent request returned with HTTP/%d: %ls", ResponseCode, *ResponseStr);
 				return;
 			}
 
 			if (ResponseCode == EHttpServerResponseCodes::Denied)
 			{
-				UE_LOG(LogUbaHorde, Display, TEXT("Token expired, refreshing"));
+				UE_LOGF(LogUbaHorde, Display, "Token expired, refreshing");
 				bClientNeedsRefresh.store(true);
 				return;
 			}
@@ -234,7 +234,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			if (!FJsonSerializer::Deserialize(Reader, OutJson, FJsonSerializer::EFlags::None))
 			{
 				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
-				UE_LOG(LogUbaHorde, Display, TEXT("Invalid response body for remote helper request (HTTP/%d): %s"), (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Invalid response body for remote helper request (HTTP/%d): %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
@@ -245,7 +245,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 			if (!NonceValue.Get() || !IpValue.Get() || !PortValue.Get())
 			{
 				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
-				UE_LOG(LogUbaHorde, Display, TEXT("Missing \"nonce\", \"ip\", or \"port\" entry in response body (HTTP/%d): %s"), (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Missing \"nonce\", \"ip\", or \"port\" entry in response body (HTTP/%d): %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
@@ -367,7 +367,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 				HordeMachineSummary << TEXT(": ") << Info.LeaseLink;
 			}
 
-			UE_LOG(LogUbaHorde, Display, TEXT("%s"), HordeMachineSummary.ToString());
+			UE_LOGF(LogUbaHorde, Display, "%ls", HordeMachineSummary.ToString());
 		});
 
 	Request->ProcessRequest();

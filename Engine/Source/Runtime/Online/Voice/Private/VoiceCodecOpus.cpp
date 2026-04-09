@@ -32,7 +32,7 @@ THIRD_PARTY_INCLUDES_END
 #define OPUS_CHECK_CTL(Category, CTL) \
 	if (ErrCode != OPUS_OK) \
 	{ \
-		UE_LOG(Category, Warning, TEXT("Failure to get CTL %hs"), #CTL); \
+		UE_LOGF(Category, Warning, "Failure to get CTL %s", #CTL); \
 	}
 
 /**
@@ -66,13 +66,13 @@ void DebugEncoderInfo(OpusEncoder* Encoder)
 	ErrCode = opus_encoder_ctl(Encoder, OPUS_GET_COMPLEXITY(&Complexity));
 	OPUS_CHECK_CTL(LogVoiceEncode, Complexity);
 
-	UE_LOG(LogVoiceEncode, Display, TEXT("Opus Encoder Details"));
-	UE_LOG(LogVoiceEncode, Display, TEXT("- Application: %d"), Application);
-	UE_LOG(LogVoiceEncode, Display, TEXT("- Signal: %d"), Signal);
-	UE_LOG(LogVoiceEncode, Display, TEXT("- BitRate: %d"), BitRate);
-	UE_LOG(LogVoiceEncode, Display, TEXT("- SampleRate: %d"), SampleRate);
-	UE_LOG(LogVoiceEncode, Display, TEXT("- Vbr: %d"), Vbr);
-	UE_LOG(LogVoiceEncode, Display, TEXT("- Complexity: %d"), Complexity);
+	UE_LOGF(LogVoiceEncode, Display, "Opus Encoder Details");
+	UE_LOGF(LogVoiceEncode, Display, "- Application: %d", Application);
+	UE_LOGF(LogVoiceEncode, Display, "- Signal: %d", Signal);
+	UE_LOGF(LogVoiceEncode, Display, "- BitRate: %d", BitRate);
+	UE_LOGF(LogVoiceEncode, Display, "- SampleRate: %d", SampleRate);
+	UE_LOGF(LogVoiceEncode, Display, "- Vbr: %d", Vbr);
+	UE_LOGF(LogVoiceEncode, Display, "- Complexity: %d", Complexity);
 }
 
 /**
@@ -90,9 +90,9 @@ void DebugDecoderInfo(OpusDecoder* Decoder)
 	ErrCode = opus_decoder_ctl(Decoder, OPUS_GET_PITCH(&Pitch));
 	OPUS_CHECK_CTL(LogVoiceDecode, Pitch);
 
-	UE_LOG(LogVoiceDecode, Display, TEXT("Opus Decoder Details"));
-	UE_LOG(LogVoiceDecode, Display, TEXT("- Gain: %d"), Gain);
-	UE_LOG(LogVoiceDecode, Display, TEXT("- Pitch: %d"), Pitch);
+	UE_LOGF(LogVoiceDecode, Display, "Opus Decoder Details");
+	UE_LOGF(LogVoiceDecode, Display, "- Gain: %d", Gain);
+	UE_LOGF(LogVoiceDecode, Display, "- Pitch: %d", Pitch);
 }
 
 /**
@@ -103,13 +103,13 @@ void DebugFrameInfoInternal(const uint8* PacketData, uint32 PacketLength, uint32
 	int32 NumFrames = opus_packet_get_nb_frames(PacketData, PacketLength);
 	if (NumFrames == OPUS_BAD_ARG || NumFrames == OPUS_INVALID_PACKET)
 	{
-		UE_LOG(LogVoice, Warning, TEXT("opus_packet_get_nb_frames: Invalid voice packet data!"));
+		UE_LOGF(LogVoice, Warning, "opus_packet_get_nb_frames: Invalid voice packet data!");
 	}
 
 	int32 NumSamples = opus_packet_get_nb_samples(PacketData, PacketLength, SampleRate);
 	if (NumSamples == OPUS_BAD_ARG || NumSamples == OPUS_INVALID_PACKET)
 	{
-		UE_LOG(LogVoice, Warning, TEXT("opus_packet_get_nb_samples: Invalid voice packet data!"));
+		UE_LOGF(LogVoice, Warning, "opus_packet_get_nb_samples: Invalid voice packet data!");
 	}
 
 	int32 NumSamplesPerFrame = opus_packet_get_samples_per_frame(PacketData, SampleRate);
@@ -168,12 +168,12 @@ void DebugFrameInfoInternal(const uint8* PacketData, uint32 PacketLength, uint32
 
 	if (bEncode)
 	{
-		UE_LOG(LogVoiceEncode, Verbose, TEXT("PacketLength: %d NumFrames: %d NumSamples: %d Bandwidth: %s Encoding: %d Stereo: %d FrameDesc: %d"),
+		UE_LOGF(LogVoiceEncode, Verbose, "PacketLength: %d NumFrames: %d NumSamples: %d Bandwidth: %ls Encoding: %d Stereo: %d FrameDesc: %d",
 			PacketLength, NumFrames, NumSamples, BandwidthStr, TOCEncoding, TOCStereo, TOCMode);
 	}
 	else
 	{
-		UE_LOG(LogVoiceDecode, Verbose, TEXT("PacketLength: %d NumFrames: %d NumSamples: %d Bandwidth: %s Encoding: %d Stereo: %d FrameDesc: %d"),
+		UE_LOGF(LogVoiceDecode, Verbose, "PacketLength: %d NumFrames: %d NumSamples: %d Bandwidth: %ls Encoding: %d Stereo: %d FrameDesc: %d",
 			PacketLength, NumFrames, NumSamples, BandwidthStr, TOCEncoding, TOCStereo, TOCMode);
 	}
 }
@@ -206,7 +206,7 @@ FVoiceEncoderOpus::~FVoiceEncoderOpus()
 
 bool FVoiceEncoderOpus::Init(int32 InSampleRate, int32 InNumChannels, EAudioEncodeHint EncodeHint)
 {
-	UE_LOG(LogVoiceEncode, Display, TEXT("EncoderVersion: %s"), ANSI_TO_TCHAR(opus_get_version_string()));
+	UE_LOGF(LogVoiceEncode, Display, "EncoderVersion: %ls", ANSI_TO_TCHAR(opus_get_version_string()));
 
 	if (InSampleRate != 8000 &&
 		InSampleRate != 12000 &&
@@ -214,13 +214,13 @@ bool FVoiceEncoderOpus::Init(int32 InSampleRate, int32 InNumChannels, EAudioEnco
 		InSampleRate != 24000 &&
 		InSampleRate != 48000)
 	{
-		UE_LOG(LogVoiceEncode, Warning, TEXT("Voice encoder doesn't support %d hz"), InSampleRate);
+		UE_LOGF(LogVoiceEncode, Warning, "Voice encoder doesn't support %d hz", InSampleRate);
 		return false;
 	}
 
 	if (InNumChannels < 1 || InNumChannels > 2)
 	{
-		UE_LOG(LogVoiceEncode, Warning, TEXT("Voice encoder only supports 1 or 2 channels"));
+		UE_LOGF(LogVoiceEncode, Warning, "Voice encoder only supports 1 or 2 channels");
 		return false;
 	}
 
@@ -267,7 +267,7 @@ bool FVoiceEncoderOpus::Init(int32 InSampleRate, int32 InNumChannels, EAudioEnco
 	}
 	else
 	{
-		UE_LOG(LogVoiceEncode, Warning, TEXT("Failed to init Opus Encoder: %s"), ANSI_TO_TCHAR(opus_strerror(EncError)));
+		UE_LOGF(LogVoiceEncode, Warning, "Failed to init Opus Encoder: %ls", ANSI_TO_TCHAR(opus_strerror(EncError)));
 		Destroy();
 	}
 
@@ -328,7 +328,7 @@ int32 FVoiceEncoderOpus::Encode(const uint8* RawPCMData, uint32 RawDataSize, uin
 		if (CompressedLength < 0)
 		{
 			const char* ErrorStr = opus_strerror(CompressedLength);
-			UE_LOG(LogVoiceEncode, Warning, TEXT("Failed to encode: [%d] %s"), CompressedLength, ANSI_TO_TCHAR(ErrorStr));
+			UE_LOGF(LogVoiceEncode, Warning, "Failed to encode: [%d] %ls", CompressedLength, ANSI_TO_TCHAR(ErrorStr));
 
 			// Mark header as nothing encoded
 			OutCompressedData[0] = 0;
@@ -340,7 +340,7 @@ int32 FVoiceEncoderOpus::Encode(const uint8* RawPCMData, uint32 RawDataSize, uin
 #if ADD_ENTROPY_TO_PACKET
 			opus_encoder_ctl(Encoder, OPUS_GET_FINAL_RANGE(&Entropy[LastEntropyIdx]));
 
-			UE_LOG(LogVoiceEncode, VeryVerbose, TEXT("Entropy[%d]=%d"), i, Entropy[LastEntropyIdx]);
+			UE_LOGF(LogVoiceEncode, VeryVerbose, "Entropy[%d]=%d", i, Entropy[LastEntropyIdx]);
 			EntropyOffsets[i] = Entropy[LastEntropyIdx];
 
 			LastEntropyIdx = (LastEntropyIdx + 1) % NUM_ENTROPY_VALUES;
@@ -358,7 +358,7 @@ int32 FVoiceEncoderOpus::Encode(const uint8* RawPCMData, uint32 RawDataSize, uin
 		}
 		else
 		{
-			UE_LOG(LogVoiceEncode, Warning, TEXT("Nothing to encode!"));
+			UE_LOGF(LogVoiceEncode, Warning, "Nothing to encode!");
 			CompressedOffsets[i] = 0;
 #if ADD_ENTROPY_TO_PACKET
 			EntropyOffsets[i] = 0;
@@ -369,7 +369,7 @@ int32 FVoiceEncoderOpus::Encode(const uint8* RawPCMData, uint32 RawDataSize, uin
 	// End of buffer
 	OutCompressedDataSize = HeaderSize + CompressedBufferOffset;
 
-	UE_LOG(LogVoiceEncode, VeryVerbose, TEXT("OpusEncode[%d]: RawSize: %d HeaderSize: %d CompressedSize: %d NumFramesEncoded: %d Remains: %d"), Generation, RawDataSize, HeaderSize, OutCompressedDataSize, NumFramesToEncode, DataRemainder);
+	UE_LOGF(LogVoiceEncode, VeryVerbose, "OpusEncode[%d]: RawSize: %d HeaderSize: %d CompressedSize: %d NumFramesEncoded: %d Remains: %d", Generation, RawDataSize, HeaderSize, OutCompressedDataSize, NumFramesToEncode, DataRemainder);
 
 #if STATS
 	int32 BitRate = 0;
@@ -448,7 +448,7 @@ void FVoiceEncoderOpus::Reset()
 		EncError = opus_encoder_ctl(Encoder, OPUS_RESET_STATE);
 		if (EncError != OPUS_OK)
 		{
-			UE_LOG(LogVoiceEncode, Warning, TEXT("Failure to reset Opus encoder"));
+			UE_LOGF(LogVoiceEncode, Warning, "Failure to reset Opus encoder");
 		}
 
 #if DEBUG_OPUS
@@ -475,7 +475,7 @@ void FVoiceEncoderOpus::DumpState() const
 	}
 	else
 	{
-		UE_LOG(LogVoiceEncode, Display, TEXT("No encoder to dump state"));
+		UE_LOGF(LogVoiceEncode, Display, "No encoder to dump state");
 	}
 }
 
@@ -497,7 +497,7 @@ FVoiceDecoderOpus::~FVoiceDecoderOpus()
 
 bool FVoiceDecoderOpus::Init(int32 InSampleRate, int32 InNumChannels)
 {
-	UE_LOG(LogVoiceDecode, Display, TEXT("DecoderVersion: %s"), ANSI_TO_TCHAR(opus_get_version_string()));
+	UE_LOGF(LogVoiceDecode, Display, "DecoderVersion: %ls", ANSI_TO_TCHAR(opus_get_version_string()));
 
 	if (InSampleRate != 8000 &&
 		InSampleRate != 12000 &&
@@ -505,13 +505,13 @@ bool FVoiceDecoderOpus::Init(int32 InSampleRate, int32 InNumChannels)
 		InSampleRate != 24000 &&
 		InSampleRate != 48000)
 	{
-		UE_LOG(LogVoiceDecode, Warning, TEXT("Voice decoder doesn't support %d hz"), InSampleRate);
+		UE_LOGF(LogVoiceDecode, Warning, "Voice decoder doesn't support %d hz", InSampleRate);
 		return false;
 	}
 
 	if (InNumChannels < 1 || InNumChannels > 2)
 	{
-		UE_LOG(LogVoiceDecode, Warning, TEXT("Voice decoder only supports 1 or 2 channels"));
+		UE_LOGF(LogVoiceDecode, Warning, "Voice decoder only supports 1 or 2 channels");
 		return false;
 	}
 
@@ -538,7 +538,7 @@ bool FVoiceDecoderOpus::Init(int32 InSampleRate, int32 InNumChannels)
 	}
 	else
 	{
-		UE_LOG(LogVoiceDecode, Warning, TEXT("Failed to init Opus Decoder: %s"), ANSI_TO_TCHAR(opus_strerror(DecError)));
+		UE_LOGF(LogVoiceDecode, Warning, "Failed to init Opus Decoder: %ls", ANSI_TO_TCHAR(opus_strerror(DecError)));
 		Destroy();
 	}
 
@@ -553,7 +553,7 @@ void FVoiceDecoderOpus::Reset()
 		DecError = opus_decoder_ctl(Decoder, OPUS_RESET_STATE);
 		if (DecError != OPUS_OK)
 		{
-			UE_LOG(LogVoiceDecode, Warning, TEXT("Failure to reset Opus decoder"));
+			UE_LOGF(LogVoiceDecode, Warning, "Failure to reset Opus decoder");
 		}
 
 #if DEBUG_OPUS
@@ -622,7 +622,7 @@ void FVoiceDecoderOpus::Decode(const uint8* InCompressedData, uint32 CompressedD
 
 	if (PacketGeneration != LastGeneration + 1)
 	{
-		UE_LOG(LogVoiceDecode, Verbose, TEXT("Packet generation skipped from %d to %d"), LastGeneration, PacketGeneration);
+		UE_LOGF(LogVoiceDecode, Verbose, "Packet generation skipped from %d to %d", LastGeneration, PacketGeneration);
 	}
 
 	if ((NumFramesToDecode > 0) && (NumFramesToDecode <= MaxFramesEncoded))
@@ -672,13 +672,13 @@ void FVoiceDecoderOpus::Decode(const uint8* InCompressedData, uint32 CompressedD
 						if (NumDecompressedSamples < 0)
 						{
 							const char* ErrorStr = opus_strerror(NumDecompressedSamples);
-							UE_LOG(LogVoiceDecode, Warning, TEXT("Failed to decode: [%d] %s"), NumDecompressedSamples, ANSI_TO_TCHAR(ErrorStr));
+							UE_LOGF(LogVoiceDecode, Warning, "Failed to decode: [%d] %ls", NumDecompressedSamples, ANSI_TO_TCHAR(ErrorStr));
 						}
 						else
 						{
 							if (NumDecompressedSamples != FrameSize)
 							{
-								UE_LOG(LogVoiceDecode, Warning, TEXT("Unexpected decode result NumSamplesDecoded %d != FrameSize %d"), NumDecompressedSamples, FrameSize);
+								UE_LOGF(LogVoiceDecode, Warning, "Unexpected decode result NumSamplesDecoded %d != FrameSize %d", NumDecompressedSamples, FrameSize);
 							}
 
 #if ADD_ENTROPY_TO_PACKET
@@ -686,7 +686,7 @@ void FVoiceDecoderOpus::Decode(const uint8* InCompressedData, uint32 CompressedD
 
 							if (Entropy[LastEntropyIdx] != EntropyOffsets[i])
 							{
-								UE_LOG(LogVoiceDecode, Verbose, TEXT("Decoder Entropy[%d/%d] = %d expected %d"), i, NumFramesToDecode - 1, Entropy[LastEntropyIdx], EntropyOffsets[i]);
+								UE_LOGF(LogVoiceDecode, Verbose, "Decoder Entropy[%d/%d] = %d expected %d", i, NumFramesToDecode - 1, Entropy[LastEntropyIdx], EntropyOffsets[i]);
 							}
 
 
@@ -703,13 +703,13 @@ void FVoiceDecoderOpus::Decode(const uint8* InCompressedData, uint32 CompressedD
 					}
 					else
 					{
-						UE_LOG(LogVoiceDecode, Verbose, TEXT("Decompression buffer skipped a frame"));
+						UE_LOGF(LogVoiceDecode, Verbose, "Decompression buffer skipped a frame");
 						// Nothing to advance within the compressed input stream
 					}
 				}
 				else
 				{
-					UE_LOG(LogVoiceDecode, Warning, TEXT("Decompression buffer too small to decode voice"));
+					UE_LOGF(LogVoiceDecode, Warning, "Decompression buffer too small to decode voice");
 					break;
 				}
 			}
@@ -718,17 +718,17 @@ void FVoiceDecoderOpus::Decode(const uint8* InCompressedData, uint32 CompressedD
 		}
 		else
 		{
-			UE_LOG(LogVoiceDecode, Warning, TEXT("Failed to decode: header corrupted"));
+			UE_LOGF(LogVoiceDecode, Warning, "Failed to decode: header corrupted");
 			OutRawDataSize = 0;
 		}
 	}
 	else
 	{
-		UE_LOG(LogVoiceDecode, Warning, TEXT("Failed to decode: buffer corrupted"));
+		UE_LOGF(LogVoiceDecode, Warning, "Failed to decode: buffer corrupted");
 		OutRawDataSize = 0;
 	}
 
-	UE_LOG(LogVoiceDecode, VeryVerbose, TEXT("OpusDecode[%d]: RawSize: %d HeaderSize: %d CompressedSize: %d NumFramesDecoded: %d "), PacketGeneration, OutRawDataSize, HeaderSize, CompressedDataSize, NumFramesToDecode);
+	UE_LOGF(LogVoiceDecode, VeryVerbose, "OpusDecode[%d]: RawSize: %d HeaderSize: %d CompressedSize: %d NumFramesDecoded: %d ", PacketGeneration, OutRawDataSize, HeaderSize, CompressedDataSize, NumFramesToDecode);
 	SET_FLOAT_STAT(STAT_Decode_CompressionRatio, (float)CompressedDataSize / (float)OutRawDataSize);
 	SET_DWORD_STAT(STAT_Decode_OutSize, OutRawDataSize);
 
@@ -743,7 +743,7 @@ void FVoiceDecoderOpus::DumpState() const
 	}
 	else
 	{
-		UE_LOG(LogVoiceDecode, Display, TEXT("No decoder to dump state"));
+		UE_LOGF(LogVoiceDecode, Display, "No decoder to dump state");
 	}
 }
 

@@ -34,7 +34,7 @@ bool FSslManager::InitializeSsl()
 	++ InitCount;
 	if (InitCount == 1)
 	{
-		UE_LOG(LogSsl, Log, TEXT("Initializing SSL"));
+		UE_LOGF(LogSsl, Log, "Initializing SSL");
 		
 		OPENSSL_load_builtin_modules();
 
@@ -61,7 +61,7 @@ void FSslManager::ShutdownSsl()
 	check(InitCount >= 0);
 	if (InitCount == 0)
 	{
-		UE_LOG(LogSsl, Log, TEXT("Shutting down SSL"));
+		UE_LOGF(LogSsl, Log, "Shutting down SSL");
 		EVP_cleanup();
 		CRYPTO_cleanup_all_ex_data();
 		ERR_free_strings();
@@ -118,12 +118,12 @@ SSL_CTX* FSslManager::CreateSslContext(const FSslContextCreateOptions& CreateOpt
 			}
 			else
 			{
-				UE_LOG(LogSsl, Warning, TEXT("FSslManager::CreateSslContext: Failed to create the SSL context: %s"), *GetSslErrorString());
+				UE_LOGF(LogSsl, Warning, "FSslManager::CreateSslContext: Failed to create the SSL context: %ls", *GetSslErrorString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogSsl, Warning, TEXT("FSslManager::CreateSslContext: Failed to create method SSLv23_client_method: %s"), *GetSslErrorString());
+			UE_LOGF(LogSsl, Warning, "FSslManager::CreateSslContext: Failed to create method SSLv23_client_method: %ls", *GetSslErrorString());
 		}
 	}
 #endif // IS_MONOLITHIC || UE_MERGED_MODULES

@@ -22,12 +22,12 @@ void UDataStreamDefinitions::FixupDefinitions()
 	int32 CurrentStreamIndex = 0;
 	for (FDataStreamDefinition& Definition : DataStreamDefinitions)
 	{
-		UE_CLOG(DataStreamDefinitions.ContainsByPredicate([Name = Definition.DataStreamName, &Definition](const FDataStreamDefinition& ExistingDefinition) { return Name == ExistingDefinition.DataStreamName && &Definition != &ExistingDefinition; }), LogIris, Error, TEXT("DataStream name is defined multiple times: %s."), *Definition.DataStreamName.GetPlainNameString());
-		UE_CLOG(!StaticEnum<EDataStreamSendStatus>()->IsValidEnumValue(int8(Definition.DefaultSendStatus)), LogIris, Error, TEXT("Invalid DataStreamSendStatus %u for DataStream %s."), unsigned(Definition.DefaultSendStatus), *Definition.DataStreamName.GetPlainNameString());
+		UE_CLOGF(DataStreamDefinitions.ContainsByPredicate([Name = Definition.DataStreamName, &Definition](const FDataStreamDefinition& ExistingDefinition) { return Name == ExistingDefinition.DataStreamName && &Definition != &ExistingDefinition; }), LogIris, Error, "DataStream name is defined multiple times: %ls.", *Definition.DataStreamName.GetPlainNameString());
+		UE_CLOGF(!StaticEnum<EDataStreamSendStatus>()->IsValidEnumValue(int8(Definition.DefaultSendStatus)), LogIris, Error, "Invalid DataStreamSendStatus %u for DataStream %ls.", unsigned(Definition.DefaultSendStatus), *Definition.DataStreamName.GetPlainNameString());
 
 		Definition.Class = StaticLoadClass(UDataStream::StaticClass(), nullptr, *Definition.ClassName.ToString(), nullptr, LOAD_Quiet);
 
-		UE_CLOG(Definition.Class == nullptr, LogIris, Error, TEXT("DataStream class could not be loaded: %s"), *Definition.ClassName.GetPlainNameString());
+		UE_CLOGF(Definition.Class == nullptr, LogIris, Error, "DataStream class could not be loaded: %ls", *Definition.ClassName.GetPlainNameString());
 
 		Definition.StreamIndex = CurrentStreamIndex++;
 	}

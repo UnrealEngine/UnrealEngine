@@ -464,7 +464,7 @@ public:
 		if (WriterSettings.bCompressionEnableDDC)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(InitializeDDC);
-			UE_LOG(LogIoStore, Display, TEXT("InitializeDDC"));
+			UE_LOGF(LogIoStore, Display, "InitializeDDC");
 			GetDerivedDataCacheRef();
 			UE::DerivedData::GetCache();
 		}
@@ -579,11 +579,11 @@ public:
 
 		if (const int64 FileSize = GlobalContainerMetaWriter.Save(FilePath); FileSize > 0)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Saved global metadata '%s' (%.2lf KiB)"), *FilePath, double(FileSize) / 1024.0);
+			UE_LOGF(LogIoStore, Display, "Saved global metadata '%ls' (%.2lf KiB)", *FilePath, double(FileSize) / 1024.0);
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Failed to save global metadata '%s'"), *FilePath);
+			UE_LOGF(LogIoStore, Warning, "Failed to save global metadata '%ls'", *FilePath);
 		}
 	}
 
@@ -905,7 +905,7 @@ public:
 		{
 			OutPinnedSizeBeforeDefrag = 0;
 			OutPinnedSizeAfterDefrag = 0;
-			UE_LOG(LogIoStore, Warning, TEXT("Patch-in-place '%s' container grew above limit (%.2f MiB before pip -> %.2f MiB after pip), failed to fit into growth limit, disabling patch-in-place"),
+			UE_LOGF(LogIoStore, Warning, "Patch-in-place '%ls' container grew above limit (%.2f MiB before pip -> %.2f MiB after pip), failed to fit into growth limit, disabling patch-in-place",
 				*ReferenceContainerPath,
 				(double)SizeBeforeLayout / 1024.0 / 1024.0,
 				(double)ResultBeforeDefrag.SizeAfter / 1024.0 / 1024.0);
@@ -936,8 +936,8 @@ public:
 		// redo BFD on the new set
 		const FBFDLayoutResult ResultAfterDefrag = BestFitDecreasing(EntriesToKeep, EntriesToInsert, Settings);
 
-		UE_LOG(LogIoStore, Display,
-			TEXT("Patch-in-place '%s' container grew above limit (%.2f MiB before pip -> %.2f MiB after pip), defragmented by unpinning %.2f MiB, new container size %.2f MiB"),
+		UE_LOGF(LogIoStore, Display,
+			"Patch-in-place '%ls' container grew above limit (%.2f MiB before pip -> %.2f MiB after pip), defragmented by unpinning %.2f MiB, new container size %.2f MiB",
 			*ReferenceContainerPath,
 			(double)SizeBeforeLayout / 1024.0 / 1024.0,
 			(double)ResultBeforeDefrag.SizeAfter / 1024.0 / 1024.0,
@@ -957,7 +957,7 @@ public:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PatchInPlaceLayout);
 
-		UE_LOG(LogIoStore, Display, TEXT("Patch-in-place '%s' -> '%s'"), *ReferenceContainerPath, *TargetContainerPath);
+		UE_LOGF(LogIoStore, Display, "Patch-in-place '%ls' -> '%ls'", *ReferenceContainerPath, *TargetContainerPath);
 
 		TArray<FTocEntry> TargetEntries(MoveTemp(EntriesToKeep));
 		TargetEntries.Append(MoveTemp(EntriesToInsert));
@@ -974,7 +974,7 @@ public:
 		CalculateLocalityChange(TargetEntries, Settings, LocalityBefore, LocalityAfter);
 		OutLocalityChange = (int64)LocalityAfter - (int64)LocalityBefore;
 
-		UE_LOG(LogIoStore, Display, TEXT("Access locality for '%s' with granularity %llu, original %.2f MiB, new %.2f MiB, diff %.2f MiB"),
+		UE_LOGF(LogIoStore, Display, "Access locality for '%ls' with granularity %llu, original %.2f MiB, new %.2f MiB, diff %.2f MiB",
 			*TargetContainerPath,
 			Settings.PatchInPlaceReadGranularity,
 			(double)LocalityBefore / 1024.0 / 1024.0,
@@ -1687,7 +1687,7 @@ private:
 
 		if (Chunks.Num() != SourceToc.ChunkIds.Num())
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Broken ToC of '%s'"), *SourceContainerPath);
+			UE_LOGF(LogIoStore, Error, "Broken ToC of '%ls'", *SourceContainerPath);
 			return;
 		}
 
@@ -1847,7 +1847,7 @@ private:
 			FFileOpenResult Result = Ipf.OpenRead(*PartitionFilePath, IPlatformFile::EOpenReadFlags::None);
 			if (!Result.IsValid())
 			{
-				UE_LOG(LogIoStore, Fatal, TEXT("Failed to read partition '%s'"), *PartitionFilePath);
+				UE_LOGF(LogIoStore, Fatal, "Failed to read partition '%ls'", *PartitionFilePath);
 				return;
 			}
 			SourcePartitions[I] = MoveTemp(Result.GetValue());
@@ -1861,13 +1861,13 @@ private:
 			FFileOpenResult Result = Ipf.OpenWrite(*PartitionFilePath, IPlatformFile::EOpenWriteFlags::AllowRead | IPlatformFile::EOpenWriteFlags::Append);
 			if (!Result.IsValid())
 			{
-				UE_LOG(LogIoStore, Fatal, TEXT("Failed to read partition '%s'"), *PartitionFilePath);
+				UE_LOGF(LogIoStore, Fatal, "Failed to read partition '%ls'", *PartitionFilePath);
 				return;
 			}
 			TargetPartitions[I] = MoveTemp(Result.GetValue());
 			if (!TargetPartitions[I]->Truncate(I + 1 < TargetPartitionNum ? MaxPartitionSize : LastPartitionSize))
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Failed to resize partition '%s'"), *PartitionFilePath);
+				UE_LOGF(LogIoStore, Error, "Failed to resize partition '%ls'", *PartitionFilePath);
 			}
 		}
 
@@ -1958,7 +1958,7 @@ private:
 		IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
 		if (!Ipf.FileExists(*SrcPath))
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Source file '%s' doesn't exist"), *SrcPath);
+			UE_LOGF(LogIoStore, Error, "Source file '%ls' doesn't exist", *SrcPath);
 			return;
 		}
 
@@ -1971,18 +1971,18 @@ private:
 
 		if (Ipf.MoveFile(*DstPath, *SrcPath))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Moved '%s' -> '%s'"), *SrcPath, *DstPath);
+			UE_LOGF(LogIoStore, Display, "Moved '%ls' -> '%ls'", *SrcPath, *DstPath);
 			return;
 		}
 
 		if (Ipf.CopyFile(*DstPath, *SrcPath))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Copied '%s' -> '%s'"), *SrcPath, *DstPath);
+			UE_LOGF(LogIoStore, Display, "Copied '%ls' -> '%ls'", *SrcPath, *DstPath);
 			Ipf.DeleteFile(*SrcPath);
 			return;
 		}
 
-		UE_LOG(LogIoStore, Error, TEXT("Failed to move '%s' -> '%s'"), *SrcPath, *DstPath);
+		UE_LOGF(LogIoStore, Error, "Failed to move '%ls' -> '%ls'", *SrcPath, *DstPath);
 	}
 };
 
@@ -2016,8 +2016,8 @@ public:
 
 		if (InReferenceChunkDatabase->GetCompressionBlockSize() != WriterContext->GetSettings().CompressionBlockSize)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Reference chunk database has a different compression block size than the current writer!"));
-			UE_LOG(LogIoStore, Warning, TEXT("No chunks will match, so ignoring. ReferenceChunkDb: %d, IoStoreWriter: %d"), InReferenceChunkDatabase->GetCompressionBlockSize(), WriterContext->GetSettings().CompressionBlockSize);
+			UE_LOGF(LogIoStore, Warning, "Reference chunk database has a different compression block size than the current writer!");
+			UE_LOGF(LogIoStore, Warning, "No chunks will match, so ignoring. ReferenceChunkDb: %d, IoStoreWriter: %d", InReferenceChunkDatabase->GetCompressionBlockSize(), WriterContext->GetSettings().CompressionBlockSize);
 			return;
 		}
 
@@ -2055,7 +2055,7 @@ public:
 
 		if (MaxPartitionSize > 0)
 		{
-			UE_LOG(LogIoStore, Display, TEXT("FIoStoreWriter: using a max partition size of %llu bytes for %s"), MaxPartitionSize, *PakChunkName);
+			UE_LOGF(LogIoStore, Display, "FIoStoreWriter: using a max partition size of %llu bytes for %ls", MaxPartitionSize, *PakChunkName);
 		}
 
 		IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
@@ -2179,7 +2179,7 @@ public:
 			const FIoBuffer* SourceBuffer = Entry->Request->GetSourceBuffer();
 			if (!SourceBuffer)
 			{
-				UE_LOG(LogIoStore, Error, TEXT("HashChunk: Failed to load Chunk %s from %s for file %s."),
+				UE_LOGF(LogIoStore, Error, "HashChunk: Failed to load Chunk %ls from %ls for file %ls.",
 					*LexToString(Entry->ChunkId), Entry->Request->DebugNameOfRepository(), *Entry->Options.FileName);
 				Entry->ChunkHash.Reset();
 				Entry->bUseDDCForCompression = false;
@@ -2192,7 +2192,7 @@ public:
 
 			if (!Entry->ChunkHash.IsZero() && Entry->ChunkHash != ChunkHash)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Hash Validation Failed: ChunkId %s has mismatching hash, new calculated '%s' vs old cached '%s'"),
+				UE_LOGF(LogIoStore, Warning, "Hash Validation Failed: ChunkId %ls has mismatching hash, new calculated '%ls' vs old cached '%ls'",
 					*LexToString(Entry->ChunkId),
 					*LexToString(ChunkHash),
 					*LexToString(Entry->ChunkHash));
@@ -2415,7 +2415,7 @@ public:
 						// Unable to resolve collisions for this bucket, put items in the overflow list and
 						// save the negative index of the first item in the bucket as the seed
 						// (-ChunkCount - 1 to separate from the single item buckets below)
-						UE_LOG(LogIoStore, Verbose, TEXT("%s: Failed finding seed for bucket with %d items after %d iterations."), ContainerDebugName, Bucket.Num(), BucketIterationCount);
+						UE_LOGF(LogIoStore, Verbose, "%ls: Failed finding seed for bucket with %d items after %d iterations.", ContainerDebugName, Bucket.Num(), BucketIterationCount);
 						bFoundSeedForBucket = false;
 						OutTocChunkHashSeeds[BucketHash % SeedCount] = -OutTocChunkIndicesWithoutPerfectHash.Num() - ChunkCount - 1;
 						OutTocChunkIndicesWithoutPerfectHash.Append(Bucket);
@@ -2476,7 +2476,7 @@ public:
 		if (!OutTocChunkIndicesWithoutPerfectHash.IsEmpty())
 		{
 			// Put overflow items in the remaining free slots and update the index for each overflow entry
-			UE_LOG(LogIoStore, Display, TEXT("%s: Failed finding perfect hashmap for %d items. %d overflow buckets with %d items."), ContainerDebugName, ChunkCount, TotalOverflowBucketsCount, OutTocChunkIndicesWithoutPerfectHash.Num());
+			UE_LOGF(LogIoStore, Display, "%ls: Failed finding perfect hashmap for %d items. %d overflow buckets with %d items.", ContainerDebugName, ChunkCount, TotalOverflowBucketsCount, OutTocChunkIndicesWithoutPerfectHash.Num());
 			for (int32& OverflowEntryIndex : OutTocChunkIndicesWithoutPerfectHash)
 			{
 				uint32 Slot = FreeSlotIt.GetIndex();
@@ -2490,10 +2490,10 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Display, TEXT("%s: Found perfect hashmap for %d items."), ContainerDebugName, ChunkCount);
+			UE_LOGF(LogIoStore, Display, "%ls: Found perfect hashmap for %d items.", ContainerDebugName, ChunkCount);
 		}
 		double AverageIterationCount = ChunkCount > 0 ? static_cast<double>(TotalIterationCount) / ChunkCount : 0.0;
-		UE_LOG(LogIoStore, Verbose, TEXT("%s: %f iterations/chunk"), ContainerDebugName, AverageIterationCount);
+		UE_LOGF(LogIoStore, Verbose, "%ls: %f iterations/chunk", ContainerDebugName, AverageIterationCount);
 
 		TocResource.ChunkIds = MoveTemp(OutTocChunkIds);
 		TocResource.ChunkOffsetLengths = MoveTemp(OutTocOffsetAndLengths);
@@ -2517,14 +2517,14 @@ public:
 
 		if (!PatchInPlaceReferenceChunkDatabase.IsValid())
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Trying to use patch-in-place without valid reference database"));
+			UE_LOGF(LogIoStore, Warning, "Trying to use patch-in-place without valid reference database");
 			return;
 		}
 
 		FString ReferenceContainerPath;
 		if (!PatchInPlaceReferenceChunkDatabase->GetContainerFilePath(ContainerSettings.ContainerId, ReferenceContainerPath))
 		{
-			UE_LOG(LogIoStore, Display, TEXT("Skipping patch-in-place for container '%s' because reference container was not found"), *ContainerPathAndBaseFileName);
+			UE_LOGF(LogIoStore, Display, "Skipping patch-in-place for container '%ls' because reference container was not found", *ContainerPathAndBaseFileName);
 			return;
 		}
 
@@ -2692,11 +2692,11 @@ public:
 				FString ContainerMetaPath = FPaths::ChangeExtension(TocFilePath, FIoContainerMetaHeader::FileExtension);
 				if (const int64 FileSize = ContainerMetaWriter.Save(ContainerMetaPath); FileSize > 0)
 				{
-					UE_LOG(LogIoStore, Display, TEXT("Saved container metadata '%s' (%.2lf KiB)"), *ContainerMetaPath, double(FileSize) / 1024.0);
+					UE_LOGF(LogIoStore, Display, "Saved container metadata '%ls' (%.2lf KiB)", *ContainerMetaPath, double(FileSize) / 1024.0);
 				}
 				else
 				{
-					UE_LOG(LogIoStore, Warning, TEXT("Failed to save container metadata '%s'"), *ContainerMetaPath);
+					UE_LOGF(LogIoStore, Warning, "Failed to save container metadata '%ls'", *ContainerMetaPath);
 				}
 			}
 			else
@@ -2954,7 +2954,7 @@ private:
 				(int64)Block->UncompressedSize,
 				COMPRESS_ForPackaging))
 			{
-				UE_LOG(LogIoStore, Error, TEXT("Compression failed: Method=%s, CompressedSize=0x%llx, UncompressedSize=0x%llx"), 
+				UE_LOGF(LogIoStore, Error, "Compression failed: Method=%ls, CompressedSize=0x%llx, UncompressedSize=0x%llx", 
 					*Block->CompressionMethod.ToString(), CompressedBlockSize, Block->UncompressedSize);
 				bCompressed = false;
 			}
@@ -3101,7 +3101,7 @@ private:
 			// If we fail here, in order to recover we effectively need to re-kick this chunk's
 			// BeginCompress() as well as source buffer read... however, this is just a direct read and should only fail
 			// in catastrophic scenarios (loss of connection on a network drive?).
-			UE_CLOG(!InReadResult.IsOk(), LogIoStore, Error, TEXT("RetrieveChunk from ReferenceChunkDatabase failed: %s"),
+			UE_CLOGF(!InReadResult.IsOk(), LogIoStore, Error, "RetrieveChunk from ReferenceChunkDatabase failed: %ls",
 				*InReadResult.Status().ToString());
 			FIoStoreCompressedReadResult ReadResult = InReadResult.ValueOrDie();
 
@@ -3134,7 +3134,7 @@ private:
 			if (TotalAlignedSize != ReadResult.IoBuffer.GetSize())
 			{
 				// If we hit this, we might have read garbage memory above! This is very bad.
-				UE_LOG(LogIoStore, Error, TEXT("Block aligned size does not match iobuffer source size! Blocks: %s source size: %s"),
+				UE_LOGF(LogIoStore, Error, "Block aligned size does not match iobuffer source size! Blocks: %ls source size: %ls",
 					*FText::AsNumber(TotalAlignedSize).ToString(),
 					*FText::AsNumber(ReadResult.IoBuffer.GetSize()).ToString());
 			}
@@ -3164,7 +3164,7 @@ private:
 		const FIoBuffer* SourceBuffer = Entry->Request->GetSourceBuffer();
 		if (!SourceBuffer)
 		{
-			UE_LOG(LogIoStore, Error, TEXT("CompressChunk: Failed to load Chunk %s from %s for file %s. Runtime will receive 0 bytes when loading the file."),
+			UE_LOGF(LogIoStore, Error, "CompressChunk: Failed to load Chunk %ls from %ls for file %ls. Runtime will receive 0 bytes when loading the file.",
 				*LexToString(Entry->ChunkId), Entry->Request->DebugNameOfRepository(), *Entry->Options.FileName);
 			WriterContext->ReportError();
 			Entry->bStoreCompressedDataInDDC = false;
@@ -3314,7 +3314,7 @@ private:
 			// afaict this should never happen so add a warning. If there's a legit reason for it
 			// we can pull this back out. If would violate some assumptions in the reference chunk
 			// database if we DO hit this, however...
-			UE_LOG(LogIoStore, Warning, TEXT("ChunkId was added twice in container %s, %s, file %s hash %s vs %s"), 
+			UE_LOGF(LogIoStore, Warning, "ChunkId was added twice in container %ls, %ls, file %ls hash %ls vs %ls", 
 				*FPaths::GetBaseFilename(TocFilePath),
 				*LexToString(Entry->ChunkId),
 				*Entry->Options.FileName,
@@ -3352,7 +3352,7 @@ private:
 			const TCHAR* DebugName = Entry->Options.DebugName ? Entry->Options.DebugName : TEXT("NoDebugName");
 
 			// This must be fatal as the loop below doesn't handle partition assignment of chunks larger than the partition size.
-			UE_LOG(LogIoStore, Fatal, TEXT("Chunk is too large: DiskSize = %llu CompressedSize = %llu UncompressedSize = %s ChunkId = %s DebugName = %s PartitionSize = %llu"),
+			UE_LOGF(LogIoStore, Fatal, "Chunk is too large: DiskSize = %llu CompressedSize = %llu UncompressedSize = %ls ChunkId = %ls DebugName = %ls PartitionSize = %llu",
 				Entry->DiskSize, Entry->CompressedSize, Entry->UncompressedSize.IsSet() ? *WriteToString<32>(Entry->UncompressedSize.GetValue()) : TEXT("(Unknown)"),
 				*WriteToString<32>(Entry->ChunkId), DebugName, PartitionSizeLimit);
 		}
@@ -3599,7 +3599,7 @@ void FIoStoreWriterContextImpl::FinalizeWrites()
 
 		double WritesEnd = FPlatformTime::Seconds();
 		double WritesSeconds = FPlatformTime::ToSeconds64(WriteCycleCount.Load());
-		UE_LOG(LogIoStore, Display, TEXT("Writing and compressing took %.2lf seconds, writes to disk took %.2lf seconds for %s bytes @ %s bytes per second."), 
+		UE_LOGF(LogIoStore, Display, "Writing and compressing took %.2lf seconds, writes to disk took %.2lf seconds for %ls bytes @ %ls bytes per second.", 
 			WritesEnd - WritesStart,
 			WritesSeconds,
 			*FText::AsNumber(WriteByteCount.Load()).ToString(),
@@ -3624,7 +3624,7 @@ void FIoStoreWriterContextImpl::FinalizeWrites()
 		}
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Finalize took %.1f seconds for %d writers to write %s bytes, %s bytes per second"), 
+	UE_LOGF(LogIoStore, Display, "Finalize took %.1f seconds for %d writers to write %ls bytes, %ls bytes per second", 
 		FinalizeEnd - FinalizeStart, 
 		IoStoreWriters.Num(), 
 		*FText::AsNumber(TotalTocSize).ToString(), 
@@ -3661,8 +3661,8 @@ void FIoStoreWriterContextImpl::ScheduleAllEntries(TArrayView<FIoStoreWriteQueue
 			FLargeMemoryReader DDCDataReader((uint8*)Result.GetData(), Result.GetSize());
 			bFoundInDDC = Entry->Writer->SerializeCompressedDDCData(Entry, DDCDataReader, &CompressedSize);
 
-			UE_CLOG(!bFoundInDDC, LogIoStore, Warning,
-				TEXT("Ignoring invalid DDC data for ChunkId=%s, DDCKey=%s, UncompressedSize=%llu, NumChunkBlocks=%d"),
+			UE_CLOGF(!bFoundInDDC, LogIoStore, Warning,
+				"Ignoring invalid DDC data for ChunkId=%ls, DDCKey=%ls, UncompressedSize=%llu, NumChunkBlocks=%d",
 				*LexToString(Entry->ChunkId),
 				*WriteToString<96>(Entry->DDCKey),
 				Entry->UncompressedSize.Get(0),

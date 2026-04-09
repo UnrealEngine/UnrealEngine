@@ -94,8 +94,8 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 	{
 		const TCHAR* MissingOperation = (!bReadEnabled && WriteEnabled == EFeatureEnabled::Never) ? TEXT("read or written") :
 			(!bReadEnabled ? TEXT("read") : TEXT("written"));
-		UE_LOG(LogAssetRegistry, Display,
-			TEXT("PlatformFileJournal is not available on volume '%s' of project directory '%s', so AssetDiscovery cache will not be %s. Unavailability reason:\n\t%s"),
+		UE_LOGF(LogAssetRegistry, Display,
+			"PlatformFileJournal is not available on volume '%ls' of project directory '%ls', so AssetDiscovery cache will not be %ls. Unavailability reason:\n\t%ls",
 			*TestVolumeName, *FPaths::ConvertRelativePathToFull(ProjectDir), MissingOperation, *TestError);
 
 		UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry Telemetry;
@@ -154,8 +154,8 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 		bool bReadModifiedSucceeded = false;
 		if (!VolumeInfo.bJournalAvailable)
 		{
-			UE_LOG(LogAssetRegistry, Warning,
-				TEXT("PlatformFileJournal is not available on volume '%s'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:\n\t%s"),
+			UE_LOGF(LogAssetRegistry, Warning,
+				"PlatformFileJournal is not available on volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:\n\t%ls",
 				*VolumeName, *VolumeInfo.LastError);
 
 			UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry MissingJournalTelemetry;
@@ -175,9 +175,8 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 				break;
 			case EFileJournalResult::JournalWrapped:
 			{
-				UE_LOG(LogAssetRegistry, Display,
-					TEXT("PlatformFileJournal journal has wrapped for volume '%s'. AssetRegistry discovery of files on this volume will be uncached. Notes on wrapping:")
-					TEXT("\r\n%s"),
+				UE_LOGF(LogAssetRegistry, Display,
+					"PlatformFileJournal journal has wrapped for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Notes on wrapping:" "\r\n%ls",
 					*VolumeName, *VolumeInfo.LastError);
 
 				UE::Telemetry::AssetRegistry::FFileJournalWrappedTelemetry WrappedJournalTelemetry;
@@ -188,9 +187,8 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 			}
 			default:
 			{
-				UE_LOG(LogAssetRegistry, Warning,
-					TEXT("PlatformFileJournal is not available for volume '%s'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:")
-					TEXT("\n\t%s"),
+				UE_LOGF(LogAssetRegistry, Warning,
+					"PlatformFileJournal is not available for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:" "\n\t%ls",
 					*VolumeName, *VolumeInfo.LastError);
 				bReportCacheErrorDiagnostics = true;
 
@@ -240,10 +238,10 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 		FPathViews::Split(CachePath, CacheDir, CacheFileName, CacheExtension);
 		FString NewCacheFileName = FString::Printf(TEXT("%.*s-%s.%.*s"), CacheFileName.Len(), CacheFileName.GetData(), *FDateTime::Now().ToString(), CacheExtension.Len(), CacheExtension.GetData());
 		FString NewCachePath = FPaths::Combine(CacheDir, NewCacheFileName);
-		UE_LOG(LogAssetRegistry, Warning, TEXT("Saving a copy of %s to %s for debug diagnostics."), *CachePath, *NewCachePath);
+		UE_LOGF(LogAssetRegistry, Warning, "Saving a copy of %ls to %ls for debug diagnostics.", *CachePath, *NewCachePath);
 		if (!IFileManager::Get().Move(*NewCachePath, *CachePath, true /*Replace*/, true /*EvenIfReadOnly*/))
 		{
-			UE_LOG(LogAssetRegistry, Warning, TEXT("Failed creating a copy of %s at %s"), *CachePath, *NewCachePath);
+			UE_LOGF(LogAssetRegistry, Warning, "Failed creating a copy of %ls at %ls", *CachePath, *NewCachePath);
 		}
 #endif
 	}
@@ -271,7 +269,7 @@ void FAssetDataDiscoveryCache::SaveCache()
 	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*Filename));
 	if (!Ar)
 	{
-		UE_LOG(LogAssetRegistry, Warning, TEXT("Could not write to DiscoveryCacheFile %s."), *Filename);
+		UE_LOGF(LogAssetRegistry, Warning, "Could not write to DiscoveryCacheFile %ls.", *Filename);
 		return;
 	}
 	Compressed.Save(*Ar);
@@ -324,20 +322,20 @@ bool FAssetDataDiscoveryCache::TryReadCacheFile()
 	{
 		if (bCacheVersionMismatch)
 		{
-			UE_LOG(LogAssetRegistry, Display,
-				TEXT("Version mismatch for AssetDiscovery cache %s. AssetRegistry discovery of files will be uncached."),
+			UE_LOGF(LogAssetRegistry, Display,
+				"Version mismatch for AssetDiscovery cache %ls. AssetRegistry discovery of files will be uncached.",
 				*Filename);
 		}
 		else if (bCacheCorrupt)
 		{
-			UE_LOG(LogAssetRegistry, Warning,
-				TEXT("Corrupt AssetDiscovery cache %s. AssetRegistry discovery of files will be uncached."),
+			UE_LOGF(LogAssetRegistry, Warning,
+				"Corrupt AssetDiscovery cache %ls. AssetRegistry discovery of files will be uncached.",
 				*Filename);
 		}
 		else
 		{
-			UE_LOG(LogAssetRegistry, Display,
-				TEXT("No AssetDiscovery cache present at %s. AssetRegistry discovery of files will be uncached."),
+			UE_LOGF(LogAssetRegistry, Display,
+				"No AssetDiscovery cache present at %ls. AssetRegistry discovery of files will be uncached.",
 				*Filename);
 		}
 		CachedVolumes.Empty();

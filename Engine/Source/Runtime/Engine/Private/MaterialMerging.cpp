@@ -168,7 +168,7 @@ FIntPoint FMaterialProxySettings::GetMaxTextureSize() const
 	case TextureSizingType_AutomaticFromMeshScreenSize:
 	case TextureSizingType_AutomaticFromMeshDrawDistance:
 	default:
-		UE_LOG(LogMaterialMerging, Error, TEXT("Unsupported TextureSizingType value. You should resolve the material texture size first with ResolveTextureSize()"));
+		UE_LOGF(LogMaterialMerging, Error, "Unsupported TextureSizingType value. You should resolve the material texture size first with ResolveTextureSize()");
 		break;
 	}
 

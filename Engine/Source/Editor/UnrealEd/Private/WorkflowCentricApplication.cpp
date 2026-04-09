@@ -185,7 +185,7 @@ bool FWorkflowCentricApplication::RemoveApplicationMode(FName ModeName)
 	}
 	else
 	{
-		UE_LOG(LogWorkflowCentricApplication, Warning, TEXT("Cannot remove application mode \"%s\", because it's the current mode."), *ModeName.ToString());
+		UE_LOGF(LogWorkflowCentricApplication, Warning, "Cannot remove application mode \"%ls\", because it's the current mode.", *ModeName.ToString());
 		return false;
 	}
 }

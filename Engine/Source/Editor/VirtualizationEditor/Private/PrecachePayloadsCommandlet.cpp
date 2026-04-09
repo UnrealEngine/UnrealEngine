@@ -19,29 +19,29 @@ int32 UPrecachePayloadsCommandlet::Main(const FString& Params)
 
 	TArray<FString> PackageNames = UE::Virtualization::DiscoverPackages(Params, UE::Virtualization::EFindPackageFlags::ExcludeEngineContent);
 
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d packages"), PackageNames.Num());
+	UE_LOGF(LogVirtualization, Display, "Found %d packages", PackageNames.Num());
 
 	TArray<FIoHash> PayloadIds = UE::Virtualization::FindVirtualizedPayloads(PackageNames);
 
 	if (PayloadIds.IsEmpty())
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("No virtualized payloads found"));
+		UE_LOGF(LogVirtualization, Display, "No virtualized payloads found");
 		return 0;
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d virtualized payloads to precache"), PayloadIds.Num());
-	UE_LOG(LogVirtualization, Display, TEXT("Precaching payloads..."));
+	UE_LOGF(LogVirtualization, Display, "Found %d virtualized payloads to precache", PayloadIds.Num());
+	UE_LOGF(LogVirtualization, Display, "Precaching payloads...");
 	
 	const int32 BatchSize = 64;
 	UE::Virtualization::PullPayloadsThreaded(PayloadIds, BatchSize, TEXT("Cached"), [](const UE::Virtualization::FPullRequest& Request)
 		{
 			if (!Request.IsSuccess())
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("%s: Failed to precache payload"), *LexToString(Request.GetIdentifier()));
+				UE_LOGF(LogVirtualization, Error, "%ls: Failed to precache payload", *LexToString(Request.GetIdentifier()));
 			}
 		});
 
-	UE_LOG(LogVirtualization, Display, TEXT("Precaching complete!"));
+	UE_LOGF(LogVirtualization, Display, "Precaching complete!");
 
 	UE::Virtualization::IVirtualizationSystem::Get().DumpStats();
 	

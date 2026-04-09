@@ -265,7 +265,7 @@ namespace BuildPatchServices
 		}
 		else
 		{
-			UE_LOG(LogCloudEnumeration, Log, TEXT("Cloud directory does not exist: %s"), *CloudDirectory);
+			UE_LOGF(LogCloudEnumeration, Log, "Cloud directory does not exist: %ls", *CloudDirectory);
 		}
 		FStatsCollector::AccumulateTimeEnd(StatTotalTime, EnumerationTimer);
 	}
@@ -311,7 +311,7 @@ namespace BuildPatchServices
 			else
 			{
 				FStatsCollector::Accumulate(StatManifestsRejected, 1);
-				UE_LOG(LogCloudEnumeration, Warning, TEXT("Could not read Manifest file. Data recognition will suffer (%s)"), *ManifestFilename);
+				UE_LOGF(LogCloudEnumeration, Warning, "Could not read Manifest file. Data recognition will suffer (%ls)", *ManifestFilename);
 			}
 			return nullptr;
 		});

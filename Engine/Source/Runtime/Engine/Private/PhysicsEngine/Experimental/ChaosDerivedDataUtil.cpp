@@ -68,7 +68,7 @@ namespace Chaos
 				}
 			}
 		}
-		UE_CLOG(NumBadTris > 0, LogChaos, Display, TEXT("Input trimesh contains %d bad triangles."), NumBadTris);
+		UE_CLOGF(NumBadTris > 0, LogChaos, Display, "Input trimesh contains %d bad triangles.", NumBadTris);
 
 		float WeldThresholdSq = 0.0f;// SMALL_NUMBER * SMALL_NUMBER;
 

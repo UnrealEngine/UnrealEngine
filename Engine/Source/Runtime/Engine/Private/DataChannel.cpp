@@ -309,10 +309,10 @@ int64 UChannel::Close(EChannelCloseReason Reason)
 	{
 		if ( ChIndex == 0 )
 		{
-			UE_LOG(LogNet, Log, TEXT("UChannel::Close: Sending CloseBunch. ChIndex == 0. Name: %s"), *Describe());
+			UE_LOGF(LogNet, Log, "UChannel::Close: Sending CloseBunch. ChIndex == 0. Name: %ls", *Describe());
 		}
 
-		UE_LOG(LogNetDormancy, Verbose, TEXT("UChannel::Close: Sending CloseBunch. Reason: %s, %s"), LexToString(Reason), *Describe());
+		UE_LOGF(LogNetDormancy, Verbose, "UChannel::Close: Sending CloseBunch. Reason: %ls, %ls", LexToString(Reason), *Describe());
 
 		// Send a close notify, and wait for ack.
 		PacketHandler* Handler = Connection->Handler.Get();
@@ -371,7 +371,7 @@ bool UChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseReason)
 	// if this is the control channel, make sure we properly killed the connection
 	if (ChIndex == 0 && !Closing)
 	{
-		UE_LOG(LogNet, Log, TEXT("UChannel::CleanUp: ChIndex == 0. Closing connection. %s"), *Describe());
+		UE_LOGF(LogNet, Log, "UChannel::CleanUp: ChIndex == 0. Closing connection. %ls", *Describe());
 		Connection->Close(ENetCloseResult::ControlChannelClose);
 	}
 
@@ -379,7 +379,7 @@ bool UChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseReason)
 	if (OutRec != NULL && !Connection->IsInternalAck())
 	{
 		Connection->PendingOutRec[ChIndex] = OutRec->ChSequence;
-		//UE_LOG(LogNetTraffic, Log, TEXT("%i save pending out bunch %i"),ChIndex,Connection->PendingOutRec[ChIndex]);
+		//UE_LOGF(LogNetTraffic, Log, "%i save pending out bunch %i",ChIndex,Connection->PendingOutRec[ChIndex]);
 	}
 	// Free any pending incoming and outgoing bunches.
 	for (FOutBunch* Out = OutRec, *NextOut; Out != NULL; Out = NextOut)
@@ -475,7 +475,7 @@ bool UChannel::ReceivedAcks(EChannelCloseReason& OutCloseReason)
 				FOutBunch*	OpenBunch = OutRec;
 				while (OpenBunch)
 				{
-					UE_LOG(LogNet, VeryVerbose, TEXT("   Channel %i open partials %d ackd %d final %d "), ChIndex, OpenBunch->PacketId, OpenBunch->ReceivedAck, OpenBunch->bPartialFinal);
+					UE_LOGF(LogNet, VeryVerbose, "   Channel %i open partials %d ackd %d final %d ", ChIndex, OpenBunch->PacketId, OpenBunch->ReceivedAck, OpenBunch->bPartialFinal);
 
 					if (!OpenBunch->ReceivedAck)
 					{
@@ -492,7 +492,7 @@ bool UChannel::ReceivedAcks(EChannelCloseReason& OutCloseReason)
 			}
 			if (OpenFinished)
 			{
-				UE_LOG(LogNet, VeryVerbose, TEXT("Channel %i is fully acked. PacketID: %d"), ChIndex, OutRec->PacketId );
+				UE_LOGF(LogNet, VeryVerbose, "Channel %i is fully acked. PacketID: %d", ChIndex, OutRec->PacketId );
 				OpenAcked = 1;
 			}
 			else
@@ -518,7 +518,7 @@ bool UChannel::ReceivedAcks(EChannelCloseReason& OutCloseReason)
 	if (OpenTemporary && OpenAcked)
 	{
 		// If this was a temporary channel we can close it now as we do not expect the other side to immediately close the temporary channel
-		UE_LOG(LogNetDormancy, Verbose, TEXT("ReceivedAcks: Cleaning up after close acked. CloseReason: %s %s"), LexToString(CloseReason), *Describe());
+		UE_LOGF(LogNetDormancy, Verbose, "ReceivedAcks: Cleaning up after close acked. CloseReason: %ls %ls", LexToString(CloseReason), *Describe());
 
 		check(!OutRec);
 		ConditionalCleanUp(false, CloseReason);
@@ -527,7 +527,7 @@ bool UChannel::ReceivedAcks(EChannelCloseReason& OutCloseReason)
 	{
 		// If a close has been acknowledged in sequence, we're done.
 		// We leave it to the caller to cleanup non-temporary channels since we want to process incoming data on the channel contained in the same packet.
-		UE_LOG(LogNetDormancy, Verbose, TEXT("ReceivedAcks: Channel queued for cleaning up after close acked. CloseReason: %s %s"), LexToString(CloseReason), *Describe());
+		UE_LOGF(LogNetDormancy, Verbose, "ReceivedAcks: Channel queued for cleaning up after close acked. CloseReason: %ls %ls", LexToString(CloseReason), *Describe());
 
 		check(!OutRec);
 		OutCloseReason = CloseReason;
@@ -588,10 +588,10 @@ bool UChannel::ReceivedSequencedBunch( FInBunch& Bunch )
 
 		if ( ChIndex == 0 )
 		{
-			UE_LOG(LogNet, Log, TEXT("UChannel::ReceivedSequencedBunch: Bunch.bClose == true. ChIndex == 0. Calling ConditionalCleanUp.") );
+			UE_LOGF(LogNet, Log, "UChannel::ReceivedSequencedBunch: Bunch.bClose == true. ChIndex == 0. Calling ConditionalCleanUp." );
 		}
 
-		UE_LOG(LogNetTraffic, Log, TEXT("UChannel::ReceivedSequencedBunch: Bunch.bClose == true. Calling ConditionalCleanUp. ChIndex: %i Reason: %s"), ChIndex, LexToString(Bunch.CloseReason));
+		UE_LOGF(LogNetTraffic, Log, "UChannel::ReceivedSequencedBunch: Bunch.bClose == true. Calling ConditionalCleanUp. ChIndex: %i Reason: %ls", ChIndex, LexToString(Bunch.CloseReason));
 
 		ConditionalCleanUp(false, Bunch.CloseReason);
 		return true;
@@ -616,7 +616,7 @@ void UChannel::ReceivedRawBunch( FInBunch & Bunch, bool & bOutSkipAck )
 		{
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ReceivedNetGUIDBunchFail);
 
-			UE_LOG( LogNetTraffic, Error, TEXT( "UChannel::ReceivedRawBunch: Bunch.IsError() after ReceiveNetGUIDBunch. ChIndex: %i" ), ChIndex );
+			UE_LOGF( LogNetTraffic, Error, "UChannel::ReceivedRawBunch: Bunch.IsError() after ReceiveNetGUIDBunch. ChIndex: %i", ChIndex );
 
 			return;
 		}
@@ -626,7 +626,7 @@ void UChannel::ReceivedRawBunch( FInBunch & Bunch, bool & bOutSkipAck )
 	{
 		if (Bunch.bClose && (!Bunch.bPartial || Bunch.bPartialFinal))
 		{
-			UE_LOG(LogNetTraffic, Log, TEXT("Replay handling a close bunch for a broken channel: %s"), *Bunch.ToString());
+			UE_LOGF(LogNetTraffic, Log, "Replay handling a close bunch for a broken channel: %ls", *Bunch.ToString());
 
 			Dormant = (Bunch.CloseReason == EChannelCloseReason::Dormancy);
 			ConditionalCleanUp(true, Bunch.CloseReason);
@@ -651,12 +651,12 @@ void UChannel::ReceivedRawBunch( FInBunch & Bunch, bool & bOutSkipAck )
 		// In practice, this would only happen if we split an export bunch into multiple bunches
 		if (Bunch.bPartialCustomExportsFinal)
 		{
-			UE_LOG(LogNetPartialBunch, Warning, TEXT("New Pessimistic Nak Performed on %s"), *Bunch.ToString());
+			UE_LOGF(LogNetPartialBunch, Warning, "New Pessimistic Nak Performed on %ls", *Bunch.ToString());
 			bOutSkipAck = true;
 		}
 
 		// Find the place for this item, sorted in sequence.
-		UE_LOG(LogNetTraffic, Log, TEXT("      Queuing bunch with unreceived dependency: %d / %d"), Bunch.ChSequence, Connection->InReliable[ChIndex]+1 );
+		UE_LOGF(LogNetTraffic, Log, "      Queuing bunch with unreceived dependency: %d / %d", Bunch.ChSequence, Connection->InReliable[ChIndex]+1 );
 		FInBunch** InPtr;
 		for( InPtr=&InRec; *InPtr; InPtr=&(*InPtr)->Next )
 		{
@@ -683,7 +683,7 @@ void UChannel::ReceivedRawBunch( FInBunch & Bunch, bool & bOutSkipAck )
 			Bunch.SetError();
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::MaxReliableExceeded);
 
-			UE_LOG( LogNetTraffic, Error, TEXT( "UChannel::ReceivedRawBunch: Too many reliable messages queued up" ) );
+			UE_LOGF( LogNetTraffic, Error, "UChannel::ReceivedRawBunch: Too many reliable messages queued up" );
 
 			return;
 		}
@@ -697,7 +697,7 @@ void UChannel::ReceivedRawBunch( FInBunch & Bunch, bool & bOutSkipAck )
 
 		if ( Bunch.IsError() )
 		{
-			UE_LOG( LogNetTraffic, Error, TEXT( "UChannel::ReceivedRawBunch: Bunch.IsError() after ReceivedNextBunch 1" ) );
+			UE_LOGF( LogNetTraffic, Error, "UChannel::ReceivedRawBunch: Bunch.IsError() after ReceivedNextBunch 1" );
 
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ReceivedNextBunchFail);
 
@@ -717,7 +717,7 @@ void UChannel::ReceivedRawBunch( FInBunch & Bunch, bool & bOutSkipAck )
 
 			if( InRec->ChSequence!=Connection->InReliable[ChIndex]+1 )
 				break;
-			UE_LOG(LogNetTraffic, Log, TEXT("      Channel %d Unleashing queued bunch"), ChIndex );
+			UE_LOGF(LogNetTraffic, Log, "      Channel %d Unleashing queued bunch", ChIndex );
 			FInBunch* Release = InRec;
 			InRec = InRec->Next;
 			NumInRec--;
@@ -733,12 +733,12 @@ void UChannel::ReceivedRawBunch( FInBunch & Bunch, bool & bOutSkipAck )
 
 			if ( bLocalSkipAck )
 			{
-				UE_LOG( LogNetTraffic, Warning, TEXT( "UChannel::ReceivedRawBunch: bLocalSkipAck == true for already acked packet" ) );
+				UE_LOGF( LogNetTraffic, Warning, "UChannel::ReceivedRawBunch: bLocalSkipAck == true for already acked packet" );
 			}
 
 			if ( Bunch.IsError() )
 			{
-				UE_LOG( LogNetTraffic, Error, TEXT( "UChannel::ReceivedRawBunch: Bunch.IsError() after ReceivedNextBunch 2" ) );
+				UE_LOGF( LogNetTraffic, Error, "UChannel::ReceivedRawBunch: Bunch.IsError() after ReceivedNextBunch 2" );
 
 				AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ReceivedNextBunchQueueFail);
 
@@ -797,20 +797,20 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 					{
 						if ( Bunch.bReliable )
 						{
-							UE_LOG(LogNetPartialBunch, Warning, TEXT("Reliable partial trying to destroy reliable partial 1. %s"), *Describe());
+							UE_LOGF(LogNetPartialBunch, Warning, "Reliable partial trying to destroy reliable partial 1. %ls", *Describe());
 
 							Bunch.SetError();
 							AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::PartialInitialReliableDestroy);
 
 							return false;
 						}
-						UE_LOG(LogNetPartialBunch, Log, TEXT( "Unreliable partial trying to destroy reliable partial 1") );
+						UE_LOGF(LogNetPartialBunch, Log, "Unreliable partial trying to destroy reliable partial 1" );
 						bOutSkipAck = true;
 						return false;
 					}
 
 					// We didn't complete the last partial bunch - this isn't fatal since they can be unreliable, but may want to log it.
-					UE_LOG(LogNetPartialBunch, Verbose, TEXT("Incomplete partial bunch. Channel: %d ChSequence: %d"), InPartialBunch->ChIndex, InPartialBunch->ChSequence);
+					UE_LOGF(LogNetPartialBunch, Verbose, "Incomplete partial bunch. Channel: %d ChSequence: %d", InPartialBunch->ChIndex, InPartialBunch->ChSequence);
 				}
 
 				delete InPartialBunch;
@@ -868,7 +868,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 			{
 				// Merge.
 				UE_LOG(LogNetPartialBunch, Verbose, TEXT("Merging Partial Bunch: %" INT64_FMT " Bits."), Bunch.GetBitsLeft() );
-				UE_LOG(LogNetPartialBunch, VeryVerbose, TEXT(" %s"), *Bunch.ToString() );
+				UE_LOGF(LogNetPartialBunch, VeryVerbose, " %ls", *Bunch.ToString() );
 
 				if ( !Bunch.bHasPackageMapExports && Bunch.GetBitsLeft() > 0 )
 				{
@@ -898,7 +898,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 					if ( Bunch.bHasPackageMapExports )
 					{
 						// Shouldn't have these, they only go in initial partial export bunches
-						UE_LOG(LogNetPartialBunch, Warning, TEXT("Corrupt partial bunch. Final partial bunch has package map exports. %s"), *Describe());
+						UE_LOGF(LogNetPartialBunch, Warning, "Corrupt partial bunch. Final partial bunch has package map exports. %ls", *Describe());
 
 						Bunch.SetError();
 						AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::PartialFinalPackageMapExports);
@@ -934,7 +934,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 				{
 					if ( Bunch.bReliable )
 					{
-						UE_LOG(LogNetPartialBunch, Warning, TEXT("Reliable partial trying to destroy reliable partial 2. %s"), *Describe());
+						UE_LOGF(LogNetPartialBunch, Warning, "Reliable partial trying to destroy reliable partial 2. %ls", *Describe());
 
 						Bunch.SetError();
 						AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::PartialMergeReliableDestroy);
@@ -942,7 +942,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 						return false;
 					}
 
-					UE_LOG( LogNetPartialBunch, Log, TEXT( "Unreliable partial trying to destroy reliable partial 2" ) );
+					UE_LOGF( LogNetPartialBunch, Log, "Unreliable partial trying to destroy reliable partial 2" );
 					return false;
 				}
 
@@ -954,7 +954,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 					}
 					else
 					{
-						UE_LOG(LogNetPartialBunch, Verbose, TEXT("Received Partial Bunch Out of Sequence when InPartialBunch was NULL!"));
+						UE_LOGF(LogNetPartialBunch, Verbose, "Received Partial Bunch Out of Sequence when InPartialBunch was NULL!");
 					}
 				}
 
@@ -983,7 +983,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 		// guarantees that the export data has been read (so we can change our representation to a fully ack'd representation).
 		if (!bOutSkipAck && Bunch.bPartialCustomExportsFinal)
 		{
-			UE_LOG(LogNetPartialBunch, Verbose, TEXT("Partial CustomExports Bunch (ChSequence %d PacketId %d) is being processed."), Bunch.ChSequence, Bunch.PacketId);
+			UE_LOGF(LogNetPartialBunch, Verbose, "Partial CustomExports Bunch (ChSequence %d PacketId %d) is being processed.", Bunch.ChSequence, Bunch.PacketId);
 
 			ensureMsgf(!HandleBunch, TEXT("Code logic error:  CustomExports Bunch is going to be read as if it contains other data"));
 			ensureMsgf(!Bunch.bPartialFinal, TEXT("CustomExports Bunch was also marked as the final bunch (therefore no data depended on this)"));
@@ -996,7 +996,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 				if (InPartialBunch->IsError())
 				{
 					AddToChainResultPtr(InPartialBunch->ExtendedError, ENetCloseResult::ReceivedNetGUIDBunchFail);
-					UE_LOG(LogNetTraffic, Error, TEXT("UChannel::ReceivedRawBunch: Bunch.IsError() after ReceiveCustomExportsBunch. ChIndex: %i"), ChIndex);
+					UE_LOGF(LogNetTraffic, Error, "UChannel::ReceivedRawBunch: Bunch.IsError() after ReceiveCustomExportsBunch. ChIndex: %i", ChIndex);
 					return false;
 				}
 
@@ -1020,7 +1020,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 
 				if (!ensure( OpenPacketId.First == INDEX_NONE && OpenPacketId.Last == INDEX_NONE ))
 				{
-					UE_LOG( LogNetTraffic, Error, TEXT("Received channel open command for channel that was already opened locally. %s"), *Describe() );
+					UE_LOGF( LogNetTraffic, Error, "Received channel open command for channel that was already opened locally. %ls", *Describe() );
 
 					Bunch.SetError();
 					AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::AlreadyOpen);
@@ -1036,7 +1036,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 			OpenPacketId.Last = Bunch.PacketId;
 			OpenAcked = true;
 
-			UE_LOG( LogNetTraffic, Verbose, TEXT( "ReceivedNextBunch: Channel now fully open. ChIndex: %i, OpenPacketId.First: %i, OpenPacketId.Last: %i" ), ChIndex, OpenPacketId.First, OpenPacketId.Last );
+			UE_LOGF( LogNetTraffic, Verbose, "ReceivedNextBunch: Channel now fully open. ChIndex: %i, OpenPacketId.First: %i, OpenPacketId.Last: %i", ChIndex, OpenPacketId.First, OpenPacketId.Last );
 		}
 
 		if ( !bBothSidesCanOpen )	// Voice channels can open from both side simultaneously, so ignore this logic until we resolve this
@@ -1047,7 +1047,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 			{
 				if ( HandleBunch->bReliable )
 				{
-					UE_LOG( LogNetTraffic, Error, TEXT( "ReceivedNextBunch: Reliable bunch before channel was fully open. ChSequence: %i, OpenPacketId.First: %i, OpenPacketId.Last: %i, bPartial: %i, %s" ), Bunch.ChSequence, OpenPacketId.First, OpenPacketId.Last, ( int32 )HandleBunch->bPartial, *Describe() );
+					UE_LOGF( LogNetTraffic, Error, "ReceivedNextBunch: Reliable bunch before channel was fully open. ChSequence: %i, OpenPacketId.First: %i, OpenPacketId.Last: %i, bPartial: %i, %ls", Bunch.ChSequence, OpenPacketId.First, OpenPacketId.Last, ( int32 )HandleBunch->bPartial, *Describe() );
 
 					Bunch.SetError();
 					AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ReliableBeforeOpen);
@@ -1065,7 +1065,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 				// Don't ack this packet (since we won't process all of it)
 				bOutSkipAck = true;
 
-				UE_LOG( LogNetTraffic, Verbose, TEXT( "ReceivedNextBunch: Skipping bunch since channel isn't fully open. ChIndex: %i" ), ChIndex );
+				UE_LOGF( LogNetTraffic, Verbose, "ReceivedNextBunch: Skipping bunch since channel isn't fully open. ChIndex: %i", ChIndex );
 				return false;
 			}
 
@@ -1417,21 +1417,21 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	{
 		if (!bOverflowsReliable)
 		{
-			UE_LOG(LogNetPartialBunch, Log, TEXT("	OutgoingBunches.Num (%d) exceeds reliable threashold (%d). Making bunches reliable. Property replication will be paused on this channel until these are ACK'd."), OutgoingBunches.Num(), GCVarNetPartialBunchReliableThreshold);
+			UE_LOGF(LogNetPartialBunch, Log, "	OutgoingBunches.Num (%d) exceeds reliable threashold (%d). Making bunches reliable. Property replication will be paused on this channel until these are ACK'd.", OutgoingBunches.Num(), GCVarNetPartialBunchReliableThreshold);
 			Bunch->bReliable = true;
 			bPausedUntilReliableACK = true;
 		}
 		else
 		{
 			// The threshold was hit, but making these reliable would overflow the reliable buffer. This is a problem: there is just too much data.
-			UE_LOG(LogNetPartialBunch, Warning, TEXT("	OutgoingBunches.Num (%d) exceeds reliable threashold (%d) but this would overflow the reliable buffer! Consider sending less stuff. Channel: %s"), OutgoingBunches.Num(), GCVarNetPartialBunchReliableThreshold, *Describe());
+			UE_LOGF(LogNetPartialBunch, Warning, "	OutgoingBunches.Num (%d) exceeds reliable threashold (%d) but this would overflow the reliable buffer! Consider sending less stuff. Channel: %ls", OutgoingBunches.Num(), GCVarNetPartialBunchReliableThreshold, *Describe());
 		}
 	}
 
 	if (Bunch->bReliable && bOverflowsReliable)
 	{
-		UE_LOG(LogNetPartialBunch, Warning, TEXT("SendBunch: Reliable partial bunch overflows reliable buffer! %s"), *Describe() );
-		UE_LOG(LogNetPartialBunch, Warning, TEXT("   Num OutgoingBunches: %d. NumOutRec: %d"), OutgoingBunches.Num(), NumOutRec );
+		UE_LOGF(LogNetPartialBunch, Warning, "SendBunch: Reliable partial bunch overflows reliable buffer! %ls", *Describe() );
+		UE_LOGF(LogNetPartialBunch, Warning, "   Num OutgoingBunches: %d. NumOutRec: %d", OutgoingBunches.Num(), NumOutRec );
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		PrintReliableBunchBuffer();
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1447,7 +1447,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 		return PacketIdRange;
 	}
 
-	UE_CLOG((OutgoingBunches.Num() > 1), LogNetPartialBunch, Log, TEXT("Sending %d Bunches. Channel: %d %s"), OutgoingBunches.Num(), Bunch->ChIndex, *Describe());
+	UE_CLOGF((OutgoingBunches.Num() > 1), LogNetPartialBunch, Log, "Sending %d Bunches. Channel: %d %ls", OutgoingBunches.Num(), Bunch->ChIndex, *Describe());
 	for( int32 PartialNum = 0; PartialNum < OutgoingBunches.Num(); ++PartialNum)
 	{
 		FOutBunch * NextBunch = OutgoingBunches[PartialNum];
@@ -1482,7 +1482,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 		if (UE_LOG_ACTIVE(LogNetPartialBunch,Verbose) && (OutgoingBunches.Num() > 1)) // Don't want to call appMemcrc unless we need to
 		{
 			UE_LOG(LogNetPartialBunch, Verbose, TEXT("	Bunch[%d]: Bytes: %" INT64_FMT " Bits: %" INT64_FMT " ChSequence: %d NetGUIDs: %d CustomExports: %d 0x%X"), PartialNum, ThisOutBunch->GetNumBytes(), ThisOutBunch->GetNumBits(), ThisOutBunch->ChSequence, ThisOutBunch->bHasPackageMapExports, ThisOutBunch->bPartialCustomExportsFinal, FCrc::MemCrc_DEPRECATED(ThisOutBunch->GetData(), ThisOutBunch->GetNumBytes()));
-			UE_LOG(LogNetPartialBunch, VeryVerbose, TEXT("	 %s"), *ThisOutBunch->GetDebugString());
+			UE_LOGF(LogNetPartialBunch, VeryVerbose, "	 %ls", *ThisOutBunch->GetDebugString());
 		}
 
 		// Update Packet Range
@@ -1539,7 +1539,7 @@ FOutBunch* UChannel::PrepBunch(FOutBunch* Bunch, FOutBunch* OutBunch, bool Merge
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (!(NumOutRec<RELIABLE_BUFFER-1+Bunch->bClose))
 			{
-				UE_LOG(LogNetTraffic, Warning, TEXT("PrepBunch: Reliable buffer overflow! %s"), *Describe());
+				UE_LOGF(LogNetTraffic, Warning, "PrepBunch: Reliable buffer overflow! %ls", *Describe());
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				PrintReliableBunchBuffer();
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1570,15 +1570,15 @@ FOutBunch* UChannel::PrepBunch(FOutBunch* Bunch, FOutBunch* OutBunch, bool Merge
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (CVarNetReliableDebug.GetValueOnAnyThread() == 1)
 		{
-			UE_LOG(LogNetTraffic, Warning, TEXT("%s. Reliable: %s"), *Describe(), *Bunch->DebugString);
+			UE_LOGF(LogNetTraffic, Warning, "%ls. Reliable: %ls", *Describe(), *Bunch->DebugString);
 		}
 		if (CVarNetReliableDebug.GetValueOnAnyThread() == 2)
 		{
-			UE_LOG(LogNetTraffic, Warning, TEXT("%s. Reliable: %s"), *Describe(), *Bunch->DebugString);
+			UE_LOGF(LogNetTraffic, Warning, "%ls. Reliable: %ls", *Describe(), *Bunch->DebugString);
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			PrintReliableBunchBuffer();
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			UE_LOG(LogNetTraffic, Warning, TEXT(""));
+			UE_LOGF(LogNetTraffic, Warning, "");
 		}
 #endif
 
@@ -1653,7 +1653,7 @@ void UChannel::ReceivedNak( int32 NakPacketId )
 		if( Out->PacketId==NakPacketId && !Out->ReceivedAck )
 		{
 			check(Out->bReliable);
-			UE_LOG(LogNetTraffic, Log, TEXT("      Channel %i nak); resending %i..."), Out->ChIndex, Out->ChSequence );
+			UE_LOGF(LogNetTraffic, Log, "      Channel %i nak); resending %i...", Out->ChIndex, Out->ChSequence );
 
 			FNetTraceCollector* Collector = Connection->GetOutTraceCollector();
 			if (Collector)
@@ -1681,9 +1681,9 @@ void UChannel::PrintReliableBunchBuffer()
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	for( FOutBunch* Out=OutRec; Out; Out=Out->Next )
 	{
-		UE_LOG(LogNetTraffic, Warning, TEXT("Out: %s"), *Out->DebugString );
+		UE_LOGF(LogNetTraffic, Warning, "Out: %ls", *Out->DebugString );
 	}
-	UE_LOG(LogNetTraffic, Warning, TEXT("-------------------------\n"));
+	UE_LOGF(LogNetTraffic, Warning, "-------------------------\n");
 #endif
 }
 
@@ -1787,8 +1787,8 @@ bool UControlChannel::CheckEndianess(FInBunch& Bunch)
 			uint8 IsLittleEndian = uint8(PLATFORM_LITTLE_ENDIAN);
 			check(IsLittleEndian == !!IsLittleEndian); // should only be one or zero
 
-			UE_LOG(LogNet, Log, TEXT("Remote platform little endian=%d"), int32(OtherPlatformIsLittle));
-			UE_LOG(LogNet, Log, TEXT("This platform little endian=%d"), int32(IsLittleEndian));
+			UE_LOGF(LogNet, Log, "Remote platform little endian=%d", int32(OtherPlatformIsLittle));
+			UE_LOGF(LogNet, Log, "This platform little endian=%d", int32(IsLittleEndian));
 			// Check whether the other platform needs byte swapping by
 			// using the value sent in the packet. Note: we still validate it
 			if (OtherPlatformIsLittle ^ IsLittleEndian)
@@ -1823,7 +1823,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 	if (Connection && bNeedsEndianInspection && !CheckEndianess(Bunch))
 	{
 		// Send close bunch and shutdown this connection
-		UE_LOG(LogNet, Warning, TEXT("UControlChannel::ReceivedBunch: NetConnection::Close() [%s] [%s] [%s] from CheckEndianess(). FAILED. Closing connection."),
+		UE_LOGF(LogNet, Warning, "UControlChannel::ReceivedBunch: NetConnection::Close() [%ls] [%ls] [%ls] from CheckEndianess(). FAILED. Closing connection.",
 			Connection->Driver ? *Connection->Driver->NetDriverName.ToString() : TEXT("NULL"),
 			Connection->PlayerController ? *Connection->PlayerController->GetName() : TEXT("NoPC"),
 			Connection->OwningActor ? *Connection->OwningActor->GetName() : TEXT("No Owner"));
@@ -1855,7 +1855,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 
 				if (FNetControlMessage<NMT_ActorChannelFailure>::Receive(Bunch, ChannelIndex))
 				{
-					UE_LOG(LogNet, Log, TEXT("Server connection received: %s %d %s"), FNetControlMessageInfo::GetName(MessageType), ChannelIndex, *Describe());
+					UE_LOGF(LogNet, Log, "Server connection received: %ls %d %ls", FNetControlMessageInfo::GetName(MessageType), ChannelIndex, *Describe());
 
 					// Check if Channel index provided by client is valid and within range of channel on server
 					if (ChannelIndex >= 0 && ChannelIndex < Connection->Channels.Num())
@@ -1863,7 +1863,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 						// Get the actor channel that the client provided as having failed
 						UActorChannel* ActorChan = Cast<UActorChannel>(Connection->Channels[ChannelIndex]);
 
-						UE_CLOG(ActorChan != nullptr, LogNet, Log, TEXT("Actor channel failed: %s"), *ActorChan->Describe());
+						UE_CLOGF(ActorChan != nullptr, LogNet, Log, "Actor channel failed: %ls", *ActorChan->Describe());
 
 						// The channel and the actor attached to the channel exists on the server
 						if (ActorChan != nullptr && ActorChan->Actor != nullptr)
@@ -1871,7 +1871,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 							// The channel that failed is the player controller thus the connection is broken
 							if (ActorChan->Actor == Connection->PlayerController)
 							{
-								UE_LOG(LogNet, Warning, TEXT("UControlChannel::ReceivedBunch: NetConnection::Close() [%s] [%s] [%s] from failed to initialize the PlayerController channel. Closing connection."),
+								UE_LOGF(LogNet, Warning, "UControlChannel::ReceivedBunch: NetConnection::Close() [%ls] [%ls] [%ls] from failed to initialize the PlayerController channel. Closing connection.",
 									Connection->Driver ? *Connection->Driver->NetDriverName.ToString() : TEXT("NULL"),
 									Connection->PlayerController ? *Connection->PlayerController->GetName() : TEXT("NoPC"),
 									Connection->OwningActor ? *Connection->OwningActor->GetName() : TEXT("No Owner"));
@@ -1887,7 +1887,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 							// but the client is reporting an actor channel failure that isn't the PlayerController
 							else
 							{
-								//UE_LOG(LogNet, Warning, TEXT("UControlChannel::ReceivedBunch: PlayerController doesn't exist for the client, but the client is reporting an actor channel failure that isn't the PlayerController."));
+								//UE_LOGF(LogNet, Warning, "UControlChannel::ReceivedBunch: PlayerController doesn't exist for the client, but the client is reporting an actor channel failure that isn't the PlayerController.");
 							}
 						}
 					}
@@ -1896,7 +1896,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 					// @PotentialDOSAttackDetection
 					else
 					{
-						UE_LOG(LogNet, Warning, TEXT("UControlChannel::ReceivedBunch: The client is sending an actor channel failure message with an invalid actor channel index."));
+						UE_LOGF(LogNet, Warning, "UControlChannel::ReceivedBunch: The client is sending an actor channel failure message with an invalid actor channel index.");
 					}
 				}
 			}
@@ -1933,7 +1933,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 			FString DebugMessage;
 			if (FNetControlMessage<NMT_SecurityViolation>::Receive(Bunch, DebugMessage))
 			{
-				UE_LOG(LogSecurity, Warning, TEXT("%s: Closed: %s"), *Connection->RemoteAddressToString(), *DebugMessage);
+				UE_LOGF(LogSecurity, Warning, "%ls: Closed: %ls", *Connection->RemoteAddressToString(), *DebugMessage);
 				bStopReadingBunch = true;
 			}
 		}
@@ -1945,7 +1945,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("UControlChannel::ReceivedBunch: Server received a NMT_DestructionInfo which is not supported. Closing connection."));
+				UE_LOGF(LogNet, Warning, "UControlChannel::ReceivedBunch: Server received a NMT_DestructionInfo which is not supported. Closing connection.");
 				Connection->Close(ENetCloseResult::ClientSentDestructionInfo);
 			}
 		}
@@ -2121,14 +2121,14 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 					// @PotentialDOSAttackDetection
 					check(!FNetControlMessageInfo::IsRegistered(MessageType));
 
-					UE_LOG(LogNet, Log, TEXT("Received unknown control channel message %i. Closing connection."), int32(MessageType));
+					UE_LOGF(LogNet, Log, "Received unknown control channel message %i. Closing connection.", int32(MessageType));
 					Connection->Close(ENetCloseResult::ControlChannelMessageUnknown);
 					return;
 			}
 		}
 		if ( Bunch.IsError() )
 		{
-			UE_LOG( LogNet, Error, TEXT( "Failed to read control channel message '%s'" ), FNetControlMessageInfo::GetName( MessageType ) );
+			UE_LOGF( LogNet, Error, "Failed to read control channel message '%ls'", FNetControlMessageInfo::GetName( MessageType ) );
 
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ControlChannelMessagePayloadFail);
 
@@ -2138,7 +2138,7 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 
 	if ( Bunch.IsError() )
 	{
-		UE_LOG( LogNet, Error, TEXT( "UControlChannel::ReceivedBunch: Failed to read control channel message" ) );
+		UE_LOGF( LogNet, Error, "UControlChannel::ReceivedBunch: Failed to read control channel message" );
 
 		if (Connection != nullptr)
 		{
@@ -2154,7 +2154,7 @@ void UControlChannel::QueueMessage(const FOutBunch* Bunch)
 	if (QueuedMessages.Num() >= MAX_QUEUED_CONTROL_MESSAGES)
 	{
 		// we're out of room in our extra buffer as well, so kill the connection
-		UE_LOG(LogNet, Log, TEXT("Overflowed control channel message queue, disconnecting client"));
+		UE_LOGF(LogNet, Log, "Overflowed control channel message queue, disconnecting client");
 		// intentionally directly setting State as the messaging in Close() is not going to work in this case
 		Connection->SetConnectionState(USOCK_Closed);
 	}
@@ -2188,7 +2188,7 @@ FPacketIdRange UControlChannel::SendBunch(FOutBunch* Bunch, bool Merge)
 		{
 			// an error here most likely indicates an unfixable error, such as the text using more than the maximum packet size
 			// so there is no point in queueing it as it will just fail again
-			UE_LOG(LogNet, Error, TEXT("Control channel bunch overflowed"));
+			UE_LOGF(LogNet, Error, "Control channel bunch overflowed");
 			ensureMsgf(false, TEXT("Control channel bunch overflowed"));
 			Connection->Close(ENetCloseResult::ControlChannelBunchOverflowed);
 			return FPacketIdRange(INDEX_NONE);
@@ -2225,7 +2225,7 @@ void UControlChannel::Tick()
 				checkSlow(Wait >= 0.0);
 				if (Wait > 1.0)
 				{
-					UE_LOG(LogNetTraffic, Log, TEXT("Channel %i ack timeout); resending %i..."), ChIndex, Out->ChSequence );
+					UE_LOGF(LogNetTraffic, Log, "Channel %i ack timeout); resending %i...", ChIndex, Out->ChSequence );
 					check(Out->bReliable);
 					Connection->SendRawBunch( *Out, 0 );
 				}
@@ -2257,7 +2257,7 @@ void UControlChannel::Tick()
 					// an error here most likely indicates an unfixable error, such as the text using more than the maximum packet size
 					// so there is no point in queueing it as it will just fail again
 					ensureMsgf(false, TEXT("Control channel queued bunch overflowed"));
-					UE_LOG(LogNet, Error, TEXT("Control channel queued bunch overflowed"));
+					UE_LOGF(LogNet, Error, "Control channel queued bunch overflowed");
 					Connection->Close(ENetCloseResult::ControlChannelQueueBunchOverflowed);
 					break;
 				}
@@ -2386,7 +2386,7 @@ void UActorChannel::Init( UNetConnection* InConnection, int32 InChannelIndex, EC
 	bActorIsPendingKill		= false;
 	CustomTimeDilation		= 1.0f;
 
-	UE_LOG(LogNetLifecycle, Log, TEXT("UActorChannel::Init: ChIndex: %d Actor: %s"), ChIndex, *GetFullNameSafe(Actor));
+	UE_LOGF(LogNetLifecycle, Log, "UActorChannel::Init: ChIndex: %d Actor: %ls", ChIndex, *GetFullNameSafe(Actor));
 }
 
 void UActorChannel::SetClosingFlag()
@@ -2414,11 +2414,11 @@ void UActorChannel::BreakAndReleaseReferences()
 
 int64 UActorChannel::Close(EChannelCloseReason Reason)
 {
-	UE_LOG(LogNetLifecycle, Log, TEXT("UActorChannel::Close: ChIndex: %d Actor: %s"), ChIndex, *GetFullNameSafe(Actor));
+	UE_LOGF(LogNetLifecycle, Log, "UActorChannel::Close: ChIndex: %d Actor: %ls", ChIndex, *GetFullNameSafe(Actor));
 
 	FScopedRepContext RepContext(Connection, Actor);
 
-	UE_LOG(LogNetTraffic, Log, TEXT("UActorChannel::Close: ChIndex: %d, Actor: %s, Reason: %s"), ChIndex, *GetFullNameSafe(Actor), LexToString(Reason));
+	UE_LOGF(LogNetTraffic, Log, "UActorChannel::Close: ChIndex: %d, Actor: %ls, Reason: %ls", ChIndex, *GetFullNameSafe(Actor), LexToString(Reason));
 	int64 NumBits = UChannel::Close(Reason);
 
 	if (Actor != nullptr)
@@ -2612,7 +2612,7 @@ void UActorChannel::DestroyActorAndComponents(EChannelCloseReason Reason)
 
 bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseReason)
 {
-	UE_LOG(LogNetLifecycle, Log, TEXT("UActorChannel::CleanUp: ChIndex: %d Actor: %s"), ChIndex, *GetFullNameSafe(Actor));
+	UE_LOGF(LogNetLifecycle, Log, "UActorChannel::CleanUp: ChIndex: %d Actor: %ls", ChIndex, *GetFullNameSafe(Actor));
 
 	SCOPE_CYCLE_COUNTER(Stat_ActorChanCleanUp);
 
@@ -2623,7 +2623,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 
 	const bool bIsServer = Connection->Driver->IsServer();
 
-	UE_LOG( LogNetTraffic, Log, TEXT( "UActorChannel::CleanUp (ChIndex: %i): %s | NetGuid: %s | Reason: %s" ), ChIndex, *GetFullNameSafe(Actor), *ActorNetGUID.ToString(), LexToString(CloseReason));
+	UE_LOGF( LogNetTraffic, Log, "UActorChannel::CleanUp (ChIndex: %i): %ls | NetGuid: %ls | Reason: %ls", ChIndex, *GetFullNameSafe(Actor), *ActorNetGUID.ToString(), LexToString(CloseReason));
 
 	if (!bIsServer && QueuedBunches.Num() > 0 && ChIndex >= 0 && !bForDestroy)
 	{
@@ -2640,7 +2640,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 			if (ensureMsgf(!ChannelsStillProcessing.Contains(this), TEXT("UActorChannel::CleanUp encountered a channel already within the KeepProcessingActorChannelBunchMap. Channel: %i"), ChIndex))
 #endif // #if DO_CHECK
 			{
-				UE_LOG(LogNet, VeryVerbose, TEXT("UActorChannel::CleanUp: Adding to KeepProcessingActorChannelBunchesMap. Channel: %i, Num: %i"), ChIndex, Connection->KeepProcessingActorChannelBunchesMap.Num());
+				UE_LOGF(LogNet, VeryVerbose, "UActorChannel::CleanUp: Adding to KeepProcessingActorChannelBunchesMap. Channel: %i, Num: %i", ChIndex, Connection->KeepProcessingActorChannelBunchesMap.Num());
 
 				// Remember the connection, since CleanUp below will NULL it
 				UNetConnection* OldConnection = Connection;
@@ -2684,7 +2684,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 				ReplicatedObject->OnLostRelevancy();
 				if (!ReplicatedObject->ShouldClientDestroyWhenNotRelevant())
 				{
-					UE_LOG(LogNetTraffic, VeryVerbose, TEXT("UActorChannel::CleanUp: Closed for ReplicatedObject Relevancy. %s - [%s] FullNetGUIDPath: %s"), *Describe(), *ActorNetGUID.ToString(), *Connection->Driver->GetNetGuidCache()->FullNetGUIDPath(ActorNetGUID));
+					UE_LOGF(LogNetTraffic, VeryVerbose, "UActorChannel::CleanUp: Closed for ReplicatedObject Relevancy. %ls - [%ls] FullNetGUIDPath: %ls", *Describe(), *ActorNetGUID.ToString(), *Connection->Driver->GetNetGuidCache()->FullNetGUIDPath(ActorNetGUID));
 					bHandled = true;
 				}
 			}
@@ -2694,7 +2694,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 		{
 			if (CloseReason == EChannelCloseReason::TearOff && !Actor->GetTearOff())
 			{
-				UE_LOG(LogNetTraffic, Verbose, TEXT("UActorChannel::CleanUp: Closed for TearOff but actor flag not set, last property update may have been dropped: %s"), *Describe());
+				UE_LOGF(LogNetTraffic, Verbose, "UActorChannel::CleanUp: Closed for TearOff but actor flag not set, last property update may have been dropped: %ls", *Describe());
 				UE::Net::FTearOffSetter::SetTearOff(Actor);
 			}
 
@@ -2714,11 +2714,11 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 			}
 			else if (UE::Net::bSkipDestroyNetStartupActorsOnChannelCloseDueToLevelUnloaded && (CloseReason == EChannelCloseReason::LevelUnloaded) && Actor->IsNetStartupActor())
 			{
-				UE_LOG(LogNetTraffic, Verbose, TEXT("UActorChannel::CleanUp: Skipped Destroying NetStartupActor %s due to EChannelCloseReason::LevelUnloaded"), *Describe());
+				UE_LOGF(LogNetTraffic, Verbose, "UActorChannel::CleanUp: Skipped Destroying NetStartupActor %ls due to EChannelCloseReason::LevelUnloaded", *Describe());
 			}
 			else if (!Actor->bNetTemporary && Actor->GetWorld() != NULL && !IsEngineExitRequested() && Connection->Driver->ShouldClientDestroyActor(Actor, CloseReason))
 			{
-				UE_LOG(LogNetDormancy, Verbose, TEXT("UActorChannel::CleanUp: Destroying Actor (ChIndex: %i): %s"), ChIndex, *GetFullNameSafe(Actor));
+				UE_LOGF(LogNetDormancy, Verbose, "UActorChannel::CleanUp: Destroying Actor (ChIndex: %i): %ls", ChIndex, *GetFullNameSafe(Actor));
 
 				DestroyActorAndComponents(CloseReason);
 			}
@@ -2793,11 +2793,11 @@ void UActorChannel::ReceivedNak( int32 NakPacketId )
 	{
 		if (Info->PacketID == NakPacketId)
 		{
-			UE_LOG(LogNetTraffic, Verbose, TEXT("ActorChannel[%d]: Reseting object keys due to Nak: %d"), ChIndex, NakPacketId);
+			UE_LOGF(LogNetTraffic, Verbose, "ActorChannel[%d]: Reseting object keys due to Nak: %d", ChIndex, NakPacketId);
 			for (auto It = Info->ObjKeys.CreateIterator(); It; ++It)
 			{
 				SubobjectRepKeyMap.FindOrAdd(*It) = INDEX_NONE;
-				UE_LOG(LogNetTraffic, Verbose, TEXT("    %d"), *It);
+				UE_LOGF(LogNetTraffic, Verbose, "    %d", *It);
 			}
 		}
 	}
@@ -2819,7 +2819,7 @@ void UActorChannel::SetChannelActor(AActor* InActor, ESetChannelActorFlags Flags
 			ActorCollection->GetNetDriver() != Connection->Driver &&
 			ActorCollection->GetDemoNetDriver() != Connection->Driver)
 		{
-			UE_LOG(LogNet, Verbose, TEXT("UActorChannel::SetChannelActor: actor %s is not in the same level collection as the net driver (%s)!"), *GetFullNameSafe(InActor), *GetFullNameSafe(Connection->Driver));
+			UE_LOGF(LogNet, Verbose, "UActorChannel::SetChannelActor: actor %ls is not in the same level collection as the net driver (%ls)!", *GetFullNameSafe(InActor), *GetFullNameSafe(Connection->Driver));
 		}
 	}
 
@@ -2830,18 +2830,18 @@ void UActorChannel::SetChannelActor(AActor* InActor, ESetChannelActorFlags Flags
 	// Further, expect calling code to do these checks.
 	bActorIsPendingKill = false;
 
-	UE_LOG(LogNetTraffic, VeryVerbose, TEXT("SetChannelActor (ChIndex: %i): Actor: %s | NetGUID: %s"), ChIndex, *GetFullNameSafe(Actor), *ActorNetGUID.ToString() );
+	UE_LOGF(LogNetTraffic, VeryVerbose, "SetChannelActor (ChIndex: %i): Actor: %ls | NetGUID: %ls", ChIndex, *GetFullNameSafe(Actor), *ActorNetGUID.ToString() );
 
 	// Internal ack connections never add to PendingOutRec
 	if (Connection->PendingOutRec.IsValidIndex(ChIndex) && Connection->PendingOutRec[ChIndex] > 0)
 	{
 		// send empty reliable bunches to synchronize both sides
-		// UE_LOG(LogNetTraffic, Log, TEXT("%i Actor %s WILL BE sending %i vs first %i"), ChIndex, *Actor->GetName(), Connection->PendingOutRec[ChIndex],Connection->OutReliable[ChIndex]);
+		// UE_LOGF(LogNetTraffic, Log, "%i Actor %ls WILL BE sending %i vs first %i", ChIndex, *Actor->GetName(), Connection->PendingOutRec[ChIndex],Connection->OutReliable[ChIndex]);
 		int32 RealOutReliable = Connection->OutReliable[ChIndex];
 		Connection->OutReliable[ChIndex] = Connection->PendingOutRec[ChIndex] - 1;
 		while (Connection->PendingOutRec[ChIndex] <= RealOutReliable)
 		{
-			// UE_LOG(LogNetTraffic, Log, TEXT("%i SYNCHRONIZING by sending %i"), ChIndex, Connection->PendingOutRec[ChIndex]);
+			// UE_LOGF(LogNetTraffic, Log, "%i SYNCHRONIZING by sending %i", ChIndex, Connection->PendingOutRec[ChIndex]);
 
 			FOutBunch Bunch(this, 0);
 
@@ -2854,7 +2854,7 @@ void UActorChannel::SetChannelActor(AActor* InActor, ESetChannelActorFlags Flags
 			else
 			{
 				// While loop will be infinite without either fatal or break.
-				UE_LOG(LogNetTraffic, Fatal, TEXT("SetChannelActor failed. Overflow while sending reliable bunch synchronization."));
+				UE_LOGF(LogNetTraffic, Fatal, "SetChannelActor failed. Overflow while sending reliable bunch synchronization.");
 				break;
 			}
 		}
@@ -2953,7 +2953,7 @@ bool UActorChannel::ShouldProcessAllQueuedBunches(float CurrentTimeSeconds)
 	if (bExceededFailsafeTime)
 	{
 		Connection->Driver->AddQueuedBunchFailsafeChannel();
-		UE_LOG(LogNet, Verbose, TEXT("UActorChannel::ProcessQueuedBunches hit frame time failsafe after %.3f seconds. Processing entire queue of %d bunches for channel: %s"), SecondsWithQueuedBunches, QueuedBunches.Num(), *Describe());
+		UE_LOGF(LogNet, Verbose, "UActorChannel::ProcessQueuedBunches hit frame time failsafe after %.3f seconds. Processing entire queue of %d bunches for channel: %ls", SecondsWithQueuedBunches, QueuedBunches.Num(), *Describe());
 	}
 
 	return bExceededFailsafeTime;
@@ -2983,7 +2983,7 @@ bool UActorChannel::ProcessQueuedBunches()
 		else if (GuidCache->IsGUIDBroken(*It, true))
 		{
 			// This guid is broken, remove it, and warn
-			UE_LOG(LogNet, Warning, TEXT("UActorChannel::ProcessQueuedBunches: Guid is broken. NetGUID: %s, ChIndex: %i, Actor: %s"), *It->ToString(), ChIndex, *GetPathNameSafe(Actor));
+			UE_LOGF(LogNet, Warning, "UActorChannel::ProcessQueuedBunches: Guid is broken. NetGUID: %ls, ChIndex: %i, Actor: %ls", *It->ToString(), ChIndex, *GetPathNameSafe(Actor));
 			It.RemoveCurrent();
 		}
 	}
@@ -3033,7 +3033,7 @@ bool UActorChannel::ProcessQueuedBunches()
 				++BunchIndex;
 			}
 
-			UE_LOG(LogNet, VeryVerbose, TEXT("UActorChannel::ProcessQueuedBunches: Flushing %i of %i queued bunches. ChIndex: %i, Actor: %s"), BunchIndex, QueuedBunches.Num(), ChIndex, Actor != NULL ? *Actor->GetPathName() : TEXT("NULL"));
+			UE_LOGF(LogNet, VeryVerbose, "UActorChannel::ProcessQueuedBunches: Flushing %i of %i queued bunches. ChIndex: %i, Actor: %ls", BunchIndex, QueuedBunches.Num(), ChIndex, Actor != NULL ? *Actor->GetPathName() : TEXT("NULL"));
 
 			// Remove processed bunches from the queue
 			QueuedBunches.RemoveAt(0, BunchIndex);
@@ -3065,16 +3065,16 @@ bool UActorChannel::ProcessQueuedBunches()
 			{
 				if (!bSuppressQueuedBunchWarningsDueToHitches && FPlatformProperties::RequiresCookedData())
 				{
-					UE_LOG(LogNet, Warning, TEXT("UActorChannel::ProcessQueuedBunches: Queued bunches for longer than normal. ChIndex: %i, Actor: %s, Queued: %i, PendingGuidResolves: %i"), ChIndex, *GetPathNameSafe(Actor), QueuedBunches.Num(), PendingGuidResolves.Num());
+					UE_LOGF(LogNet, Warning, "UActorChannel::ProcessQueuedBunches: Queued bunches for longer than normal. ChIndex: %i, Actor: %ls, Queued: %i, PendingGuidResolves: %i", ChIndex, *GetPathNameSafe(Actor), QueuedBunches.Num(), PendingGuidResolves.Num());
 
 					if (UE_LOG_ACTIVE(LogNet, Log))
 					{
 						for (const FNetworkGUID& Guid : PendingGuidResolves)
 						{
-							UE_LOG(LogNet, Log, TEXT("  PendingGuidResolve [%s] %s"), *Guid.ToString(), *GuidCache->Describe(Guid));
+							UE_LOGF(LogNet, Log, "  PendingGuidResolve [%ls] %ls", *Guid.ToString(), *GuidCache->Describe(Guid));
 
 							const FNetworkGUID OuterGuid = GuidCache->GetOuterNetGUID(Guid);
-							UE_LOG(LogNet, Log, TEXT("      OuterGuid [%s] %s"), *OuterGuid.ToString(), *GuidCache->Describe(OuterGuid));
+							UE_LOGF(LogNet, Log, "      OuterGuid [%ls] %ls", *OuterGuid.ToString(), *GuidCache->Describe(OuterGuid));
 						}
 					}
 				}
@@ -3112,7 +3112,7 @@ void UActorChannel::ReceivedBunch( FInBunch & Bunch )
 	{
 		if (Bunch.bHasMustBeMappedGUIDs)
 		{
-			UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReceivedBunch: Client attempted to set bHasMustBeMappedGUIDs. Actor: %s"), *GetNameSafe(Actor));
+			UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReceivedBunch: Client attempted to set bHasMustBeMappedGUIDs. Actor: %ls", *GetNameSafe(Actor));
 
 			Bunch.SetError();
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ClientHasMustBeMappedGUIDs);
@@ -3132,7 +3132,7 @@ void UActorChannel::ReceivedBunch( FInBunch & Bunch )
 			Bunch << NumMustBeMappedGUIDs;
 
 			QueuedObjectsToTrack.Reserve(NumMustBeMappedGUIDs);
-			//UE_LOG( LogNetTraffic, Warning, TEXT( "Read must be mapped GUID's. NumMustBeMappedGUIDs: %i" ), NumMustBeMappedGUIDs );
+			//UE_LOGF( LogNetTraffic, Warning, "Read must be mapped GUID's. NumMustBeMappedGUIDs: %i", NumMustBeMappedGUIDs );
 
 			FNetGUIDCache* GuidCache = Connection->Driver->GetNetGuidCache().Get();
 
@@ -3175,7 +3175,7 @@ void UActorChannel::ReceivedBunch( FInBunch & Bunch )
 				else
 				{
 					// This GUID better have been exported before we get here, which means it must be registered by now
-					UE_LOG(LogNet, Warning, TEXT("UActorChannel::ReceivedBunch: Received a MustBeMappedGUID that is not registered. ChIndex: %i NetGUID: %s Channel: %s Bunch: %s"), ChIndex, *NetGUID.ToString(), *Describe(), *Bunch.ToString());
+					UE_LOGF(LogNet, Warning, "UActorChannel::ReceivedBunch: Received a MustBeMappedGUID that is not registered. ChIndex: %i NetGUID: %ls Channel: %ls Bunch: %ls", ChIndex, *NetGUID.ToString(), *Describe(), *Bunch.ToString());
 
 					Bunch.SetError();
 					AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::UnregisteredMustBeMappedGUID);
@@ -3215,7 +3215,7 @@ void UActorChannel::ReceivedBunch( FInBunch & Bunch )
 		{
 			if (Connection->KeepProcessingActorChannelBunchesMap.Contains(ActorNetGUID))
 			{
-				UE_LOG(LogNet, Verbose, TEXT("UActorChannel::ReceivedBunch: Queuing bunch because another channel (that closed) is processing bunches for this guid still. ActorNetGUID: %s"), *ActorNetGUID.ToString());
+				UE_LOGF(LogNet, Verbose, "UActorChannel::ReceivedBunch: Queuing bunch because another channel (that closed) is processing bunches for this guid still. ActorNetGUID: %ls", *ActorNetGUID.ToString());
 			}
 
 			if (QueuedBunches.Num() == 0)
@@ -3283,7 +3283,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 		if( !Bunch.bOpen )
 		{
 			// This absolutely shouldn't happen anymore, since we no longer process packets until channel is fully open early on
-			UE_LOG(LogNetTraffic, Error, TEXT( "UActorChannel::ProcessBunch: New actor channel received non-open packet. bOpen: %i, bClose: %i, bReliable: %i, bPartial: %i, bPartialInitial: %i, bPartialFinal: %i, ChName: %s, ChIndex: %i, Closing: %i, OpenedLocally: %i, OpenAcked: %i, NetGUID: %s" ), (int)Bunch.bOpen, (int)Bunch.bClose, (int)Bunch.bReliable, (int)Bunch.bPartial, (int)Bunch.bPartialInitial, (int)Bunch.bPartialFinal, *ChName.ToString(), ChIndex, (int)Closing, (int)OpenedLocally, (int)OpenAcked, *ActorNetGUID.ToString() );
+			UE_LOGF(LogNetTraffic, Error, "UActorChannel::ProcessBunch: New actor channel received non-open packet. bOpen: %i, bClose: %i, bReliable: %i, bPartial: %i, bPartialInitial: %i, bPartialFinal: %i, ChName: %ls, ChIndex: %i, Closing: %i, OpenedLocally: %i, OpenAcked: %i, NetGUID: %ls", (int)Bunch.bOpen, (int)Bunch.bClose, (int)Bunch.bReliable, (int)Bunch.bPartial, (int)Bunch.bPartialInitial, (int)Bunch.bPartialFinal, *ChName.ToString(), ChIndex, (int)Closing, (int)OpenedLocally, (int)OpenAcked, *ActorNetGUID.ToString() );
 			return;
 		}
 
@@ -3301,7 +3301,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 				// Do not log during replay, since this is a valid case
 				if (!Connection->IsReplay())
 				{
-					UE_LOG(LogNet, Verbose, TEXT("UActorChannel::ProcessBunch: SerializeNewActor received close bunch for destroyed actor. Actor: %s, Channel: %i"), *GetFullNameSafe(NewChannelActor), ChIndex);
+					UE_LOGF(LogNet, Verbose, "UActorChannel::ProcessBunch: SerializeNewActor received close bunch for destroyed actor. Actor: %ls, Channel: %i", *GetFullNameSafe(NewChannelActor), ChIndex);
 				}
 
 				SetChannelActor(nullptr, ESetChannelActorFlags::None);
@@ -3309,7 +3309,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 			}
 
 			check( !bSpawnedNewActor );
-			UE_LOG(LogNet, Warning, TEXT("UActorChannel::ProcessBunch: SerializeNewActor failed to find/spawn actor. Actor: %s, Channel: %i, FullNetGUIDPath: %s"), *GetFullNameSafe(NewChannelActor), ChIndex, *Connection->Driver->GetNetGuidCache()->FullNetGUIDPath(ActorNetGUID));
+			UE_LOGF(LogNet, Warning, "UActorChannel::ProcessBunch: SerializeNewActor failed to find/spawn actor. Actor: %ls, Channel: %i, FullNetGUIDPath: %ls", *GetFullNameSafe(NewChannelActor), ChIndex, *Connection->Driver->GetNetGuidCache()->FullNetGUIDPath(ActorNetGUID));
 			Broken = 1;
 
 			if (!Connection->IsInternalAck()
@@ -3324,11 +3324,11 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 		}
 		else
 		{
-			UE_LOG(LogNetLifecycle, Log, TEXT("UActorChannel::ProcessBunch: Creating ChIndex: %d Actor: %s"), ChIndex, *NewChannelActor->GetName());
+			UE_LOGF(LogNetLifecycle, Log, "UActorChannel::ProcessBunch: Creating ChIndex: %d Actor: %ls", ChIndex, *NewChannelActor->GetName());
 
 			if (UE::Net::bDiscardTornOffActorRPCs && NewChannelActor->GetTearOff())
 			{
-				UE_LOG(LogNet, Warning, TEXT("UActorChannel::ProcessBunch: SerializeNewActor received an open bunch for a torn off actor. Actor: %s, Channel: %i"), *GetFullNameSafe(NewChannelActor), ChIndex);
+				UE_LOGF(LogNet, Warning, "UActorChannel::ProcessBunch: SerializeNewActor received an open bunch for a torn off actor. Actor: %ls, Channel: %i", *GetFullNameSafe(NewChannelActor), ChIndex);
 				Broken = 1;
 
 				if (!Connection->IsInternalAck()
@@ -3349,7 +3349,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 			Flags |= ESetChannelActorFlags::SkipReplicatorCreation;
 		}
 
-		UE_LOG(LogNetTraffic, Log, TEXT("      Channel Actor %s:"), *NewChannelActor->GetFullName());
+		UE_LOGF(LogNetTraffic, Log, "      Channel Actor %ls:", *NewChannelActor->GetFullName());
 		SetChannelActor(NewChannelActor, Flags);
 
 		NotifyActorChannelOpen(Actor, Bunch);
@@ -3360,7 +3360,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 	}
 	else
 	{
-		UE_LOG(LogNetTraffic, Log, TEXT("      Actor %s:"), *Actor->GetFullName() );
+		UE_LOGF(LogNetTraffic, Log, "      Actor %ls:", *Actor->GetFullName() );
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -3402,12 +3402,12 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 		{
 			if ( Connection->IsInternalAck() )
 			{
-				UE_LOG( LogNet, Warning, TEXT( "UActorChannel::ReceivedBunch: ReadContentBlockPayload FAILED. Bunch.IsError() == TRUE. (IsInternalAck) Breaking actor. RepObj: %s, Channel: %i" ), RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
+				UE_LOGF( LogNet, Warning, "UActorChannel::ReceivedBunch: ReadContentBlockPayload FAILED. Bunch.IsError() == TRUE. (IsInternalAck) Breaking actor. RepObj: %ls, Channel: %i", RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
 				Broken = 1;
 				break;
 			}
 
-			UE_LOG( LogNet, Error, TEXT( "UActorChannel::ReceivedBunch: ReadContentBlockPayload FAILED. Bunch.IsError() == TRUE. Closing connection. RepObj: %s, Channel: %i" ), RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
+			UE_LOGF( LogNet, Error, "UActorChannel::ReceivedBunch: ReadContentBlockPayload FAILED. Bunch.IsError() == TRUE. Closing connection. RepObj: %ls, Channel: %i", RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
 
 			Connection->Close(AddToAndConsumeChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockFail));
 
@@ -3428,12 +3428,12 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 			if ( !IsValid(Actor) )
 			{
 				// If we couldn't find the actor, that's pretty bad, we need to stop processing on this channel
-				UE_LOG( LogNet, Warning, TEXT( "UActorChannel::ProcessBunch: ReadContentBlockPayload failed to find/create ACTOR. RepObj: %s, Channel: %i" ), RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
+				UE_LOGF( LogNet, Warning, "UActorChannel::ProcessBunch: ReadContentBlockPayload failed to find/create ACTOR. RepObj: %ls, Channel: %i", RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
 				Broken = 1;
 			}
 			else
 			{
-				UE_LOG( LogNet, Warning, TEXT( "UActorChannel::ProcessBunch: ReadContentBlockPayload failed to find/create object. RepObj: %s, Channel: %i" ), RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
+				UE_LOGF( LogNet, Warning, "UActorChannel::ProcessBunch: ReadContentBlockPayload failed to find/create object. RepObj: %ls, Channel: %i", RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
 			}
 
 			continue;	// Since content blocks separate the payload from the main stream, we can skip to the next one
@@ -3447,13 +3447,13 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 		{
 			if ( Connection->IsInternalAck() )
 			{
-				UE_LOG( LogNet, Warning, TEXT( "UActorChannel::ProcessBunch: Replicator.ReceivedBunch failed (Ignoring because of IsInternalAck). RepObj: %s, Channel: %i" ), RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
+				UE_LOGF( LogNet, Warning, "UActorChannel::ProcessBunch: Replicator.ReceivedBunch failed (Ignoring because of IsInternalAck). RepObj: %ls, Channel: %i", RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
 				Broken = 1;
 				continue;		// Don't consider this catastrophic in replays
 			}
 
 			// For now, with regular connections, consider this catastrophic, but someday we could consider supporting backwards compatibility here too
-			UE_LOG( LogNet, Error, TEXT( "UActorChannel::ProcessBunch: Replicator.ReceivedBunch failed.  Closing connection. RepObj: %s, Channel: %i" ), RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
+			UE_LOGF( LogNet, Error, "UActorChannel::ProcessBunch: Replicator.ReceivedBunch failed.  Closing connection. RepObj: %ls, Channel: %i", RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
 			Connection->Close(ENetCloseResult::ObjectReplicatorReceivedBunchFail);
 			return;
 		}
@@ -3463,7 +3463,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 		// note that this is a legitimate occurrence, particularly on client to server RPCs
 		if ( !IsValid(Actor) )
 		{
-			UE_LOG( LogNet, VeryVerbose, TEXT( "UActorChannel::ProcessBunch: Actor was destroyed during Replicator.ReceivedBunch processing" ) );
+			UE_LOGF( LogNet, VeryVerbose, "UActorChannel::ProcessBunch: Actor was destroyed during Replicator.ReceivedBunch processing" );
 			// If we lose the actor on this channel, we can no longer process bunches, so consider this channel broken
 			Broken = 1;
 			break;
@@ -3627,7 +3627,7 @@ int64 UActorChannel::ReplicateActor()
 	if (bIsReplicatingActor)
 	{
 		FString Error(FString::Printf(TEXT("ReplicateActor called while already replicating! %s"), *Describe()));
-		UE_LOG(LogNet, Log, TEXT("%s"), *Error);
+		UE_LOGF(LogNet, Log, "%ls", *Error);
 		ensureMsgf(false, TEXT("%s"), *Error);
 		return 0;
 	}
@@ -3646,7 +3646,7 @@ int64 UActorChannel::ReplicateActor()
 		bActorIsPendingKill = true;
 		ActorReplicator.Reset();
 		FString Error(FString::Printf(TEXT("ReplicateActor called with PendingKill Actor! %s"), *Describe()));
-		UE_LOG(LogNet, Log, TEXT("%s"), *Error);
+		UE_LOGF(LogNet, Log, "%ls", *Error);
 		ensureMsgf(false, TEXT("%s"), *Error);
 		return 0;
 	}
@@ -3658,12 +3658,12 @@ int64 UActorChannel::ReplicateActor()
 			return 0;
 		}
 		bPausedUntilReliableACK = 0;
-		UE_LOG(LogNet, Verbose, TEXT("ReplicateActor: bPausedUntilReliableACK is ending now that reliables have been ACK'd. %s"), *Describe());
+		UE_LOGF(LogNet, Verbose, "ReplicateActor: bPausedUntilReliableACK is ending now that reliables have been ACK'd. %ls", *Describe());
 	}
 
 	if (bNetReplicateOnlyBeginPlay && !IsActorReadyForReplication() && !bIsForcedSerializeFromRPC)
 	{
-		UE_LOG(LogNet, Verbose, TEXT("ReplicateActor ignored since actor is not BeginPlay yet: %s"), *Describe());
+		UE_LOGF(LogNet, Verbose, "ReplicateActor ignored since actor is not BeginPlay yet: %ls", *Describe());
 		return 0;
 	}
 
@@ -3695,7 +3695,7 @@ int64 UActorChannel::ReplicateActor()
 	UPackageMapClient* PackageMapClient = static_cast<UPackageMapClient*>(Connection->PackageMap);
 	if (PackageMapClient->GetMustBeMappedGuidsInLastBunch().Num() != 0)
 	{
-		UE_LOG(LogNet, Warning, TEXT("ReplicateActor: PackageMap->GetMustBeMappedGuidsInLastBunch().Num() != 0: %i: Channel: %s"), PackageMapClient->GetMustBeMappedGuidsInLastBunch().Num(), *Describe());
+		UE_LOGF(LogNet, Warning, "ReplicateActor: PackageMap->GetMustBeMappedGuidsInLastBunch().Num() != 0: %i: Channel: %ls", PackageMapClient->GetMustBeMappedGuidsInLastBunch().Num(), *Describe());
 	}
 
 	bool bWroteSomethingImportant = bIsNewlyReplicationUnpaused || bIsNewlyReplicationPaused;
@@ -3841,7 +3841,7 @@ int64 UActorChannel::ReplicateActor()
 		}
 	}
 
-	UE_LOG(LogNetTraffic, Log, TEXT("Replicate %s, bNetInitial: %d, bNetOwner: %d"), *Actor->GetName(), RepFlags.bNetInitial, RepFlags.bNetOwner);
+	UE_LOGF(LogNetTraffic, Log, "Replicate %ls, bNetInitial: %d, bNetOwner: %d", *Actor->GetName(), RepFlags.bNetInitial, RepFlags.bNetOwner);
 
 	FMemMark	MemMark(FMemStack::Get());	// The calls to ReplicateProperties will allocate memory on FMemStack::Get(), and use it in ::PostSendBunch. we free it below
 
@@ -3922,7 +3922,7 @@ int64 UActorChannel::ReplicateActor()
 					FPacketRepKeyInfo &Info = SubobjectNakMap.FindOrAdd(PacketId % SubobjectRepKeyBufferSize);
 					if (Info.PacketID != PacketId)
 					{
-						UE_LOG(LogNetTraffic, Verbose, TEXT("ActorChannel[%d]: Clearing out PacketRepKeyInfo for new packet: %d"), ChIndex, PacketId);
+						UE_LOGF(LogNetTraffic, Verbose, "ActorChannel[%d]: Clearing out PacketRepKeyInfo for new packet: %d", ChIndex, PacketId);
 						Info.ObjKeys.Empty(Info.ObjKeys.Num());
 					}
 					Info.PacketID = PacketId;
@@ -3936,7 +3936,7 @@ int64 UActorChannel::ReplicateActor()
 							VerboseString += FString::Printf(TEXT(" %d"), *KeyIt);
 						}
 
-						UE_LOG(LogNetTraffic, Verbose, TEXT("ActorChannel[%d]: Sending ObjKeys: %s"), ChIndex, *VerboseString);
+						UE_LOGF(LogNetTraffic, Verbose, "ActorChannel[%d]: Sending ObjKeys: %ls", ChIndex, *VerboseString);
 					}
 				}
 			}
@@ -4010,7 +4010,7 @@ bool UActorChannel::UpdateDeletedSubObjects(FOutBunch& Bunch)
 			UE_NET_TRACE_SCOPE(ContentBlockForSubObjectDelete, Bunch, GetTraceCollector(Bunch), ENetTraceVerbosity::Trace);
 			UE_NET_TRACE_OBJECT_SCOPE(ObjectNetGUID, Bunch, GetTraceCollector(Bunch), ENetTraceVerbosity::Trace);
 
-			UE_LOG(LogNetSubObject, Verbose, TEXT("NetSubObject: Sending request to %s %s::%s (0x%p) NetGUID %s"), ToString(DeleteFlag), *Actor->GetName(), *GetNameSafe(ObjectPtrToRemove.GetEvenIfUnreachable()), ObjectPtrToRemove.GetEvenIfUnreachable(), *ObjectNetGUID.ToString());
+			UE_LOGF(LogNetSubObject, Verbose, "NetSubObject: Sending request to %ls %ls::%ls (0x%p) NetGUID %ls", ToString(DeleteFlag), *Actor->GetName(), *GetNameSafe(ObjectPtrToRemove.GetEvenIfUnreachable()), ObjectPtrToRemove.GetEvenIfUnreachable(), *ObjectNetGUID.ToString());
 
 			// Write a deletion content header:
 			WriteContentBlockForSubObjectDelete(Bunch, ObjectNetGUID, DeleteFlag);
@@ -4020,7 +4020,7 @@ bool UActorChannel::UpdateDeletedSubObjects(FOutBunch& Bunch)
 		}
 		else
 		{
-			UE_LOG(LogNetTraffic, Error, TEXT("Unable to write subobject delete for %s::%s (0x%p), object replicator has invalid NetGUID"), *GetPathNameSafe(Actor), *GetNameSafe(ObjectPtrToRemove.GetEvenIfUnreachable()), ObjectPtrToRemove.GetEvenIfUnreachable());
+			UE_LOGF(LogNetTraffic, Error, "Unable to write subobject delete for %ls::%ls (0x%p), object replicator has invalid NetGUID", *GetPathNameSafe(Actor), *GetNameSafe(ObjectPtrToRemove.GetEvenIfUnreachable()), ObjectPtrToRemove.GetEvenIfUnreachable());
 		}
 	};
 
@@ -4455,7 +4455,7 @@ bool UActorChannel::ValidateReplicatedSubObjects()
 
 		ensureMsgf(bWasFound, TEXT("%s was not replicated by the subobject list in %s. Only by the legacy ReplicateSubObjects method."),
 			*Info.Describe(Actor), *Connection->GetDriver()->NetDriverName.ToString());
-		UE_CLOG(!bWasFound && bLogAllErrors, LogNetSubObject, Warning, TEXT("%s was not replicated by the subobject list."), *Info.Describe(Actor));
+		UE_CLOGF(!bWasFound && bLogAllErrors, LogNetSubObject, Warning, "%ls was not replicated by the subobject list.", *Info.Describe(Actor));
 
 		bErrorDetected |= !bWasFound;
 	}
@@ -4467,7 +4467,7 @@ bool UActorChannel::ValidateReplicatedSubObjects()
 
 		ensureMsgf(false, TEXT("%s was replicated only in the registered subobject list in %s. Not in the legacy path."),
 			*Info.Describe(Actor), *Connection->GetDriver()->NetDriverName.ToString());
-		UE_CLOG(bLogAllErrors, LogNet, Warning, TEXT("%s was replicated only in the registered subobject list. Not in the legacy path."), *Info.Describe(Actor));
+		UE_CLOGF(bLogAllErrors, LogNet, Warning, "%ls was replicated only in the registered subobject list. Not in the legacy path.", *Info.Describe(Actor));
 	}
 
 	bErrorDetected |= DataChannelInternal::ReplicatedSubObjectsTracker.Num() != 0;
@@ -4580,7 +4580,7 @@ void UActorChannel::QueueRemoteFunctionBunch( UObject* CallTarget, UFunction* Fu
 
 void UActorChannel::BecomeDormant()
 {
-	UE_LOG(LogNetDormancy, Verbose, TEXT("BecomeDormant: %s"), *Describe() );
+	UE_LOGF(LogNetDormancy, Verbose, "BecomeDormant: %ls", *Describe() );
 	bPendingDormancy = false;
 	bIsInDormancyHysteresis = false;
 	Dormant = true;
@@ -4622,7 +4622,7 @@ void UActorChannel::StartBecomingDormant()
 		return;
 	}
 
-	UE_LOG(LogNetDormancy, Verbose, TEXT("StartBecomingDormant: %s"), *Describe() );
+	UE_LOGF(LogNetDormancy, Verbose, "StartBecomingDormant: %ls", *Describe() );
 
 	for (auto MapIt = ReplicationMap.CreateIterator(); MapIt; ++MapIt)
 	{
@@ -4777,7 +4777,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 	if (Bunch.IsError())
 	{
-		UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after bOutHasRepLayout. Actor: %s"), *Actor->GetName());
+		UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after bOutHasRepLayout. Actor: %ls", *Actor->GetName());
 
 		AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderRepLayoutFail);
 
@@ -4788,7 +4788,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 	if (Bunch.IsError())
 	{
-		UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after reading actor bit. Actor: %s"), *Actor->GetName());
+		UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after reading actor bit. Actor: %ls", *Actor->GetName());
 
 		AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderIsActorFail);
 
@@ -4816,7 +4816,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 	if (Bunch.IsError())
 	{
-		UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after SerializeObject. SubObj: %s, Actor: %s"), SubObj ? *SubObj->GetName() : TEXT("Null"), *Actor->GetName());
+		UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after SerializeObject. SubObj: %ls, Actor: %ls", SubObj ? *SubObj->GetName() : TEXT("Null"), *Actor->GetName());
 
 		Bunch.SetError();
 		AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderObjFail);
@@ -4826,7 +4826,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 	if (Bunch.AtEnd())
 	{
-		UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Bunch.AtEnd() == true after SerializeObject. SubObj: %s, Actor: %s"), SubObj ? *SubObj->GetName() : TEXT("Null"), *Actor->GetName());
+		UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Bunch.AtEnd() == true after SerializeObject. SubObj: %ls, Actor: %ls", SubObj ? *SubObj->GetName() : TEXT("Null"), *Actor->GetName());
 
 		Bunch.SetError();
 		AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderPrematureEnd);
@@ -4840,7 +4840,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 		// Sub-objects can't be actors (should just use an actor channel in this case)
 		if (Cast< AActor >(SubObj) != nullptr)
 		{
-			UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Sub-object not allowed to be actor type. SubObj: %s, Actor: %s"), *SubObj->GetName(), *Actor->GetName());
+			UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Sub-object not allowed to be actor type. SubObj: %ls, Actor: %ls", *SubObj->GetName(), *Actor->GetName());
 
 			Bunch.SetError();
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderSubObjectActor);
@@ -4852,7 +4852,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 		UActorComponent* Component = Cast<UActorComponent>(SubObj);
 		if (Component && !SubObj->IsIn(Actor))
 		{
-			UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Actor component not in parent actor. SubObj: %s, Actor: %s"), *SubObj->GetFullName(), *Actor->GetFullName());
+			UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Actor component not in parent actor. SubObj: %ls, Actor: %ls", *SubObj->GetFullName(), *Actor->GetFullName());
 
 			if (IsServer)
 			{
@@ -4869,7 +4869,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 		// The server should never need to create sub objects
 		if (!SubObj)
 		{
-			UE_LOG(LogNetTraffic, Error, TEXT("ReadContentBlockHeader: Client attempted to create sub-object. Actor: %s"), *Actor->GetName());
+			UE_LOGF(LogNetTraffic, Error, "ReadContentBlockHeader: Client attempted to create sub-object. Actor: %ls", *Actor->GetName());
 
 			Bunch.SetError();
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderInvalidCreate);
@@ -4884,7 +4884,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 	if (Bunch.IsError())
 	{
-		UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after reading stably named bit. Actor: %s"), *Actor->GetName());
+		UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after reading stably named bit. Actor: %ls", *Actor->GetName());
 
 		AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderStablyNamedFail);
 
@@ -4899,7 +4899,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 			// (ignore though if this is for replays)
 			if (!Connection->IsInternalAck())
 			{
-				UE_LOG(LogNetTraffic, Log, TEXT("ReadContentBlockHeader: Stably named sub-object not found. Its level may have streamed out. Component: %s, Actor: %s"), *Connection->Driver->GetNetGuidCache()->FullNetGUIDPath(NetGUID), *Actor->GetName());
+				UE_LOGF(LogNetTraffic, Log, "ReadContentBlockHeader: Stably named sub-object not found. Its level may have streamed out. Component: %ls, Actor: %ls", *Connection->Driver->GetNetGuidCache()->FullNetGUIDPath(NetGUID), *Actor->GetName());
 			}
 
 			return nullptr;
@@ -4962,7 +4962,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 				Connection->Driver->NotifySubObjectDestroyed(SubObj);
 			}
 
-			UE_LOG(LogNetSubObject, Verbose, TEXT("NetSubObject: Client received request to %s %s::%s (0x%p) NetGuid %s"), ToString(DeleteFlag), *Actor->GetName(), *GetNameSafe(SubObj), SubObj, *NetGUID.ToString());
+			UE_LOGF(LogNetSubObject, Verbose, "NetSubObject: Client received request to %ls %ls::%ls (0x%p) NetGuid %ls", ToString(DeleteFlag), *Actor->GetName(), *GetNameSafe(SubObj), SubObj, *NetGUID.ToString());
 
 			if (DeleteFlag != ESubObjectDeleteFlag::TearOff)
 			{
@@ -4981,7 +4981,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 	if (!SubObjClass)
 	{
-		UE_LOG(LogNetTraffic, Warning, TEXT("UActorChannel::ReadContentBlockHeader: Unable to read sub-object class. Actor: %s"), *Actor->GetName());
+		UE_LOGF(LogNetTraffic, Warning, "UActorChannel::ReadContentBlockHeader: Unable to read sub-object class. Actor: %ls", *Actor->GetName());
 
 		// Valid NetGUID but no class was resolved - this is an error
 		if (!SubObj)
@@ -4989,7 +4989,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 			// (unless we're using replays, which could be backwards compatibility kicking in)
 			if (!Connection->IsInternalAck())
 			{
-				UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Unable to read sub-object class (SubObj == NULL). Actor: %s"), *Actor->GetName());
+				UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Unable to read sub-object class (SubObj == NULL). Actor: %ls", *Actor->GetName());
 
 				Bunch.SetError();
 				AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderNoSubObjectClass);
@@ -5001,7 +5001,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 	{
 		if (SubObjClass == UObject::StaticClass())
 		{
-			UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: SubObjClass == UObject::StaticClass(). Actor: %s"), *Actor->GetName());
+			UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: SubObjClass == UObject::StaticClass(). Actor: %ls", *Actor->GetName());
 
 			Bunch.SetError();
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderUObjectSubObject);
@@ -5011,7 +5011,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 		if (SubObjClass->IsChildOf(AActor::StaticClass()))
 		{
-			UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Sub-object cannot be actor class. Actor: %s"), *Actor->GetName());
+			UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Sub-object cannot be actor class. Actor: %ls", *Actor->GetName());
 
 			Bunch.SetError();
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderAActorSubObject);
@@ -5027,7 +5027,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 		if (Bunch.IsError())
 		{
-			UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after reading actor is outer bit. Actor: %s"), *Actor->GetName());
+			UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after reading actor is outer bit. Actor: %ls", *Actor->GetName());
 			return nullptr;
 		}
 
@@ -5038,7 +5038,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 			if (Bunch.IsError())
 			{
-				UE_LOG(LogNetTraffic, Error, TEXT("UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after serializing the subobject's outer. Actor: %s"), *Actor->GetName());
+				UE_LOGF(LogNetTraffic, Error, "UActorChannel::ReadContentBlockHeader: Bunch.IsError() == true after serializing the subobject's outer. Actor: %ls", *Actor->GetName());
 				return nullptr;
 			}
 
@@ -5046,7 +5046,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 			{
 				// When replicating subobjects, the engine will by default replicate lower subobjects before their outers, using the owning actor as the outer on the client.
 				// To have a chain of subobjects maintain their correct outers on the client, the subobjects should be replicated top-down, so the outers are received before any subobjects they own.
-				UE_LOG(LogNetTraffic, Log, TEXT("UActorChannel::ReadContentBlockHeader: Unable to serialize subobject's outer, using owning actor as outer instead. Class: %s, Actor: %s"), *GetNameSafe(SubObjClass), *GetNameSafe(Actor));
+				UE_LOGF(LogNetTraffic, Log, "UActorChannel::ReadContentBlockHeader: Unable to serialize subobject's outer, using owning actor as outer instead. Class: %ls, Actor: %ls", *GetNameSafe(SubObjClass), *GetNameSafe(Actor));
 
 				ObjOuter = Actor;
 			}
@@ -5064,7 +5064,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 		check( !IsServer );
 
 		// Construct the sub-object
-		UE_LOG( LogNetTraffic, Log, TEXT( "UActorChannel::ReadContentBlockHeader: Instantiating sub-object. Class: %s, Actor: %s, Outer: %s" ), *GetNameSafe(SubObjClass), *Actor->GetName(), *ObjOuter->GetName() );
+		UE_LOGF( LogNetTraffic, Log, "UActorChannel::ReadContentBlockHeader: Instantiating sub-object. Class: %ls, Actor: %ls, Outer: %ls", *GetNameSafe(SubObjClass), *Actor->GetName(), *ObjOuter->GetName() );
 
 		SubObj = NewObject< UObject >(ObjOuter, SubObjClass);
 
@@ -5101,7 +5101,7 @@ UObject* UActorChannel::ReadContentBlockPayload( FInBunch &Bunch, FNetBitReader&
 
 	if ( Bunch.IsError() )
 	{
-		UE_LOG( LogNet, Error, TEXT( "UActorChannel::ReadContentBlockPayload: ReadContentBlockHeader FAILED. Bunch.IsError() == TRUE. Closing connection. RepObj: %s, Channel: %i" ), RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
+		UE_LOGF( LogNet, Error, "UActorChannel::ReadContentBlockPayload: ReadContentBlockHeader FAILED. Bunch.IsError() == TRUE. Closing connection. RepObj: %ls, Channel: %i", RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
 
 		AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockHeaderFail);
 
@@ -5123,7 +5123,7 @@ UObject* UActorChannel::ReadContentBlockPayload( FInBunch &Bunch, FNetBitReader&
 
 	if ( Bunch.IsError() )
 	{
-		UE_LOG( LogNet, Error, TEXT( "UActorChannel::ReceivedBunch: Read NumPayloadBits FAILED. Bunch.IsError() == TRUE. Closing connection. RepObj: %s, Channel: %i" ), RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
+		UE_LOGF( LogNet, Error, "UActorChannel::ReceivedBunch: Read NumPayloadBits FAILED. Bunch.IsError() == TRUE. Closing connection. RepObj: %ls, Channel: %i", RepObj ? *RepObj->GetFullName() : TEXT( "NULL" ), ChIndex );
 
 		AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::ContentBlockPayloadBitsFail);
 
@@ -5197,7 +5197,7 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 	{
 		if ( NetFieldExportGroup == nullptr )
 		{
-			UE_LOG( LogNet, Warning, TEXT( "ReadFieldHeaderAndPayload: NetFieldExportGroup was null. Object: %s" ), *Object->GetFullName() );
+			UE_LOGF( LogNet, Warning, "ReadFieldHeaderAndPayload: NetFieldExportGroup was null. Object: %ls", *Object->GetFullName() );
 			Bunch.SetError();
 			return false;
 		}
@@ -5206,13 +5206,13 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 
 		if ( Bunch.IsError() )
 		{
-			UE_LOG( LogNet, Error, TEXT( "ReadFieldHeaderAndPayload: Error reading NetFieldExportHandle. Object: %s" ), *Object->GetFullName() );
+			UE_LOGF( LogNet, Error, "ReadFieldHeaderAndPayload: Error reading NetFieldExportHandle. Object: %ls", *Object->GetFullName() );
 			return false;
 		}
 
 		if ( !ensure( NetFieldExportHandle < NetFieldExportGroup->NetFieldExports.Num() ) )
 		{
-			UE_LOG( LogRep, Error, TEXT( "ReadFieldHeaderAndPayload: NetFieldExportHandle too large. Object: %s, NetFieldExportHandle: %i" ), *Object->GetFullName(), NetFieldExportHandle );
+			UE_LOGF( LogRep, Error, "ReadFieldHeaderAndPayload: NetFieldExportHandle too large. Object: %ls, NetFieldExportHandle: %i", *Object->GetFullName(), NetFieldExportHandle );
 			Bunch.SetError();
 			return false;
 		}
@@ -5221,7 +5221,7 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 
 		if ( !ensure( NetFieldExport.CompatibleChecksum != 0 ) )
 		{
-			UE_LOG( LogNet, Error, TEXT( "ReadFieldHeaderAndPayload: NetFieldExport.CompatibleChecksum was 0. Object: %s, Property: %s, NetFieldExportHandle: %i" ), *Object->GetFullName(), *NetFieldExport.ExportName.ToString(), NetFieldExportHandle );
+			UE_LOGF( LogNet, Error, "ReadFieldHeaderAndPayload: NetFieldExport.CompatibleChecksum was 0. Object: %ls, Property: %ls, NetFieldExportHandle: %i", *Object->GetFullName(), *NetFieldExport.ExportName.ToString(), NetFieldExportHandle );
 			Bunch.SetError();
 			return false;
 		}
@@ -5232,7 +5232,7 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 		{
 			if ( !NetFieldExport.bIncompatible )
 			{
-				UE_LOG( LogNet, Warning, TEXT( "ReadFieldHeaderAndPayload: GetFromChecksum failed (NetBackwardsCompatibility). Object: %s, Property: %s" ), *Object->GetFullName(), *NetFieldExport.ExportName.ToString() );
+				UE_LOGF( LogNet, Warning, "ReadFieldHeaderAndPayload: GetFromChecksum failed (NetBackwardsCompatibility). Object: %ls, Property: %ls", *Object->GetFullName(), *NetFieldExport.ExportName.ToString() );
 				NetFieldExport.bIncompatible = true;
 			}
 		}
@@ -5243,7 +5243,7 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 
 		if ( Bunch.IsError() )
 		{
-			UE_LOG( LogRep, Error, TEXT( "ReadFieldHeaderAndPayload: Error reading RepIndex. Object: %s" ), *Object->GetFullName() );
+			UE_LOGF( LogRep, Error, "ReadFieldHeaderAndPayload: Error reading RepIndex. Object: %ls", *Object->GetFullName() );
 
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::FieldHeaderRepIndex);
 
@@ -5252,7 +5252,7 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 
 		if ( RepIndex > ClassCache->GetMaxIndex() )
 		{
-			UE_LOG( LogRep, Error, TEXT( "ReadFieldHeaderAndPayload: RepIndex too large. Object: %s" ), *Object->GetFullName() );
+			UE_LOGF( LogRep, Error, "ReadFieldHeaderAndPayload: RepIndex too large. Object: %ls", *Object->GetFullName() );
 
 			Bunch.SetError();
 			AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::FieldHeaderBadRepIndex);
@@ -5264,7 +5264,7 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 
 		if ( *OutField == NULL )
 		{
-			UE_LOG( LogNet, Warning, TEXT( "ReadFieldHeaderAndPayload: GetFromIndex failed. Object: %s" ), *Object->GetFullName() );
+			UE_LOGF( LogNet, Warning, "ReadFieldHeaderAndPayload: GetFromIndex failed. Object: %ls", *Object->GetFullName() );
 		}
 	}
 
@@ -5275,7 +5275,7 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 
 	if ( Bunch.IsError() )
 	{
-		UE_LOG( LogNet, Error, TEXT( "ReadFieldHeaderAndPayload: Error reading numbits. Object: %s, OutField: %s" ), *Object->GetFullName(), ( *OutField && (*OutField)->Field ) ? *(*OutField)->Field.GetName() : TEXT( "NULL" ) );
+		UE_LOGF( LogNet, Error, "ReadFieldHeaderAndPayload: Error reading numbits. Object: %ls, OutField: %ls", *Object->GetFullName(), ( *OutField && (*OutField)->Field ) ? *(*OutField)->Field.GetName() : TEXT( "NULL" ) );
 
 		AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::FieldHeaderPayloadBitsFail);
 
@@ -5286,7 +5286,7 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 
 	if ( Bunch.IsError() )
 	{
-		UE_LOG( LogNet, Error, TEXT( "ReadFieldHeaderAndPayload: Error reading payload. Object: %s, OutField: %s" ), *Object->GetFullName(), ( *OutField && (*OutField)->Field ) ? *(*OutField)->Field.GetName() : TEXT( "NULL" ) );
+		UE_LOGF( LogNet, Error, "ReadFieldHeaderAndPayload: Error reading payload. Object: %ls, OutField: %ls", *Object->GetFullName(), ( *OutField && (*OutField)->Field ) ? *(*OutField)->Field.GetName() : TEXT( "NULL" ) );
 
 		AddToChainResultPtr(Bunch.ExtendedError, ENetCloseResult::FieldPayloadFail);
 
@@ -5464,14 +5464,14 @@ TSharedRef<FObjectReplicator>& UActorChannel::CreateReplicator(UObject* Obj, boo
 	// Check if we found it and that it is has a valid object
 	if(NewReplicator.IsValid())
 	{
-		UE_LOG(LogNetTraffic, Log, TEXT("CreateReplicator - Found existing replicator for (0x%p) %s - Replicator (0x%p)"), Obj , *Obj->GetName(), NewReplicator.Get());
+		UE_LOGF(LogNetTraffic, Log, "CreateReplicator - Found existing replicator for (0x%p) %ls - Replicator (0x%p)", Obj , *Obj->GetName(), NewReplicator.Get());
 	}
 	else
 	{
 		// Didn't find one, need to create
 		NewReplicator = Connection->CreateReplicatorForNewActorChannel(Obj);
 
-		UE_LOG(LogNetTraffic, Log, TEXT("CreateReplicator - creating new replicator for (0x%p) %s - Replicator (0x%p)"), Obj, *Obj->GetName(), NewReplicator.Get());
+		UE_LOGF(LogNetTraffic, Log, "CreateReplicator - creating new replicator for (0x%p) %ls - Replicator (0x%p)", Obj, *Obj->GetName(), NewReplicator.Get());
 
 #if UE_REPLICATED_OBJECT_REFCOUNTING
 		// If this is a subobject (and not the main actor) add a reference
@@ -5726,7 +5726,7 @@ static void	ListOpenActorChannels( UWorld* InWorld )
 			ThisClass = ThisClass->GetSuperClass();
 		}
 
-		UE_LOG(LogNet, Warning, TEXT("Chan[%d] %s "), Chan->ChIndex, *Chan->Actor->GetFullName() );
+		UE_LOGF(LogNet, Warning, "Chan[%d] %ls ", Chan->ChIndex, *Chan->Actor->GetFullName() );
 
 		int32 &cnt = ClassMap.FindOrAdd(ThisClass);
 		cnt++;
@@ -5742,11 +5742,11 @@ static void	ListOpenActorChannels( UWorld* InWorld )
 	};
 	ClassMap.ValueSort( FCompareActorClassCount() );
 
-	UE_LOG(LogNet, Warning, TEXT("-----------------------------") );
+	UE_LOGF(LogNet, Warning, "-----------------------------" );
 
 	for (auto It = ClassMap.CreateIterator(); It; ++It)
 	{
-		UE_LOG(LogNet, Warning, TEXT("%4d - %s"), It.Value(), *It.Key()->GetName() );
+		UE_LOGF(LogNet, Warning, "%4d - %ls", It.Value(), *It.Key()->GetName() );
 	}
 }
 
@@ -5783,7 +5783,7 @@ static void	DeleteDormantActor( UWorld* InWorld )
 
 		AActor* ThisActor = ActorInfo->Actor;
 
-		UE_LOG(LogNet, Warning, TEXT("Deleting actor %s"), *ThisActor->GetName());
+		UE_LOGF(LogNet, Warning, "Deleting actor %ls", *ThisActor->GetName());
 
 #if ENABLE_DRAW_DEBUG
 		FBox Box = ThisActor->GetComponentsBoundingBox();
@@ -5818,7 +5818,7 @@ static void	FindNetGUID( const TArray<FString>& Args, UWorld* InWorld )
 
 		if (!FNetGUIDCache::IsHistoryEnabled())
 		{
-			UE_LOG(LogNet, Warning, TEXT("FindNetGUID - GuidCacheHistory is not enabled"));
+			UE_LOGF(LogNet, Warning, "FindNetGUID - GuidCacheHistory is not enabled");
 			return;
 		}
 
@@ -5829,7 +5829,7 @@ static void	FindNetGUID( const TArray<FString>& Args, UWorld* InWorld )
 			{
 				FString Str = It.Value();
 				FNetworkGUID NetGUID = It.Key();
-				UE_LOG(LogNet, Warning, TEXT("<%s> - %s"), *NetGUID.ToString(), *Str);
+				UE_LOGF(LogNet, Warning, "<%ls> - %ls", *NetGUID.ToString(), *Str);
 			}
 		}
 		else
@@ -5848,11 +5848,11 @@ static void	FindNetGUID( const TArray<FString>& Args, UWorld* InWorld )
 
 			if (!Str.IsEmpty())
 			{
-				UE_LOG(LogNet, Warning, TEXT("Found: %s"), *Str);
+				UE_LOGF(LogNet, Warning, "Found: %ls", *Str);
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("No matches") );
+				UE_LOGF(LogNet, Warning, "No matches" );
 			}
 		}
 	}
@@ -5881,11 +5881,11 @@ static void	TestObjectRefSerialize( const TArray<FString>& Args, UWorld* InWorld
 
 	if (!Object)
 	{
-		UE_LOG(LogNet, Warning, TEXT("Couldn't find object: %s"), *Args[0]);
+		UE_LOGF(LogNet, Warning, "Couldn't find object: %ls", *Args[0]);
 		return;
 	}
 
-	UE_LOG(LogNet, Warning, TEXT("Repping reference to: %s"), *Object->GetName());
+	UE_LOGF(LogNet, Warning, "Repping reference to: %ls", *Object->GetName());
 
 	UNetDriver *NetDriver = InWorld->GetNetDriver();
 

@@ -233,7 +233,7 @@ namespace FbxAnimUtils
 				!CustomAttributeNamesToImport.Contains(PropertyName))
 			{
 				FString CurveName = UTF8_TO_TCHAR(CurveNode->GetName());
-				UE_LOG(LogFbx, Log, TEXT("CurveName : %s"), *CurveName);
+				UE_LOGF(LogFbx, Log, "CurveName : %ls", *CurveName);
 
 				int32 ChannelCount = CurveNode->GetChannelsCount();
 				for (int32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
@@ -249,7 +249,7 @@ namespace FbxAnimUtils
 					}
 					else
 					{
-						UE_LOG(LogFbx, Log, TEXT("CurveName(%s) is skipped because it only contains invalid values."), *CurveName);
+						UE_LOGF(LogFbx, Log, "CurveName(%ls) is skipped because it only contains invalid values.", *CurveName);
 					}
 				}
 			}
@@ -274,7 +274,7 @@ namespace FbxAnimUtils
 			if (Property.GetFlag(FbxPropertyFlags::eUserDefined) && bIsTypeSupported 
 				&& (bImportAllCustomAttributes || CustomAttributeNamesToImport.Contains(PropertyName)))
 			{
-				UE_LOG(LogFbx, Log, TEXT("PropertyName : %s"), *PropertyName);
+				UE_LOGF(LogFbx, Log, "PropertyName : %ls", *PropertyName);
 
 				if (CurveNode && CurveNode->IsAnimated())
 				{
@@ -292,7 +292,7 @@ namespace FbxAnimUtils
 						}
 						else
 						{
-							UE_LOG(LogFbx, Log, TEXT("CurveName(%s) is skipped because it only contains invalid values."), *PropertyName);
+							UE_LOGF(LogFbx, Log, "CurveName(%ls) is skipped because it only contains invalid values.", *PropertyName);
 						}
 					}
 				}

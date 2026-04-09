@@ -44,7 +44,7 @@ FString ConvertToUATDeviceId(const FString& DeviceId)
 	int32 NumElems = DeviceId.ParseIntoArray(PlatformAndDevice, TEXT("@"), true);
 	if(NumElems < 2)
 	{
-		UE_LOG(LogTurnkeySupport, Fatal, TEXT("Badly formatted deviceId: %s"), *DeviceId);
+		UE_LOGF(LogTurnkeySupport, Fatal, "Badly formatted deviceId: %ls", *DeviceId);
 	}
 
 	return FString::Printf(TEXT("%s@%s"), *ConvertToUATPlatform(PlatformAndDevice[0]), *PlatformAndDevice[1]);
@@ -56,7 +56,7 @@ FString ConvertToDDPIDeviceId(const FString& DeviceId)
 	int32 NumElems = DeviceId.ParseIntoArray(PlatformAndDevice, TEXT("@"), true);
 	if(NumElems < 2)
 	{
-		UE_LOG(LogTurnkeySupport, Fatal, TEXT("Badly formatted deviceId: %s"), *DeviceId);
+		UE_LOGF(LogTurnkeySupport, Fatal, "Badly formatted deviceId: %ls", *DeviceId);
 	}
 
 	return FString::Printf(TEXT("%s@%s"), *ConvertToDDPIPlatform(PlatformAndDevice[0]), *PlatformAndDevice[1]);

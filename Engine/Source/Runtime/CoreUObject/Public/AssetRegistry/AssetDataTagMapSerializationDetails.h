@@ -347,7 +347,7 @@ namespace FixedTagPrivate
 #else
 			if (InBackingFile)
 			{
-				UE_LOG(LogAssetData, Error, TEXT("Reading asset registry from a memory mapped file is not supported in a non-editor binary."));
+				UE_LOGF(LogAssetData, Error, "Reading asset registry from a memory mapped file is not supported in a non-editor binary.");
 			}
 #endif
 		}

@@ -340,7 +340,7 @@ inline void ConvertRawDepthStencil64DataToFColor(uint32 Width, uint32 Height, ui
 			*DestPtr = FLinearColor(LinearValue, LinearValue, LinearValue, 0).ToFColor(bLinearToGamma);
 			SrcPtr += 1; // todo: copies only depth, need to check how this format is read
 			++DestPtr;
-			UE_LOG(LogRHI, Warning, TEXT("CPU read of R32G8X24 is not tested and may not function."));
+			UE_LOGF(LogRHI, Warning, "CPU read of R32G8X24 is not tested and may not function.");
 		}
 	}
 }

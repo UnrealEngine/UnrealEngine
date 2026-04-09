@@ -947,7 +947,7 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 
 		if (Family && Family->bRequireMultiView && !Aspects.IsMobileMultiViewEnabled())
 		{
-			UE_LOG(LogMultiView, Fatal, TEXT("Family requires Mobile Multi-View, but it is not supported by the RHI and no fallback is available."));
+			UE_LOGF(LogMultiView, Fatal, "Family requires Mobile Multi-View, but it is not supported by the RHI and no fallback is available.");
 		}
 
 		if (Aspects.IsSinglePassStereoEnabled())
@@ -2480,7 +2480,7 @@ void FSceneView::ConfigureBufferVisualizationSettings()
 
 				if (Material == NULL && Left.Len() > 0)
 				{
-					UE_LOG(LogBufferVisualization, Warning, TEXT("Unknown material '%s'"), *Left);
+					UE_LOGF(LogBufferVisualization, Warning, "Unknown material '%ls'", *Left);
 				}
 
 				// Add this material into the material list in the post processing settings so that the render thread
@@ -2522,7 +2522,7 @@ void FSceneView::ConfigureVisualizeCalibrationSettings()
 			}
 			else
 			{
-				UE_LOG(LogBufferVisualization, Warning, TEXT("Error loading material '%s'"), *InPath.ToString());
+				UE_LOGF(LogBufferVisualization, Warning, "Error loading material '%ls'", *InPath.ToString());
 				OutMaterialInterface = nullptr;
 				OutMaterialName = NAME_None;
 			}

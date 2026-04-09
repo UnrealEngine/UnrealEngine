@@ -254,7 +254,7 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 	int NumVtxInstances = MeshIn->VertexInstances().Num();
 	if (bPrintDebugMessages)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("FMeshDescriptionToDynamicMesh: MeshDescription verts %d polys %d instances %d"), NumVertices, NumPolygons, NumVtxInstances);
+		UE_LOGF(LogTemp, Warning, "FMeshDescriptionToDynamicMesh: MeshDescription verts %d polys %d instances %d", NumVertices, NumPolygons, NumVtxInstances);
 	}
 
 	FDateTime Time_AfterVertices = FDateTime::Now();
@@ -1042,12 +1042,12 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 
 	if (bPrintDebugMessages)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("FMeshDescriptionToDynamicMesh:  Conversion Timing: Triangles %fs   Attributbes %fs"),
+		UE_LOGF(LogTemp, Warning, "FMeshDescriptionToDynamicMesh:  Conversion Timing: Triangles %fs   Attributbes %fs",
 			(Time_AfterTriangles - Time_AfterVertices).GetTotalSeconds(), (Time_AfterAttribs - Time_AfterTriangles).GetTotalSeconds());
 
 		int NumUVs = (MeshOut.HasAttributes() && NumUVLayers > 0) ? MeshOut.Attributes()->PrimaryUV()->MaxElementID() : 0;
 		int NumNormals = (NormalOverlay != nullptr) ? NormalOverlay->MaxElementID() : 0;
-		UE_LOG(LogTemp, Warning, TEXT("FMeshDescriptionToDynamicMesh:  FDynamicMesh verts %d triangles %d (primary) uvs %d normals %d"), MeshOut.MaxVertexID(), MeshOut.MaxTriangleID(), NumUVs, NumNormals);
+		UE_LOGF(LogTemp, Warning, "FMeshDescriptionToDynamicMesh:  FDynamicMesh verts %d triangles %d (primary) uvs %d normals %d", MeshOut.MaxVertexID(), MeshOut.MaxTriangleID(), NumUVs, NumNormals);
 	}
 
 }

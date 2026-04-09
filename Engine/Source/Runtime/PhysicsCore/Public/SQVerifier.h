@@ -84,12 +84,12 @@ void SQPerfComparisonHelper(const FString& TestName, FPhysTestSerializer& Serial
 
 	if (bHasPhysX)
 	{
-		UE_LOG(LogPhysicsCore, Warning, TEXT("Perf Test:%s\nPhysX:%f(us), Chaos:%f(us)"), *TestName, PhysXAvgUs, ChaosAvgUs);
+		UE_LOGF(LogPhysicsCore, Warning, "Perf Test:%ls\nPhysX:%f(us), Chaos:%f(us)", *TestName, PhysXAvgUs, ChaosAvgUs);
 	}
 	else
 	{
-		UE_LOG(LogPhysicsCore, Warning, TEXT("Perf Test:%s\nChaos:%f(us), Total:%f(ms)"), *TestName, ChaosAvgUs, ChaosMs);
-		//UE_LOG(LogPhysicsCore, Warning, TEXT("Perf Test:%s\nChaos:%f(us)"), *TestName, AvgChaos);
+		UE_LOGF(LogPhysicsCore, Warning, "Perf Test:%ls\nChaos:%f(us), Total:%f(ms)", *TestName, ChaosAvgUs, ChaosMs);
+		//UE_LOGF(LogPhysicsCore, Warning, "Perf Test:%ls\nChaos:%f(us)", *TestName, AvgChaos);
 	}
 }
 

@@ -415,7 +415,7 @@ struct FHLODBuildParams
 		}
 		else
 		{
-			UE_LOG(LogHierarchicalLODUtilities, Error, TEXT("Unsupported simplification method provided"));
+			UE_LOGF(LogHierarchicalLODUtilities, Error, "Unsupported simplification method provided");
 		}
 	}
 };
@@ -645,7 +645,7 @@ bool FHierarchicalLODUtilities::BuildStaticMeshForLODActor(ALODActor* LODActor, 
 		return false;
 	}
 
-	UE_LOG(LogHierarchicalLODUtilities, Log, TEXT("Building Proxy Mesh for Cluster %s"), *LODActor->GetName());
+	UE_LOGF(LogHierarchicalLODUtilities, Log, "Building Proxy Mesh for Cluster %ls", *LODActor->GetName());
 	const FScopedTransaction Transaction(LOCTEXT("UndoAction_BuildProxyMesh", "Building Proxy Mesh for Cluster"));
 
 	// Pass false here and dirty package later if values have changed
@@ -715,7 +715,7 @@ bool FHierarchicalLODUtilities::BuildStaticMeshForLODActor(ALODActor* LODActor, 
 			break;
 
 		default:
-			UE_LOG(LogHierarchicalLODUtilities, Error, TEXT("Unsupported simplification method provided"));
+			UE_LOGF(LogHierarchicalLODUtilities, Error, "Unsupported simplification method provided");
 			return false;
 		}
 		
@@ -723,7 +723,7 @@ bool FHierarchicalLODUtilities::BuildStaticMeshForLODActor(ALODActor* LODActor, 
 		{
 			if (!HLODBuildResults.HLODMesh)
 			{
-				UE_LOG(LogHierarchicalLODUtilities, Warning, TEXT("No HLOD mesh generated"));
+				UE_LOGF(LogHierarchicalLODUtilities, Warning, "No HLOD mesh generated");
 				return false;
 			}
 

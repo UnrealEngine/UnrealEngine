@@ -35,7 +35,7 @@ template<> const FTransform3d FTransform3d::Identity(FQuat4d(0.0, 0.0, 0.0, 1.0)
 template<typename T>
 void TTransform<T>::DebugPrint() const
 {
-	UE_LOG(LogTransform, Log, TEXT("%s"), *ToHumanReadableString());
+	UE_LOGF(LogTransform, Log, "%ls", *ToHumanReadableString());
 }
 
 template<typename T>
@@ -268,22 +268,22 @@ bool TTransform<T>::DebugEqualMatrix(const TMatrix<T>& Matrix) const
 		// see now which one isn't equal		
 		if (!Scale3DEquals(TestResult, 0.01f))
 		{
-			UE_LOG(LogTransform, Log, TEXT("Matrix(S)\t%s"), *TestResult.GetScale3D().ToString());
-			UE_LOG(LogTransform, Log, TEXT("VQS(S)\t%s"), *GetScale3D().ToString());
+			UE_LOGF(LogTransform, Log, "Matrix(S)\t%ls", *TestResult.GetScale3D().ToString());
+			UE_LOGF(LogTransform, Log, "VQS(S)\t%ls", *GetScale3D().ToString());
 		}
 
 		// see now which one isn't equal
 		if (!RotationEquals(TestResult))
 		{
-			UE_LOG(LogTransform, Log, TEXT("Matrix(R)\t%s"), *TestResult.GetRotation().ToString());
-			UE_LOG(LogTransform, Log, TEXT("VQS(R)\t%s"), *GetRotation().ToString());
+			UE_LOGF(LogTransform, Log, "Matrix(R)\t%ls", *TestResult.GetRotation().ToString());
+			UE_LOGF(LogTransform, Log, "VQS(R)\t%ls", *GetRotation().ToString());
 		}
 
 		// see now which one isn't equal
 		if (!TranslationEquals(TestResult, 0.01f))
 		{
-			UE_LOG(LogTransform, Log, TEXT("Matrix(T)\t%s"), *TestResult.GetTranslation().ToString());
-			UE_LOG(LogTransform, Log, TEXT("VQS(T)\t%s"), *GetTranslation().ToString());
+			UE_LOGF(LogTransform, Log, "Matrix(T)\t%ls", *TestResult.GetTranslation().ToString());
+			UE_LOGF(LogTransform, Log, "VQS(T)\t%ls", *GetTranslation().ToString());
 		}
 		return false;
 	}

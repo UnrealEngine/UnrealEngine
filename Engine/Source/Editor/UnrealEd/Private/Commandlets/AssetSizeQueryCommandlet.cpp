@@ -43,35 +43,35 @@ int32 UAssetSizeQueryCommandlet::Main(const FString& FullCommandLine)
 	FString FileName;
 	if (FParse::Value(*FullCommandLine, TEXT("AssetRegistry="), FileName) == false)
 	{
-		UE_LOG(LogAssetSize, Error, TEXT("No AssetRegistry specified."));
-		UE_LOG(LogAssetSize, Display, TEXT(""));
-		UE_LOG(LogAssetSize, Display, TEXT("AssetSizeQueryCommandlet"));
-		UE_LOG(LogAssetSize, Display, TEXT(""));
-		UE_LOG(LogAssetSize, Display, TEXT("Used to find asset type size breakdown in a staged/compressed project."));
-		UE_LOG(LogAssetSize, Display, TEXT(""));
-		UE_LOG(LogAssetSize, Display, TEXT("Params:"));
-		UE_LOG(LogAssetSize, Display, TEXT("    -AssetRegistry=path                     Provides the path to the Development asset registry. This"));
-		UE_LOG(LogAssetSize, Display, TEXT("                                            asset registry must have staging size metadata via ProjectSettings->"));
-		UE_LOG(LogAssetSize, Display, TEXT("                                            Packaging->WriteBackMetadataToAssetRegistry."));
-		UE_LOG(LogAssetSize, Display, TEXT("    -Filter=wildcard                        (optional) Filters the list of assets using a wildcard match."));
-		UE_LOG(LogAssetSize, Display, TEXT("    -FilterClass=class                      (optional) Filters the list of assets to the given class. e.g. Texture2D not /Script/Engine.Texture2D"));
-		UE_LOG(LogAssetSize, Display, TEXT("    -Show=#                                 (optional) Shows only the top # classes, sorted on size (0 is all, default 10)."));
-		UE_LOG(LogAssetSize, Display, TEXT("    -CSV=path                               (optional) Output the filtered per class infomation to the given CSV file."));
-		UE_LOG(LogAssetSize, Display, TEXT("    -CSVType=(Assets,Classes)               (optional) Specifies whether to write the class summary or all matching assets to the csv file."));
-		UE_LOG(LogAssetSize, Display, TEXT(""));
-		UE_LOG(LogAssetSize, Display, TEXT("Note that a project must be staged in order to determine compressed sizes, and that additionally"));
-		UE_LOG(LogAssetSize, Display, TEXT("some platforms stage in a platform specific manner that precludes finding compressed sizes."));
+		UE_LOGF(LogAssetSize, Error, "No AssetRegistry specified.");
+		UE_LOGF(LogAssetSize, Display, "");
+		UE_LOGF(LogAssetSize, Display, "AssetSizeQueryCommandlet");
+		UE_LOGF(LogAssetSize, Display, "");
+		UE_LOGF(LogAssetSize, Display, "Used to find asset type size breakdown in a staged/compressed project.");
+		UE_LOGF(LogAssetSize, Display, "");
+		UE_LOGF(LogAssetSize, Display, "Params:");
+		UE_LOGF(LogAssetSize, Display, "    -AssetRegistry=path                     Provides the path to the Development asset registry. This");
+		UE_LOGF(LogAssetSize, Display, "                                            asset registry must have staging size metadata via ProjectSettings->");
+		UE_LOGF(LogAssetSize, Display, "                                            Packaging->WriteBackMetadataToAssetRegistry.");
+		UE_LOGF(LogAssetSize, Display, "    -Filter=wildcard                        (optional) Filters the list of assets using a wildcard match.");
+		UE_LOGF(LogAssetSize, Display, "    -FilterClass=class                      (optional) Filters the list of assets to the given class. e.g. Texture2D not /Script/Engine.Texture2D");
+		UE_LOGF(LogAssetSize, Display, "    -Show=#                                 (optional) Shows only the top # classes, sorted on size (0 is all, default 10).");
+		UE_LOGF(LogAssetSize, Display, "    -CSV=path                               (optional) Output the filtered per class infomation to the given CSV file.");
+		UE_LOGF(LogAssetSize, Display, "    -CSVType=(Assets,Classes)               (optional) Specifies whether to write the class summary or all matching assets to the csv file.");
+		UE_LOGF(LogAssetSize, Display, "");
+		UE_LOGF(LogAssetSize, Display, "Note that a project must be staged in order to determine compressed sizes, and that additionally");
+		UE_LOGF(LogAssetSize, Display, "some platforms stage in a platform specific manner that precludes finding compressed sizes.");
 		return 1;
 	}
 
 	FAssetRegistryState AssetRegistry;
 	if (FAssetRegistryState::LoadFromDisk(*FileName, FAssetRegistryLoadOptions(), AssetRegistry) == false)
 	{
-		UE_LOG(LogAssetSize, Error, TEXT("Failed load asset registry (%s)"), *FileName);		
+		UE_LOGF(LogAssetSize, Error, "Failed load asset registry (%ls)", *FileName);		
 		return 1;
 	}
 
-	UE_LOG(LogAssetSize, Display, TEXT("Using: %s"), *FileName);
+	UE_LOGF(LogAssetSize, Display, "Using: %ls", *FileName);
 
 	FString AssetFilter;
 	FParse::Value(*FullCommandLine, TEXT("Filter="), AssetFilter);
@@ -87,7 +87,7 @@ int32 UAssetSizeQueryCommandlet::Main(const FString& FullCommandLine)
 		ShowCount = FCString::Atoi(*ShowCountString);
 		if (ShowCount < 0)
 		{
-			UE_LOG(LogAssetSize, Warning, TEXT("Invalid 'Show' count specified (%s), using \"show all\""), *ShowCountString);
+			UE_LOGF(LogAssetSize, Warning, "Invalid 'Show' count specified (%ls), using \"show all\"", *ShowCountString);
 			ShowCount = 0;
 		}
 	}
@@ -103,22 +103,22 @@ int32 UAssetSizeQueryCommandlet::Main(const FString& FullCommandLine)
 			if (RawCSVType.Compare(TEXT("classes"), ESearchCase::IgnoreCase) == 0)
 			{
 				OutputCSVType = EOutputCSVType::Classes;
-				UE_LOG(LogAssetSize, Display, TEXT("CSV Type: Classes"));
+				UE_LOGF(LogAssetSize, Display, "CSV Type: Classes");
 			}
 			else if (RawCSVType.Compare(TEXT("assets"), ESearchCase::IgnoreCase) == 0)
 			{
 				OutputCSVType = EOutputCSVType::Assets;
-				UE_LOG(LogAssetSize, Display, TEXT("CSV Type: Assets"));
+				UE_LOGF(LogAssetSize, Display, "CSV Type: Assets");
 			}
 			else
 			{
-				UE_LOG(LogAssetSize, Error, TEXT("Invalid -CSVType: %s"), *RawCSVType);
+				UE_LOGF(LogAssetSize, Error, "Invalid -CSVType: %ls", *RawCSVType);
 				return 1;
 			}
 		}
 		else
 		{
-			UE_LOG(LogAssetSize, Display, TEXT("CSV Type: Default (Classes)"));
+			UE_LOGF(LogAssetSize, Display, "CSV Type: Default (Classes)");
 		}
 	}
 
@@ -205,30 +205,30 @@ int32 UAssetSizeQueryCommandlet::Main(const FString& FullCommandLine)
 
 	if (ImportantAssetCount == 0)
 	{
-		UE_LOG(LogAssetSize, Display, TEXT("No assets with size information found - staging metadata needs to be added to the asset registry"));
-		UE_LOG(LogAssetSize, Display, TEXT("via ProjectSettings->Packaging->WriteBackMetadataToAssetRegistry."));
+		UE_LOGF(LogAssetSize, Display, "No assets with size information found - staging metadata needs to be added to the asset registry");
+		UE_LOGF(LogAssetSize, Display, "via ProjectSettings->Packaging->WriteBackMetadataToAssetRegistry.");
 		return 1;
 	}
 
 	FilteredClassCompressedSizes.ValueSort(TGreater<int64>());
 
 	
-	UE_LOG(LogAssetSize, Display, TEXT("Filter:                                      %s"), AssetFilter.Len() ? *AssetFilter : TEXT("<all>"));
-	UE_LOG(LogAssetSize, Display, TEXT("Assets with size information:                %s"), *FText::AsNumber(ImportantAssetCount).ToString());
-	UE_LOG(LogAssetSize, Display, TEXT("Filtered to:                                 %s (%.1f%%)"), *FText::AsNumber(MatchedAssetCount).ToString(), 100.0 * MatchedAssetCount / ImportantAssetCount);
-	UE_LOG(LogAssetSize, Display, TEXT("Total compressed size (bytes):               %s"), *FText::AsNumber(TotalCompressedSize).ToString());
-	UE_LOG(LogAssetSize, Display, TEXT("Filtered compressed size (bytes):            %s (%.1f%%)"), *FText::AsNumber(FilteredCompressedSize).ToString(), 100.0 * FilteredCompressedSize / TotalCompressedSize);
+	UE_LOGF(LogAssetSize, Display, "Filter:                                      %ls", AssetFilter.Len() ? *AssetFilter : TEXT("<all>"));
+	UE_LOGF(LogAssetSize, Display, "Assets with size information:                %ls", *FText::AsNumber(ImportantAssetCount).ToString());
+	UE_LOGF(LogAssetSize, Display, "Filtered to:                                 %ls (%.1f%%)", *FText::AsNumber(MatchedAssetCount).ToString(), 100.0 * MatchedAssetCount / ImportantAssetCount);
+	UE_LOGF(LogAssetSize, Display, "Total compressed size (bytes):               %ls", *FText::AsNumber(TotalCompressedSize).ToString());
+	UE_LOGF(LogAssetSize, Display, "Filtered compressed size (bytes):            %ls (%.1f%%)", *FText::AsNumber(FilteredCompressedSize).ToString(), 100.0 * FilteredCompressedSize / TotalCompressedSize);
 	if (ShowCount)
 	{
-		UE_LOG(LogAssetSize, Display, TEXT("Top %2s filtered class sizes:                 bytes          (pct of filtered total)"), *FText::AsNumber(ShowCount).ToString());
+		UE_LOGF(LogAssetSize, Display, "Top %2ls filtered class sizes:                 bytes          (pct of filtered total)", *FText::AsNumber(ShowCount).ToString());
 	}
 	else
 	{
-		UE_LOG(LogAssetSize, Display, TEXT("Filtered class sizes:                         bytes          (pct of filtered total)"));
+		UE_LOGF(LogAssetSize, Display, "Filtered class sizes:                         bytes          (pct of filtered total)");
 	}
 	for (TPair<FTopLevelAssetPath, int64>& ClassSizePair : FilteredClassCompressedSizes)
 	{
-		UE_LOG(LogAssetSize, Display, TEXT("    %-40s %-14s (%.1f%%)"), *ClassSizePair.Key.ToString(), *FText::AsNumber(ClassSizePair.Value).ToString(), 100.0 * ClassSizePair.Value / FilteredCompressedSize);
+		UE_LOGF(LogAssetSize, Display, "    %-40ls %-14ls (%.1f%%)", *ClassSizePair.Key.ToString(), *FText::AsNumber(ClassSizePair.Value).ToString(), 100.0 * ClassSizePair.Value / FilteredCompressedSize);
 		if (ShowCount)
 		{
 			ShowCount--;
@@ -271,10 +271,10 @@ int32 UAssetSizeQueryCommandlet::Main(const FString& FullCommandLine)
 
 		if (FFileHelper::SaveStringArrayToFile(Lines, *OutputCSVPath) == false)
 		{
-			UE_LOG(LogAssetSize, Error, TEXT("Unable to write CSV file %s"), *OutputCSVPath);
+			UE_LOGF(LogAssetSize, Error, "Unable to write CSV file %ls", *OutputCSVPath);
 			return 1;
 		}
-		UE_LOG(LogAssetSize, Display, TEXT("Saved CSV file: %s"), *OutputCSVPath);
+		UE_LOGF(LogAssetSize, Display, "Saved CSV file: %ls", *OutputCSVPath);
 	} // end if outputting csv file
 
 	return 0;

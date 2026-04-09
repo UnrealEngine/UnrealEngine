@@ -187,7 +187,7 @@ void FTransaction::FObjectRecord::SerializeContents( FArchive& Ar, int32 InOper 
 
 		UObject* CurrentObject = Object.Get();
 
-		//UE_LOG( LogEditorTransaction, Log, TEXT("Array %s %i*%i: %i"), CurrentObject ? *CurrentObject->GetFullName() : TEXT("Invalid Object"), Index, ElementSize, InOper);
+		//UE_LOGF( LogEditorTransaction, Log, "Array %ls %i*%i: %i", CurrentObject ? *CurrentObject->GetFullName() : TEXT("Invalid Object"), Index, ElementSize, InOper);
 
 		check((SIZE_T)Array >= (SIZE_T)CurrentObject + sizeof(UObject));
 		check((SIZE_T)Array + sizeof(FScriptArray) <= (SIZE_T)CurrentObject + CurrentObject->GetClass()->GetPropertiesSize());
@@ -233,7 +233,7 @@ void FTransaction::FObjectRecord::SerializeContents( FArchive& Ar, int32 InOper 
 	}
 	else
 	{
-		//UE_LOG(LogEditorTransaction, Log,  TEXT("Object %s"), *Object.Get()->GetFullName());
+		//UE_LOGF(LogEditorTransaction, Log,  "Object %ls", *Object.Get()->GetFullName());
 		check(Index==0);
 		check(ElementSize==0);
 		check(DefaultConstructor==NULL);
@@ -1186,7 +1186,7 @@ void UTransBuffer::Initialize(SIZE_T InMaxMemory)
 
 	FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UTransBuffer::OnObjectsReinstanced);
 
-	UE_LOG(LogInit, Log, TEXT("Transaction tracking system initialized") );
+	UE_LOGF(LogInit, Log, "Transaction tracking system initialized" );
 }
 
 // UObject interface.
@@ -1212,7 +1212,7 @@ void UTransBuffer::FinishDestroy()
 	if ( !HasAnyFlags(RF_ClassDefaultObject) )
 	{
 		CheckState();
-		UE_LOG(LogExit, Log, TEXT("Transaction tracking system shut down") );
+		UE_LOGF(LogExit, Log, "Transaction tracking system shut down" );
 	}
 	Super::FinishDestroy();
 }
@@ -1387,7 +1387,7 @@ void UTransBuffer::Reset( const FText& Reason )
 			ErrorMessage += FString::Printf(LINE_TERMINATOR);
 			ErrorMessage += FString::Printf(TEXT("Purging the undo buffer...") LINE_TERMINATOR);
 
-			UE_LOG(LogEditorTransaction, Log, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogEditorTransaction, Log, "%ls", *ErrorMessage);
 
 
 			// Clear out the transaction buffer...
@@ -1419,7 +1419,7 @@ void UTransBuffer::Cancel( int32 StartIndex /*=0*/ )
 		if (StartIndex != 0)
 		{
 			FString TransactionTitle = GUndo ? GUndo->GetContext().Title.ToString() : FString(TEXT("Unknown"));
-			UE_LOG(LogEditorTransaction, Warning, TEXT("Canceling transaction partially is unsupported. Canceling %s entirely."), *TransactionTitle);
+			UE_LOGF(LogEditorTransaction, Warning, "Canceling transaction partially is unsupported. Canceling %ls entirely.", *TransactionTitle);
 			StartIndex = 0;
 		}
 
@@ -1638,7 +1638,7 @@ bool UTransBuffer::Undo(bool bCanRedo)
 		FTransaction& Transaction = UndoBuffer[ UndoBuffer.Num() - ++UndoCount ].Get();
 		if (Transaction.HasExpired() == false)
 		{
-			UE_LOG(LogEditorTransaction, Log, TEXT("Undo %s"), *Transaction.GetTitle().ToString());
+			UE_LOGF(LogEditorTransaction, Log, "Undo %ls", *Transaction.GetTitle().ToString());
 			CurrentTransaction = &Transaction;
 			CurrentTransaction->BeginOperation();
 
@@ -1702,7 +1702,7 @@ bool UTransBuffer::Redo()
 		FTransaction& Transaction = UndoBuffer[ UndoBuffer.Num() - UndoCount-- ].Get();
 		if (Transaction.HasExpired() == false)
 		{
-			UE_LOG(LogEditorTransaction, Log, TEXT("Redo %s"), *Transaction.GetTitle().ToString());
+			UE_LOGF(LogEditorTransaction, Log, "Redo %ls", *Transaction.GetTitle().ToString());
 			CurrentTransaction = &Transaction;
 			CurrentTransaction->BeginOperation();
 

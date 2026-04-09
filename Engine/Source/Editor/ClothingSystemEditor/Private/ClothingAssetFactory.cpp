@@ -93,7 +93,7 @@ void LogAndToastWarning(const FText& Error)
 	Info.ExpireDuration = 5.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
-	UE_LOG(LogClothingAssetFactory, Warning, TEXT("%s"), *Error.ToString());
+	UE_LOGF(LogClothingAssetFactory, Warning, "%ls", *Error.ToString());
 }
 
 UClothingAssetFactory::UClothingAssetFactory(const FObjectInitializer& ObjectInitializer)

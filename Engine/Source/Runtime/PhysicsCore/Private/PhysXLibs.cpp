@@ -109,20 +109,20 @@ void* LoadPhysicsLibrary(const FString& PathEnd)
 				bCouldRead = true;
 			}
 
-			UE_LOG(LogPhysicsCore, Warning, TEXT("Failed to load module '%s'"), *Path);
-			UE_LOG(LogPhysicsCore, Warning, TEXT("\tExists: %s"), bExists ? TEXT("true") : TEXT("false"));
-			UE_LOG(LogPhysicsCore, Warning, TEXT("\tFileSize: %d"), ModuleFileSize);
-			UE_LOG(LogPhysicsCore, Warning, TEXT("\tAble to read: %s"), bCouldRead ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogPhysicsCore, Warning, "Failed to load module '%ls'", *Path);
+			UE_LOGF(LogPhysicsCore, Warning, "\tExists: %ls", bExists ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogPhysicsCore, Warning, "\tFileSize: %d", ModuleFileSize);
+			UE_LOGF(LogPhysicsCore, Warning, "\tAble to read: %ls", bCouldRead ? TEXT("true") : TEXT("false"));
 
 			if(!bExists)
 			{
 				// No library
-				UE_LOG(LogPhysicsCore, Warning, TEXT("\tLibrary does not exist."));
+				UE_LOGF(LogPhysicsCore, Warning, "\tLibrary does not exist.");
 			}
 			else if(!bCouldRead)
 			{
 				// No read access to library
-				UE_LOG(LogPhysicsCore, Warning, TEXT("\tLibrary exists, but read access could not be gained. It is possible the user does not have read permission for this file."));
+				UE_LOGF(LogPhysicsCore, Warning, "\tLibrary exists, but read access could not be gained. It is possible the user does not have read permission for this file.");
 			}
 		}
 	}

@@ -133,7 +133,7 @@ bool ExpandEnvironmentVariables(FStringView InputPath, FStringBuilderBase& OutEx
 			EnvVarValue = FPlatformMisc::GetEnvironmentVariable(EnvVarName.ToString());
 			if (EnvVarValue.IsEmpty())
 			{
-				UE_LOG(LogVirtualization, Warning, TEXT("Could not find environment variable '%s' to expand"), EnvVarName.ToString());
+				UE_LOGF(LogVirtualization, Warning, "Could not find environment variable '%ls' to expand", EnvVarName.ToString());
 				OutExpandedPath.Reset();
 				return false;
 			}
@@ -234,7 +234,7 @@ bool TryFindProject(const FString& PackagePath, TConstArrayView<FString> Project
 	// Early out if there is not a single content directory in the path
 	if (ContentIndex == INDEX_NONE)
 	{
-		UE_LOG(LogVirtualization, Verbose, TEXT("'%s' is not under a content directory"), *PackagePath);
+		UE_LOGF(LogVirtualization, Verbose, "'%ls' is not under a content directory", *PackagePath);
 		return false;
 	}
 
@@ -272,7 +272,7 @@ bool TryFindProject(const FString& PackagePath, TConstArrayView<FString> Project
 			}
 			else if (PluginFile.Num() > 1)
 			{
-				UE_LOG(LogVirtualization, Warning, TEXT("Found multiple .uplugin files for '%s' at '%s'"), *PackagePath, *PluginDirectory);
+				UE_LOGF(LogVirtualization, Warning, "Found multiple .uplugin files for '%ls' at '%ls'", *PackagePath, *PluginDirectory);
 				return false;
 			}
 		}
@@ -284,7 +284,7 @@ bool TryFindProject(const FString& PackagePath, TConstArrayView<FString> Project
 		}
 		else if (!ProjectFile.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("Found multiple .uproject files for '%s' at '%s'"), *PackagePath, *ProjectDirectory);
+			UE_LOGF(LogVirtualization, Warning, "Found multiple .uproject files for '%ls' at '%ls'", *PackagePath, *ProjectDirectory);
 			return false;
 		}
 
@@ -293,7 +293,7 @@ bool TryFindProject(const FString& PackagePath, TConstArrayView<FString> Project
 	}
 
 	// We found one or more content directories but none of them contained a project file
-	UE_LOG(LogVirtualization, Verbose, TEXT("Failed to find project file for '%s'"), *PackagePath);
+	UE_LOGF(LogVirtualization, Verbose, "Failed to find project file for '%ls'", *PackagePath);
 
 	return false;
 }

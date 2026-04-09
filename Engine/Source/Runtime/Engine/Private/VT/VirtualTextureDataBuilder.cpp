@@ -222,7 +222,7 @@ struct FPixelDataRectangle
 
 		if ( ! FImageUtils::SaveImageAutoFormat(*BaseFileName,Image) )
 		{
-			UE_LOG(LogVirtualTexturing,Warning,TEXT("Couldn't save to : %s"),*BaseFileName);
+			UE_LOGF(LogVirtualTexturing,Warning,"Couldn't save to : %ls",*BaseFileName);
 		}
 	}
 #endif
@@ -262,7 +262,7 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 		{
 			// will need to adjust miptail block calculations for this to work
 
-			UE_LOG(LogVirtualTexturing, Warning, TEXT("InitializeFromBuildSettings failed : Explicit resize to smaller than tile size (%d) not supported (%d x %d) [%s]"),
+			UE_LOGF(LogVirtualTexturing, Warning, "InitializeFromBuildSettings failed : Explicit resize to smaller than tile size (%d) not supported (%d x %d) [%ls]",
 				TileSize, BuildSettingsLayer0.ResizeDuringBuildX, BuildSettingsLayer0.ResizeDuringBuildY, *InSourceData.TextureFullName);
 
 			return false;
@@ -276,7 +276,7 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 				// then both target resize width & height must be set
 				if (BuildSettingsLayer0.ResizeDuringBuildX == 0 || BuildSettingsLayer0.ResizeDuringBuildY == 0)
 				{
-					UE_LOG(LogVirtualTexturing, Warning, TEXT("InitializeFromBuildSettings failed : Both resized width and height (%d x %d) must be set if any block is smaller than tile size (%d) [%s]"),
+					UE_LOGF(LogVirtualTexturing, Warning, "InitializeFromBuildSettings failed : Both resized width and height (%d x %d) must be set if any block is smaller than tile size (%d) [%ls]",
 						BuildSettingsLayer0.ResizeDuringBuildX, BuildSettingsLayer0.ResizeDuringBuildY, TileSize, *InSourceData.TextureFullName);
 					return false;
 				}
@@ -308,7 +308,7 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 	// We require VT blocks (UDIM pages) to be PoT, but multi block textures may have full logical dimension that's not PoT
 	if ( ! FMath::IsPowerOfTwo(BlockSizeX) || ! FMath::IsPowerOfTwo(BlockSizeY) )
 	{
-		UE_LOG(LogVirtualTexturing,Warning,TEXT("InitializeFromBuildSettings failed : Block dimensions not power of 2 (%d x %d) [%s]"),
+		UE_LOGF(LogVirtualTexturing,Warning,"InitializeFromBuildSettings failed : Block dimensions not power of 2 (%d x %d) [%ls]",
 			BlockSizeX,BlockSizeY,*InSourceData.TextureFullName);
 
 		return false;
@@ -336,8 +336,8 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 	{
 		// max VT size on pixels that runtime supports is TileSize<<MAX_PAGETABLE_SIZE pixels for max dimension
 		// for 128 tile size that is 128<<12 = 524288 pixels
-		UE_LOG(LogVirtualTexturing, Warning,
-			TEXT("InitializeFromBuildSettings failed: VT dimensions (%lld x %lld) are too large - too many tiles (%lld x %lld) [%s]"),
+		UE_LOGF(LogVirtualTexturing, Warning,
+			"InitializeFromBuildSettings failed: VT dimensions (%lld x %lld) are too large - too many tiles (%lld x %lld) [%ls]",
 			FullSizeX, FullSizeY,
 			WidthInTiles, HeightInTiles,
 			*InSourceData.TextureFullName);
@@ -351,8 +351,8 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 	const int64 VTCanvasMaxDimension = TileSize * 65536; // must fit in INT32_MAX
 	if (FullSizeX > VTCanvasMaxDimension || FullSizeY > VTCanvasMaxDimension )
 	{
-		UE_LOG(LogVirtualTexturing,Warning,TEXT("InitializeFromBuildSettings failed : dimensions exceed VTCanvasMaxDimension "
-			"(%d x %d = %lld) (%d x %d = %lld) [%s]"),
+		UE_LOGF(LogVirtualTexturing,Warning,"InitializeFromBuildSettings failed : dimensions exceed VTCanvasMaxDimension "
+			"(%d x %d = %lld) (%d x %d = %lld) [%ls]",
 			BlockSizeX,SizeInBlocksX,FullSizeX,
 			BlockSizeY,SizeInBlocksY,FullSizeY,
 			*InSourceData.TextureFullName);
@@ -372,8 +372,8 @@ bool FVirtualTextureBuilderDerivedInfo::InitializeFromBuildSettings(const FTextu
 	int64 TotalPixels = (int64) BlockSizeX * BlockSizeY * NumBlocks;
 	if ( TotalPixels > (1ULL<<32) )
 	{
-		UE_LOG(LogVirtualTexturing,Warning,TEXT("InitializeFromBuildSettings failed : total pixel count over 4G "
-			"(%d x %d = %lld) [%s]"),
+		UE_LOGF(LogVirtualTexturing,Warning,"InitializeFromBuildSettings failed : total pixel count over 4G "
+			"(%d x %d = %lld) [%ls]",
 			SizeX,SizeY,(int64)SizeX * SizeY,
 			*InSourceData.TextureFullName);
 
@@ -1295,7 +1295,7 @@ void FVirtualTextureDataBuilder::BuildTiles(const TArray<FVTSourceTileEntry>& Ti
 		GeneratedData.TilePayload.Empty();
 		GeneratedData.CodecPayload.Empty();
 		GeneratedData.Codec = EVirtualTextureCodec::Max;
-		UE_LOG(LogVirtualTexturing, Fatal, TEXT("Failed build tile"));
+		UE_LOGF(LogVirtualTexturing, Fatal, "Failed build tile");
 	}
 	else
 	{
@@ -1306,7 +1306,7 @@ void FVirtualTextureDataBuilder::BuildTiles(const TArray<FVTSourceTileEntry>& Ti
 			TilePayloadTotalSize += GeneratedData.TilePayload[i].Num();
 		}
 
-		UE_LOG(LogVirtualTexturing, Verbose, TEXT("VT CodecPayloadSize = %d TilePayloadTotalSize = %lld"), CodecPayloadSize, TilePayloadTotalSize );
+		UE_LOGF(LogVirtualTexturing, Verbose, "VT CodecPayloadSize = %d TilePayloadTotalSize = %lld", CodecPayloadSize, TilePayloadTotalSize );
 	}
 }
 
@@ -1327,7 +1327,7 @@ bool FVirtualTextureDataBuilder::PushDataToChunk(const TArray<FVTSourceTileEntry
 	// Built VT data structures use uint32 :
 	if ( TotalSize >= MAX_uint32 )
 	{
-		UE_LOG(LogVirtualTexturing,Error,TEXT("Cannot build VT; data bigger than 4 GB : %lld"),TotalSize);
+		UE_LOGF(LogVirtualTexturing,Error,"Cannot build VT; data bigger than 4 GB : %lld",TotalSize);
 		return false;
 	}
 

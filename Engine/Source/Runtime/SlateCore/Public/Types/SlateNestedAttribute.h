@@ -76,7 +76,7 @@ void FSimpleNestedAttributesOwner::RegisterNestedAttributes(FSlateAttributeIniti
 	SLATE_ADD_NESTED_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, InPointerToOwner, NestedFloatAttribute,
 		[](const SWidgetWithNestedAttributes& OwningWidget, const FSimpleNestedAttributesOwner& NestedAttributes)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("In Get Invalidation Reason: value changed to: %f   (direct access:  %f)"), OwningWidget.GetNestedFloatAttribute(), NestedAttributes.GetNestedFloatAttr())
+		UE_LOGF(LogTemp, Warning, "In Get Invalidation Reason: value changed to: %f   (direct access:  %f)", OwningWidget.GetNestedFloatAttribute(), NestedAttributes.GetNestedFloatAttr())
 		return EInvalidateWidgetReason::Paint;
 	})
 		.OnValueChanged_Static(OnNestedFloatAttributeChanged);
@@ -103,12 +103,12 @@ void FSimpleNestedAttributesOwner::OnNestedIntAttributeChanged(SWidget& OwningWi
 	// The OnValueChanged definition is slightly different from a regular TSlateAttribute, also providing with a reference to our container type
 
 	SWidgetWithNestedAttributes& Widget = static_cast<SWidgetWithNestedAttributes&>(OwningWidget);
-	UE_LOG(LogTemp, Warning, TEXT("OnNestedIntAttributeChanged: value changed to: %d   (direct access:  %d)"), Widget.GetNestedIntAttribute(), NestedAttributesOwner.GetNestedIntAttr())
+	UE_LOGF(LogTemp, Warning, "OnNestedIntAttributeChanged: value changed to: %d   (direct access:  %d)", Widget.GetNestedIntAttribute(), NestedAttributesOwner.GetNestedIntAttr())
 }
 
 void FSimpleNestedAttributesOwner::OnNestedFloatAttributeChanged(SWidgetWithNestedAttributes& OwningWidget, FSimpleNestedAttributesOwner& NestedAttributesOwner)
 {
-	UE_LOG(LogTemp, Warning, TEXT("OnNestedFloatAttributeChanged: value changed to: %f   (direct access:  %f)"), OwningWidget.GetNestedFloatAttribute(), NestedAttributesOwner.GetNestedFloatAttr())
+	UE_LOGF(LogTemp, Warning, "OnNestedFloatAttributeChanged: value changed to: %f   (direct access:  %f)", OwningWidget.GetNestedFloatAttribute(), NestedAttributesOwner.GetNestedFloatAttr())
 }
 
 

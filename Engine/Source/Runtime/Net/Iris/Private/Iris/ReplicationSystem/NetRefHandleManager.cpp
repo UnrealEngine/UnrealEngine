@@ -114,7 +114,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 	CurrentMaxInternalNetRefIndex = InitParams.InternalNetRefIndexInitSize > 0 ? FMath::Min(InitParams.InternalNetRefIndexInitSize, MaxActiveObjectCount) : MaxActiveObjectCount;
 	CurrentMaxInternalNetRefIndex = FNetBitArray::RoundUpToMaxWordBitCount(CurrentMaxInternalNetRefIndex);
 
-	UE_LOG(LogIris, Log, TEXT("NetRefHandleManager: Configured with MaxActiveObjectCount=%d, MaxInternalNetRefIndex: %u, Grow=%u, NetChunkedArray: Init=%u|Highest=%u"),
+	UE_LOGF(LogIris, Log, "NetRefHandleManager: Configured with MaxActiveObjectCount=%d, MaxInternalNetRefIndex: %u, Grow=%u, NetChunkedArray: Init=%u|Highest=%u",
 		MaxActiveObjectCount, CurrentMaxInternalNetRefIndex, InternalNetRefIndexGrowSize, PreAllocatedNetChunkedArrayCount, HighestNetChunkedArrayInternalIndex);
 
 	// Initialize TNetChunkedArrays with PreAllocatedObjectCount
@@ -192,7 +192,7 @@ FInternalNetRefIndex FNetRefHandleManager::GrowNetObjectLists()
 		CurrentMaxInternalNetRefIndex = MaxActiveObjectCount;
 	}
 
-	UE_LOG(LogIris, Log, TEXT("FNetRefHandleManager::GrowNetObjectLists grew MaxInternalIndex from %u to %u (+%u)"), NextFreeIndex, CurrentMaxInternalNetRefIndex, CurrentMaxInternalNetRefIndex - NextFreeIndex);
+	UE_LOGF(LogIris, Log, "FNetRefHandleManager::GrowNetObjectLists grew MaxInternalIndex from %u to %u (+%u)", NextFreeIndex, CurrentMaxInternalNetRefIndex, CurrentMaxInternalNetRefIndex - NextFreeIndex);
 
 	MaxInternalNetRefIndexIncreased(CurrentMaxInternalNetRefIndex);
 
@@ -264,7 +264,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 {
 	if (ActiveObjectCount >= MaxActiveObjectCount)
 	{
-		UE_LOG(LogIris, Error, TEXT("NetRefHandleManager: Maximum active object count reached (%d/%d)."), ActiveObjectCount, MaxActiveObjectCount);
+		UE_LOGF(LogIris, Error, "NetRefHandleManager: Maximum active object count reached (%d/%d).", ActiveObjectCount, MaxActiveObjectCount);
 		ensureMsgf(false, TEXT("NetRefHandleManager: Maximum active object count reached (%d/%d)."), ActiveObjectCount, MaxActiveObjectCount);
 		return InvalidInternalNetRefIndex;
 	}
@@ -272,7 +272,7 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 	// Verify that the handle is free
 	if (RefHandleToInternalIndex.Contains(NetRefHandle))
 	{
-		UE_LOG(LogIris, Error, TEXT("NetRefHandleManager::InternalCreateNetObject %s already exists"), *NetRefHandle.ToString());
+		UE_LOGF(LogIris, Error, "NetRefHandleManager::InternalCreateNetObject %ls already exists", *NetRefHandle.ToString());
 		ensureMsgf(false, TEXT("NetRefHandleManager::InternalCreateNetObject %s already exists"), *NetRefHandle.ToString());
 		return InvalidInternalNetRefIndex;
 	}
@@ -286,13 +286,13 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 			{
 				if (!bAllowCreateNetObjectForNetRefHandlePendingDestroy)
 				{
-					UE_LOG(LogIris, Error, TEXT("NetRefHandleManager::InternalCreateNetObject Cannot create NetObject %s for object already replicated as %s marked for destroy. Only supported if using AsyncStopReplication."), *NetRefHandle.ToString(), *PrintObjectFromIndex(PendingDestroyInfo.InternalIndex));
+					UE_LOGF(LogIris, Error, "NetRefHandleManager::InternalCreateNetObject Cannot create NetObject %ls for object already replicated as %ls marked for destroy. Only supported if using AsyncStopReplication.", *NetRefHandle.ToString(), *PrintObjectFromIndex(PendingDestroyInfo.InternalIndex));
 					ensureMsgf(false, TEXT("NetRefHandleManager::InternalCreateNetObject Cannot create NetObject %s for object marked for destroy. Only supported if using AsyncStopReplication."), *NetRefHandle.ToString());
 					return InvalidInternalNetRefIndex;
 				}
 				else
 				{
-					UE_LOG(LogIris, Verbose, TEXT("NetRefHandleManager::InternalCreateNetObject Created NetObject %s for object already replicated as %s marked for destroy."), *NetRefHandle.ToString(), *PrintObjectFromIndex(PendingDestroyInfo.InternalIndex));	
+					UE_LOGF(LogIris, Verbose, "NetRefHandleManager::InternalCreateNetObject Created NetObject %ls for object already replicated as %ls marked for destroy.", *NetRefHandle.ToString(), *PrintObjectFromIndex(PendingDestroyInfo.InternalIndex));	
 					break;
 				}
 			}
@@ -309,12 +309,12 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 		// If we could not grow anymore, kill the process now. The system cannot replicate objects anymore and the game behavior is undefined.
 		if (InternalIndex == InvalidInternalNetRefIndex)
 		{
-			UE_LOG(LogIris, Fatal, TEXT("NetRefHandleManager: Hit the maximum limit of active replicated objects: %u. Aborting since we cannot replicate %s"), MaxActiveObjectCount, Params.ReplicationProtocol->DebugName->Name);
+			UE_LOGF(LogIris, Fatal, "NetRefHandleManager: Hit the maximum limit of active replicated objects: %u. Aborting since we cannot replicate %ls", MaxActiveObjectCount, Params.ReplicationProtocol->DebugName->Name);
 			return InvalidInternalNetRefIndex;
 		}
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("FNetRefHandleManager::InternalCreateNetObject: (InternalIndex: %u) (%s)"), InternalIndex, *NetRefHandle.ToString());
+	UE_LOGF(LogIris, Verbose, "FNetRefHandleManager::InternalCreateNetObject: (InternalIndex: %u) (%ls)", InternalIndex, *NetRefHandle.ToString());
 
 	// Track the largest internal index and grow internal buffers if necessary.
 	if (InternalIndex > HighestNetChunkedArrayInternalIndex)
@@ -508,7 +508,7 @@ void FNetRefHandleManager::ResetDestroyedStartupObject(FInternalNetRefIndex Inte
 
 void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex InternalIndex)
 {
-	UE_LOG(LogIris, Verbose, TEXT("FNetRefHandleManager::InternalDestroyNetObject: %s"), *PrintObjectFromIndex(InternalIndex));
+	UE_LOGF(LogIris, Verbose, "FNetRefHandleManager::InternalDestroyNetObject: %ls", *PrintObjectFromIndex(InternalIndex));
 
 	FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
 
@@ -654,7 +654,7 @@ void FNetRefHandleManager::DestroyNetObjectByIndex(FInternalNetRefIndex Internal
 			FInternalNetRefIndex FoundInternalIndex = RefHandleToInternalIndex.FindAndRemoveChecked(Data.RefHandle);
 			if (FoundInternalIndex != InternalIndex)
 			{
-				UE_LOG(LogIris, Error, TEXT("FNetRefHandleManager::DestroyNetObjectByIndex: Trying to destroy NetObject with conflicting InternalIndex: ( %u ) != ( %u) . Please fix calling code."), InternalIndex, FoundInternalIndex);
+				UE_LOGF(LogIris, Error, "FNetRefHandleManager::DestroyNetObjectByIndex: Trying to destroy NetObject with conflicting InternalIndex: ( %u ) != ( %u) . Please fix calling code.", InternalIndex, FoundInternalIndex);
 				ensureMsgf(false, TEXT("Trying to destroy NetObject with conflicting InternalIndex"));
 				return;
 			}
@@ -721,12 +721,12 @@ void FNetRefHandleManager::DestroyObjectsPendingDestroy()
 		}
 		else if ((WarnIfPendingDestroyUpdateCount > 0) && uint32(UpdatePendingDestroyCounter - PendingDestroyInfos[It].PendingDestroyUpdateCount) >= uint32(WarnIfPendingDestroyUpdateCount))
 		{
-			UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::DestroyObjectsPendingDestroy: Object %s IsReferenced %u"), *PrintObjectFromIndex(InternalIndex), ReplicatedObjectRefCount[InternalIndex]);
+			UE_LOGF(LogIris, Warning, "FNetRefHandleManager::DestroyObjectsPendingDestroy: Object %ls IsReferenced %u", *PrintObjectFromIndex(InternalIndex), ReplicatedObjectRefCount[InternalIndex]);
 			if (ReplicatedObjectRefCount[InternalIndex] == 0)
 			{
 				for (FInternalNetRefIndex SubObjectIndex : GetSubObjects(InternalIndex))
 				{
-					UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::DestroyObjectsPendingDestroy: Due to SubObjectsObject %s IsReferenced %u"), *PrintObjectFromIndex(SubObjectIndex), ReplicatedObjectRefCount[SubObjectIndex]);
+					UE_LOGF(LogIris, Warning, "FNetRefHandleManager::DestroyObjectsPendingDestroy: Due to SubObjectsObject %ls IsReferenced %u", *PrintObjectFromIndex(SubObjectIndex), ReplicatedObjectRefCount[SubObjectIndex]);
 				}
 			}
 			PendingDestroyInfos[It].PendingDestroyUpdateCount = UpdatePendingDestroyCounter;	
@@ -1001,7 +1001,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 {
 	if (ParentRefHandle == DependentObjectRefHandle)
 	{
-		UE_LOG(LogIris, Error, TEXT("FNetRefHandleManager::AddDependentObject: ParentObject %s cannot be dependent on itself. Please fix calling code."), *PrintObjectFromNetRefHandle(ParentRefHandle));
+		UE_LOGF(LogIris, Error, "FNetRefHandleManager::AddDependentObject: ParentObject %ls cannot be dependent on itself. Please fix calling code.", *PrintObjectFromNetRefHandle(ParentRefHandle));
 		ensureMsgf(ParentRefHandle != DependentObjectRefHandle, TEXT("ParentObject %s cannot be dependent on itself."), *PrintObjectFromNetRefHandle(ParentRefHandle));
 		return false;
 	}
@@ -1024,7 +1024,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	// SubObjects cannot have dependent objects or be a dependent object (for now)
 	if (DependentObjectData.IsSubObject() || ParentObjectData.IsSubObject() || SubObjectInternalIndices.GetBit(DependentObjectInternalIndex) || SubObjectInternalIndices.GetBit(ParentInternalIndex))
 	{
-		UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::AddDependentObject: SubObjects cannot have or be dependent objects. Parent: %s child: %s."), *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
+		UE_LOGF(LogIris, Warning, "FNetRefHandleManager::AddDependentObject: SubObjects cannot have or be dependent objects. Parent: %ls child: %ls.", *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
 		ensure(!DependentObjectData.IsSubObject() && !ParentObjectData.IsSubObject());
 		ensure(!SubObjectInternalIndices.GetBit(DependentObjectInternalIndex));
 		ensure(!SubObjectInternalIndices.GetBit(ParentInternalIndex));
@@ -1034,7 +1034,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	// DebugObjects cannot have dependent objects or be a dependent object (for now)
 	if (DependentObjectData.IsDebugObject() || ParentObjectData.IsDebugObject())
 	{
-		UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::AddDependentObject: DebugObjects cannot have or be dependent objects. Parent: %s child: %s."), *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
+		UE_LOGF(LogIris, Warning, "FNetRefHandleManager::AddDependentObject: DebugObjects cannot have or be dependent objects. Parent: %ls child: %ls.", *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
 		ensure(!DependentObjectData.IsDebugObject());
 		ensure(!ParentObjectData.IsDebugObject());
 		return false;
@@ -1053,7 +1053,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 				*PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
 
 			// If they were already dependent there is no side-effect, unless the scheduler hint would have been changed by the new call.
-			UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::AddDependentObject: Parent: %s already has child: %s as a dependent"), *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
+			UE_LOGF(LogIris, Warning, "FNetRefHandleManager::AddDependentObject: Parent: %ls already has child: %ls as a dependent", *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
 			ensureMsgf(DependentInfo->SchedulingHint == SchedulingHint, TEXT("FNetRefHandleManager::AddDependentObject: Conflicting scheduling hint between Child: %s and Parent: %s. Requested %s but was already set to %s"),
 				*PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle), LexToString(SchedulingHint), LexToString(DependentInfo->SchedulingHint));
 			return false;
@@ -1066,7 +1066,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	// Make sure adding this dependency wouldn't create a circular dependency chain.
 	if (AddingDependencyWouldCreateCircularDependency(ParentInternalIndex, DependentObjectInternalIndex))
 	{
-		UE_LOG(LogIris, Warning, TEXT("FNetRefHandleManager::AddDependentObject: Child: %s has an implicit or direct dependency on Parent: %s. Denying circular dependency."), *PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle));
+		UE_LOGF(LogIris, Warning, "FNetRefHandleManager::AddDependentObject: Child: %ls has an implicit or direct dependency on Parent: %ls. Denying circular dependency.", *PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle));
 		ensureMsgf(false, TEXT("FNetRefHandleManager::AddDependentObject: Child: %s has an implicit or direct dependency on Parent: %s. Denying circular dependency."), *PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle));
 		return false;
 	}
@@ -1131,7 +1131,7 @@ bool FNetRefHandleManager::InternalAddCreationDependency(FInternalNetRefIndex Pa
 
 	if (IsSubObject(ParentIndex) || IsSubObject(ChildIndex))
 	{
-		UE_LOG(LogIris, Error, TEXT("AddCreationDependency only works on RootObjects. Parent: %s | Child: %s"), *PrintObjectFromIndex(ParentIndex), *PrintObjectFromIndex(ChildIndex));
+		UE_LOGF(LogIris, Error, "AddCreationDependency only works on RootObjects. Parent: %ls | Child: %ls", *PrintObjectFromIndex(ParentIndex), *PrintObjectFromIndex(ChildIndex));
 		ensureMsgf(false, TEXT("AddCreationDependency not supported on subobjects"));
 		return false;
 	}

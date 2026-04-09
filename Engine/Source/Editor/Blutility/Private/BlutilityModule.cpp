@@ -153,17 +153,17 @@ public:
 					}
 					else
 					{
-						UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("No generated class for: %s"), *BlueprintPath.ToString());
+						UE_LOGF(LogEditorUtilityBlueprint, Warning, "No generated class for: %ls", *BlueprintPath.ToString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Expected object of class EditorUtilityWidgetBlueprint: %s"), *BlueprintPath.ToString());
+					UE_LOGF(LogEditorUtilityBlueprint, Warning, "Expected object of class EditorUtilityWidgetBlueprint: %ls", *BlueprintPath.ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *BlueprintPath.ToString());
+				UE_LOGF(LogEditorUtilityBlueprint, Warning, "Could not load: %ls", *BlueprintPath.ToString());
 			}
 		}
 

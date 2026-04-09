@@ -20,28 +20,28 @@ IMPLEMENT_APPLICATION(ZenOplogDiffTool, "ZenOplogDiffTool");
 
 void PrintHelp()
 {
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("Zen Oplog Diff Utility"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("Usage:"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("-find-snapshot - Find a snapshot using the build service"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-project=<name> - Project Name"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-stream=<name> - Stream Name"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-platform=<name> - Platform name"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-commit=<cl> - Commit ID / Changelist"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-displaybuilds - Output the list of namespaces, buckets, and commits found (optional)"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("-download-snapshot - Download an oplog snapshot from cloud storage"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-output-directory=<path> - Base directory to download to (optional)"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-as-json - Download the manifest as json (optional)"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-snapshot-json=<path> - Path to an exported zen snapshot descriptor (from horde)"));
+	UE_LOGF(LogZenOplogDiffTool, Display, "Zen Oplog Diff Utility");
+	UE_LOGF(LogZenOplogDiffTool, Display, "Usage:");
+	UE_LOGF(LogZenOplogDiffTool, Display, "-find-snapshot - Find a snapshot using the build service");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-project=<name> - Project Name");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-stream=<name> - Stream Name");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-platform=<name> - Platform name");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-commit=<cl> - Commit ID / Changelist");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-displaybuilds - Output the list of namespaces, buckets, and commits found (optional)");
+	UE_LOGF(LogZenOplogDiffTool, Display, "-download-snapshot - Download an oplog snapshot from cloud storage");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-output-directory=<path> - Base directory to download to (optional)");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-as-json - Download the manifest as json (optional)");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-snapshot-json=<path> - Path to an exported zen snapshot descriptor (from horde)");
 	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t\tOR"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-project=<name> - Project Name"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-stream=<name> - Stream Name"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-platform=<name> - Platform name"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-commit=<cl> - Commit ID / Changelist"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("-diff-oplog -oplog1=<path> -oplog2=<path> - Diff 2 oplogs and output the results to a file/stdout"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-results-path=<path> - Output the full results to a file"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-output-values - Outputs the values of any property that was changed (optional)"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t-log-output=<option> - Optional logging to stdout"));
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("\t\tsummary - Outputs counts of identical, changed, and missing oplogs"));
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-project=<name> - Project Name");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-stream=<name> - Stream Name");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-platform=<name> - Platform name");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-commit=<cl> - Commit ID / Changelist");
+	UE_LOGF(LogZenOplogDiffTool, Display, "-diff-oplog -oplog1=<path> -oplog2=<path> - Diff 2 oplogs and output the results to a file/stdout");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-results-path=<path> - Output the full results to a file");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-output-values - Outputs the values of any property that was changed (optional)");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t-log-output=<option> - Optional logging to stdout");
+	UE_LOGF(LogZenOplogDiffTool, Display, "\t\tsummary - Outputs counts of identical, changed, and missing oplogs");
 }
 
 void CreateFindSnapshotCommands(TQueue<TUniquePtr<IOplogDiffOperation>>& Operations)
@@ -199,7 +199,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	FSystemWideCriticalSection SystemWideCritSection(TEXT("ZenOplogDiffTool"));
 	if (!SystemWideCritSection.IsValid())
 	{
-		UE_LOG(LogZenOplogDiffTool, Warning, TEXT("Zen Oplog Diff is already running!"));
+		UE_LOGF(LogZenOplogDiffTool, Warning, "Zen Oplog Diff is already running!");
 		return 1;
 	}
 

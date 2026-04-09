@@ -103,7 +103,7 @@ void UGSTabManager::StartScheduledSyncTimer()
 
 	ScheduledTime += FudgeTime;
 
-	UE_LOG(LogSlateUGS, Log, TEXT("Schedule: Started ScheduleTimer for %s (%s remaining)"),
+	UE_LOGF(LogSlateUGS, Log, "Schedule: Started ScheduleTimer for %ls (%ls remaining)",
 		*ScheduledTime.ToString(TEXT("%Y/%m/%d at %h:%M%a")),
 		*(ScheduledTime - CurrentTime).ToString(TEXT("%h hours and %m minutes")));
 
@@ -153,7 +153,7 @@ void UGSTabManager::ActivateTab()
 		}
 	}
 
-	UE_LOG(LogSlateUGS, Warning, TEXT("Cannot activate any more tabs"));
+	UE_LOGF(LogSlateUGS, Warning, "Cannot activate any more tabs");
 }
 
 FName UGSTabManager::GetTabId(int TabIndex) const

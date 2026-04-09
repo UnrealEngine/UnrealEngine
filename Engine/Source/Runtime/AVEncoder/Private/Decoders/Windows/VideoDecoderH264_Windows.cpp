@@ -226,7 +226,7 @@ bool FF5PlayerVideoDecoderOutputDX::PreInitForSoftwareDecode(FIntPoint OutputDim
 
 			if (FAILED(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), ApplicationTexture, 0, false, MediaBuffer.GetInitReference())))
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("Failed to create decoder surface buffer from texture"));
+				UE_LOGF(LogVideoDecoder, Error, "Failed to create decoder surface buffer from texture");
 				return false;
 			}
 		}
@@ -237,7 +237,7 @@ bool FF5PlayerVideoDecoderOutputDX::PreInitForSoftwareDecode(FIntPoint OutputDim
 			// SW decode results are just delivered in a simple CPU-side buffer. Create the decoder side version of this...
 			if (MFCreateMemoryBuffer(Dim.X * Dim.Y * sizeof(uint8), MediaBuffer.GetInitReference()) != S_OK)
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("Failed to create a decoder memory buffer"));
+				UE_LOGF(LogVideoDecoder, Error, "Failed to create a decoder memory buffer");
 				return false;
 			}
 		}
@@ -246,13 +246,13 @@ bool FF5PlayerVideoDecoderOutputDX::PreInitForSoftwareDecode(FIntPoint OutputDim
 		{
 			if (FAILED(MFSample->AddBuffer(MediaBuffer)))
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("Failed to add buffer to decoder output media sample"));
+				UE_LOGF(LogVideoDecoder, Error, "Failed to add buffer to decoder output media sample");
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("Failed to create a decoder media sample"));
+			UE_LOGF(LogVideoDecoder, Error, "Failed to create a decoder media sample");
 			return false;
 		}
 	}
@@ -299,7 +299,7 @@ bool FF5PlayerVideoDecoderOutputDX::InitializeWithSharedTexture(const TRefCountP
 		TextureDesc.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
 		if (FAILED(Result = InD3D11Device->CreateTexture2D(&TextureDesc, nullptr, SharedTexture.GetInitReference())))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("ID3D11Device::CreateTexture2D() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "ID3D11Device::CreateTexture2D() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		D3D11Device = InD3D11Device;
@@ -312,25 +312,25 @@ bool FF5PlayerVideoDecoderOutputDX::InitializeWithSharedTexture(const TRefCountP
 		TRefCountPtr<IMFMediaBuffer> MediaBuffer;
 		if (FAILED(Result = InMFSample->GetBufferByIndex(0, MediaBuffer.GetInitReference())))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFSample::GetBufferByIndex() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFSample::GetBufferByIndex() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		TRefCountPtr<IMFDXGIBuffer> DXGIBuffer;
 		if (FAILED(Result = MediaBuffer->QueryInterface(__uuidof(IMFDXGIBuffer), (void**)DXGIBuffer.GetInitReference())))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFMediaBuffer::QueryInterface(IMFDXGIBuffer) failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFMediaBuffer::QueryInterface(IMFDXGIBuffer) failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		TRefCountPtr<ID3D11Texture2D> DecoderTexture;
 		if (FAILED(Result = DXGIBuffer->GetResource(IID_PPV_ARGS(DecoderTexture.GetInitReference()))))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFDXGIBuffer::GetResource() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFDXGIBuffer::GetResource() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		uint32 ViewIndex = 0;
 		if (FAILED(Result = DXGIBuffer->GetSubresourceIndex(&ViewIndex)))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFDXGIBuffer::GetSubresourceIndex() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFDXGIBuffer::GetSubresourceIndex() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -864,17 +864,17 @@ bool FVideoDecoderH264_WindowsImpl::StaticInitializeResources()
 				}
 				else
 				{
-					UE_LOG(LogVideoDecoder, Error, TEXT("MFStartup() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+					UE_LOGF(LogVideoDecoder, Error, "MFStartup() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 				}
 			}
 			else
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("Not all required DLLs were loaded"));
+				UE_LOGF(LogVideoDecoder, Error, "Not all required DLLs were loaded");
 			}
 		}
 		else
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("Windows versions less than Windows 8 are not supported"));
+			UE_LOGF(LogVideoDecoder, Error, "Windows versions less than Windows 8 are not supported");
 		}
 	}
 	return bGlobalMFStartedUp;
@@ -930,29 +930,29 @@ bool FVideoDecoderH264_WindowsImpl::CreateD3DResources()
 					}
 					else
 					{
-						UE_LOG(LogVideoDecoder, Error, TEXT("No application D3D device returned by video decoder allocation interface!"));
+						UE_LOGF(LogVideoDecoder, Error, "No application D3D device returned by video decoder allocation interface!");
 					}
 				}
 				else
 				{
-					UE_LOG(LogVideoDecoder, Error, TEXT("Unsupported D3D version returned (%d) which is neither DX11 or DX12."), ApplicationD3DDeviceVersion);
+					UE_LOGF(LogVideoDecoder, Error, "Unsupported D3D version returned (%d) which is neither DX11 or DX12.", ApplicationD3DDeviceVersion);
 				}
 			}
 			else
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("Application video decoder allocation interface returned %d for GetD3DDevice()"), AppResult);
+				UE_LOGF(LogVideoDecoder, Error, "Application video decoder allocation interface returned %d for GetD3DDevice()", AppResult);
 			}
 		}
 		else
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			UE_LOG(LogVideoDecoder, Error, TEXT("Incorrect video decoder allocation interface is set. Is %08x, should be %08x"), AllocationMethods->MagicCookie, 0x57696e58);
+			UE_LOGF(LogVideoDecoder, Error, "Incorrect video decoder allocation interface is set. Is %08x, should be %08x", AllocationMethods->MagicCookie, 0x57696e58);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 	else
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("No video decoder allocation interface is set"));
+		UE_LOGF(LogVideoDecoder, Error, "No video decoder allocation interface is set");
 	}
 	// Leave if any problems found.
 	if (!bOk)
@@ -987,7 +987,7 @@ bool FVideoDecoderH264_WindowsImpl::CreateD3DResources()
 			}
 			else
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("ID3D11Device::GetAdapter() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+				UE_LOGF(LogVideoDecoder, Error, "ID3D11Device::GetAdapter() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			}
 		}
 		// D3D12
@@ -1008,12 +1008,12 @@ bool FVideoDecoderH264_WindowsImpl::CreateD3DResources()
 				}
 				else
 				{
-					UE_LOG(LogVideoDecoder, Error, TEXT("EnumAdapterByLuid() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+					UE_LOGF(LogVideoDecoder, Error, "EnumAdapterByLuid() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 				}
 			}
 			else
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("CreateDXGIFactory() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+				UE_LOGF(LogVideoDecoder, Error, "CreateDXGIFactory() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			}
 		}
 
@@ -1047,30 +1047,30 @@ bool FVideoDecoderH264_WindowsImpl::CreateD3DResources()
 
 						DXGI_ADAPTER_DESC AdapterDesc;
 						DXGIAdapter->GetDesc(&AdapterDesc);
-						UE_LOG(LogVideoDecoder, Display, TEXT("Created D3D11 device for H.264 decoding on %s."), *FString(AdapterDesc.Description));
+						UE_LOGF(LogVideoDecoder, Display, "Created D3D11 device for H.264 decoding on %ls.", *FString(AdapterDesc.Description));
 
 						return true;
 					}
 					else
 					{
-						UE_LOG(LogVideoDecoder, Error, TEXT("ResetDevice() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+						UE_LOGF(LogVideoDecoder, Error, "ResetDevice() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 					}
 				}
 				else
 				{
 					DXDeviceInfo.DxVersion = FDXDeviceInfo::ED3DVersion::VersionUnknown;
-					UE_LOG(LogVideoDecoder, Error, TEXT("Unable to Create D3D11 Device with feature level 9.3 or above"));
+					UE_LOGF(LogVideoDecoder, Error, "Unable to Create D3D11 Device with feature level 9.3 or above");
 				}
 			}
 			else
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("D3D11CreateDevice() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+				UE_LOGF(LogVideoDecoder, Error, "D3D11CreateDevice() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("MFCreateDXGIDeviceManager() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "MFCreateDXGIDeviceManager() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 	}
 
 	DXDeviceInfo.Reset();
@@ -1098,7 +1098,7 @@ bool FVideoDecoderH264_WindowsImpl::FallbackToSwDecoding(FString Reason)
 		return false;
 	}
 
-	UE_LOG(LogVideoDecoder, Display, TEXT("FallbackToSwDecoding: %s"), *Reason);
+	UE_LOGF(LogVideoDecoder, Display, "FallbackToSwDecoding: %ls", *Reason);
 
 	bIsHardwareAccelerated = false;
 
@@ -1118,7 +1118,7 @@ bool FVideoDecoderH264_WindowsImpl::FallbackToSwDecoding(FString Reason)
 		}
 		else
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("Failed to set video decoder into software mode (main D3D device multithread protect). No application D3D device set"));
+			UE_LOGF(LogVideoDecoder, Error, "Failed to set video decoder into software mode (main D3D device multithread protect). No application D3D device set");
 			return false;
 		}
 		if (SUCCEEDED(Result) && DxMultithread.IsValid())
@@ -1128,7 +1128,7 @@ bool FVideoDecoderH264_WindowsImpl::FallbackToSwDecoding(FString Reason)
 		}
 		else
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("Failed to set video decoder into software mode (main D3D device multithread protect) with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "Failed to set video decoder into software mode (main D3D device multithread protect) with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 	}
@@ -1159,7 +1159,7 @@ bool FVideoDecoderH264_WindowsImpl::ReconfigureForSwDecoding(FString Reason)
 		}
 		else
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("Failed to set video decoder into software mode (unset D3D manager) with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "Failed to set video decoder into software mode (unset D3D manager) with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		}
 	}
 	return false;
@@ -1181,7 +1181,7 @@ bool FVideoDecoderH264_WindowsImpl::InternalDecoderCreate()
 		Result = DXDeviceInfo.DxDevice->GetDeviceRemovedReason();
 		if (Result != S_OK)
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("D3D device loss detected. Reason 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "D3D device loss detected. Reason 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 	}
@@ -1189,13 +1189,13 @@ bool FVideoDecoderH264_WindowsImpl::InternalDecoderCreate()
 	Result = CoCreateInstance(MFTmsH264Decoder, nullptr, CLSCTX_INPROC_SERVER, IID_IMFTransform, reinterpret_cast<void**>(&Decoder));
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("CoCreateInstance() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "CoCreateInstance() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 	Result = Decoder->GetAttributes(Attributes.GetInitReference());
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("GetAttributes() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "GetAttributes() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 
@@ -1312,13 +1312,13 @@ bool FVideoDecoderH264_WindowsImpl::StartStreaming()
 	Result = DecoderTransform->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("MFT_MESSAGE_NOTIFY_BEGIN_STREAMING failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "MFT_MESSAGE_NOTIFY_BEGIN_STREAMING failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 	Result = DecoderTransform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("MFT_MESSAGE_NOTIFY_START_OF_STREAM failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "MFT_MESSAGE_NOTIFY_START_OF_STREAM failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 	return true;
@@ -1337,7 +1337,7 @@ bool FVideoDecoderH264_WindowsImpl::DecoderSetInputType()
 	Result = MFCreateMediaType(InputMediaType.GetInitReference());
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("MFCreateMediaType() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "MFCreateMediaType() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 	Result = InputMediaType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
@@ -1347,7 +1347,7 @@ bool FVideoDecoderH264_WindowsImpl::DecoderSetInputType()
 	}
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("Failed to set input media type with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "Failed to set input media type with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 
@@ -1359,7 +1359,7 @@ bool FVideoDecoderH264_WindowsImpl::DecoderSetInputType()
 	Result = MFSetAttributeSize(InputMediaType, MF_MT_FRAME_SIZE, configW, configH);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("Failed to set video decoder input media type resolution of %d*%d with 0x%08x (%s)"), configW, configH, Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "Failed to set video decoder input media type resolution of %d*%d with 0x%08x (%ls)", configW, configH, Result, *GetComErrorDescription(Result));
 		return false;
 	}
 
@@ -1375,7 +1375,7 @@ bool FVideoDecoderH264_WindowsImpl::DecoderSetInputType()
 #endif
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("SetInputType() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "SetInputType() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 
@@ -1400,7 +1400,7 @@ bool FVideoDecoderH264_WindowsImpl::DecoderSetOutputType()
 		Result = DecoderTransform->GetOutputAvailableType(0, TypeIndex, OutputMediaType.GetInitReference());
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("GetOutputAvailableType() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "GetOutputAvailableType() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		Result = OutputMediaType->GetGUID(MF_MT_MAJOR_TYPE, &OutputMediaMajorType);
@@ -1410,7 +1410,7 @@ bool FVideoDecoderH264_WindowsImpl::DecoderSetOutputType()
 		}
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("Failed to get video decoder available output media (sub-)type with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "Failed to get video decoder available output media (sub-)type with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		if (OutputMediaMajorType == MFMediaType_Video && OutputMediaSubtype == MFVideoFormat_NV12)
@@ -1423,7 +1423,7 @@ bool FVideoDecoderH264_WindowsImpl::DecoderSetOutputType()
 			}
 			else
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("SetOutputType() failed  with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+				UE_LOGF(LogVideoDecoder, Error, "SetOutputType() failed  with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 				return false;
 			}
 		}
@@ -1443,12 +1443,12 @@ bool FVideoDecoderH264_WindowsImpl::DecoderVerifyStatus()
 	Result = DecoderTransform->GetStreamCount(&NumInputStreams, &NumOutputStreams);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("GetStreamCount() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "GetStreamCount() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 	if (NumInputStreams != 1 || NumOutputStreams != 1)
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("Unexpected number of streams: input %d, output %d"), (int32)NumInputStreams, (int32)NumOutputStreams);
+		UE_LOGF(LogVideoDecoder, Error, "Unexpected number of streams: input %d, output %d", (int32)NumInputStreams, (int32)NumOutputStreams);
 		return false;
 	}
 
@@ -1456,19 +1456,19 @@ bool FVideoDecoderH264_WindowsImpl::DecoderVerifyStatus()
 	Result = DecoderTransform->GetInputStatus(0, &DecoderStatus);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("GetInputStatus() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "GetInputStatus() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 	if (MFT_INPUT_STATUS_ACCEPT_DATA != DecoderStatus)
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("Decoder doesn't accept data, status %d"), (int32)DecoderStatus);
+		UE_LOGF(LogVideoDecoder, Error, "Decoder doesn't accept data, status %d", (int32)DecoderStatus);
 		return false;
 	}
 
 	Result = DecoderTransform->GetOutputStreamInfo(0, &DecoderOutputStreamInfo);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("GetOutputStreamInfo() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "GetOutputStreamInfo() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 	if (!(DecoderOutputStreamInfo.dwFlags & MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE))
@@ -1485,7 +1485,7 @@ bool FVideoDecoderH264_WindowsImpl::DecoderVerifyStatus()
 	}
 	if (!bIsHardwareAccelerated && (DecoderOutputStreamInfo.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("Incompatible H.264 decoder: s/w decoder is expected to require preallocated output samples"));
+		UE_LOGF(LogVideoDecoder, Error, "Incompatible H.264 decoder: s/w decoder is expected to require preallocated output samples");
 		return false;
 	}
 	return true;
@@ -1536,7 +1536,7 @@ bool FVideoDecoderH264_WindowsImpl::CreateDecoderInstance()
 			// If reconfiguration is still required we failed to create a software decoder.
 			if (bRequiresReconfigurationForSW)
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("Failed to switch H.264 decoder transform to software decoding"));
+				UE_LOGF(LogVideoDecoder, Error, "Failed to switch H.264 decoder transform to software decoding");
 				bOk = false;
 			}
 		}
@@ -1546,14 +1546,14 @@ bool FVideoDecoderH264_WindowsImpl::CreateDecoderInstance()
 		{
 			default:
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("Unsupported version of DirectX"));
+				UE_LOGF(LogVideoDecoder, Error, "Unsupported version of DirectX");
 				DecodeMode = EDecodeMode::Undefined;
 				bOk = false;
 				break;
 			}
 			case FDXDeviceInfo::ED3DVersion::Version9Win7:
 			{
-				UE_LOG(LogVideoDecoder, Error, TEXT("DirectX9 is not supported!"));
+				UE_LOGF(LogVideoDecoder, Error, "DirectX9 is not supported!");
 				DecodeMode = EDecodeMode::Undefined;
 				bOk = false;
 				break;
@@ -1675,7 +1675,7 @@ bool FVideoDecoderH264_WindowsImpl::AllocateApplicationOutputSampleBuffer(int32 
 	}
 	else
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("Unsupported decoding mode"));
+		UE_LOGF(LogVideoDecoder, Error, "Unsupported decoding mode");
 		return false;
 	}
 
@@ -1694,7 +1694,7 @@ bool FVideoDecoderH264_WindowsImpl::AllocateApplicationOutputSampleBuffer(int32 
 	else if (ar == EFrameBufferAllocReturn::CODEC_TryAgainLater)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("Unsupported allocation return value"));
+		UE_LOGF(LogVideoDecoder, Error, "Unsupported allocation return value");
 		return false;
 	}
 	else
@@ -1873,7 +1873,7 @@ bool FVideoDecoderH264_WindowsImpl::ProcessDecoding(FInputToDecode* InInput)
 			{
 				if (FAILED(Result))
 				{
-					UE_LOG(LogVideoDecoder, Error, TEXT("Failed to process video decoder output with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+					UE_LOGF(LogVideoDecoder, Error, "Failed to process video decoder output with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 				}
 				return false;
 			}
@@ -1893,12 +1893,12 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 	Result = DecodedOutputSample->GetBufferCount(&BuffersNum);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("IMFSample::GetBufferCount() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "IMFSample::GetBufferCount() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 	else if (BuffersNum != 1)
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("IMFSample::GetBufferCount() returned %d buffers instead of 1"), (int32)BuffersNum);
+		UE_LOGF(LogVideoDecoder, Error, "IMFSample::GetBufferCount() returned %d buffers instead of 1", (int32)BuffersNum);
 		return false;
 	}
 
@@ -1906,7 +1906,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 	Result = DecodedOutputSample->GetBufferByIndex(0, Buffer.GetInitReference());
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("IMFSample::GetBufferByIndex() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+		UE_LOGF(LogVideoDecoder, Error, "IMFSample::GetBufferByIndex() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 		return false;
 	}
 
@@ -1917,7 +1917,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (!AllocateApplicationOutputSampleBuffer(OutputDim.X, OutputDim.Y))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("Failed to get a decode output buffer from the application!"));
+			UE_LOGF(LogVideoDecoder, Error, "Failed to get a decode output buffer from the application!");
 			return false;
 		}
 		DecoderOutput->InitializeWithSharedTexture(DXDeviceInfo.DxDevice, DXDeviceInfo.DxDeviceContext, DecodedOutputSample, OutputDim);
@@ -1936,7 +1936,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (!AllocateApplicationOutputSampleBuffer(NativeDim.X, NativeDim.Y))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("Failed to get a decode output buffer from the application!"));
+			UE_LOGF(LogVideoDecoder, Error, "Failed to get a decode output buffer from the application!");
 			return false;
 		}
 
@@ -1944,7 +1944,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		Result = Buffer->GetCurrentLength(&BufferSize);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFMediaBuffer::GetCurrentLength() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFMediaBuffer::GetCurrentLength() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -1952,7 +1952,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		Result = Buffer->Lock(&Data, NULL, NULL);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFMediaBuffer::Lock() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFMediaBuffer::Lock() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -1968,7 +1968,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		Result = Buffer->Unlock();
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFMediaBuffer::Unlock() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFMediaBuffer::Unlock() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -1980,21 +1980,21 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		Result = Buffer->QueryInterface(__uuidof(IMFDXGIBuffer), (void**)DXGIBuffer.GetInitReference());
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFMediaBuffer::QueryInterface(IMFDXGIBuffer) failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFMediaBuffer::QueryInterface(IMFDXGIBuffer) failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		TRefCountPtr<ID3D11Texture2D> Texture2D;
 		Result = DXGIBuffer->GetResource(IID_PPV_ARGS(Texture2D.GetInitReference()));
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFDXGIBuffer::QueryInterface(ID3D11Texture2D) failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFDXGIBuffer::QueryInterface(ID3D11Texture2D) failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		D3D11_TEXTURE2D_DESC TextureDesc;
 		Texture2D->GetDesc(&TextureDesc);
 		if (TextureDesc.Format != DXGI_FORMAT_NV12)
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("FVideoDecoderH264_WindowsImpl::CopyTexture(): Decoded texture is not in NV12 format"));
+			UE_LOGF(LogVideoDecoder, Error, "FVideoDecoderH264_WindowsImpl::CopyTexture(): Decoded texture is not in NV12 format");
 			return false;
 		}
 
@@ -2002,7 +2002,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		Result = Buffer->QueryInterface(__uuidof(IMF2DBuffer), (void**)Buffer2D.GetInitReference());
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFDXGIBuffer::QueryInterface(IMF2DBuffer) failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFDXGIBuffer::QueryInterface(IMF2DBuffer) failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -2011,7 +2011,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		Result = Buffer2D->Lock2D(&Data, &Pitch);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFMediaBuffer::Lock2D() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFMediaBuffer::Lock2D() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -2020,7 +2020,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (!AllocateApplicationOutputSampleBuffer(Pitch, TextureDesc.Height))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("Failed to get a decode output buffer from the application!"));
+			UE_LOGF(LogVideoDecoder, Error, "Failed to get a decode output buffer from the application!");
 			return false;
 		}
 		CurrentApplicationOutputSample->SetWidth(OutputDim.X);
@@ -2040,7 +2040,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 		Result = Buffer2D->Unlock2D();
 		if (FAILED(Result))
 		{
-			UE_LOG(LogVideoDecoder, Error, TEXT("IMFMediaBuffer::Unlock2D() failed with 0x%08x (%s)"), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoDecoder, Error, "IMFMediaBuffer::Unlock2D() failed with 0x%08x (%ls)", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -2048,7 +2048,7 @@ bool FVideoDecoderH264_WindowsImpl::CopyTexture(const TRefCountPtr<IMFSample>& D
 	}
 	else
 	{
-		UE_LOG(LogVideoDecoder, Error, TEXT("FVideoDecoderH264::CopyTexture(): Unhandled D3D version"));
+		UE_LOGF(LogVideoDecoder, Error, "FVideoDecoderH264::CopyTexture(): Unhandled D3D version");
 		return false;
 	}
 #endif

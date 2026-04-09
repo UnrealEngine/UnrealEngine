@@ -39,11 +39,11 @@ void FMallocLeakReporter::Start(int32 FilterSize/*=0*/, float ReportOnTime /*= 0
 
 #if !MALLOC_LEAKDETECTION || PLATFORM_USES_FIXED_GMalloc_CLASS
 
-	UE_LOG(LogLeakDetector, Error, TEXT("Cannot track leaks, MALLOC_LEAKDETECTION=%d, PLATFORM_USES_FIXED_GMalloc_CLASS=%d (should be set as 1 & 0 in your Game<Config>Target.cs file)"),
+	UE_LOGF(LogLeakDetector, Error, "Cannot track leaks, MALLOC_LEAKDETECTION=%d, PLATFORM_USES_FIXED_GMalloc_CLASS=%d (should be set as 1 & 0 in your Game<Config>Target.cs file)",
 		MALLOC_LEAKDETECTION, PLATFORM_USES_FIXED_GMalloc_CLASS);
 
 #else
-	UE_LOG(LogLeakDetector, Log, TEXT("Started Tracking Allocations > %d KiB"), FilterSize / 1024);
+	UE_LOGF(LogLeakDetector, Log, "Started Tracking Allocations > %d KiB", FilterSize / 1024);
 	FMallocLeakDetection::Get().SetAllocationCollection(true, FilterSize);
 
 	// Create a ticker to issue checkpoints
@@ -75,7 +75,7 @@ void FMallocLeakReporter::Stop()
 	}
 
 #if MALLOC_LEAKDETECTION
-	UE_LOG(LogLeakDetector, Log, TEXT("Stopped tracking allocations"));
+	UE_LOGF(LogLeakDetector, Log, "Stopped tracking allocations");
 	FMallocLeakDetection::Get().SetAllocationCollection(false);
 
 	FTSTicker::RemoveTicker(CheckpointTicker);
@@ -119,13 +119,13 @@ int32 FMallocLeakReporter::WriteReports(const uint32 ReportFlags /*=EReportOptio
 
 	if (LeakCount > 0)
 	{
-		UE_LOG(LogLeakDetector, Log, TEXT("Found %d leaks, report written to %s"), LeakCount, *LeakName);
+		UE_LOGF(LogLeakDetector, Log, "Found %d leaks, report written to %ls", LeakCount, *LeakName);
 
 		ReportDelegate.Broadcast(ReportCount, LeakCount);
 	}
 	else
 	{
-		UE_LOG(LogLeakDetector, Log, TEXT("No leaks found"));
+		UE_LOGF(LogLeakDetector, Log, "No leaks found");
 	}
 
 	// write out allocations
@@ -151,7 +151,7 @@ int32 FMallocLeakReporter::WriteReport(const TCHAR* ReportName, const FMallocLea
 #if MALLOC_LEAKDETECTION
 	return FMallocLeakDetection::Get().DumpOpenCallstacks(ReportName, Options);
 #else
-	UE_LOG(LogLeakDetector, Log, TEXT("Cannot report leaks. MALLOC_LEAKDETECTION=0"));
+	UE_LOGF(LogLeakDetector, Log, "Cannot report leaks. MALLOC_LEAKDETECTION=0");
 	return 0;
 #endif // MALLOC_LEAKDETECTION
 }
@@ -173,7 +173,7 @@ static FAutoConsoleCommand LeakReporterStartCommand(
 		// FMallocLeakReporter expects FilterSize in bytes
 		FMallocLeakReporter::Get().Start(Size * 1024, ReportTime);
 
-		UE_LOG(LogConsoleResponse, Display, TEXT("Tracking allocations >= %d KiB and reporting every %f seconds"), Size, ReportTime);
+		UE_LOGF(LogConsoleResponse, Display, "Tracking allocations >= %d KiB and reporting every %f seconds", Size, ReportTime);
 	})
 );
 
@@ -182,7 +182,7 @@ static FAutoConsoleCommand LeakReporterStopCommand(
 	TEXT("Stops tracking allocations"),
 	FConsoleCommandDelegate::CreateLambda([]() {
 		FMallocLeakReporter::Get().Stop();
-		UE_LOG(LogConsoleResponse, Display, TEXT("Stopped tracking allocations."));
+		UE_LOGF(LogConsoleResponse, Display, "Stopped tracking allocations.");
 	})
 );
 
@@ -191,7 +191,7 @@ static FAutoConsoleCommand LeakReporterClearCommand(
 		TEXT("Clears recorded allocation info"),
 		FConsoleCommandDelegate::CreateLambda([]() {
 		FMallocLeakReporter::Get().Clear();
-		UE_LOG(LogConsoleResponse, Display, TEXT("Cleared recorded data."));
+		UE_LOGF(LogConsoleResponse, Display, "Cleared recorded data.");
 	})
 );
 
@@ -200,6 +200,6 @@ static FAutoConsoleCommand LeakReporterReportCommand(
 	TEXT("Writes malloc leak reports "),
 	FConsoleCommandDelegate::CreateLambda([]() {
 		FMallocLeakReporter::Get().WriteReports();
-		UE_LOG(LogConsoleResponse, Display, TEXT("Wrote out memory reports"));
+		UE_LOGF(LogConsoleResponse, Display, "Wrote out memory reports");
 	})
 );

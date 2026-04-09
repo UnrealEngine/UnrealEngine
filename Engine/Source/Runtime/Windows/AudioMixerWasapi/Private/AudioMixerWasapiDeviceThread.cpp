@@ -33,7 +33,7 @@ namespace Audio
 		if (NumHandles > MAXIMUM_WAIT_OBJECTS)
 		{
 			NumHandles = MAXIMUM_WAIT_OBJECTS;
-			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("FAudioMixerWasapiRunnable::CreateEventHandles requested %d handles which exceeds max supported. Clamping to %d. "), InNumRequestedHandles, MAXIMUM_WAIT_OBJECTS);
+			UE_LOGF(LogAudioMixerWasapi, Warning, "FAudioMixerWasapiRunnable::CreateEventHandles requested %d handles which exceeds max supported. Clamping to %d. ", InNumRequestedHandles, MAXIMUM_WAIT_OBJECTS);
 		}
 
 		EventHandles.SetNumZeroed(NumHandles);
@@ -102,7 +102,7 @@ namespace Audio
 
 		if (OutputStreamTimeoutsDetected > 0)
 		{
-			UE_LOG(LogAudioMixerWasapi, Display, TEXT("FAudioMixerWasapiRunnable::Stop render stream reported %d timeouts"), OutputStreamTimeoutsDetected);
+			UE_LOGF(LogAudioMixerWasapi, Display, "FAudioMixerWasapiRunnable::Stop render stream reported %d timeouts", OutputStreamTimeoutsDetected);
 		}
 	}
 

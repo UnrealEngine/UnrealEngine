@@ -273,7 +273,7 @@ struct FPakInfo
 			Ar << bIndexIsFrozen;
 			if (bIndexIsFrozen)
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("PakFile was frozen with version FPakInfo::PakFile_Version_FrozenIndex, which is no longer supported. Regenerate Paks."));
+				UE_LOGF(LogPakFile, Fatal, "PakFile was frozen with version FPakInfo::PakFile_Version_FrozenIndex, which is no longer supported. Regenerate Paks.");
 			}
 		}
 
@@ -535,7 +535,7 @@ struct FPakEntry
 			}
 			else
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("Found an unknown compression type in pak file, will need to be supported for legacy files"));
+				UE_LOGF(LogPakFile, Fatal, "Found an unknown compression type in pak file, will need to be supported for legacy files");
 			}
 		}
 		else
@@ -2379,7 +2379,7 @@ public:
 		{
 			double StartTime = (UE_LOG_ACTIVE(LogPakFile, Verbose)) ? FPlatformTime::Seconds() : 0.0;
 			Result = LowerLevel->GetTimeStamp(Filename);
-			UE_LOG(LogPakFile, Verbose, TEXT("GetTimeStamp on disk (!!) for %s took %6.2fms."), Filename, float(FPlatformTime::Seconds() - StartTime) * 1000.0f);
+			UE_LOGF(LogPakFile, Verbose, "GetTimeStamp on disk (!!) for %ls took %6.2fms.", Filename, float(FPlatformTime::Seconds() - StartTime) * 1000.0f);
 		}
 		return Result;
 	}
@@ -2739,7 +2739,7 @@ struct FPakSignatureFile
 	{
 		if (Version == EVersion::Invalid)
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("Pak signature file for '%s' was invalid"), *InFilename);
+			UE_LOGF(LogPakFile, Warning, "Pak signature file for '%ls' was invalid", *InFilename);
 		}
 		else
 		{
@@ -2755,13 +2755,13 @@ struct FPakSignatureFile
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Warning, TEXT("Pak signature table validation failed for '%s'! Expected %s, Received %s"), *InFilename, *DecryptedHash.ToString(), *CurrentHash.ToString());
+					UE_LOGF(LogPakFile, Warning, "Pak signature table validation failed for '%ls'! Expected %ls, Received %ls", *InFilename, *DecryptedHash.ToString(), *CurrentHash.ToString());
 				}
 			}
 			else
 			{
 				FString EncryptedHashString = BytesToHex(EncryptedHash.GetData(), EncryptedHash.Num());
-				UE_LOG(LogPakFile, Warning, TEXT("Pak signature table validation failed for '%s'! Failed to decrypt signature. Signature EncryptedHash: (Bytes=%d, Data=%s)"), *InFilename, EncryptedHash.Num(), *EncryptedHashString);
+				UE_LOGF(LogPakFile, Warning, "Pak signature table validation failed for '%ls'! Failed to decrypt signature. Signature EncryptedHash: (Bytes=%d, Data=%ls)", *InFilename, EncryptedHash.Num(), *EncryptedHashString);
 			}
 		}
 

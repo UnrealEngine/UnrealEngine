@@ -649,7 +649,7 @@ namespace Chaos::Softs
 							if (!bHavePrintedLog)
 							{
 								bHavePrintedLog = true;
-								UE_LOG(LogChaosDeformableSolver, Warning, TEXT("Detected deprecated kinematic initialization, reevaluate input asset"));
+								UE_LOGF(LogChaosDeformableSolver, Warning, "Detected deprecated kinematic initialization, reevaluate input asset");
 							}
 							int32 ParticleIndex = Range.Start + vdx;
 							Evolution->Particles().InvM(ParticleIndex) = 0.f;
@@ -763,7 +763,7 @@ namespace Chaos::Softs
 		GSVolumeConstraints.Reset(new FGaussSeidelUnilateralVolumeConstraints(Evolution->Particles(), MoveTemp(InConstraints), MoveTemp(InStiffnessArray)));
 		if (GSVolumeConstraints->NumConstraints() && !Property.bUseGaussSeidelConstraints)
 		{
-			UE_LOG(LogChaosDeformableSolver, Error, TEXT("Error: must check [Use Gauss Seidel constraints] for volume constraints."));
+			UE_LOGF(LogChaosDeformableSolver, Error, "Error: must check [Use Gauss Seidel constraints] for volume constraints.");
 		}
 	}
 
@@ -887,7 +887,7 @@ namespace Chaos::Softs
 					for (auto& AddConstraints : ConstraintsInputBuffer->Added)
 					{
 						//@todo (defered initilziation) : Save the added constraint into a buffer for processing later. 
-						UE_LOG(LogChaosDeformableSolver, Log, TEXT("Process Constraint : %s"), *Proxy.GetOwner()->GetName());
+						UE_LOGF(LogChaosDeformableSolver, Log, "Process Constraint : %ls", *Proxy.GetOwner()->GetName());
 
 						if (Proxies.Contains(AddConstraints.Get<0>()) && Proxies.Contains(AddConstraints.Get<1>()))
 						{
@@ -905,7 +905,7 @@ namespace Chaos::Softs
 								TArray<GeometryCollection::Facades::TetrahedralParticleEmbedding> Intersections;
 								if (Geom.Intersection(Samples, TetVertices, Intersections))
 								{
-									UE_LOG(LogChaosDeformableSolver, Log, TEXT("... Intersections : %d"), Intersections.Num());
+									UE_LOGF(LogChaosDeformableSolver, Log, "... Intersections : %d", Intersections.Num());
 									if (GSDynamicWeakConstraints && Property.bEnableDynamicSprings)
 									{
 										float Stiffness = AddConstraints.Parameters.Stiffness;
@@ -2533,7 +2533,7 @@ namespace Chaos::Softs
 				});
 			for (int32 i = 0; i < FMath::Min(GDeformableXPBDCorotatedParams.NumLogExtremeParticle, DistIndices.Num()); ++i)
 			{
-				UE_LOG(LogChaosDeformableSolver, Warning, TEXT("Particle index %d has average deformation ratio %f"), DistIndices[i], DistRatio[DistIndices[i]]);
+				UE_LOGF(LogChaosDeformableSolver, Warning, "Particle index %d has average deformation ratio %f", DistIndices[i], DistRatio[DistIndices[i]]);
 			}
 		}
 #endif

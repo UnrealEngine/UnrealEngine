@@ -68,7 +68,7 @@ bool UDiffFilesCommandlet::Initialize(const TCHAR* Parms)
 		if (PackageWildcard.Len() == 0)
 		{
 			SET_WARN_COLOR(COLOR_RED);
-			UE_LOG(LogDiffFilesCommandlet, Error, TEXT("No package specified for parameter %i: %s.  Use 'help DiffFilesCommandlet' to view correct usage syntax for this commandlet."),
+			UE_LOGF(LogDiffFilesCommandlet, Error, "No package specified for parameter %i: %ls.  Use 'help DiffFilesCommandlet' to view correct usage syntax for this commandlet.",
 				TokenIndex, *Tokens[TokenIndex]);
 
 			CLEAR_WARN_COLOR();
@@ -119,7 +119,7 @@ bool UDiffFilesCommandlet::Initialize(const TCHAR* Parms)
 	if (PackageInfos.Num() < 2)
 	{
 		SET_WARN_COLOR(COLOR_RED);
-		UE_LOG(LogDiffFilesCommandlet, Error, TEXT("You must specify two packages to use this commandlet.  Use 'help DiffFilesCommandlet' to view correct usage syntax for this commandlet."));
+		UE_LOGF(LogDiffFilesCommandlet, Error, "You must specify two packages to use this commandlet.  Use 'help DiffFilesCommandlet' to view correct usage syntax for this commandlet.");
 
 		CLEAR_WARN_COLOR();
 		bResult = false;
@@ -157,7 +157,7 @@ void UDiffFilesCommandlet::LoadAndDiff()
 
 	if (Package->GetLinker()->IsTextFormat())
 	{
-		UE_LOG(LogDiffFilesCommandlet, Warning, TEXT("FileDiffs are not currently supported for text based assets"));
+		UE_LOGF(LogDiffFilesCommandlet, Warning, "FileDiffs are not currently supported for text based assets");
 	}
 	else
 	{

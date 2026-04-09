@@ -3310,7 +3310,7 @@ void SSequencer::OnAssetsDropped(TSharedPtr<FAssetDragDropOp> DragDropOp)
 				// Doesn't make sense to drop a level sequence asset into sequencer as a spawnable actor
 				if (CurObject->IsA<ULevelSequence>())
 				{
-					UE_LOG(LogSequencer, Warning, TEXT("Can't add '%s' as a spawnable"), *CurObject->GetName());
+					UE_LOGF(LogSequencer, Warning, "Can't add '%ls' as a spawnable", *CurObject->GetName());
 					continue;
 				}
 

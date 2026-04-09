@@ -56,7 +56,7 @@ void UPendingNetGame::InitNetDriver(UNetDriver* InNetDriver)
 
 		if (NetDriver == nullptr)
 		{
-			UE_LOG(LogNet, Warning, TEXT("Error initializing the pending net driver.  Check the configuration of NetDriverDefinitions and make sure module/plugin dependencies are correct."));
+			UE_LOGF(LogNet, Warning, "Error initializing the pending net driver.  Check the configuration of NetDriverDefinitions and make sure module/plugin dependencies are correct.");
 			ConnectionError = NSLOCTEXT("Engine", "NetworkDriverInit", "Error creating network driver.").ToString();
 			return;
 		}
@@ -82,7 +82,7 @@ void UPendingNetGame::InitNetDriver(UNetDriver* InNetDriver)
 		else
 		{
 			// error initializing the network stack...
-			UE_LOG(LogNet, Warning, TEXT("error initializing the network stack"));
+			UE_LOGF(LogNet, Warning, "error initializing the network stack");
 			GEngine->DestroyNamedNetDriver(this, NetDriver->NetDriverName);
 			NetDriver = NULL;
 
@@ -163,7 +163,7 @@ void UPendingNetGame::SendInitialJoin()
 			{
 				uint32 LocalNetworkVersion = FNetworkVersion::GetLocalNetworkVersion();
 
-				UE_LOG(LogNet, Log, TEXT("UPendingNetGame::SendInitialJoin: Sending hello. %s"), *ServerConn->Describe());
+				UE_LOGF(LogNet, Log, "UPendingNetGame::SendInitialJoin: Sending hello. %ls", *ServerConn->Describe());
 
 				EEngineNetworkRuntimeFeatures LocalNetworkFeatures = NetDriver->GetNetworkRuntimeFeatures();
 				FNetControlMessage<NMT_Hello>::Send(ServerConn, IsLittleEndian, LocalNetworkVersion, EncryptionToken, LocalNetworkFeatures);
@@ -173,7 +173,7 @@ void UPendingNetGame::SendInitialJoin()
 			}
 			else
 			{
-				UE_LOG(LogNet, Error, TEXT("UPendingNetGame::SendInitialJoin: EncryptionToken is empty when 'net.AllowEncryption' requires it."));
+				UE_LOGF(LogNet, Error, "UPendingNetGame::SendInitialJoin: EncryptionToken is empty when 'net.AllowEncryption' requires it.");
 
 				ConnectionError = TEXT("EncryptionToken not set.");
 			}
@@ -245,7 +245,7 @@ void UPendingNetGame::NotifyControlMessage(UNetConnection* Connection, uint8 Mes
 	check(Connection == NetDriver->ServerConnection);
 
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogNet, Verbose, TEXT("NotifyControlMessage: PendingLevel received: %s"), FNetControlMessageInfo::GetName(MessageType));
+	UE_LOGF(LogNet, Verbose, "NotifyControlMessage: PendingLevel received: %ls", FNetControlMessageInfo::GetName(MessageType));
 #endif
 
 	// This client got a response from the server.
@@ -292,7 +292,7 @@ void UPendingNetGame::NotifyControlMessage(UNetConnection* Connection, uint8 Mes
 				ConnectionError = ErrorMsg;
 
 				// Force close the session
-				UE_LOG(LogNet, Log, TEXT("NetConnection::Close() [%s] [%s] [%s] from NMT_Failure %s"),
+				UE_LOGF(LogNet, Log, "NetConnection::Close() [%ls] [%ls] [%ls] from NMT_Failure %ls",
 					Connection->Driver ? *Connection->Driver->NetDriverName.ToString() : TEXT("NULL"),
 					Connection->PlayerController ? *Connection->PlayerController->GetName() : TEXT("NoPC"),
 					Connection->OwningActor ? *Connection->OwningActor->GetName() : TEXT("No Owner"),
@@ -376,7 +376,7 @@ void UPendingNetGame::NotifyControlMessage(UNetConnection* Connection, uint8 Mes
 			{
 				//GEngine->NetworkRemapPath(this, URL.Map);
 
-				UE_LOG(LogNet, Log, TEXT("Welcomed by server (Level: %s, Game: %s)"), *URL.Map, *GameName);
+				UE_LOGF(LogNet, Log, "Welcomed by server (Level: %ls, Game: %ls)", *URL.Map, *GameName);
 
 				// extract map name and options
 				{
@@ -431,13 +431,13 @@ void UPendingNetGame::NotifyControlMessage(UNetConnection* Connection, uint8 Mes
 				ConnectionError = TEXT("No encryption ack handler");
 
 				// Force close the session
-				UE_LOG(LogNet, Warning, TEXT("%s: No delegate available to handle encryption ack, disconnecting."), *Connection->GetName());
+				UE_LOGF(LogNet, Warning, "%ls: No delegate available to handle encryption ack, disconnecting.", *Connection->GetName());
 				Connection->Close();
 			}
 			break;
 		}
 		default:
-			UE_LOG(LogNet, Log, TEXT(" --- Unknown/unexpected message for pending level"));
+			UE_LOGF(LogNet, Log, " --- Unknown/unexpected message for pending level");
 			break;
 	}
 }
@@ -457,7 +457,7 @@ void UPendingNetGame::FinalizeEncryptedConnection(const FEncryptionKeyResponse& 
 			{
 				// This error will be resolved in TickWorldTravel()
 				FString ResponseStr(LexToString(Response.Response));
-				UE_LOG(LogNet, Warning, TEXT("UPendingNetGame::FinalizeEncryptedConnection: encryption failure [%s] %s"), *ResponseStr, *Response.ErrorMsg);
+				UE_LOGF(LogNet, Warning, "UPendingNetGame::FinalizeEncryptedConnection: encryption failure [%ls] %ls", *ResponseStr, *Response.ErrorMsg);
 				ConnectionError = TEXT("Encryption ack failure");
 				Connection->Close();
 			}
@@ -465,7 +465,7 @@ void UPendingNetGame::FinalizeEncryptedConnection(const FEncryptionKeyResponse& 
 		else
 		{
 			// This error will be resolved in TickWorldTravel()
-			UE_LOG(LogNet, Warning, TEXT("UPendingNetGame::FinalizeEncryptedConnection: connection in invalid state. %s"), *Connection->Describe());
+			UE_LOGF(LogNet, Warning, "UPendingNetGame::FinalizeEncryptedConnection: connection in invalid state. %ls", *Connection->Describe());
 			ConnectionError = TEXT("Connection encryption state failure");
 			Connection->Close();
 		}
@@ -473,7 +473,7 @@ void UPendingNetGame::FinalizeEncryptedConnection(const FEncryptionKeyResponse& 
 	else
 	{
 		// This error will be resolved in TickWorldTravel()
-		UE_LOG(LogNet, Warning, TEXT("UPendingNetGame::FinalizeEncryptedConnection: Connection is null."));
+		UE_LOGF(LogNet, Warning, "UPendingNetGame::FinalizeEncryptedConnection: Connection is null.");
 		ConnectionError = TEXT("Connection missing during encryption ack");
 	}
 }
@@ -482,7 +482,7 @@ void UPendingNetGame::SetEncryptionKey(const FEncryptionKeyResponse& Response)
 {
 	if (CVarNetAllowEncryption.GetValueOnGameThread() == 0)
 	{
-		UE_LOG(LogNet, Log, TEXT("UPendingNetGame::SetEncryptionKey: net.AllowEncryption is false."));
+		UE_LOGF(LogNet, Log, "UPendingNetGame::SetEncryptionKey: net.AllowEncryption is false.");
 		return;
 	}
 
@@ -501,7 +501,7 @@ void UPendingNetGame::SetEncryptionKey(const FEncryptionKeyResponse& Response)
 				{
 					// This error will be resolved in TickWorldTravel()
 					FString ResponseStr(LexToString(Response.Response));
-					UE_LOG(LogNet, Warning, TEXT("UPendingNetGame::SetEncryptionKey: encryption failure [%s] %s"), *ResponseStr, *Response.ErrorMsg);
+					UE_LOGF(LogNet, Warning, "UPendingNetGame::SetEncryptionKey: encryption failure [%ls] %ls", *ResponseStr, *Response.ErrorMsg);
 					ConnectionError = TEXT("Encryption failure");
 					Connection->Close();
 				}
@@ -509,7 +509,7 @@ void UPendingNetGame::SetEncryptionKey(const FEncryptionKeyResponse& Response)
 			else
 			{
 				// This error will be resolved in TickWorldTravel()
-				UE_LOG(LogNet, Warning, TEXT("UPendingNetGame::SetEncryptionKey: connection in invalid state. %s"), *Connection->Describe());
+				UE_LOGF(LogNet, Warning, "UPendingNetGame::SetEncryptionKey: connection in invalid state. %ls", *Connection->Describe());
 				ConnectionError = TEXT("Connection encryption state failure");
 				Connection->Close();
 			}
@@ -517,14 +517,14 @@ void UPendingNetGame::SetEncryptionKey(const FEncryptionKeyResponse& Response)
 		else
 		{
 			// This error will be resolved in TickWorldTravel()
-			UE_LOG(LogNet, Warning, TEXT("UPendingNetGame::SetEncryptionKey: Connection is null."));
+			UE_LOGF(LogNet, Warning, "UPendingNetGame::SetEncryptionKey: Connection is null.");
 			ConnectionError = TEXT("Connection missing during encryption ack");
 		}
 	}
 	else
 	{
 		// This error will be resolved in TickWorldTravel()
-		UE_LOG(LogNet, Warning, TEXT("UPendingNetGame::SetEncryptionKey: NetDriver is null."));
+		UE_LOGF(LogNet, Warning, "UPendingNetGame::SetEncryptionKey: NetDriver is null.");
 		ConnectionError = TEXT("NetDriver missing during encryption ack");
 	}
 }

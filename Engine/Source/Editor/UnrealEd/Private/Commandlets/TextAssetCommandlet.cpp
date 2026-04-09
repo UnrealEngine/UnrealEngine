@@ -48,7 +48,7 @@ void FindMismatchedSerializers()
 	{
 		if (!It->HasAnyClassFlags(CLASS_MatchedSerializers))
 		{
-			UE_LOG(LogTextAsset, Display, TEXT("Class Mismatched Serializers: %s"), *It->GetName());
+			UE_LOGF(LogTextAsset, Display, "Class Mismatched Serializers: %ls", *It->GetName());
 		}
 	}
 }
@@ -71,7 +71,7 @@ static void RepairDamagedFiles()
 			FString Extension = FPaths::GetExtension(FilenameOrDirectory);
 			if (!bIsDirectory && (Extension == BackupExtension))
 			{
-				UE_LOG(LogTextAsset, Display, TEXT("Cleaning up old intermediate file %s"), FilenameOrDirectory);
+				UE_LOGF(LogTextAsset, Display, "Cleaning up old intermediate file %ls", FilenameOrDirectory);
 
 				FString BinaryFilename = FPaths::GetPath(FilenameOrDirectory) / FPaths::GetBaseFilename(FilenameOrDirectory);
 				FString TextFilename = FPaths::ChangeExtension(BinaryFilename, FPackageName::GetTextAssetPackageExtension());
@@ -201,7 +201,7 @@ void GeneratePropertySchema(FProperty* Property, FStructuredArchiveRecord Record
 		{
 			if (!GMissingThings.Contains(PropertyClassName))
 			{
-				UE_LOG(LogTextAsset, Warning, TEXT("Unhandled property type: %s"), *PropertyClassName.ToString());
+				UE_LOGF(LogTextAsset, Warning, "Unhandled property type: %ls", *PropertyClassName.ToString());
 				GMissingThings.Add(PropertyClassName);
 			}
 		}
@@ -274,7 +274,7 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FString& InCommandLine)
 
 	if (Filename.Len() > 0 && FilenameFilter.Len() > 0)
 	{
-		UE_LOG(LogTextAsset, Error, TEXT("Cannot specify a filename and a filter at the same time when processing text assets"));
+		UE_LOGF(LogTextAsset, Error, "Cannot specify a filename and a filter at the same time when processing text assets");
 		return false;
 	}
 
@@ -319,7 +319,7 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 #if WITH_TEXT_ARCHIVE_SUPPORT
 		GenerateSchema();
 #else 
-		UE_LOG(LogTextAsset, Error, TEXT("Unable to generate schema when compiled with WITH_TEXT_ARCHIVE_SUPPORT=0"));
+		UE_LOGF(LogTextAsset, Error, "Unable to generate schema when compiled with WITH_TEXT_ARCHIVE_SUPPORT=0");
 #endif
 		break;
 
@@ -459,8 +459,8 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 	{
 		if (InArgs.NumSaveIterations > 1)
 		{
-			UE_LOG(LogTextAsset, Display, TEXT("-----------------------------------------------------"));
-			UE_LOG(LogTextAsset, Display, TEXT("Iteration %i/%i"), Iteration + 1, InArgs.NumSaveIterations);
+			UE_LOGF(LogTextAsset, Display, "-----------------------------------------------------");
+			UE_LOGF(LogTextAsset, Display, "Iteration %i/%i", Iteration + 1, InArgs.NumSaveIterations);
 		}
 
 		double MaxTime = FLT_MIN;
@@ -491,8 +491,8 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 			{
 			case ETextAssetCommandletMode::RoundTrip:
 			{
-				UE_LOG(LogTextAsset, Display, TEXT("Starting roundtrip test for '%s' [%d/%d]"), *SourceLongPackageName, NumFiles + 1, FilesToProcess.Num());
-				UE_LOG(LogTextAsset, Display, TEXT("-----------------------------------------------------------------------------------------"));
+				UE_LOGF(LogTextAsset, Display, "Starting roundtrip test for '%ls' [%d/%d]", *SourceLongPackageName, NumFiles + 1, FilesToProcess.Num());
+				UE_LOGF(LogTextAsset, Display, "-----------------------------------------------------------------------------------------");
 
 				const FString WorkingFilenames[2] = { SourceFilename, FPaths::ChangeExtension(SourceFilename, FPackageName::GetTextAssetPackageExtension()) };
 				
@@ -648,7 +648,7 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 						}
 					}
 
-					UE_LOG(LogTextAsset, Display, TEXT("Phase %i (%s) Results"), Phase + 1, PhaseNames[Phase]);
+					UE_LOGF(LogTextAsset, Display, "Phase %i (%ls) Results", Phase + 1, PhaseNames[Phase]);
 					int32 Pass = 1;
 					FSHAHash Refs[2] = { PhaseHashes[0], PhaseHashes[1] };
 					bool bTotalSuccess = true;
@@ -663,13 +663,13 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 							bPhasesMatched[Phase] = bPhasesMatched[Phase] && Hash == Refs[0];
 						}
 
-						UE_LOG(LogTextAsset, Display, TEXT("\tPass %i [%s] %s"), Pass, *Hash.ToString(), bPhasesMatched[Phase] ? TEXT("OK") : TEXT("FAILED"));
+						UE_LOGF(LogTextAsset, Display, "\tPass %i [%ls] %ls", Pass, *Hash.ToString(), bPhasesMatched[Phase] ? TEXT("OK") : TEXT("FAILED"));
 						Pass++;
 					}
 
 					if (!bPhasesMatched[Phase])
 					{
-						UE_LOG(LogTextAsset, Display, TEXT("\tPhase %i (%s) failed for asset '%s'"), Phase + 1, PhaseNames[Phase], *SourceLongPackageName);
+						UE_LOGF(LogTextAsset, Display, "\tPhase %i (%ls) failed for asset '%ls'", Phase + 1, PhaseNames[Phase], *SourceLongPackageName);
 						bTotalSuccess = false;
 					}
 
@@ -700,13 +700,13 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 
 				if (!bPhasesMatched[0])
 				{
-					UE_LOG(LogTextAsset, Display, TEXT("-----------------------------------------------------------------------------------------"));
-					UE_LOG(LogTextAsset, Warning, TEXT("Binary determinism tests failed, so we can't determine meaningful results for '%s'"), *SourceLongPackageName);
+					UE_LOGF(LogTextAsset, Display, "-----------------------------------------------------------------------------------------");
+					UE_LOGF(LogTextAsset, Warning, "Binary determinism tests failed, so we can't determine meaningful results for '%ls'", *SourceLongPackageName);
 				}
 				else if (!bPhasesMatched[1] || !bPhasesMatched[2])
 				{
-					UE_LOG(LogTextAsset, Display, TEXT("-----------------------------------------------------------------------------------------"));
-					UE_LOG(LogTextAsset, Error, TEXT("Binary determinism tests succeeded, but text and/or alternating tests failed for asset '%s'"), *SourceLongPackageName);
+					UE_LOGF(LogTextAsset, Display, "-----------------------------------------------------------------------------------------");
+					UE_LOGF(LogTextAsset, Error, "Binary determinism tests succeeded, but text and/or alternating tests failed for asset '%ls'", *SourceLongPackageName);
 				}
 
 					bool bSuccess = true;
@@ -724,9 +724,9 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 					PhaseSuccess.Add(SourceLongPackageName);
 				}
 
-				UE_LOG(LogTextAsset, Display, TEXT("-----------------------------------------------------------------------------------------"));
-				UE_LOG(LogTextAsset, Display, TEXT("Completed roundtrip test for '%s'"), *SourceLongPackageName);
-				UE_LOG(LogTextAsset, Display, TEXT("-----------------------------------------------------------------------------------------"));
+				UE_LOGF(LogTextAsset, Display, "-----------------------------------------------------------------------------------------");
+				UE_LOGF(LogTextAsset, Display, "Completed roundtrip test for '%ls'", *SourceLongPackageName);
+				UE_LOGF(LogTextAsset, Display, "-----------------------------------------------------------------------------------------");
 				
 				break;
 			}
@@ -736,7 +736,7 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 			{
 				UPackage* Package = nullptr;
 
-				UE_LOG(LogTextAsset, Display, TEXT("Resaving asset %s"), *SourceFilename);
+				UE_LOGF(LogTextAsset, Display, "Resaving asset %ls", *SourceFilename);
 				TRACE_CPUPROFILER_EVENT_SCOPE(UTextAssetCommandlet::Resave);
 
 				double Timer = 0.0;
@@ -792,7 +792,7 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 			case ETextAssetCommandletMode::LoadText:
 			{
 				UPackage* Package = nullptr;
-				UE_LOG(LogTextAsset, Display, TEXT("Loading Text Asset '%s'"), *SourceFilename);
+				UE_LOGF(LogTextAsset, Display, "Loading Text Asset '%ls'", *SourceFilename);
 
 				CollectGarbage(RF_NoFlags, true);
 				ThisPackageLoadTime = 0.0;
@@ -812,7 +812,7 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 			case ETextAssetCommandletMode::LoadBinary:
 			{
 				UPackage* Package = nullptr;
-				UE_LOG(LogTextAsset, Display, TEXT("Loading Binary Asset '%s'"), *SourceFilename);
+				UE_LOGF(LogTextAsset, Display, "Loading Binary Asset '%ls'", *SourceFilename);
 				CollectGarbage(RF_NoFlags, true);
 
 				ThisPackageLoadTime = 0.0;
@@ -868,28 +868,28 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 
 		if (InArgs.ProcessingMode == ETextAssetCommandletMode::RoundTrip)
 		{
-			UE_LOG(LogTextAsset, Display, TEXT("\t-----------------------------------------------------"));
-			UE_LOG(LogTextAsset, Display, TEXT("\tRoundTrip Results"));
-			UE_LOG(LogTextAsset, Display, TEXT("\tTotal Packages: %i"), FilesToProcess.Num());
-			UE_LOG(LogTextAsset, Display, TEXT("\tNum Successful Packages: %i"), PhaseSuccess.Num());
-			UE_LOG(LogTextAsset, Display, TEXT("\tPhase 0 Fails: %i (Binary Package Determinism Fails)"), PhaseFails[0].Num());
-			UE_LOG(LogTextAsset, Display, TEXT("\tPhase 1 Fails: %i (Text Package Determinism Fails)"), PhaseFails[1].Num());
-			UE_LOG(LogTextAsset, Display, TEXT("\tPhase 2 Fails: %i (Mixed Package Determinism Fails)"), PhaseFails[2].Num());
-			UE_LOG(LogTextAsset, Display, TEXT("\t-----------------------------------------------------"));
+			UE_LOGF(LogTextAsset, Display, "\t-----------------------------------------------------");
+			UE_LOGF(LogTextAsset, Display, "\tRoundTrip Results");
+			UE_LOGF(LogTextAsset, Display, "\tTotal Packages: %i", FilesToProcess.Num());
+			UE_LOGF(LogTextAsset, Display, "\tNum Successful Packages: %i", PhaseSuccess.Num());
+			UE_LOGF(LogTextAsset, Display, "\tPhase 0 Fails: %i (Binary Package Determinism Fails)", PhaseFails[0].Num());
+			UE_LOGF(LogTextAsset, Display, "\tPhase 1 Fails: %i (Text Package Determinism Fails)", PhaseFails[1].Num());
+			UE_LOGF(LogTextAsset, Display, "\tPhase 2 Fails: %i (Mixed Package Determinism Fails)", PhaseFails[2].Num());
+			UE_LOGF(LogTextAsset, Display, "\t-----------------------------------------------------");
 
 			for (int32 PhaseIndex = 1; PhaseIndex < PhaseFails.Num(); ++PhaseIndex)
 			{
 				if (PhaseFails[PhaseIndex].Num() > 0)
 				{
-					UE_LOG(LogTextAsset, Display, TEXT("\tPhase %i Fails:"), PhaseIndex);
+					UE_LOGF(LogTextAsset, Display, "\tPhase %i Fails:", PhaseIndex);
 					for (const FString& PhaseFail : PhaseFails[PhaseIndex])
 					{
 						if (!PhaseFails[0].Contains(PhaseFail))
 						{
-							UE_LOG(LogTextAsset, Display, TEXT("\t\t%s"), *PhaseFail);
+							UE_LOGF(LogTextAsset, Display, "\t\t%ls", *PhaseFail);
 						}
 					}
-					UE_LOG(LogTextAsset, Display, TEXT("\t-----------------------------------------------------"));
+					UE_LOGF(LogTextAsset, Display, "\t-----------------------------------------------------");
 				}
 			}
 		}
@@ -909,12 +909,12 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 		MinFileTime = MinTime;
 		MaxFileTime = MaxTime;
 
-		UE_LOG(LogTextAsset, Display, TEXT("\tTotal Time:\t%.2fs"), TotalTime);
-		UE_LOG(LogTextAsset, Display, TEXT("\tTotal Files:\t%i"), NumFiles);
-		UE_LOG(LogTextAsset, Display, TEXT("\tAvg File Time:  \t%.2fms"), AvgFileTime * 1000.0);
-		UE_LOG(LogTextAsset, Display, TEXT("\tMin File Time:  \t%.2fms (%s)"), MinFileTime * 1000.0, *MinTimePackage);
-		UE_LOG(LogTextAsset, Display, TEXT("\tMax File Time:  \t%.2fms (%s)"), MaxFileTime * 1000.0, *MaxTimePackage);
-		UE_LOG(LogTextAsset, Display, TEXT("\tTotal Package Load Time:  \t%.2fs"), IterationPackageLoadTime);
+		UE_LOGF(LogTextAsset, Display, "\tTotal Time:\t%.2fs", TotalTime);
+		UE_LOGF(LogTextAsset, Display, "\tTotal Files:\t%i", NumFiles);
+		UE_LOGF(LogTextAsset, Display, "\tAvg File Time:  \t%.2fms", AvgFileTime * 1000.0);
+		UE_LOGF(LogTextAsset, Display, "\tMin File Time:  \t%.2fms (%ls)", MinFileTime * 1000.0, *MinTimePackage);
+		UE_LOGF(LogTextAsset, Display, "\tMax File Time:  \t%.2fms (%ls)", MaxFileTime * 1000.0, *MaxTimePackage);
+		UE_LOGF(LogTextAsset, Display, "\tTotal Package Load Time:  \t%.2fs", IterationPackageLoadTime);
 
 		if (CSVWriter != nullptr)
 		{
@@ -924,16 +924,16 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 
 		if (InArgs.ProcessingMode != ETextAssetCommandletMode::LoadText && InArgs.ProcessingMode != ETextAssetCommandletMode::ResaveText)
 		{
-			UE_LOG(LogTextAsset, Display, TEXT("\tTotal Package Save Time:  \t%.2fs"), IterationPackageSaveTime);
+			UE_LOGF(LogTextAsset, Display, "\tTotal Package Save Time:  \t%.2fs", IterationPackageSaveTime);
 		}
 
 		CollectGarbage(RF_NoFlags, true);
 	}
 
-	UE_LOG(LogTextAsset, Display, TEXT("-----------------------------------------------------"));
-	UE_LOG(LogTextAsset, Display, TEXT("Text Asset Commandlet Completed!"));
-	UE_LOG(LogTextAsset, Display, TEXT("\tTotal Files Processed:  \t%i"), FilesToProcess.Num());
-	UE_LOG(LogTextAsset, Display, TEXT("\tAvg Iteration Package Load Time:  \t%.2fs"), TotalPackageLoadTime / (float)InArgs.NumSaveIterations);
+	UE_LOGF(LogTextAsset, Display, "-----------------------------------------------------");
+	UE_LOGF(LogTextAsset, Display, "Text Asset Commandlet Completed!");
+	UE_LOGF(LogTextAsset, Display, "\tTotal Files Processed:  \t%i", FilesToProcess.Num());
+	UE_LOGF(LogTextAsset, Display, "\tAvg Iteration Package Load Time:  \t%.2fs", TotalPackageLoadTime / (float)InArgs.NumSaveIterations);
 
 	if (CSVWriter != nullptr)
 	{
@@ -942,10 +942,10 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 
 	if (InArgs.ProcessingMode != ETextAssetCommandletMode::LoadText)
 	{
-		UE_LOG(LogTextAsset, Display, TEXT("\tAvg Iteration Save Time:  \t%.2fs"), TotalPackageSaveTime / (float)InArgs.NumSaveIterations);
+		UE_LOGF(LogTextAsset, Display, "\tAvg Iteration Save Time:  \t%.2fs", TotalPackageSaveTime / (float)InArgs.NumSaveIterations);
 	}
 	
-	UE_LOG(LogTextAsset, Display, TEXT("-----------------------------------------------------"));
+	UE_LOGF(LogTextAsset, Display, "-----------------------------------------------------");
 	
 	return true;
 }

@@ -1270,7 +1270,7 @@ bool UE::AnimationCore::TBoneWeights<ContainerAdapter>::Verify() const
 		if (BoneIndexes.Find(BW.GetBoneIndex()) != nullptr)
 		{
 			// Commented out for now, to avoid linker errors, since this is a header-only file.
-			// UE_LOG(LogAnimationCore, Error, TEXT("Bone Index %d is duplicated"), static_cast<int>(BW.GetBoneIndex()));
+			// UE_LOGF(LogAnimationCore, Error, "Bone Index %d is duplicated", static_cast<int>(BW.GetBoneIndex()));
 			return false;
 		}
 		BoneIndexes.Add(BW.GetBoneIndex());
@@ -1283,7 +1283,7 @@ bool UE::AnimationCore::TBoneWeights<ContainerAdapter>::Verify() const
 		const float Weight = Get(Index).GetWeight();
 		if (Weight > LastWeight)
 		{
-			//UE_LOG(LogAnimationCore, Error, TEXT("Bone Weight at %d is greater than previous (%g > %g)"),
+			//UE_LOGF(LogAnimationCore, Error, "Bone Weight at %d is greater than previous (%g > %g)",
 			//	Index, Weight, LastWeight);
 			return false;
 		}

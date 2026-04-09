@@ -144,7 +144,7 @@ void UPlayerInput::FlushPressedKeys()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPlayerInput::FlushPressedKeys);
 
-	UE_LOG(LogPlayerInput, Verbose, TEXT("[%hs] Flush pressed keys on player input object %s"), __func__, *GetNameSafe(this));
+	UE_LOGF(LogPlayerInput, Verbose, "[%s] Flush pressed keys on player input object %ls", __func__, *GetNameSafe(this));
 	
 	APlayerController* PlayerController = GetOuterAPlayerController();
 	ULocalPlayer* LocalPlayer = PlayerController ? Cast<ULocalPlayer>(PlayerController->Player) : nullptr;
@@ -265,7 +265,7 @@ bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 {
 	if (Params.Delta.Y != 0.0 || Params.Delta.Z != 0.0)
 	{
-		UE_LOG(LogPlayerInput, Warning, TEXT("Call to the deprecated version of UPlayerInput::InputKey will no longer consider the YZ components of the input delta. Use paired key axis instead."));
+		UE_LOGF(LogPlayerInput, Warning, "Call to the deprecated version of UPlayerInput::InputKey will no longer consider the YZ components of the input delta. Use paired key axis instead.");
 	}
 	
 	FInputKeyEventArgs NewArgs(
@@ -285,7 +285,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 {
-	UE_LOG(LogPlayerInput, VeryVerbose, TEXT("[%hs] Frame: %llu %s (outer: %s) received input : Key: %s Value: %.4f Event:  %s"),
+	UE_LOGF(LogPlayerInput, VeryVerbose, "[%s] Frame: %llu %ls (outer: %ls) received input : Key: %ls Value: %.4f Event:  %ls",
 		__func__,
 		GFrameCounter,
 		*GetNameSafe(this),
@@ -336,7 +336,7 @@ bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 		FKey PairedKey = Params.Key.GetPairedAxisKey();
 		if (PairedKey.IsValid())
 		{
-			//UE_LOG(LogTemp, Warning, TEXT("Spotted axis %s which is paired to %s"), *Key.GetDisplayName().ToString(), Key.GetPairedAxisKey().IsValid() ? *Key.GetPairedAxisKey().GetDisplayName().ToString() : TEXT("NONE"));
+			//UE_LOGF(LogTemp, Warning, "Spotted axis %ls which is paired to %ls", *Key.GetDisplayName().ToString(), Key.GetPairedAxisKey().IsValid() ? *Key.GetPairedAxisKey().GetDisplayName().ToString() : TEXT("NONE"));
 
 			EPairedAxis PairedAxis = Params.Key.GetPairedAxis();
 			FKeyState& PairedKeyState = KeyStateMap.FindOrAdd(PairedKey);
@@ -987,7 +987,7 @@ void UPlayerInput::ConditionalBuildKeyMappings_Internal() const
 					{
 						if (KeyMapping.Key == AxisMapping.Key)
 						{
-							UE_LOG(LogInput, Error, TEXT("Duplicate mapping of key %s for axis %s"), *KeyMapping.Key.ToString(), *AxisMapping.AxisName.ToString());
+							UE_LOGF(LogInput, Error, "Duplicate mapping of key %ls for axis %ls", *KeyMapping.Key.ToString(), *AxisMapping.AxisName.ToString());
 							bAdd = false;
 							break;
 						}
@@ -2139,7 +2139,7 @@ bool UPlayerInput::WasJustReleased( FKey InKey ) const
 
 float UPlayerInput::GetTimeDown( FKey InKey ) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetTimeDown cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetTimeDown cannot return a meaningful result for AnyKey");
 	UWorld* World = GetWorld();
 	float DownTime = 0.f;
 	if( World )
@@ -2184,28 +2184,28 @@ bool UPlayerInput::IsKeyConsumed( FKey InKey, const FKeyState* KeyState ) const
 
 float UPlayerInput::GetKeyValue( FKey InKey ) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetKeyValue cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetKeyValue cannot return a meaningful result for AnyKey");
 	FKeyState const* const KeyState = KeyStateMap.Find(InKey);
 	return KeyState ? KeyState->Value.X : 0.f;
 }
 
 float UPlayerInput::GetRawKeyValue( FKey InKey ) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetRawKeyValue cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetRawKeyValue cannot return a meaningful result for AnyKey");
 	FKeyState const* const KeyState = KeyStateMap.Find(InKey);
 	return KeyState ? KeyState->RawValue.X : 0.f;
 }
 
 FVector UPlayerInput::GetProcessedVectorKeyValue(FKey InKey) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetProcessedVectorKeyValue cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetProcessedVectorKeyValue cannot return a meaningful result for AnyKey");
 	FKeyState const* const KeyState = KeyStateMap.Find(InKey);
 	return KeyState ? KeyState->Value : FVector(0, 0, 0);
 }
 
 FVector UPlayerInput::GetRawVectorKeyValue(FKey InKey) const
 {
-	UE_CLOG(InKey == EKeys::AnyKey, LogInput, Warning, TEXT("GetRawVectorKeyValue cannot return a meaningful result for AnyKey"));
+	UE_CLOGF(InKey == EKeys::AnyKey, LogInput, Warning, "GetRawVectorKeyValue cannot return a meaningful result for AnyKey");
 	FKeyState const* const KeyState = KeyStateMap.Find(InKey);
 	return KeyState ? KeyState->RawValue : FVector(0, 0, 0);
 }

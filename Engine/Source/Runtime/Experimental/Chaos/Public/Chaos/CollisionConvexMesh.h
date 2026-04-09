@@ -288,7 +288,7 @@ namespace Chaos
 				InitialFacesString += FString::Printf(TEXT("(%d %d %d) "), Current->FirstEdge->Vertex, Current->FirstEdge->Next->Vertex, Current->FirstEdge->Prev->Vertex);
 				Current = Current->Next;
 			}
-			UE_LOG(LogChaos, VeryVerbose, TEXT("%s"), *InitialFacesString);
+			UE_LOGF(LogChaos, VeryVerbose, "%ls", *InitialFacesString);
 #endif
 
 			FConvexFace* DummyFace = Pool.AllocConvexFace(Faces->Plane);
@@ -302,20 +302,20 @@ namespace Chaos
 
 #if DEBUG_HULL_GENERATION
 #if DEBUG_HULL_GENERATION_HULLSTEPS_TO_OBJ
-				UE_LOG(LogChaos, VeryVerbose, TEXT("# ======================================================"));
+				UE_LOGF(LogChaos, VeryVerbose, "# ======================================================");
 				const FVec3Type ConflictPos = InVertices[ConflictV->Vertex];
-				UE_LOG(LogChaos, VeryVerbose, TEXT("# GENERATED HULL before adding Vtx %d (%f %f %f)"), ConflictV->Vertex, ConflictPos.X, ConflictPos.Y, ConflictPos.Z);
-				UE_LOG(LogChaos, VeryVerbose, TEXT("# ------------------------------------------------------"));
+				UE_LOGF(LogChaos, VeryVerbose, "# GENERATED HULL before adding Vtx %d (%f %f %f)", ConflictV->Vertex, ConflictPos.X, ConflictPos.Y, ConflictPos.Z);
+				UE_LOGF(LogChaos, VeryVerbose, "# ------------------------------------------------------");
 				FConvexFace* Face = DummyFace->Next;
 				while (Face)
 				{
 					const FVector P1 = InVertices[Face->FirstEdge->Prev->Vertex];
 					const FVector P2 = InVertices[Face->FirstEdge->Next->Vertex];
 					const FVector P3 = InVertices[Face->FirstEdge->Vertex];
-					UE_LOG(LogChaos, VeryVerbose, TEXT("v %f %f %f"), P1.X, P1.Y, P1.Z);
-					UE_LOG(LogChaos, VeryVerbose, TEXT("v %f %f %f"), P2.X, P2.Y, P2.Z);
-					UE_LOG(LogChaos, VeryVerbose, TEXT("v %f %f %f"), P3.X, P3.Y, P3.Z);
-					UE_LOG(LogChaos, VeryVerbose, TEXT("f -3 -2 -1"));
+					UE_LOGF(LogChaos, VeryVerbose, "v %f %f %f", P1.X, P1.Y, P1.Z);
+					UE_LOGF(LogChaos, VeryVerbose, "v %f %f %f", P2.X, P2.Y, P2.Z);
+					UE_LOGF(LogChaos, VeryVerbose, "v %f %f %f", P3.X, P3.Y, P3.Z);
+					UE_LOGF(LogChaos, VeryVerbose, "f -3 -2 -1");
 					Face = Face->Next;
 				}
 #endif
@@ -1082,11 +1082,11 @@ namespace Chaos
 
 		static FHalfEdge* FindConflictVertex(const TArray<FVec3Type>& InVertices, FConvexFace* FaceList)
 		{
-			UE_CLOG(DEBUG_HULL_GENERATION, LogChaos, VeryVerbose, TEXT("Finding conflict vertex"));
+			UE_CLOGF(DEBUG_HULL_GENERATION, LogChaos, VeryVerbose, "Finding conflict vertex");
 
 			for(FConvexFace* CurFace = FaceList; CurFace; CurFace = CurFace->Next)
 			{
-				UE_CLOG(DEBUG_HULL_GENERATION, LogChaos, VeryVerbose, TEXT("\tTesting Face (%d %d %d)"), CurFace->FirstEdge->Vertex, CurFace->FirstEdge->Next->Vertex, CurFace->FirstEdge->Prev->Vertex);
+				UE_CLOGF(DEBUG_HULL_GENERATION, LogChaos, VeryVerbose, "\tTesting Face (%d %d %d)", CurFace->FirstEdge->Vertex, CurFace->FirstEdge->Next->Vertex, CurFace->FirstEdge->Prev->Vertex);
 
 				FRealType MaxD = TNumericLimits<FRealType>::Lowest();
 				FHalfEdge* MaxV = nullptr;
@@ -1101,8 +1101,8 @@ namespace Chaos
 					}
 				}
 
-				UE_CLOG((DEBUG_HULL_GENERATION && !MaxV), LogChaos, VeryVerbose, TEXT("\t\tNo Conflict List"));
-				UE_CLOG((DEBUG_HULL_GENERATION && MaxV), LogChaos, VeryVerbose, TEXT("\t\tFound %d at distance %f"), MaxV->Vertex, MaxD);
+				UE_CLOGF((DEBUG_HULL_GENERATION && !MaxV), LogChaos, VeryVerbose, "\t\tNo Conflict List");
+				UE_CLOGF((DEBUG_HULL_GENERATION && MaxV), LogChaos, VeryVerbose, "\t\tFound %d at distance %f", MaxV->Vertex, MaxD);
 
 				check(CurFace->ConflictList == nullptr || MaxV);
 				if(MaxV)
@@ -1130,7 +1130,7 @@ namespace Chaos
 		static void BuildHorizon(const TArray<FVec3Type>& InVertices, FHalfEdge* ConflictV, TArray<FHalfEdge*>& HorizonEdges, TArray<FConvexFace*>& FacesToDelete, const Params& InParams)
 		{
 #if DEBUG_HULL_GENERATION
-			UE_LOG(LogChaos, VeryVerbose, TEXT("Generate horizon - START"));
+			UE_LOGF(LogChaos, VeryVerbose, "Generate horizon - START");
 #endif
 			//We must flood fill from the initial face and mark edges of faces the conflict vertex cannot see
 			//In order to return a CCW ordering we must traverse each face in CCW order from the edge we crossed over
@@ -1153,7 +1153,7 @@ namespace Chaos
 					QueueString += FString::Printf(TEXT(" [%d - %d] "), QueuedEdge->Vertex, QueuedEdge->Next->Vertex);
 				}
 				QueueString += TEXT(")");
-				UE_LOG(LogChaos, VeryVerbose, TEXT("%s"), *QueueString);
+				UE_LOGF(LogChaos, VeryVerbose, "%ls", *QueueString);
 #endif 
 
 				FHalfEdge* Edge = Queue.Pop(EAllowShrinking::No);
@@ -1162,13 +1162,13 @@ namespace Chaos
 				FConvexFace* NextFace = Twin->Face;
 
 #if DEBUG_HULL_GENERATION
-				UE_LOG(LogChaos, VeryVerbose, TEXT("\tPop edge [%d - %d] from queue"), Edge->Vertex, Edge->Next->Vertex);
+				UE_LOGF(LogChaos, VeryVerbose, "\tPop edge [%d - %d] from queue", Edge->Vertex, Edge->Next->Vertex);
 #endif 
 
 				if(Processed.Contains(NextFace))
 				{
 #if DEBUG_HULL_GENERATION
-					UE_LOG(LogChaos, VeryVerbose, TEXT("\tTwin Face [%d] already processed - skip"), NextFace);
+					UE_LOGF(LogChaos, VeryVerbose, "\tTwin Face [%d] already processed - skip", NextFace);
 #endif
 					continue;
 				}
@@ -1176,7 +1176,7 @@ namespace Chaos
 				if(Distance > Epsilon)
 				{
 #if DEBUG_HULL_GENERATION
-					UE_LOG(LogChaos, VeryVerbose, TEXT("\tDistance [%f] > Epsilon [%f] - add to queue"), Distance, Epsilon);
+					UE_LOGF(LogChaos, VeryVerbose, "\tDistance [%f] > Epsilon [%f] - add to queue", Distance, Epsilon);
 #endif 
 					Queue.Add(Twin->Prev); //stack pops so reverse order
 					Queue.Add(Twin->Next);
@@ -1185,7 +1185,7 @@ namespace Chaos
 				else
 				{
 #if DEBUG_HULL_GENERATION
-					UE_LOG(LogChaos, VeryVerbose, TEXT("\tAdd [%d - %d] to horizon "), Edge->Vertex, Edge->Next->Vertex);
+					UE_LOGF(LogChaos, VeryVerbose, "\tAdd [%d - %d] to horizon ", Edge->Vertex, Edge->Next->Vertex);
 #endif 
 					// we need to ensure that the horizon is a continous edge loop
 					// this may get the wrong edge path, but way more roibust than not testing this
@@ -1196,7 +1196,7 @@ namespace Chaos
 					else
 					{
 #if DEBUG_HULL_GENERATION
-						UE_LOG(LogChaos, VeryVerbose, TEXT("\tNON VALID EDGE LOOP - internal horizon edge detected [%d - %d] - skipping "), Edge->Vertex, Edge->Next->Vertex);
+						UE_LOGF(LogChaos, VeryVerbose, "\tNON VALID EDGE LOOP - internal horizon edge detected [%d - %d] - skipping ", Edge->Vertex, Edge->Next->Vertex);
 #endif 
 					}
 				}
@@ -1204,20 +1204,20 @@ namespace Chaos
 
 #if DEBUG_HULL_GENERATION
 #if DEBUG_HULL_GENERATION_BUILDHORIZON_TO_OBJ
-			UE_LOG(LogChaos, VeryVerbose, TEXT("# ======================================================"));
+			UE_LOGF(LogChaos, VeryVerbose, "# ======================================================");
 			const FVec3Type ConflictPos = InVertices[ConflictV->Vertex];
-			UE_LOG(LogChaos, VeryVerbose, TEXT("# BUILD_HORIZON - Conflict Vertex = %d (%f %f %f)"), ConflictV->Vertex, ConflictPos.X, ConflictPos.Y, ConflictPos.Z);
-			UE_LOG(LogChaos, VeryVerbose, TEXT("# ------------------------------------------------------"));
+			UE_LOGF(LogChaos, VeryVerbose, "# BUILD_HORIZON - Conflict Vertex = %d (%f %f %f)", ConflictV->Vertex, ConflictPos.X, ConflictPos.Y, ConflictPos.Z);
+			UE_LOGF(LogChaos, VeryVerbose, "# ------------------------------------------------------");
 			for (TSet<FConvexFace*>::TConstIterator SetIt(Processed); SetIt; ++SetIt)
 			{
 				const FConvexFace* Face = *SetIt;
 				const FVector P1 = InVertices[Face->FirstEdge->Prev->Vertex];
 				const FVector P2 = InVertices[Face->FirstEdge->Next->Vertex];
 				const FVector P3 = InVertices[Face->FirstEdge->Vertex];
-				UE_LOG(LogChaos, VeryVerbose, TEXT("v %f %f %f"), P1.X, P1.Y, P1.Z);
-				UE_LOG(LogChaos, VeryVerbose, TEXT("v %f %f %f"), P2.X, P2.Y, P2.Z);
-				UE_LOG(LogChaos, VeryVerbose, TEXT("v %f %f %f"), P3.X, P3.Y, P3.Z);
-				UE_LOG(LogChaos, VeryVerbose, TEXT("f -3 -2 -1"));
+				UE_LOGF(LogChaos, VeryVerbose, "v %f %f %f", P1.X, P1.Y, P1.Z);
+				UE_LOGF(LogChaos, VeryVerbose, "v %f %f %f", P2.X, P2.Y, P2.Z);
+				UE_LOGF(LogChaos, VeryVerbose, "v %f %f %f", P3.X, P3.Y, P3.Z);
+				UE_LOGF(LogChaos, VeryVerbose, "f -3 -2 -1");
 			}
 #endif
 
@@ -1227,9 +1227,9 @@ namespace Chaos
 				HorizonString += FString::Printf(TEXT("%d (%d)"), HorizonEdge->Vertex, HorizonEdge->Next->Vertex);
 			}
 			HorizonString += TEXT(")");
-			UE_LOG(LogChaos, VeryVerbose, TEXT("%s"), *HorizonString);
+			UE_LOGF(LogChaos, VeryVerbose, "%ls", *HorizonString);
 
-			UE_LOG(LogChaos, VeryVerbose, TEXT("Generate horizon - END"));
+			UE_LOGF(LogChaos, VeryVerbose, "Generate horizon - END");
 #endif
 
 		}
@@ -1309,7 +1309,7 @@ namespace Chaos
 
 		static bool AddVertex(FMemPool& Pool, const TArray<FVec3Type>& InVertices, FHalfEdge* ConflictV, const Params& InParams)
 		{
-			UE_CLOG(DEBUG_HULL_GENERATION, LogChaos, VeryVerbose, TEXT("Adding Vertex %d"), ConflictV->Vertex);
+			UE_CLOGF(DEBUG_HULL_GENERATION, LogChaos, VeryVerbose, "Adding Vertex %d", ConflictV->Vertex);
 
 			TArray<FHalfEdge*> HorizonEdges;
 			TArray<FConvexFace*> FacesToDelete;
@@ -1327,14 +1327,14 @@ namespace Chaos
 			{
 				NewFaceString += FString::Printf(TEXT("(%d %d %d) "), Face->FirstEdge->Vertex, Face->FirstEdge->Next->Vertex, Face->FirstEdge->Prev->Vertex);
 			}
-			UE_LOG(LogChaos, VeryVerbose, TEXT("%s"), *NewFaceString);
+			UE_LOGF(LogChaos, VeryVerbose, "%ls", *NewFaceString);
 
 			FString DeleteFaceString("\tDelete Faces: ");
 			for(const FConvexFace* Face : FacesToDelete)
 			{
 				DeleteFaceString += FString::Printf(TEXT("(%d %d %d) "), Face->FirstEdge->Vertex, Face->FirstEdge->Next->Vertex, Face->FirstEdge->Prev->Vertex);
 			}
-			UE_LOG(LogChaos, VeryVerbose, TEXT("%s"), *DeleteFaceString);
+			UE_LOGF(LogChaos, VeryVerbose, "%ls", *DeleteFaceString);
 #endif
 
 			for(FConvexFace* Face : FacesToDelete)

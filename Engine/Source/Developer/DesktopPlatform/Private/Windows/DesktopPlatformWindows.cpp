@@ -140,7 +140,7 @@ bool FDesktopPlatformWindows::OpenFontDialog(const void* ParentWindowHandle, FSt
 	}
 	else
 	{
-		UE_LOG(LogDesktopPlatform, Warning, TEXT("Error reading results of font dialog."));
+		UE_LOGF(LogDesktopPlatform, Warning, "Error reading results of font dialog.");
 	}
 
 	return bSuccess;

@@ -141,7 +141,7 @@ FString UGameMapsSettings::GetGameModeForName(const FString& GameModeName)
 
 		if (ConfigLines.Num())
 		{
-			UE_LOG(LogLoad, Warning, TEXT("GameMode::GameModeClassAliases are deprecated, move to GameMapsSettings"));
+			UE_LOGF(LogLoad, Warning, "GameMode::GameModeClassAliases are deprecated, move to GameMapsSettings");
 
 			for (FString& ConfigString : ConfigLines)
 			{
@@ -184,7 +184,7 @@ FString UGameMapsSettings::GetGameModeForMapName(const FString& MapName)
 
 		if (ConfigLines.Num())
 		{
-			UE_LOG(LogLoad, Warning, TEXT("GameMode::DefaultMapPrefixes are deprecated, move to GameMapsSettings::GameModeMapPrefixes"));
+			UE_LOGF(LogLoad, Warning, "GameMode::DefaultMapPrefixes are deprecated, move to GameMapsSettings::GameModeMapPrefixes");
 
 			for (FString& ConfigString : ConfigLines)
 			{

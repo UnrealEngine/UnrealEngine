@@ -41,12 +41,12 @@ void PreloadWorkingColorSpace()
 		}
 		else
 		{
-			UE_LOG(LogCore, Warning, TEXT("Working color space in config is missing chromaticities, falling back to sRGB."));
+			UE_LOGF(LogCore, Warning, "Working color space in config is missing chromaticities, falling back to sRGB.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogCore, Display, TEXT("Working color space in config is not available, falling back to sRGB."));
+		UE_LOGF(LogCore, Display, "Working color space in config is not available, falling back to sRGB.");
 	}
 
 	bIsWorkingColorSpaceReadyForUse = true;

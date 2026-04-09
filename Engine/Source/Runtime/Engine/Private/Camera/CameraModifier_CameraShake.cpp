@@ -134,7 +134,7 @@ bool UCameraModifier_CameraShake::ModifyCamera(float DeltaTime, FMinimalViewInfo
 				}
 
 				ActiveShakes.RemoveAt(i, 1);
-				UE_LOG(LogCameraShake, Verbose, TEXT("UCameraModifier_CameraShake::ModifyCamera Removing obsolete shake %s"), *GetNameSafe(ShakeInfo.ShakeInstance));
+				UE_LOGF(LogCameraShake, Verbose, "UCameraModifier_CameraShake::ModifyCamera Removing obsolete shake %ls", *GetNameSafe(ShakeInfo.ShakeInstance));
 
 				SaveShakeInExpiredPoolIfPossible(ShakeInfo);
 			}
@@ -206,7 +206,7 @@ UCameraShakeBase* UCameraModifier_CameraShake::AddCameraShake(TSubclassOf<UCamer
 {
 	SCOPE_CYCLE_COUNTER(STAT_AddCameraShake);
 
-	UE_LOG(LogCameraShake, Verbose, TEXT("UCameraModifier_CameraShake::AddCameraShake %s"), *GetNameSafe(ShakeClass));
+	UE_LOGF(LogCameraShake, Verbose, "UCameraModifier_CameraShake::AddCameraShake %ls", *GetNameSafe(ShakeClass));
 
 	if (ShakeClass != nullptr)
 	{
@@ -312,7 +312,7 @@ UCameraShakeBase* UCameraModifier_CameraShake::AddCameraShake(TSubclassOf<UCamer
 				ShakeInfo.ShakeSource = SourceComponent;
 				ShakeInfo.bIsCustomInitialized = bIsCustomInitialized;
 				ActiveShakes.Emplace(ShakeInfo);
-				UE_LOG(LogCameraShake, Verbose, TEXT("UCameraModifier_CameraShake::AddCameraShake %s Active Instance Added"), *GetNameSafe(ShakeInfo.ShakeInstance));
+				UE_LOGF(LogCameraShake, Verbose, "UCameraModifier_CameraShake::AddCameraShake %ls Active Instance Added", *GetNameSafe(ShakeInfo.ShakeInstance));
 
 #if UE_ENABLE_DEBUG_DRAWING
 				AddCameraShakeDebugData(ActiveShakes.Last());
@@ -400,7 +400,7 @@ void UCameraModifier_CameraShake::RemoveCameraShake(UCameraShakeBase* ShakeInst,
 				ShakeInst->TeardownShake();
 				SaveShakeInExpiredPoolIfPossible(ShakeInfo);
 				ActiveShakes.RemoveAt(i, 1);
-				UE_LOG(LogCameraShake, Verbose, TEXT("UCameraModifier_CameraShake::RemoveCameraShake %s"), *GetNameSafe(ShakeInfo.ShakeInstance));
+				UE_LOGF(LogCameraShake, Verbose, "UCameraModifier_CameraShake::RemoveCameraShake %ls", *GetNameSafe(ShakeInfo.ShakeInstance));
 			}
 			break;
 		}
@@ -421,7 +421,7 @@ void UCameraModifier_CameraShake::RemoveAllCameraShakesOfClass(TSubclassOf<UCame
 				ShakeInst->TeardownShake();
 				SaveShakeInExpiredPoolIfPossible(ShakeInfo);
 				ActiveShakes.RemoveAt(i, 1);
-				UE_LOG(LogCameraShake, Verbose, TEXT("UCameraModifier_CameraShake::RemoveAllCameraShakesOfClass %s"), *GetNameSafe(ShakeInfo.ShakeInstance));
+				UE_LOGF(LogCameraShake, Verbose, "UCameraModifier_CameraShake::RemoveAllCameraShakesOfClass %ls", *GetNameSafe(ShakeInfo.ShakeInstance));
 			}
 		}
 	}
@@ -440,7 +440,7 @@ void UCameraModifier_CameraShake::RemoveAllCameraShakesFromSource(const UCameraS
 				ShakeInfo.ShakeInstance->TeardownShake();
 				SaveShakeInExpiredPoolIfPossible(ShakeInfo);
 				ActiveShakes.RemoveAt(i, 1);
-				UE_LOG(LogCameraShake, Verbose, TEXT("UCameraModifier_CameraShake::RemoveAllCameraShakesFromSource %s"), *GetNameSafe(ShakeInfo.ShakeInstance));
+				UE_LOGF(LogCameraShake, Verbose, "UCameraModifier_CameraShake::RemoveAllCameraShakesFromSource %ls", *GetNameSafe(ShakeInfo.ShakeInstance));
 			}
 		}
 	}
@@ -461,7 +461,7 @@ void UCameraModifier_CameraShake::RemoveAllCameraShakesOfClassFromSource(TSubcla
 				ShakeInfo.ShakeInstance->TeardownShake();
 				SaveShakeInExpiredPoolIfPossible(ShakeInfo);
 				ActiveShakes.RemoveAt(i, 1);
-				UE_LOG(LogCameraShake, Verbose, TEXT("UCameraModifier_CameraShake::RemoveAllCameraShakesOfClassFromSource %s"), *GetNameSafe(ShakeInfo.ShakeInstance));
+				UE_LOGF(LogCameraShake, Verbose, "UCameraModifier_CameraShake::RemoveAllCameraShakesOfClassFromSource %ls", *GetNameSafe(ShakeInfo.ShakeInstance));
 			}
 		}
 	}

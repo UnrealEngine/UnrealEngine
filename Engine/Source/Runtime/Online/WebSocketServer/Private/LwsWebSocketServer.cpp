@@ -57,7 +57,7 @@ bool FLwsWebSocketServer::StartListening()
 	LwsContext = lws_create_context(&Info);
 	if (!LwsContext)
 	{
-		UE_LOG(LogWebSocketServer, Error, TEXT("FLwsWebSocketServer: Failed to create lws context on port %u"), Port);
+		UE_LOGF(LogWebSocketServer, Error, "FLwsWebSocketServer: Failed to create lws context on port %u", Port);
 		return false;
 	}
 
@@ -65,7 +65,7 @@ bool FLwsWebSocketServer::StartListening()
 	Thread = FRunnableThread::Create(this, TEXT("WebSocketServerThread"), 128 * 1024, TPri_BelowNormal);
 	if (!Thread)
 	{
-		UE_LOG(LogWebSocketServer, Error, TEXT("FLwsWebSocketServer: Failed to create service thread"));
+		UE_LOGF(LogWebSocketServer, Error, "FLwsWebSocketServer: Failed to create service thread");
 		lws_context_destroy(LwsContext);
 		LwsContext = nullptr;
 		return false;
@@ -177,12 +177,12 @@ void FLwsWebSocketServer::LwsThread_OnReceive(lws* Wsi, const FString& Message)
 	}
 	if (Conn.IsValid())
 	{
-		UE_LOG(LogWebSocketServer, Display, TEXT("WS LwsThread_OnReceive: enqueuing msg='%s'"), *Message);
+		UE_LOGF(LogWebSocketServer, Display, "WS LwsThread_OnReceive: enqueuing msg='%ls'", *Message);
 		MessageQueue.Enqueue({ Conn, Message });
 	}
 	else
 	{
-		UE_LOG(LogWebSocketServer, Warning, TEXT("WS LwsThread_OnReceive: no Conn found for wsi!"));
+		UE_LOGF(LogWebSocketServer, Warning, "WS LwsThread_OnReceive: no Conn found for wsi!");
 	}
 }
 
@@ -226,7 +226,7 @@ void FLwsWebSocketServer::Tick(float DeltaTime)
 		FMessageEvent Event;
 		while (MessageQueue.Dequeue(Event))
 		{
-			UE_LOG(LogWebSocketServer, Display, TEXT("WS Tick: draining message '%s'"), *Event.Message);
+			UE_LOGF(LogWebSocketServer, Display, "WS Tick: draining message '%ls'", *Event.Message);
 			if (Event.Conn.IsValid() && MessageHandler)
 			{
 				MessageHandler(Event.Conn.ToSharedRef(), Event.Message);
@@ -239,7 +239,7 @@ void FLwsWebSocketServer::Tick(float DeltaTime)
 		FDisconnectedEvent Event;
 		while (DisconnectedQueue.Dequeue(Event))
 		{
-			UE_LOG(LogWebSocketServer, Display, TEXT("WS Tick: draining disconnected event"));
+			UE_LOGF(LogWebSocketServer, Display, "WS Tick: draining disconnected event");
 			if (Event.Conn.IsValid())
 			{
 				if (DisconnectedHandler)
@@ -310,7 +310,7 @@ int FLwsWebSocketServer::StaticLwsCallback(lws* Wsi, lws_callback_reasons Reason
 		// WakeService() was called from another thread (send or close enqueued).
 		// Schedule SERVER_WRITEABLE for all live connections so they can flush/close.
 		FScopeLock Lock(&Self->ActiveConnectionsLock);
-		UE_LOG(LogWebSocketServer, Display, TEXT("WS EVENT_WAIT_CANCELLED: %d active connections"), Self->ActiveConnections.Num());
+		UE_LOGF(LogWebSocketServer, Display, "WS EVENT_WAIT_CANCELLED: %d active connections", Self->ActiveConnections.Num());
 		for (auto& Pair : Self->ActiveConnections)
 		{
 			lws_callback_on_writable(Pair.Key);
@@ -320,12 +320,12 @@ int FLwsWebSocketServer::StaticLwsCallback(lws* Wsi, lws_callback_reasons Reason
 
 	case LWS_CALLBACK_SERVER_WRITEABLE:
 	{
-		UE_LOG(LogWebSocketServer, Display, TEXT("WS SERVER_WRITEABLE: Conn=%p"), Conn);
+		UE_LOGF(LogWebSocketServer, Display, "WS SERVER_WRITEABLE: Conn=%p", Conn);
 		if (Conn)
 		{
 			if (Conn->LwsThreadFlushAndCheckClose())
 			{
-				UE_LOG(LogWebSocketServer, Display, TEXT("WS SERVER_WRITEABLE: returning -1 to close"));
+				UE_LOGF(LogWebSocketServer, Display, "WS SERVER_WRITEABLE: returning -1 to close");
 				return -1; // initiates lws close handshake
 			}
 		}
@@ -335,7 +335,7 @@ int FLwsWebSocketServer::StaticLwsCallback(lws* Wsi, lws_callback_reasons Reason
 	case LWS_CALLBACK_CLOSED:
 	case LWS_CALLBACK_WSI_DESTROY:
 	{
-		UE_LOG(LogWebSocketServer, Display, TEXT("WS CLOSED/WSI_DESTROY: Reason=%d Conn=%p"), (int)Reason, Conn);
+		UE_LOGF(LogWebSocketServer, Display, "WS CLOSED/WSI_DESTROY: Reason=%d Conn=%p", (int)Reason, Conn);
 		if (Conn)
 		{
 			Conn->LwsThreadOnClosed();

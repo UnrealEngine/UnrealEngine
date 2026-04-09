@@ -100,7 +100,7 @@ struct FEventTrackExecutionToken
 			const UStruct* Struct = ParameterStruct.GetStruct();
 			if (EventFunction->ReturnValueOffset != MAX_uint16)
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("Sequencer Event Track: Cannot trigger events that return values (for event '%s')."), *Event.Payload.EventName.ToString());
+				UE_LOGF(LogMovieScene, Warning, "Sequencer Event Track: Cannot trigger events that return values (for event '%ls').", *Event.Payload.EventName.ToString());
 				return;
 			}
 			else
@@ -111,18 +111,18 @@ struct FEventTrackExecutionToken
 				{
 					if (!ParamInstanceIt)
 					{
-						UE_LOG(LogMovieScene, Warning, TEXT("Sequencer Event Track: Parameter count mismatch for event '%s'. Required parameter of type '%s' at index '%d'."), *Event.Payload.EventName.ToString(), *ParamIt->GetName(), NumParams);
+						UE_LOGF(LogMovieScene, Warning, "Sequencer Event Track: Parameter count mismatch for event '%ls'. Required parameter of type '%ls' at index '%d'.", *Event.Payload.EventName.ToString(), *ParamIt->GetName(), NumParams);
 						return;
 					}
 					else if (!ParamIt)
 					{
 						// Mismatch (too many params)
-						UE_LOG(LogMovieScene, Warning, TEXT("Sequencer Event Track: Parameter count mismatch for event '%s'. Parameter struct contains too many parameters ('%s' is superfluous at index '%d'."), *Event.Payload.EventName.ToString(), *ParamInstanceIt->GetName(), NumParams);
+						UE_LOGF(LogMovieScene, Warning, "Sequencer Event Track: Parameter count mismatch for event '%ls'. Parameter struct contains too many parameters ('%ls' is superfluous at index '%d'.", *Event.Payload.EventName.ToString(), *ParamInstanceIt->GetName(), NumParams);
 						return;
 					}
 					else if (!ParamInstanceIt->SameType(*ParamIt) || ParamInstanceIt->GetOffset_ForUFunction() != ParamIt->GetOffset_ForUFunction() || ParamInstanceIt->GetSize() != ParamIt->GetSize())
 					{
-						UE_LOG(LogMovieScene, Warning, TEXT("Sequencer Event Track: Parameter type mismatch for event '%s' ('%s' != '%s')."),
+						UE_LOGF(LogMovieScene, Warning, "Sequencer Event Track: Parameter type mismatch for event '%ls' ('%ls' != '%ls').",
 							*Event.Payload.EventName.ToString(),
 							*ParamInstanceIt->GetClass()->GetName(),
 							*ParamIt->GetClass()->GetName()

@@ -398,7 +398,7 @@ public:
 
 		if (!Modules.Num())
 		{
-			UE_LOG(LogShaders, Error, TEXT("No target shader formats found!"));
+			UE_LOGF(LogShaders, Error, "No target shader formats found!");
 		}
 
 		TArray<FName> SupportedFormats;
@@ -1031,7 +1031,7 @@ TOptional<FParameterAllocation> FShaderParameterMap::FindParameterAllocation(FSt
 		if (Allocation->bBound)
 		{
 			// Can detect copy-paste errors in binding parameters.  Need to fix all the false positives before enabling.
-			//UE_LOG(LogShaders, Warning, TEXT("Parameter %s was bound multiple times. Code error?"), ParameterName);
+			//UE_LOGF(LogShaders, Warning, "Parameter %ls was bound multiple times. Code error?", ParameterName);
 		}
 
 		Allocation->bBound = true;
@@ -1607,7 +1607,7 @@ static void ReportVirtualShaderFilePathError(TArray<FShaderCompilerError>* Compi
 	}
 	else
 	{
-		UE_LOG(LogShaders, Error, TEXT("%s"), *ErrorString);
+		UE_LOGF(LogShaders, Error, "%ls", *ErrorString);
 	}
 }
 
@@ -2077,7 +2077,7 @@ void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCom
 	const IShaderFormat* Compiler = FindShaderFormat(Job.Input.ShaderFormat, ShaderFormats);
 	if (!Compiler)
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("Can't compile shaders for format %s, couldn't load compiler dll"), *Job.Input.ShaderFormat.ToString());
+		UE_LOGF(LogShaders, Fatal, "Can't compile shaders for format %ls, couldn't load compiler dll", *Job.Input.ShaderFormat.ToString());
 	}
 
 	if (IsValidRef(Job.Input.SharedEnvironment))
@@ -2321,7 +2321,7 @@ static void LogShaderSourceDirectoryMappings()
 {
 	for (const auto& Iter : GShaderSourceDirectoryMappings)
 	{
-		UE_LOG(LogShaders, Log, TEXT("Shader directory mapping %s -> %s"), *Iter.Key, *Iter.Value);
+		UE_LOGF(LogShaders, Log, "Shader directory mapping %ls -> %ls", *Iter.Key, *Iter.Value);
 	}
 }
 
@@ -2883,7 +2883,7 @@ void LoadShaderSourceFileChecked(const TCHAR* VirtualFilePath, EShaderPlatform S
 {
 	if (!LoadShaderSourceFile(VirtualFilePath, ShaderPlatform, &OutFileContents, nullptr, ShaderPlatformName))
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("%s"), *FormatErrorCantFindSourceFile(VirtualFilePath));
+		UE_LOGF(LogShaders, Fatal, "%ls", *FormatErrorCantFindSourceFile(VirtualFilePath));
 	}
 }
 
@@ -3197,7 +3197,7 @@ static void InternalGetShaderIncludes(const TCHAR* EntryPointVirtualFilePath, co
 
 		if (SearchCount == MaxSearchCount || DepthLimit == 0)
 		{
-			UE_LOG(LogShaders, Warning, TEXT("GetShaderIncludes parsing terminated early to avoid infinite looping!\n Entrypoint \'%s\' CurrentInclude \'%s\' SearchCount %u Depth %u"), 
+			UE_LOGF(LogShaders, Warning, "GetShaderIncludes parsing terminated early to avoid infinite looping!\n Entrypoint \'%ls\' CurrentInclude \'%ls\' SearchCount %u Depth %u", 
 				EntryPointVirtualFilePath, 
 				VirtualFilePath,
 				SearchCount, 
@@ -3280,7 +3280,7 @@ static bool TryUpdateSingleShaderFilehash(FSHA1& InOutHashState, const TCHAR* Vi
 #if WITH_EDITOR &&  !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if ( UE_LOG_ACTIVE(LogShaders, Verbose) )
 	{
-		UE_LOG(LogShaders, Verbose, TEXT("Generating hash of file %s, "), VirtualFilePath);
+		UE_LOGF(LogShaders, Verbose, "Generating hash of file %ls, ", VirtualFilePath);
 	}
 #endif
 	for (int32 IncludeIndex = 0; IncludeIndex < IncludeVirtualFilePaths.Num(); IncludeIndex++)
@@ -3302,7 +3302,7 @@ static bool TryUpdateSingleShaderFilehash(FSHA1& InOutHashState, const TCHAR* Vi
 			FSHA1 HashStateCopy = InOutHashState;
 			FSHAHash IncrementalHash = HashStateCopy.Finalize();
 			
-			UE_LOG(LogShaders, Verbose, TEXT("Processing include file for %s, %s, %s"), VirtualFilePath, *IncludeVirtualFilePaths[IncludeIndex], *BytesToHex(IncrementalHash.Hash, 20));
+			UE_LOGF(LogShaders, Verbose, "Processing include file for %ls, %ls, %ls", VirtualFilePath, *IncludeVirtualFilePaths[IncludeIndex], *BytesToHex(IncrementalHash.Hash, 20));
 		}
 #endif
 	}
@@ -3338,7 +3338,7 @@ const FSHAHash& GetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatform 
 	const FSHAHash* Hash = TryGetShaderFileHash(VirtualFilePath, ShaderPlatform, &ErrorMessage);
 	if (!Hash)
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogShaders, Fatal, "%ls", *ErrorMessage);
 		static FSHAHash EmptyHash;
 		return EmptyHash;
 	}
@@ -3393,7 +3393,7 @@ const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath, EShaderPlatfo
 		HashState.GetHash(&NewHash.Hash[0]);
 
 #if WITH_EDITOR &&  !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		UE_LOG(LogShaders, Verbose, TEXT("Final hash for file %s, %s"), VirtualFilePath,*BytesToHex(&NewHash.Hash[0], 20));
+		UE_LOGF(LogShaders, Verbose, "Final hash for file %ls, %ls", VirtualFilePath,*BytesToHex(&NewHash.Hash[0], 20));
 #endif
 		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_HashingShaderFiles, (float)HashTime);
 		return &NewHash;
@@ -3450,7 +3450,7 @@ const FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, ESha
 			FString ErrorMessage;
 			if (!TryUpdateSingleShaderFilehash(HashState, *VirtualFilePath, ShaderPlatform, &ErrorMessage))
 			{
-				UE_LOG(LogShaders, Fatal, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogShaders, Fatal, "%ls", *ErrorMessage);
 			}
 		}
 		HashState.Final();
@@ -3662,7 +3662,7 @@ void CheckShaderHashCacheInclude(const FString& VirtualFilePath, EShaderPlatform
 
 void InitializeShaderTypes()
 {
-	UE_LOG(LogShaders, Log, TEXT("InitializeShaderTypes() begin"));
+	UE_LOGF(LogShaders, Log, "InitializeShaderTypes() begin");
 	
 	FMissingShaderFileCacheGuard Guard;
 
@@ -3678,7 +3678,7 @@ void InitializeShaderTypes()
 
 	FShaderPipelineType::Initialize();
 
-	UE_LOG(LogShaders, Log, TEXT("InitializeShaderTypes() end"));
+	UE_LOGF(LogShaders, Log, "InitializeShaderTypes() end");
 }
 
 /**
@@ -3687,7 +3687,7 @@ void InitializeShaderTypes()
  */
 void FlushShaderFileCache()
 {
-	UE_LOG(LogShaders, Log, TEXT("FlushShaderFileCache() begin"));
+	UE_LOGF(LogShaders, Log, "FlushShaderFileCache() begin");
 
 	{
 		FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_Write);
@@ -3696,7 +3696,7 @@ void FlushShaderFileCache()
 
 	GShaderFileCache.Empty();
 
-	UE_LOG(LogShaders, Log, TEXT("FlushShaderFileCache() end"));
+	UE_LOGF(LogShaders, Log, "FlushShaderFileCache() end");
 }
 
 void InvalidateShaderFileCacheEntry(const TCHAR* InVirtualFilePath, EShaderPlatform InShaderPlatform, const FName* InShaderPlatformName)
@@ -3881,8 +3881,8 @@ void AppendShaderDependencies(
 		{
 			// If we're reading a serialized dependency that no longer exists, simply continue.
 			// This will generate a new key and invalidate the asset, causing the asset to be re-cooked.
-			UE_LOG(
-				LogShaders, Display, TEXT("Failed to find FShaderType for dependency %hs (total in the NameToTypeMap: %d)"),
+			UE_LOGF(
+				LogShaders, Display, "Failed to find FShaderType for dependency %s (total in the NameToTypeMap: %d)",
 				ShaderTypeDependency.ShaderTypeName.GetDebugString().String.Get(), FShaderType::GetNameToTypeMap().Num()
 			);
 			continue;
@@ -3929,8 +3929,8 @@ void AppendShaderDependencies(
 		{
 			// If we're reading a serialized dependency that no longer exists, simply continue.
 			// This will generate a new key and invalidate the asset, causing the asset to be re-cooked.
-			UE_LOG(
-				LogShaders, Display, TEXT("Failed to find FShaderPipelineType for dependency %hs (total in the NameToTypeMap: %d)"),
+			UE_LOGF(
+				LogShaders, Display, "Failed to find FShaderPipelineType for dependency %s (total in the NameToTypeMap: %d)",
 				Dependency.ShaderPipelineTypeName.GetDebugString().String.Get(), FShaderType::GetNameToTypeMap().Num()
 			);
 			continue;
@@ -4032,7 +4032,7 @@ FString FShaderCompilerInput::GetOrCreateShaderDebugInfoPath() const
 		if (!IFileManager::Get().MakeDirectory(*OutDumpDebugInfoPath, true))
 		{
 			const uint32 ErrorCode = FPlatformMisc::GetLastError();
-			UE_LOG(LogShaders, Warning, TEXT("Last Error %u: Failed to create directory for shader debug info '%s'. Try enabling large file paths or r.DumpShaderDebugShortNames."), ErrorCode, *OutDumpDebugInfoPath);
+			UE_LOGF(LogShaders, Warning, "Last Error %u: Failed to create directory for shader debug info '%ls'. Try enabling large file paths or r.DumpShaderDebugShortNames.", ErrorCode, *OutDumpDebugInfoPath);
 			return FString();
 		}
 	}
@@ -4232,7 +4232,7 @@ void AddShaderSourceDirectoryMapping(const FString& VirtualShaderDirectory, cons
 	bool bDirectoryExists = FPaths::DirectoryExists(RealShaderDirectory);
 	if (!bDirectoryExists)
 	{
-		UE_LOG(LogShaders, Log, TEXT("Directory %s"), *RealShaderDirectory);
+		UE_LOGF(LogShaders, Log, "Directory %ls", *RealShaderDirectory);
 	}
 	checkf(bDirectoryExists, TEXT("FPaths::DirectoryExists(%s %s) %s"), *RealShaderDirectory, *FPaths::ConvertRelativePathToFull(RealShaderDirectory), FPlatformProcess::ComputerName());
 
@@ -4241,7 +4241,7 @@ void AddShaderSourceDirectoryMapping(const FString& VirtualShaderDirectory, cons
 	checkf(!FPaths::DirectoryExists(RealShaderDirectory / TEXT("Generated")),
 		TEXT("\"%s/Generated\" is not permitted to exist since C++ generated shader file would be mapped to this directory."), *RealShaderDirectory);
 
-	UE_LOG(LogShaders, Log, TEXT("Mapping virtual shader directory %s to %s"),
+	UE_LOGF(LogShaders, Log, "Mapping virtual shader directory %ls to %ls",
 		*VirtualShaderDirectory, *RealShaderDirectory);
 	GShaderSourceDirectoryMappings.Add(VirtualShaderDirectory, RealShaderDirectory);
 }
@@ -4823,7 +4823,7 @@ void FShaderCompileJob::SerializeWorkerOutputInner(FArchive& Ar, bool bSerialize
 		if (!ensureMsgf(Output.ValidateInputHash == Input.Hash, TEXT("Output.ValidateInputHash does not match Input.Hash; incorrect results associated with job?")))
 		{
 			DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-InputHashMismatch"));
-			UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after input hash mismatch in primary output"));
+			UE_LOGF(LogShaders, Fatal, "Cannot continue serializing shader compile jobs after input hash mismatch in primary output");
 		}
 	}
 	// empty validation hash after running validation to avoid impacting output deduplication
@@ -4841,7 +4841,7 @@ void FShaderCompileJob::SerializeWorkerOutputInner(FArchive& Ar, bool bSerialize
 			if (!ensureMsgf(SecondaryOutput->ValidateInputHash == Input.Hash, TEXT("SecondaryOutput.ValidateInputHash does not match Input.Hash; incorrect results associated with job?")))
 			{
 				DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-SecondaryOutput-InputHashMismatch"));
-				UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after input hash mismatch in secondary output"));
+				UE_LOGF(LogShaders, Fatal, "Cannot continue serializing shader compile jobs after input hash mismatch in secondary output");
 			}
 		}
 		// empty validation hash after running validation to avoid impacting output deduplication
@@ -4857,14 +4857,14 @@ void FShaderCompileJob::SerializeWorkerOutputInner(FArchive& Ar, bool bSerialize
 		if (!ensureMsgf(Output.Target == Input.Target, TEXT("Output FShaderTarget does not match the input struct; incorrect results associated with job?")))
 		{
 			DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-ShaderTargetMismatch"));
-			UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after target mismatch in primary output"));
+			UE_LOGF(LogShaders, Fatal, "Cannot continue serializing shader compile jobs after target mismatch in primary output");
 		}
 		if (bSecondaryOutput)
 		{
 			if (!ensureMsgf(SecondaryOutput->Target == Input.Target, TEXT("SecondaryOutput FShaderTarget does not match the input struct; incorrect results associated with job?")))
 			{
 				DumpShaderCompileJobArtifact(*this, TEXT("ShaderCompileJob-SecondaryOutput-ShaderTargetMismatch"));
-				UE_LOG(LogShaders, Fatal, TEXT("Cannot continue serializing shader compile jobs after target mismatch in secondary output"));
+				UE_LOGF(LogShaders, Fatal, "Cannot continue serializing shader compile jobs after target mismatch in secondary output");
 			}
 		}
 	}
@@ -5043,7 +5043,7 @@ void FShaderPipelineCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 					return FString::Printf(TEXT("%s (debug info %s)"), *StageJob->Input.DebugGroupName, (bDebugInfoEnabled ? TEXT("enabled") : TEXT("disabled")));
 				}
 			);
-			UE_LOG(LogShaders, Warning, TEXT("Cannot dump debug compile input for pipeline job; the following stage job(s) failed to dump source files: \n%s"), *MissingStagesStr);
+			UE_LOGF(LogShaders, Warning, "Cannot dump debug compile input for pipeline job; the following stage job(s) failed to dump source files: \n%ls", *MissingStagesStr);
 		}
 	}
 }

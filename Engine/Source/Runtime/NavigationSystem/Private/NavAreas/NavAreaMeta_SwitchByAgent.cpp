@@ -79,7 +79,7 @@ void UNavAreaMeta_SwitchByAgent::UpdateAgentConfig()
 	const int32 NumAgents = FMath::Min(DefNavSys->GetSupportedAgents().Num(), MaxAllowedAgents);
 	if (DefNavSys->GetSupportedAgents().Num() > MaxAllowedAgents)
 	{
-		UE_LOG(LogNavigation, Error, TEXT("Navigation system supports %d agents, but only %d can be shown in %s properties!"),
+		UE_LOGF(LogNavigation, Error, "Navigation system supports %d agents, but only %d can be shown in %ls properties!",
 			DefNavSys->GetSupportedAgents().Num(), MaxAllowedAgents, *GetClass()->GetName());
 	}
 

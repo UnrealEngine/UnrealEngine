@@ -274,11 +274,11 @@ struct FAudioThreadInteractor
 			}
 			else if (GIsEditor)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Audio threading is disabled in the editor."));
+				UE_LOGF(LogAudio, Warning, "Audio threading is disabled in the editor.");
 			}
 			else if (!FAudioThread::IsUsingThreadedAudio())
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Cannot manipulate audio thread when disabled by platform or ini."));
+				UE_LOGF(LogAudio, Warning, "Cannot manipulate audio thread when disabled by platform or ini.");
 			}
 		}
 	}
@@ -288,24 +288,24 @@ UE::Tasks::ETaskPriority GAudioTaskPriority = UE::Tasks::ETaskPriority::Normal;
 
 static void SetAudioTaskPriority(const TArray<FString>& Args)
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("AudioTaskPriority was %s."), LowLevelTasks::ToString(GAudioTaskPriority));
+	UE_LOGF(LogConsoleResponse, Display, "AudioTaskPriority was %ls.", LowLevelTasks::ToString(GAudioTaskPriority));
 
 	if (Args.Num() > 1)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("WARNING: This command requires a single argument while %d were provided, all extra arguments will be ignored."), Args.Num());
+		UE_LOGF(LogConsoleResponse, Display, "WARNING: This command requires a single argument while %d were provided, all extra arguments will be ignored.", Args.Num());
 	}
 	else if (Args.IsEmpty())
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("ERROR: Please provide a new priority value."));
+		UE_LOGF(LogConsoleResponse, Display, "ERROR: Please provide a new priority value.");
 		return;
 	}
 
 	if (!LowLevelTasks::ToTaskPriority(*Args[0], GAudioTaskPriority))
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("ERROR: Invalid priority: %s."), *Args[0]);
+		UE_LOGF(LogConsoleResponse, Display, "ERROR: Invalid priority: %ls.", *Args[0]);
 	}
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Audio Task Priority was set to %s."), LowLevelTasks::ToString(GAudioTaskPriority));
+	UE_LOGF(LogConsoleResponse, Display, "Audio Task Priority was set to %ls.", LowLevelTasks::ToString(GAudioTaskPriority));
 }
 
 static FAutoConsoleCommand AudioThreadPriorityConsoleCommand(
@@ -386,7 +386,7 @@ void FAudioThread::SetUseThreadedAudio(const bool bInUseThreadedAudio)
 {
 	if (IsAudioThreadRunning() && !bInUseThreadedAudio)
 	{
-		UE_LOG(LogAudio, Error, TEXT("You cannot disable using threaded audio once the thread has already begun running."));
+		UE_LOGF(LogAudio, Error, "You cannot disable using threaded audio once the thread has already begun running.");
 	}
 	else
 	{

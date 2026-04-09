@@ -27,7 +27,7 @@ public:
 			TSharedPtr<FInternetAddrBSDIOS> MultiCastAddr = StaticCastSharedPtr<FInternetAddrBSDIOS>(SocketSubsystemIOS->GetAddressFromString(TEXT("ff02::1")));
 			if (!MultiCastAddr.IsValid())
 			{
-				UE_LOG(LogSockets, Warning, TEXT("Could not resolve the broadcast address for iOS, this address will just be blank"));
+				UE_LOGF(LogSockets, Warning, "Could not resolve the broadcast address for iOS, this address will just be blank");
 			}
 			else
 			{
@@ -52,13 +52,13 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogSockets, Warning, TEXT("Could not get binding addresses to set the internal scope id for the broadcast address"));
+					UE_LOGF(LogSockets, Warning, "Could not get binding addresses to set the internal scope id for the broadcast address");
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogSockets, Warning, TEXT("Could not get the socketsubsystem for querying the scope id of the broadcast address"));
+			UE_LOGF(LogSockets, Warning, "Could not get the socketsubsystem for querying the scope id of the broadcast address");
 		}
 		SetPort(0);
 	}

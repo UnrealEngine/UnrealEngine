@@ -48,8 +48,8 @@ void FPakFile::FindFilesAtPathInIndex(const FDirectoryIndex& TargetIndex, const 
 			FindFilesAtPathInIndexInternal(RelSearchPath, TargetIndex, OutFilesIndexed, OutDirectoriesInPakIndexed, FullSearchPath, VisitFilter);
 			if (!ValidateDirectoryTreeSearchConsistency(OutFiles, DirectoriesInPak, OutFilesIndexed, OutDirectoriesInPakIndexed))
 			{
-				UE_LOG(LogPakFile, Fatal,
-					TEXT("Mismatch between directoryindex and directorytreeindex search when searching for [%s] in pak [%s]"),
+				UE_LOGF(LogPakFile, Fatal,
+					"Mismatch between directoryindex and directorytreeindex search when searching for [%ls] in pak [%ls]",
 					*FString(RelSearchPath), *GetFilename());
 			}
 		}

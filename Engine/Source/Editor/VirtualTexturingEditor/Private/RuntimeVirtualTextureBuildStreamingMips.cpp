@@ -169,7 +169,7 @@ namespace RuntimeVirtualTexture
 
 		if (!InComponent->IsRegistered())
 		{
-			UE_LOG(LogVirtualTexturing, Error, TEXT("Trying to build streaming mips for a component (from actor %s) that is not registered. It will be ignored"), *InComponent->GetOwner()->GetActorNameOrLabel());
+			UE_LOGF(LogVirtualTexturing, Error, "Trying to build streaming mips for a component (from actor %ls) that is not registered. It will be ignored", *InComponent->GetOwner()->GetActorNameOrLabel());
 			return false;
 		}
 
@@ -218,7 +218,7 @@ namespace RuntimeVirtualTexture
 
 		int64 RenderTileResourcesBytes = RenderTileResources.GetTotalSizeBytes();
 
-		UE_LOG(LogVirtualTexturing, Display, TEXT("Allocating %uMiB for RenderTileResourcesBytes"),(uint32)(RenderTileResourcesBytes/(1024*1024)));
+		UE_LOGF(LogVirtualTexturing, Display, "Allocating %uMiB for RenderTileResourcesBytes",(uint32)(RenderTileResourcesBytes/(1024*1024)));
 
 		// Final pixels will contain image data for each virtual texture layer in order
 		TArray64<uint8> FinalPixels;
@@ -365,7 +365,7 @@ namespace RuntimeVirtualTexture
 			}
 			else
 			{
-				UE_LOG(LogVirtualTexturing, Error, TEXT("Trying to build streaming mips for a component (from actor %s) that is not registered. It will be ignored"), *Component->GetOwner()->GetActorNameOrLabel());
+				UE_LOGF(LogVirtualTexturing, Error, "Trying to build streaming mips for a component (from actor %ls) that is not registered. It will be ignored", *Component->GetOwner()->GetActorNameOrLabel());
 			}
 		}
 

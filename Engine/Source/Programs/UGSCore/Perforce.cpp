@@ -1115,7 +1115,7 @@ bool FPerforceConnection::RunCommand(const FString& CommandLine, TArray<FPerforc
 	TArray<TMap<FString, FString>> TagRecords;
 	if(!RunCommand(CommandLine, TagRecords, Options, AbortEvent, Log))
 	{
-		UE_LOG(LogUGSCore, Warning, TEXT("RunCommand1 returned false"));
+		UE_LOGF(LogUGSCore, Warning, "RunCommand1 returned false");
 		return false;
 	}
 	else

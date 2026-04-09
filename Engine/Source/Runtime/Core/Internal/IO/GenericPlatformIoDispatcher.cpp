@@ -109,7 +109,7 @@ FIoStatus FGenericPlatformIoDispatcher::OnInitialize()
 	const bool bSortByOffset					= GIoDispatcherSortRequestsByOffset > 0;
 	const uint32 DefaultCompressionBlockSize	= 64 << 10;
 
-	UE_LOG(LogPlatformIoDispatcher, Log, TEXT("Initializing, Platform='%s', ReadSize=%dKB, ReadMemory=%dMB, FileCache=%dMB, RequestSorting=%s, MaxConcurrentDecodeJobs=%d"),
+	UE_LOGF(LogPlatformIoDispatcher, Log, "Initializing, Platform='%ls', ReadSize=%dKB, ReadMemory=%dMB, FileCache=%dMB, RequestSorting=%ls, MaxConcurrentDecodeJobs=%d",
 		TEXT("Generic"), GIoDispatcherBufferSizeKB, GIoDispatcherBufferMemoryMB, GIoDispatcherCacheSizeMB, bSortByOffset ? TEXT("ByOffset") : TEXT("BySeqNo"), GIoDispatcherDecompressionWorkerCount);
 
 	ChunkBlockMemoryPool.Initialize(GIoDispatcherDecompressionWorkerCount + 1, DefaultCompressionBlockSize);
@@ -222,12 +222,12 @@ bool FGenericPlatformIoDispatcher::ProcessFileIo(bool& bOutWaitingForMemory)
 			{
 				if (FileHandle.Handle->Seek(int64(FileBlockRequest->FileOffset)) == false)
 				{
-					UE_LOG(LogPlatformIoDispatcher, Warning, TEXT("Failed to seek to offset %lld"), int64(FileBlockRequest->FileOffset));
+					UE_LOGF(LogPlatformIoDispatcher, Warning, "Failed to seek to offset %lld", int64(FileBlockRequest->FileOffset));
 					continue;
 				}
 				if (FileHandle.Handle->Read(reinterpret_cast<uint8*>(FileBlockRequest->Buffer), int64(FileBlockRequest->Size)) == false)
 				{
-					UE_LOG(LogPlatformIoDispatcher, Warning, TEXT("Failed to read %lld bytes at offset %lld"), int64(FileBlockRequest->Size), int64(FileBlockRequest->FileOffset));
+					UE_LOGF(LogPlatformIoDispatcher, Warning, "Failed to read %lld bytes at offset %lld", int64(FileBlockRequest->Size), int64(FileBlockRequest->FileOffset));
 					continue;
 				}
 				FileBlockRequest->ErrorCode = EIoErrorCode::Ok;

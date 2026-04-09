@@ -55,7 +55,7 @@ static void TraceScreenshotCommandCallback(const TArray<FString>& Args)
 	}
 	else if (Args.Num() > 2)
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("Invalid arguments. Usage: Trace.Screenshot [Name] [bShowUI]"));
+		UE_LOGF(LogConsoleResponse, Warning, "Invalid arguments. Usage: Trace.Screenshot [Name] [bShowUI]");
 		return;
 	}
 
@@ -132,7 +132,7 @@ void TraceScreenshotInternal(int32 InSizeX, int32 InSizeY, const TArray<FColorTy
 		ScreenshotName = FDateTime::Now().ToString(TEXT("Screenshot_%Y%m%d_%H%M%S"));
 	}
 
-	UE_LOG(LogCore, Display, TEXT("Tracing Screenshot \"%s\" taken with size: %d x %d"), *ScreenshotName, InSizeX, InSizeY);
+	UE_LOGF(LogCore, Display, "Tracing Screenshot \"%ls\" taken with size: %d x %d", *ScreenshotName, InSizeX, InSizeY);
 
 	uint64 Cycles = FPlatformTime::Cycles64();
 	FResizedColorArrayType* ImageCopy = new FResizedColorArrayType(InImageData);

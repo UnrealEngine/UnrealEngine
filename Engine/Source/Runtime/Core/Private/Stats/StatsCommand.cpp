@@ -260,17 +260,17 @@ struct FStatSlowParams : public FStatParams
 
 void DumpHistoryFrame(FStatsThreadState const& StatsData, int64 TargetFrame, float InDumpCull = 0.0f, int32 MaxDepth = MAX_int32, TCHAR const* Filter = NULL)
 {
-	UE_LOG(LogStats, Log, TEXT("Single Frame %lld ---------------------------------"), TargetFrame);
+	UE_LOGF(LogStats, Log, "Single Frame %lld ---------------------------------", TargetFrame);
 	if (InDumpCull == 0.0f)
 	{
-		UE_LOG(LogStats, Log, TEXT("Full data, use -ms=5, for example to show just the stack data with a 5ms threshhold."));
+		UE_LOGF(LogStats, Log, "Full data, use -ms=5, for example to show just the stack data with a 5ms threshhold.");
 	}
 	else
 	{
-		UE_LOG(LogStats, Log, TEXT("Culled to %fms, use -ms=0, for all data and aggregates."), InDumpCull);
+		UE_LOGF(LogStats, Log, "Culled to %fms, use -ms=0, for all data and aggregates.", InDumpCull);
 	}
 	{
-		UE_LOG(LogStats, Log, TEXT("Stack ---------------"));
+		UE_LOGF(LogStats, Log, "Stack ---------------");
 		FRawStatStackNode Stack;
 		StatsData.UncondenseStackStats(TargetFrame, Stack);
 		Stack.AddSelf();
@@ -283,7 +283,7 @@ void DumpHistoryFrame(FStatsThreadState const& StatsData, int64 TargetFrame, flo
 	}
 	if (InDumpCull == 0.0f)
 	{
-		UE_LOG(LogStats, Log, TEXT("Inclusive aggregate stack data---------------"));
+		UE_LOGF(LogStats, Log, "Inclusive aggregate stack data---------------");
 		TArray<FStatMessage> Stats;
 		StatsData.GetInclusiveAggregateStackStats(TargetFrame, Stats);
 		Stats.Sort(FGroupSort());
@@ -294,12 +294,12 @@ void DumpHistoryFrame(FStatsThreadState const& StatsData, int64 TargetFrame, flo
 			if (LastGroup != Meta.NameAndInfo.GetGroupName())
 			{
 				LastGroup = Meta.NameAndInfo.GetGroupName();
-				UE_LOG(LogStats, Log, TEXT("%s"), *LastGroup.ToString());
+				UE_LOGF(LogStats, Log, "%ls", *LastGroup.ToString());
 			}
-			UE_LOG(LogStats, Log, TEXT("  %s"), *FStatsUtils::DebugPrint(Meta));
+			UE_LOGF(LogStats, Log, "  %ls", *FStatsUtils::DebugPrint(Meta));
 		}
 
-		UE_LOG(LogStats, Log, TEXT("Exclusive aggregate stack data---------------"));
+		UE_LOGF(LogStats, Log, "Exclusive aggregate stack data---------------");
 		Stats.Empty();
 		StatsData.GetExclusiveAggregateStackStats(TargetFrame, Stats);
 		Stats.Sort(FGroupSort());
@@ -310,24 +310,24 @@ void DumpHistoryFrame(FStatsThreadState const& StatsData, int64 TargetFrame, flo
 			if (LastGroup != Meta.NameAndInfo.GetGroupName())
 			{
 				LastGroup = Meta.NameAndInfo.GetGroupName();
-				UE_LOG(LogStats, Log, TEXT("%s"), *LastGroup.ToString());
+				UE_LOGF(LogStats, Log, "%ls", *LastGroup.ToString());
 			}
-			UE_LOG(LogStats, Log, TEXT("  %s"), *FStatsUtils::DebugPrint(Meta));
+			UE_LOGF(LogStats, Log, "  %ls", *FStatsUtils::DebugPrint(Meta));
 		}
 
-		UE_LOG(LogStats, Log, TEXT("Inclusive aggregate stack data with thread breakdown ---------------"));
+		UE_LOGF(LogStats, Log, "Inclusive aggregate stack data with thread breakdown ---------------");
 		Stats.Empty();
 		TMap<FName, TArray<FStatMessage>> ByThread;
 		StatsData.GetInclusiveAggregateStackStats(TargetFrame, Stats, nullptr, false, &ByThread);
 		for(TMap<FName, TArray<FStatMessage>>::TConstIterator It(ByThread); It; ++It)
 		{
 			const FName ShortThreadName = FStatNameAndInfo::GetShortNameFrom(It.Key());
-			UE_LOG(LogStats, Log, TEXT("  %s"), *ShortThreadName.ToString());
+			UE_LOGF(LogStats, Log, "  %ls", *ShortThreadName.ToString());
 
 			const TArray<FStatMessage>& StatMessages = It.Value();
 			for(const FStatMessage& Meta : Stats)
 			{
-				UE_LOG(LogStats, Log, TEXT("    %s"), *FStatsUtils::DebugPrint(Meta))
+				UE_LOGF(LogStats, Log, "    %ls", *FStatsUtils::DebugPrint(Meta))
 			}
 		}
 	}
@@ -337,11 +337,11 @@ void DumpNonFrame(FStatsThreadState const& StatsData, const FName OptionalGroup)
 {
 	if (OptionalGroup == NAME_None)
 	{
-		UE_LOG(LogStats, Log, TEXT("Full non-frame data ---------------------------------"));
+		UE_LOGF(LogStats, Log, "Full non-frame data ---------------------------------");
 	}
 	else
 	{
-		UE_LOG(LogStats, Log, TEXT("Filtered non-frame data ---------------------------------"));
+		UE_LOGF(LogStats, Log, "Filtered non-frame data ---------------------------------");
 	}
 
 	TArray<FStatMessage> Stats;
@@ -360,9 +360,9 @@ void DumpNonFrame(FStatsThreadState const& StatsData, const FName OptionalGroup)
 		if (LastGroup != Meta.NameAndInfo.GetGroupName())
 		{
 			LastGroup = Meta.NameAndInfo.GetGroupName();
-			UE_LOG(LogStats, Log, TEXT("%s"), *LastGroup.ToString());
+			UE_LOGF(LogStats, Log, "%ls", *LastGroup.ToString());
 		}
-		UE_LOG(LogStats, Log, TEXT("  %s"), *FStatsUtils::DebugPrint(Meta));
+		UE_LOGF(LogStats, Log, "  %ls", *FStatsUtils::DebugPrint(Meta));
 	}
 }
 
@@ -414,7 +414,7 @@ void DumpEventsHistoryIfThreadValid( TArray<FEventData>& EventsHistoryForFrame, 
 		bIgnoreGameAndRender = true;
 	}
 
-	UE_LOG( LogStats, Log, TEXT( "Displaying events history for %s" ), *ThreadName.GetPlainNameString() );
+	UE_LOGF( LogStats, Log, "Displaying events history for %ls", *ThreadName.GetPlainNameString() );
 	for( int32 Index = 0; Index < EventsHistoryForFrame.Num(); ++Index )
 	{
 		const FEventData& EventStats = EventsHistoryForFrame[Index];
@@ -426,9 +426,9 @@ void DumpEventsHistoryIfThreadValid( TArray<FEventData>& EventsHistoryForFrame, 
 		const FName EventThreadName = EventStats.WaitStackStats[0].GetShortName();
 		if (EventThreadName == ThreadName || bIgnoreGameAndRender)
 		{
-			UE_LOG( LogStats, Log, TEXT( "Duration: %.2f MS" ), EventStats.DurationMS );
-			UE_LOG( LogStats, Log, TEXT( " Wait   : %s" ), *GetHumanReadableCallstack( EventStats.WaitStackStats ) );
-			UE_LOG( LogStats, Log, TEXT( " Trigger: %s" ), *GetHumanReadableCallstack( EventStats.TriggerStackStats ) );
+			UE_LOGF( LogStats, Log, "Duration: %.2f MS", EventStats.DurationMS );
+			UE_LOGF( LogStats, Log, " Wait   : %ls", *GetHumanReadableCallstack( EventStats.WaitStackStats ) );
+			UE_LOGF( LogStats, Log, " Trigger: %ls", *GetHumanReadableCallstack( EventStats.TriggerStackStats ) );
 
 			EventsHistoryForFrame.RemoveAt( Index--, EAllowShrinking::No);
 		}	
@@ -470,8 +470,8 @@ void DumpEvents( int64 TargetFrame, float DumpEventsCullMS, bool bDisplayAllThre
 		return;
 	}
 
-	UE_LOG( LogStats, Log, TEXT( "----------------------------------------" ) );
-	UE_LOG( LogStats, Log, TEXT( "Events history: Single frame %lld, greater than %2.1f ms" ), TargetFrame, DumpEventsCullMS );
+	UE_LOGF( LogStats, Log, "----------------------------------------" );
+	UE_LOGF( LogStats, Log, "Events history: Single frame %lld, greater than %2.1f ms", TargetFrame, DumpEventsCullMS );
 	
 
 	EventsHistoryForFrame.Sort( FSortByDurationMS() );
@@ -488,7 +488,7 @@ void DumpEvents( int64 TargetFrame, float DumpEventsCullMS, bool bDisplayAllThre
 		DumpEventsHistoryIfThreadValid( EventsHistoryForFrame, NAME_None, DumpEventsCullMS );
 	}
 
-	UE_LOG( LogStats, Log, TEXT( "----------------------------------------" ) );
+	UE_LOGF( LogStats, Log, "----------------------------------------" );
 }
 
 void DumpEventsOnce( int64 TargetFrame, float DumpEventsCullMS, bool bDisplayAllThreads )
@@ -501,7 +501,7 @@ void DumpEventsOnce( int64 TargetFrame, float DumpEventsCullMS, bool bDisplayAll
 
 void DumpCPUSummary(FStatsThreadState const& StatsData, int64 TargetFrame)
 {
-	UE_LOG(LogStats, Log, TEXT("CPU Summary: Single Frame %lld ---------------------------------"), TargetFrame);
+	UE_LOGF(LogStats, Log, "CPU Summary: Single Frame %lld ---------------------------------", TargetFrame);
 
 	struct FTimeInfo
 	{
@@ -643,19 +643,19 @@ void DumpCPUSummary(FStatsThreadState const& StatsData, int64 TargetFrame)
 		}
 		else
 		{
-			UE_LOG(LogStats, Log, TEXT("%s%s"), FCString::Spc(2), *FStatsUtils::DebugPrint(Item));
+			UE_LOGF(LogStats, Log, "%ls%ls", FCString::Spc(2), *FStatsUtils::DebugPrint(Item));
 			TMap<FName, FStatMessage>& ThreadStats = StallsPerThreads.FindOrAdd(ThreadIt.Key());
 			for (TMap<FName, FStatMessage>::TConstIterator ItStall(ThreadStats); ItStall; ++ItStall)
 			{
 				const FStatMessage& Stall = ItStall.Value();
-				UE_LOG(LogStats, Log, TEXT("%s%s"), FCString::Spc(4), *FStatsUtils::DebugPrint(Stall));
+				UE_LOGF(LogStats, Log, "%ls%ls", FCString::Spc(4), *FStatsUtils::DebugPrint(Stall));
 			}
 		}
 	}
 	if (TotalStat)
 	{
-		UE_LOG(LogStats, Log, TEXT("----------------------------------------"));
-		UE_LOG(LogStats, Log, TEXT("%s%s"), FCString::Spc(2), *FStatsUtils::DebugPrint(*TotalStat));
+		UE_LOGF(LogStats, Log, "----------------------------------------");
+		UE_LOGF(LogStats, Log, "%ls%ls", FCString::Spc(2), *FStatsUtils::DebugPrint(*TotalStat));
 	}
 }
 
@@ -688,7 +688,7 @@ static void DumpHitch(int64 Frame)
 		HitchIndex++;
 		double ThisHitch = FMath::Max<double>(GameThreadTime, RenderThreadTime) * 1000.0;
 		TotalHitchTime += ThisHitch;
-		UE_LOG(LogStats, Log, TEXT("------------------Thread Hitch %d, Frame %lld  %6.1fms ---------------"), HitchIndex, Frame, ThisHitch);
+		UE_LOGF(LogStats, Log, "------------------Thread Hitch %d, Frame %lld  %6.1fms ---------------", HitchIndex, Frame, ThisHitch);
 		FRawStatStackNode Stack;
 		Stats.UncondenseStackStats(Frame, Stack);
 		Stack.AddNameHierarchy();
@@ -706,21 +706,21 @@ static void DumpHitch(int64 Frame)
 			if( ThreadName == FName( NAME_GameThread ) )
 			{
 				GameThread = ChildIter.Value();
-				UE_LOG( LogStats, Log, TEXT( "------------------ Game Thread %.2fms" ), GameThreadTime * 1000.0f );
+				UE_LOGF( LogStats, Log, "------------------ Game Thread %.2fms", GameThreadTime * 1000.0f );
 				GameThread->CullByCycles( MinCycles );
 				GameThread->DebugPrint(nullptr, 127);
 			}
 			else if( ThreadName == FName( NAME_RenderThread ) )
 			{
 				RenderThread = ChildIter.Value();
-				UE_LOG( LogStats, Log, TEXT( "------------------ Render Thread (%s) %.2fms" ), *RenderThread->Meta.NameAndInfo.GetRawName().ToString(), RenderThreadTime * 1000.0f );
+				UE_LOGF( LogStats, Log, "------------------ Render Thread (%ls) %.2fms", *RenderThread->Meta.NameAndInfo.GetRawName().ToString(), RenderThreadTime * 1000.0f );
 				RenderThread->CullByCycles( MinCycles );
 				RenderThread->DebugPrint(nullptr, 127);
 			}
 			else if (bDumpAllThreads)
 			{
 				FRawStatStackNode* OtherThread = ChildIter.Value();
-				UE_LOG(LogStats, Log, TEXT("------------------ OTHER Thread (%s)"), *OtherThread->Meta.NameAndInfo.GetRawName().ToString());
+				UE_LOGF(LogStats, Log, "------------------ OTHER Thread (%ls)", *OtherThread->Meta.NameAndInfo.GetRawName().ToString());
 				OtherThread->CullByCycles(MinCycles);
 				OtherThread->DebugPrint();
 			}
@@ -728,12 +728,12 @@ static void DumpHitch(int64 Frame)
 
 		if( !GameThread )
 		{
-			UE_LOG( LogStats, Warning, TEXT( "No game thread?!" ) );
+			UE_LOGF( LogStats, Warning, "No game thread?!" );
 		}
 
 		if( !RenderThread )
 		{
-			UE_LOG( LogStats, Warning, TEXT( "No render thread." ) );
+			UE_LOGF( LogStats, Warning, "No render thread." );
 		}
 
 		LastHitchFrame = Frame;
@@ -1745,15 +1745,15 @@ struct FDumpMultiple
 				{
 					Stack->Divide(NumFrames);
 				}
-				UE_LOG(LogStats, Log, TEXT("------------------ %d frames, average ---------------"), NumFrames );
+				UE_LOGF(LogStats, Log, "------------------ %d frames, average ---------------", NumFrames );
 			}
 			else if (bSum)
 			{
-				UE_LOG(LogStats, Log, TEXT("------------------ %d frames, sum ---------------"), NumFrames );
+				UE_LOGF(LogStats, Log, "------------------ %d frames, sum ---------------", NumFrames );
 			}
 			else
 			{
-				UE_LOG(LogStats, Log, TEXT("------------------ %d frames, max ---------------"), NumFrames );
+				UE_LOGF(LogStats, Log, "------------------ %d frames, max ---------------", NumFrames );
 			}
 			Stack->AddNameHierarchy();
 			Stack->AddSelf();
@@ -1763,7 +1763,7 @@ struct FDumpMultiple
 			}
 			if (!GNameFilter.IsEmpty() && !GLeafFilter.IsEmpty())
 			{
-				UE_LOG(LogStats, Log, TEXT("You can't have both a root and a leaf filter (though this wouldn't be hard to add)."));
+				UE_LOGF(LogStats, Log, "You can't have both a root and a leaf filter (though this wouldn't be hard to add).");
 			}
 			else if (!GLeafFilter.IsEmpty())
 			{
@@ -1833,13 +1833,13 @@ struct FDumpSpam
 	{
 		FThreadStats::DisableRawStats();
 		StatsPrimaryEnableSubtract();
-		UE_LOG(LogStats, Log, TEXT("------------------ %d packets, %d total messages ---------------"), NumPackets, TotalCount);
+		UE_LOGF(LogStats, Log, "------------------ %d packets, %d total messages ---------------", NumPackets, TotalCount);
 
 		Counts.ValueSort(TGreater<int32>());
 
 		for (auto& Pair : Counts)
 		{
-			UE_LOG(LogStats, Log, TEXT("%10d	  %s"), Pair.Value, *Pair.Key.ToString());
+			UE_LOGF(LogStats, Log, "%10d	  %ls", Pair.Value, *Pair.Key.ToString());
 		}
 
 		Stats.NewRawStatPacket.Remove(NewRawStatPacketDelegateHandle);
@@ -2030,7 +2030,7 @@ static void StatCmd(FString InCmd, bool bStatCommand, FOutputDevice* Ar /*= null
 			{
 				StatsPrimaryEnableSubtract();
 				Stats.NewFrameDelegate.Remove(DumpHitchDelegateHandle);
-				UE_LOG(LogStats, Log, TEXT("**************************** %d hitches	%8.0fms total hitch time"), HitchIndex, TotalHitchTime);
+				UE_LOGF(LogStats, Log, "**************************** %d hitches	%8.0fms total hitch time", HitchIndex, TotalHitchTime);
 			}
 			if (Ar)
 			{
@@ -2118,7 +2118,7 @@ static void StatCmd(FString InCmd, bool bStatCommand, FOutputDevice* Ar /*= null
 				{
 					const FName NAME_Marker = FName(*InMarkerName);
 					STAT_ADD_CUSTOMMESSAGE_NAME(STAT_NamedMarker, NAME_Marker);
-					UE_LOG(LogStats, Log, TEXT("Added from console STAT_NamedMarker: %s"), *InMarkerName);
+					UE_LOGF(LogStats, Log, "Added from console STAT_NamedMarker: %ls", *InMarkerName);
 				}
 			};
 

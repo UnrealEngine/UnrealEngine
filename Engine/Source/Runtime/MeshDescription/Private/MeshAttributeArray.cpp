@@ -137,7 +137,7 @@ void FAttributesSetBase::AppendAttributesFrom(const FAttributesSetBase& OtherAtt
 	{
 		if (Map.Contains(MapPair.Key))
 		{
-			UE_LOG(LogMeshDescription, Log, TEXT("Appending attribute '%s' which already exists."), *MapPair.Key.ToString());
+			UE_LOGF(LogMeshDescription, Log, "Appending attribute '%ls' which already exists.", *MapPair.Key.ToString());
 		}
 		else
 		{

@@ -34,7 +34,7 @@ namespace
 		bool bLaunched = ZenExeProcess.Launch();
 		if (!bLaunched)
 		{
-			UE_LOG(LogZenDashboardWorkpaces, Warning, TEXT("Failed to launch zen utility: '%s'."), *ZenExePath);
+			UE_LOGF(LogZenDashboardWorkpaces, Warning, "Failed to launch zen utility: '%ls'.", *ZenExePath);
 			return false;
 		}
 
@@ -45,14 +45,14 @@ namespace
 			if (Duration > 10.f)
 			{
 				ZenExeProcess.Cancel(true);
-				UE_LOG(LogZenDashboardWorkpaces, Warning, TEXT("Cancelled launch of zen utility: '%s %s' due to timeout."), *ZenExePath, *Cmd);
+				UE_LOGF(LogZenDashboardWorkpaces, Warning, "Cancelled launch of zen utility: '%ls %ls' due to timeout.", *ZenExePath, *Cmd);
 
 				while (ZenExeProcess.Update())
 				{
 					Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
 					if (Duration > 15.f)
 					{
-						UE_LOG(LogZenDashboardWorkpaces, Warning, TEXT("Cancelled launch of zen utility: '%s'. Failed waiting for termination."), *ZenExePath);
+						UE_LOGF(LogZenDashboardWorkpaces, Warning, "Cancelled launch of zen utility: '%ls'. Failed waiting for termination.", *ZenExePath);
 						break;
 					}
 
@@ -60,7 +60,7 @@ namespace
 				}
 
 				FString OutputString = ZenExeProcess.GetFullOutputWithoutDelegate();
-				UE_LOG(LogZenDashboardWorkpaces, Warning, TEXT("Launch of zen utility: '%s' failed. Output: '%s'"), *ZenExePath, *OutputString);
+				UE_LOGF(LogZenDashboardWorkpaces, Warning, "Launch of zen utility: '%ls' failed. Output: '%ls'", *ZenExePath, *OutputString);
 				return false;
 			}
 

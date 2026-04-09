@@ -150,7 +150,7 @@ int32 FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(uint64* OutBacktrac
 	}
 
 #else
-	UE_LOG(LogCore, Fatal, TEXT("Stack trace via RtlLookupFunctionEntry only implemented for x86-64 Microsoft platforms."));
+	UE_LOGF(LogCore, Fatal, "Stack trace via RtlLookupFunctionEntry only implemented for x86-64 Microsoft platforms.");
 #endif
 	return EXCEPTION_EXECUTE_HANDLER;
 }

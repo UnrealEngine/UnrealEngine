@@ -303,7 +303,7 @@ static int32 ParseExceptionCode(TCHAR const* CrashLog, uint32& OutExceptionCode)
 			}
 			else
 			{
-				UE_LOG(LogCrashDebugHelper, Warning, TEXT("Unrecognized exception code: %s"), *Buffer);
+				UE_LOGF(LogCrashDebugHelper, Warning, "Unrecognized exception code: %ls", *Buffer);
 				OutExceptionCode = SIGUSR1;
 			}
 		}
@@ -577,7 +577,7 @@ bool FCrashDebugHelperMac::ParseCrashDump(const FString& InCrashDumpName, FCrash
 
 	if (bInitialized == false)
 	{
-		UE_LOG(LogCrashDebugHelper, Warning, TEXT("ParseCrashDump: CrashDebugHelper not initialized"));
+		UE_LOGF(LogCrashDebugHelper, Warning, "ParseCrashDump: CrashDebugHelper not initialized");
 		return false;
 	}
 	

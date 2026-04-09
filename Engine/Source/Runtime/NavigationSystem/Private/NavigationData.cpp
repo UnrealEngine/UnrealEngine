@@ -619,7 +619,7 @@ void ANavigationData::RebuildAll()
 		}
 	}
 	
-	UE_LOG(LogNavigationDataBuild, Display, TEXT("   %s load time: %.2fs"), ANSI_TO_TCHAR(__FUNCTION__), (FPlatformTime::Seconds() - LoadTime));
+	UE_LOGF(LogNavigationDataBuild, Display, "   %ls load time: %.2fs", ANSI_TO_TCHAR(__FUNCTION__), (FPlatformTime::Seconds() - LoadTime));
 
 	PostLoadPreRebuild();
 	
@@ -656,7 +656,7 @@ void ANavigationData::CancelBuild()
 
 void ANavigationData::OnNavigationBoundsChanged()
 {
-	UE_LOG(LogNavigation, Log, TEXT("%hs %s"), __FUNCTION__, *GetNameSafe(this));
+	UE_LOGF(LogNavigation, Log, "%s %ls", __FUNCTION__, *GetNameSafe(this));
 	
 	// Create generator if it wasn't yet
 	if (NavDataGenerator.Get() == nullptr)

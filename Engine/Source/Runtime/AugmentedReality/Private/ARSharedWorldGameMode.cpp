@@ -37,7 +37,7 @@ void AARSharedWorldGameMode::SetARWorldSharingIsReady()
 		bShouldSendSharedWorldData = true;
 
 		const AARSharedWorldGameState* SharedGameState = GetARSharedWorldGameState();
-		UE_LOG(LogAR, Log, TEXT("Ready to share AR data with clients. AR world size is (%d) and preview image size is (%d)"), SharedGameState->ARWorldData.Num(), SharedGameState->PreviewImageData.Num());
+		UE_LOGF(LogAR, Log, "Ready to share AR data with clients. AR world size is (%d) and preview image size is (%d)", SharedGameState->ARWorldData.Num(), SharedGameState->PreviewImageData.Num());
 	}
 }
 
@@ -72,7 +72,7 @@ void AARSharedWorldGameMode::Tick(float DeltaSeconds)
 						PC->ClientUpdatePreviewImageData(CurrentOffset, SendBuffer);
 						ReplState.PreviewImageOffset += BytesToSend;
 
-						UE_LOG(LogAR, Verbose, TEXT("Sent ClientUpdatePreviewImageData(%d, %d) to PC (%s)"), CurrentOffset, BytesToSend, *PC->GetName());
+						UE_LOGF(LogAR, Verbose, "Sent ClientUpdatePreviewImageData(%d, %d) to PC (%ls)", CurrentOffset, BytesToSend, *PC->GetName());
 					}
 					// See if we need to send any AR world data
 					CurrentOffset = ReplState.ARWorldOffset;
@@ -88,7 +88,7 @@ void AARSharedWorldGameMode::Tick(float DeltaSeconds)
 						PC->ClientUpdateARWorldData(CurrentOffset, SendBuffer);
 						ReplState.ARWorldOffset += BytesToSend;
 
-						UE_LOG(LogAR, Verbose, TEXT("Sent ClientUpdateARWorldData(%d, %d) to PC (%s)"), CurrentOffset, BytesToSend, *PC->GetName());
+						UE_LOGF(LogAR, Verbose, "Sent ClientUpdateARWorldData(%d, %d) to PC (%ls)", CurrentOffset, BytesToSend, *PC->GetName());
 					}
 				}
 				else
@@ -96,7 +96,7 @@ void AARSharedWorldGameMode::Tick(float DeltaSeconds)
 					// Add if we haven't seen this player before
 					PlayerToReplicationStateMap.Add(PC, FARSharedWorldReplicationState());
 					PC->ClientInitSharedWorld(SharedGameState->PreviewImageData.Num(), SharedGameState->ARWorldData.Num());
-					UE_LOG(LogAR, Verbose, TEXT("Sent InitSharedWorld(%d, %d) to PC (%s)"), SharedGameState->PreviewImageData.Num(), SharedGameState->ARWorldData.Num(), *PC->GetName());
+					UE_LOGF(LogAR, Verbose, "Sent InitSharedWorld(%d, %d) to PC (%ls)", SharedGameState->PreviewImageData.Num(), SharedGameState->ARWorldData.Num(), *PC->GetName());
 				}
 			}
 		}
@@ -110,7 +110,7 @@ void AARSharedWorldGameMode::Logout(AController* Exiting)
 	AARSharedWorldPlayerController* PC = Cast<AARSharedWorldPlayerController>(Exiting);
 	if (PC != nullptr && PlayerToReplicationStateMap.Contains(PC))
 	{
-		UE_LOG(LogAR, Verbose, TEXT("Removing PC (%s)"), *PC->GetName());
+		UE_LOGF(LogAR, Verbose, "Removing PC (%ls)", *PC->GetName());
 
 		PlayerToReplicationStateMap.Remove(PC);
 	}

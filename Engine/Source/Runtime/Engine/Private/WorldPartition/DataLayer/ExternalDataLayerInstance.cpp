@@ -181,7 +181,7 @@ bool UExternalDataLayerInstance::PerformAddActor(AActor* InActor) const
 {
 	if (const UExternalDataLayerAsset* ActorExternalDataLayer = InActor->GetExternalDataLayerAsset())
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Can't move actor %s Package %s from EDL %s."), *GetDataLayerShortName(), *InActor->GetActorNameOrLabel(), *InActor->GetPackage()->GetName(), *ActorExternalDataLayer->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Can't move actor %ls Package %ls from EDL %ls.", *GetDataLayerShortName(), *InActor->GetActorNameOrLabel(), *InActor->GetPackage()->GetName(), *ActorExternalDataLayer->GetName());
 		return false;
 	}
 
@@ -195,7 +195,7 @@ bool UExternalDataLayerInstance::PerformAddActor(AActor* InActor) const
 		}
 		FAssignActorDataLayer::RemoveDataLayerAsset(InActor, ExternalDataLayer);
 	}
-	UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Failed to add actor %s to EDL %s."), *GetDataLayerShortName(), *InActor->GetActorNameOrLabel(), *ExternalDataLayer->GetName());
+	UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Failed to add actor %ls to EDL %ls.", *GetDataLayerShortName(), *InActor->GetActorNameOrLabel(), *ExternalDataLayer->GetName());
 	return false;
 }
 

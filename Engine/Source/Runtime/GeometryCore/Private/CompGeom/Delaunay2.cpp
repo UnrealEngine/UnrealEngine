@@ -342,7 +342,7 @@ struct FDelaunay2Connectivity
 	{
 		if (FillMode == FDelaunay2::EFillMode::Solid)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("Generalized Winding-based fill does not support the Solid fill mode -- instead using the exact fill path."));
+			UE_LOGF(LogGeometry, Warning, "Generalized Winding-based fill does not support the Solid fill mode -- instead using the exact fill path.");
 			GetFilledTriangles(TrianglesOut, BoundaryEdges, FillMode);
 			return false;
 		}

@@ -365,14 +365,14 @@ void UK2Node_PromotableOperator::ConvertComparisonOperatorNode(UEdGraphNode* Nod
 		
 		// Only allow this with comparison functions
 		ensure(FTypePromotion::IsComparisonFunc(BestMatchingFunc));
-		UE_LOG(LogBlueprint, Verbose, TEXT("Converting node '%s' from '%s' to '%s'..."), *GetNameSafe(OpNode), *OpNode->OperationName.ToString(), *NewOpName.ToString());
+		UE_LOGF(LogBlueprint, Verbose, "Converting node '%ls' from '%ls' to '%ls'...", *GetNameSafe(OpNode), *OpNode->OperationName.ToString(), *NewOpName.ToString());
 		
 		OpNode->SetFromFunction(BestMatchingFunc);
 		OpNode->ReconstructNode();
 	}
 	else
 	{
-		UE_LOG(LogBlueprint, Error, TEXT("Failed to convert Convert node from '%s' to '%s'"), *OpNode->OperationName.ToString(), *NewOpName.ToString());
+		UE_LOGF(LogBlueprint, Error, "Failed to convert Convert node from '%ls' to '%ls'", *OpNode->OperationName.ToString(), *NewOpName.ToString());
 	}
 }
 
@@ -444,7 +444,7 @@ void UK2Node_PromotableOperator::ExpandNode(FKismetCompilerContext& CompilerCont
 	const bool bValidOpName = UpdateOpName();
 	if (!bValidOpName)
 	{
-		UE_LOG(LogBlueprint, Error, TEXT("Could not find matching operation name for this function!"));
+		UE_LOGF(LogBlueprint, Error, "Could not find matching operation name for this function!");
 		CompilerContext.MessageLog.Error(TEXT("Could not find matching operation on '@@'!"), this);
 		return;
 	}
@@ -457,7 +457,7 @@ void UK2Node_PromotableOperator::ExpandNode(FKismetCompilerContext& CompilerCont
 
 	if (!OpFunction)
 	{
-		UE_LOG(LogBlueprint, Error, TEXT("Could not find matching op function during expansion!"));
+		UE_LOGF(LogBlueprint, Error, "Could not find matching op function during expansion!");
 		CompilerContext.MessageLog.Error(TEXT("Could not find matching op function during expansion on '@@'!"), this);
 		return;
 	}

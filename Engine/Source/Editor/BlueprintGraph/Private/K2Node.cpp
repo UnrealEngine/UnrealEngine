@@ -1178,7 +1178,7 @@ void UK2Node::ValidateLinkedPinTypes(UEdGraphPin* OutputPin, FCompilerResultsLog
 				{
 					const UK2Node* OutputPinOwner = Cast<UK2Node>(OutputPin->GetOwningNode());
 
-					UE_LOG(LogBlueprint, Verbose, TEXT("Missing compiler relevant pin '%s' on node '%s'"), *OutputPin->GetName(), (OutputPinOwner ? *OutputPinOwner->GetFullName() : TEXT("<none>")));
+					UE_LOGF(LogBlueprint, Verbose, "Missing compiler relevant pin '%ls' on node '%ls'", *OutputPin->GetName(), (OutputPinOwner ? *OutputPinOwner->GetFullName() : TEXT("<none>")));
 				}
 			}
 		}

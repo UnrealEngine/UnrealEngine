@@ -33,7 +33,7 @@ static FAutoConsoleCommand CmdCalculateGCHistorySize(
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			int64 TotalSize = FGCHistory::Get().GetAllocatedSize();
-			UE_LOG(LogGarbage, Display, TEXT("Memory allocated for GC history: %lldb"), TotalSize);
+			UE_LOGF(LogGarbage, Display, "Memory allocated for GC history: %lldb", TotalSize);
 		})
 );
 
@@ -46,11 +46,11 @@ static FAutoConsoleCommand CmdSetHistorySize(
 			{
 				int32 HistorySize = FMath::Max(0, FCString::Atoi(*Args[0]));
 				FGCHistory::Get().SetHistorySize(HistorySize);
-				UE_LOG(LogGarbage, Display, TEXT("GC history size changed to: %d"), HistorySize);
+				UE_LOGF(LogGarbage, Display, "GC history size changed to: %d", HistorySize);
 			}
 			else
 			{
-				UE_LOG(LogGarbage, Display, TEXT("GC history size currently set to: %d"), FGCHistory::Get().GetHistorySize());
+				UE_LOGF(LogGarbage, Display, "GC history size currently set to: %d", FGCHistory::Get().GetHistorySize());
 			}			
 		})
 );

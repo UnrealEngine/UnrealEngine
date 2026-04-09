@@ -641,7 +641,7 @@ bool SScrollBox::InternalScrollDescendantIntoView(const FGeometry& MyGeometry, c
 		FArrangedWidget* WidgetGeometry = Result.Find(WidgetToFind.ToSharedRef());
 		if (!WidgetGeometry)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Unable to scroll to descendant as it's not a child of the scrollbox"));
+			UE_LOGF(LogSlate, Warning, "Unable to scroll to descendant as it's not a child of the scrollbox");
 		}
 		else
 		{

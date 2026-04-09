@@ -622,7 +622,7 @@ FReply SConnectionWindow::StartUnrealInsightsDirectTrace_OnClicked()
 		CmdLine.Append(AdditionalParams.ToString());
 	}
 
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Start analysis (in separate process) for a direct trace (listen on port %u)"), Port);
+	UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Start analysis (in separate process) for a direct trace (listen on port %u)", Port);
 	FMiscUtils::OpenUnrealInsights(*CmdLine);
 
 	return FReply::Handled();
@@ -663,7 +663,7 @@ FReply SConnectionWindow::Connect_OnClicked()
 		{
 			bIsConnecting = true;
 
-			UE_LOG(LogInsightsFrontend, Log, TEXT("[Connection] Try connecting to \"%s\"..."), *RunningInstanceAddressStr);
+			UE_LOGF(LogInsightsFrontend, Log, "[Connection] Try connecting to \"%ls\"...", *RunningInstanceAddressStr);
 
 			UE::Trace::FControlClient ControlClient;
 			FString IPStr, PortStr;
@@ -679,9 +679,9 @@ FReply SConnectionWindow::Connect_OnClicked()
 			}
 			if (ControlClient.Connect(*IPStr, Port))
 			{
-				UE_LOG(LogInsightsFrontend, Log, TEXT("[Connection] SendSendTo(\"%s\")..."), *TraceRecorderAddressStr);
+				UE_LOGF(LogInsightsFrontend, Log, "[Connection] SendSendTo(\"%ls\")...", *TraceRecorderAddressStr);
 				ControlClient.SendSendTo(*TraceRecorderAddressStr);
-				UE_LOG(LogInsightsFrontend, Log, TEXT("[Connection] ToggleChannel(\"%s\")..."), *ChannelsExpandedStr);
+				UE_LOGF(LogInsightsFrontend, Log, "[Connection] ToggleChannel(\"%ls\")...", *ChannelsExpandedStr);
 				ControlClient.SendToggleChannel(*ChannelsExpandedStr, true);
 				bIsConnectedSuccessfully = true;
 			}
@@ -697,7 +697,7 @@ FReply SConnectionWindow::Connect_OnClicked()
 		{
 			if (bIsConnectedSuccessfully)
 			{
-				UE_LOG(LogInsightsFrontend, Log, TEXT("[Connection] Successfully connected."));
+				UE_LOGF(LogInsightsFrontend, Log, "[Connection] Successfully connected.");
 
 				FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("ConnectSuccess", "Successfully connected to \"{0}\"!"), FText::FromString(RunningInstanceAddressStr)));
 				NotificationInfo.bFireAndForget = false;
@@ -710,7 +710,7 @@ FReply SConnectionWindow::Connect_OnClicked()
 			}
 			else
 			{
-				UE_LOG(LogInsightsFrontend, Warning, TEXT("[Connection] Failed to connect to \"%s\"!"), *RunningInstanceAddressStr);
+				UE_LOGF(LogInsightsFrontend, Warning, "[Connection] Failed to connect to \"%ls\"!", *RunningInstanceAddressStr);
 
 				FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("ConnectFailed", "Failed to connect to \"{0}\"!"), FText::FromString(RunningInstanceAddressStr)));
 				NotificationInfo.bFireAndForget = false;

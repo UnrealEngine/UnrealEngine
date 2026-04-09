@@ -34,16 +34,16 @@ namespace BinkAudioInfo
 		if (bLogHeader.exchange(false))
 		{
 			UE_LOG(LogBinkAudioDecoder, Log, TEXT("FBinkAudioInfo::ParseHeader: BEGIN LOG HEADER"));
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.tag = %d"), Header.tag);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.version = %d"), Header.version);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.channels = %d"), Header.channels);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.PADDING = %d"), Header.PADDING);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.rate = %d"), Header.rate);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.sample_count = %d"), Header.sample_count);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.max_comp_space_needed = %d"), Header.max_comp_space_needed);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.flags = %d"), Header.flags);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.output_file_size = %d"), Header.seek_table_entry_count);
-			UE_LOG(LogBinkAudioDecoder, Log, TEXT("Header.blocks_per_seek_table_entry = %d"), Header.blocks_per_seek_table_entry);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.tag = %d", Header.tag);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.version = %d", Header.version);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.channels = %d", Header.channels);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.PADDING = %d", Header.PADDING);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.rate = %d", Header.rate);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.sample_count = %d", Header.sample_count);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.max_comp_space_needed = %d", Header.max_comp_space_needed);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.flags = %d", Header.flags);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.output_file_size = %d", Header.seek_table_entry_count);
+			UE_LOGF(LogBinkAudioDecoder, Log, "Header.blocks_per_seek_table_entry = %d", Header.blocks_per_seek_table_entry);
 			UE_LOG(LogBinkAudioDecoder, Log, TEXT("FBinkAudioInfo::ParseHeader: END LOG HEADER"));
 		}
 	}
@@ -243,20 +243,20 @@ bool FBinkAudioInfo::ParseHeader(const uint8* InSrcBufferData, uint32 InSrcBuffe
 	check(InSrcBufferDataSize >= sizeof(BinkAudioFileHeader));
 	if (InSrcBufferDataSize < sizeof(BinkAudioFileHeader))
 	{
-		UE_LOG(LogBinkAudioDecoder, Error, TEXT("FBinkAudioInfo::ParseHeader: Failed: InSrcBufferDataSize < sizeof(BinkAudioFileHeader) : %d < %llu"), InSrcBufferDataSize, sizeof(BinkAudioFileHeader));
+		UE_LOGF(LogBinkAudioDecoder, Error, "FBinkAudioInfo::ParseHeader: Failed: InSrcBufferDataSize < sizeof(BinkAudioFileHeader) : %d < %llu", InSrcBufferDataSize, sizeof(BinkAudioFileHeader));
 		return false;
 	}
 
 	BinkAudioFileHeader* Header = (BinkAudioFileHeader*)InSrcBufferData;
 	if (Header->tag != 'UEBA')
 	{
-		UE_LOG(LogBinkAudioDecoder, Error, TEXT("FBinkAudioInfo::ParseHeader: Failed: Header->tag != \'UEBA\' (%d): tag = %d"), (uint32)('UEBA'), Header->tag);
+		UE_LOGF(LogBinkAudioDecoder, Error, "FBinkAudioInfo::ParseHeader: Failed: Header->tag != \'UEBA\' (%d): tag = %d", (uint32)('UEBA'), Header->tag);
 		BinkAudioInfo::LogOnce(*Header);
 		return false;
 	}
 	if (Header->version != 1)
 	{
-		UE_LOG(LogBinkAudioDecoder, Error, TEXT("FBinkAudioInfo::ParseHeader: Failed: Header->version != 1: version = %d"), Header->version);
+		UE_LOGF(LogBinkAudioDecoder, Error, "FBinkAudioInfo::ParseHeader: Failed: Header->version != 1: version = %d", Header->version);
 		BinkAudioInfo::LogOnce(*Header);
 		return false;
 	}
@@ -270,7 +270,7 @@ bool FBinkAudioInfo::ParseHeader(const uint8* InSrcBufferData, uint32 InSrcBuffe
 	uint32 SeekTableSize = Header->seek_table_entry_count * sizeof(uint16);
 	if (sizeof(BinkAudioFileHeader) + SeekTableSize > InSrcBufferDataSize)
 	{
-		UE_LOG(LogBinkAudioDecoder, Error, TEXT("BinkAudioInfo::ParseHeader Failed: Invalid SeekTableSize: SeekTableSize = %d; sizeof(BinkAudioFileHeader) = %llu; InSrcBufferDataSize = %d"), SeekTableSize, SeekTableSize + sizeof(BinkAudioFileHeader), InSrcBufferDataSize);
+		UE_LOGF(LogBinkAudioDecoder, Error, "BinkAudioInfo::ParseHeader Failed: Invalid SeekTableSize: SeekTableSize = %d; sizeof(BinkAudioFileHeader) = %llu; InSrcBufferDataSize = %d", SeekTableSize, SeekTableSize + sizeof(BinkAudioFileHeader), InSrcBufferDataSize);
 		BinkAudioInfo::LogOnce(*Header);
 		return false;
 	}
@@ -302,7 +302,7 @@ bool FBinkAudioInfo::CreateDecoder()
 
 	if (BinkInterface == nullptr)
 	{
-		UE_LOG(LogBinkAudioDecoder, Error, TEXT("BinkAudioInfo::CreateDecoder Failed: BinkInterface does not exist for the current configuration"));
+		UE_LOGF(LogBinkAudioDecoder, Error, "BinkAudioInfo::CreateDecoder Failed: BinkInterface does not exist for the current configuration");
 		return false; // only happens if we dont have libs.
 	}
 
@@ -508,7 +508,7 @@ FDecodeResult FBinkAudioInfo::Decode(const uint8* CompressedData, const int32 Co
 		if (BinkAudioValidateBlock(MaxCompSpaceNeeded, CompressedData, RemnCompressedDataSize) != BINK_AUDIO_BLOCK_VALID)
 		{
 			// The splitting system should ensure that we only ever get complete blocks - so this is bizarre.
-			UE_LOG(LogBinkAudioDecoder, Warning, TEXT("Got weird buffer, validate returned %d"), BinkAudioValidateBlock(MaxCompSpaceNeeded, CompressedData, RemnCompressedDataSize));
+			UE_LOGF(LogBinkAudioDecoder, Warning, "Got weird buffer, validate returned %d", BinkAudioValidateBlock(MaxCompSpaceNeeded, CompressedData, RemnCompressedDataSize));
 			break;
 		}
 
@@ -598,7 +598,7 @@ FDecodeResult FBinkAudioInfo::Decode(const uint8* CompressedData, const int32 Co
 			if (BlockStart != BlockEnd)
 			{
 				// Header mismatch? We should always consume exactly what we expected to.
-				UE_LOG(LogBinkAudioDecoder, Error, TEXT("BinkAudio consumed unexpected amount! BlockEnd = 0x%llx BlockStart = 0x%llx BlockBase = 0x%llx"),
+				UE_LOGF(LogBinkAudioDecoder, Error, "BinkAudio consumed unexpected amount! BlockEnd = 0x%llx BlockStart = 0x%llx BlockBase = 0x%llx",
 					(uint64)BlockEnd, (uint64)BlockStart, (uint64)BlockBase);
 				bErrorStateLatch = true;
 				return FDecodeResult();

@@ -425,7 +425,7 @@ TFuture<bool> FImageWriteQueue::Enqueue(TUniquePtr<IImageWriteTaskBase>&& InTask
 	}
 	else if (NumPendingTasks >= MaxQueueSize)
 	{
-		UE_LOG(LogImageWriteQueue, Warning, TEXT("Cannot issue a new image write command because the Queue is at max capacity."));
+		UE_LOGF(LogImageWriteQueue, Warning, "Cannot issue a new image write command because the Queue is at max capacity.");
 		return TFuture<bool>();
 	}
 

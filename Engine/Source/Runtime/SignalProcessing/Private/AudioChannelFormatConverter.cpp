@@ -47,13 +47,13 @@ namespace Audio
 
 		if ((InInputChannelIndex >= InputFormat.NumChannels) || (InInputChannelIndex < 0))
 		{
-			UE_LOG(LogSignalProcessing, Warning, TEXT("Skipping mix entry. Input channel (%d) does not exist for input format with %d channels."), InInputChannelIndex, InputFormat.NumChannels);
+			UE_LOGF(LogSignalProcessing, Warning, "Skipping mix entry. Input channel (%d) does not exist for input format with %d channels.", InInputChannelIndex, InputFormat.NumChannels);
 			return;
 		}
 
 		if ((InOutputChannelIndex >= OutputFormat.NumChannels) || (InOutputChannelIndex < 0))
 		{
-			UE_LOG(LogSignalProcessing, Warning, TEXT("Skipping mix entry. Output channel (%d) does not exist for output format with %d channels."), InOutputChannelIndex, OutputFormat.NumChannels);
+			UE_LOGF(LogSignalProcessing, Warning, "Skipping mix entry. Output channel (%d) does not exist for output format with %d channels.", InOutputChannelIndex, OutputFormat.NumChannels);
 			return;
 		}
 
@@ -172,7 +172,7 @@ namespace Audio
 				}
 				else
 				{
-					UE_LOG(LogSignalProcessing, Warning, TEXT("Input buffer frame count (%d) does not match expected frame count (%d)"), InputBuffer.Num(), NumFramesPerCall);
+					UE_LOGF(LogSignalProcessing, Warning, "Input buffer frame count (%d) does not match expected frame count (%d)", InputBuffer.Num(), NumFramesPerCall);
 
 					CurrentInputChannelIndex = INDEX_NONE;
 					CurrentInputChannel = nullptr;
@@ -232,19 +232,19 @@ namespace Audio
 	{
 		if (InInputFormat.NumChannels < 1)
 		{
-			UE_LOG(LogSignalProcessing, Error, TEXT("Invalid input format channel count (%d). Must be greater than zero"), InInputFormat.NumChannels);
+			UE_LOGF(LogSignalProcessing, Error, "Invalid input format channel count (%d). Must be greater than zero", InInputFormat.NumChannels);
 			return TUniquePtr<FBaseChannelFormatConverter>(nullptr);
 		}
 
 		if (InOutputFormat.NumChannels < 1) 
 		{
-			UE_LOG(LogSignalProcessing, Error, TEXT("Invalid output format channel count (%d). Must be greater than zero"), InOutputFormat.NumChannels);
+			UE_LOGF(LogSignalProcessing, Error, "Invalid output format channel count (%d). Must be greater than zero", InOutputFormat.NumChannels);
 			return TUniquePtr<FBaseChannelFormatConverter>(nullptr);
 		}
 
 		if (InNumFramesPerCall < 1)
 		{
-			UE_LOG(LogSignalProcessing, Error, TEXT("Invalid num frames per call (%d). Must be greater than zero"), InNumFramesPerCall);
+			UE_LOGF(LogSignalProcessing, Error, "Invalid num frames per call (%d). Must be greater than zero", InNumFramesPerCall);
 			return TUniquePtr<FBaseChannelFormatConverter>(nullptr);
 		}
 

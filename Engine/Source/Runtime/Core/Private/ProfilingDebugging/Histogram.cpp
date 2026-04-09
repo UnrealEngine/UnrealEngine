@@ -193,7 +193,7 @@ FString FHistogram::DefaultConvertBinToLabel(double MinValue, double UpperBound)
 
 void FHistogram::DumpToLog(const FString& HistogramName)
 {
-	UE_LOG(LogHistograms, Log, TEXT("Histogram '%s': %d bins"), *HistogramName, Bins.Num());
+	UE_LOGF(LogHistograms, Log, "Histogram '%ls': %d bins", *HistogramName, Bins.Num());
 
 	if (LIKELY(Bins.Num()))
 	{
@@ -203,20 +203,20 @@ void FHistogram::DumpToLog(const FString& HistogramName)
 		for (int BinIdx = 0, LastBinIdx = Bins.Num() - 1; BinIdx < LastBinIdx; ++BinIdx)
 		{
 			FBin& Bin = Bins[BinIdx];
-			UE_LOG(LogHistograms, Log, TEXT("Bin %4.0f - %4.0f: %5d observation(s) which sum up to %f"), Bin.MinValue, Bin.UpperBound, Bin.Count, Bin.Sum);
+			UE_LOGF(LogHistograms, Log, "Bin %4.0f - %4.0f: %5d observation(s) which sum up to %f", Bin.MinValue, Bin.UpperBound, Bin.Count, Bin.Sum);
 
 			TotalObservations += Bin.Count;
 			TotalSum += Bin.Sum;
 		}
 
 		FBin& LastBin = Bins.Last();
-		UE_LOG(LogHistograms, Log, TEXT("Bin %4.0f +     : %5d observation(s) which sum up to %f"), LastBin.MinValue, LastBin.Count, LastBin.Sum);
+		UE_LOGF(LogHistograms, Log, "Bin %4.0f +     : %5d observation(s) which sum up to %f", LastBin.MinValue, LastBin.Count, LastBin.Sum);
 		TotalObservations += LastBin.Count;
 		TotalSum += LastBin.Sum;
 
 		if (TotalObservations > 0)
 		{
-			UE_LOG(LogHistograms, Log, TEXT("Average value for observation: %f"), TotalSum / TotalObservations);
+			UE_LOGF(LogHistograms, Log, "Average value for observation: %f", TotalSum / TotalObservations);
 		}
 	}
 }

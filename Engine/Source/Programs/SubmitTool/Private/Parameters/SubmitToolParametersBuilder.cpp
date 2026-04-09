@@ -92,13 +92,13 @@ FSubmitToolParameters FSubmitToolParametersBuilder::LoadConfigFromFiles()
 	Context.Load(TEXT("SubmitTool"), IniFilename);
 	FConfigFile* SubmitToolConfig = GConfig->FindConfigFile(IniFilename);
 
-	UE_LOG(LogSubmitTool, Verbose, TEXT("Loading config from the following files:"));
+	UE_LOGF(LogSubmitTool, Verbose, "Loading config from the following files:");
 	for(const TPair<int32, FUtf8String>& OverrideLayer : Context.Branch->Hierarchy)
 	{
 		FString FullString(OverrideLayer.Value);
 		if(IFileManager::Get().FileExists(*FullString))
 		{
-			UE_LOG(LogSubmitTool, Verbose, TEXT("Priority: %d - File:%s"), OverrideLayer.Key, *FPaths::ConvertRelativePathToFull(FullString));
+			UE_LOGF(LogSubmitTool, Verbose, "Priority: %d - File:%ls", OverrideLayer.Key, *FPaths::ConvertRelativePathToFull(FullString));
 		}
 	}
 
@@ -149,7 +149,7 @@ FGeneralParameters FSubmitToolParametersBuilder::BuildGeneralParameters(const FC
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 		else
@@ -186,7 +186,7 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters(const FConfigF
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
@@ -226,7 +226,7 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters(const FConfigF
 
 		 if(!Errors.IsEmpty())
 		 {
-			 UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			 UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			 FModelInterface::SetErrorState();
 		 }
 	 }
@@ -249,7 +249,7 @@ TArray<FTagDefinition> FSubmitToolParametersBuilder::BuildAvailableTags(const FC
 
 			if (Definition.bIsDisabled)
 			{
-				UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Skipped tag due to it being disabled %s"), *Definition.TagId);
+				UE_LOGF(LogSubmitToolDebug, Verbose, "Skipped tag due to it being disabled %ls", *Definition.TagId);
 				continue;
 			}
 
@@ -260,12 +260,12 @@ TArray<FTagDefinition> FSubmitToolParametersBuilder::BuildAvailableTags(const FC
 
 			if(!Errors.IsEmpty())
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+				UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 				FModelInterface::SetErrorState();
 			}
 			else
 			{
-				UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Added Tag %s"), *Definition.TagId);
+				UE_LOGF(LogSubmitToolDebug, Verbose, "Added Tag %ls", *Definition.TagId);
 				Output.Add(Definition);
 			}
 		}
@@ -325,7 +325,7 @@ FCopyLogParameters FSubmitToolParametersBuilder::BuildCopyLogParameters(const FC
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
@@ -344,7 +344,7 @@ FP4LockdownParameters FSubmitToolParametersBuilder::BuildP4LockdownParameters(co
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
@@ -364,7 +364,7 @@ FOAuthTokenParams FSubmitToolParametersBuilder::BuildOAuthParameters(const FConf
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 		else
@@ -391,7 +391,7 @@ FIncompatibleFilesParams FSubmitToolParametersBuilder::BuildIncompatibleFilesPar
 
 		if(!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
@@ -411,7 +411,7 @@ FHordeParameters FSubmitToolParametersBuilder::BuildHordeParameters(const FConfi
 
 		if (!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 	}
@@ -430,7 +430,7 @@ FAutoUpdateParameters FSubmitToolParametersBuilder::BuildAutoUpdateParameters(co
 
 		if (!Errors.IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
 		else

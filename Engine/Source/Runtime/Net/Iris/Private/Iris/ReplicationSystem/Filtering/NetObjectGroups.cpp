@@ -26,7 +26,7 @@ FNetObjectGroups::FNetObjectGroups()
 {
 	if (CurrentEpoch == 0U)
 	{
-		UE_LOG(LogIris, Warning, TEXT("FNetObjectGroups::Epoch wraparound detected."));
+		UE_LOGF(LogIris, Warning, "FNetObjectGroups::Epoch wraparound detected.");
 	}
 }
 
@@ -82,7 +82,7 @@ FNetObjectGroupHandle FNetObjectGroups::CreateGroup(FName InGroupName)
 
 	if (!bCanCreateGroup)
 	{
-		UE_LOG(LogIrisGroup, Warning, TEXT("Maximum allowed groups allocated: %u. Group: %s cannot be created"), MaxGroupCount, *InGroupName.ToString());
+		UE_LOGF(LogIrisGroup, Warning, "Maximum allowed groups allocated: %u. Group: %ls cannot be created", MaxGroupCount, *InGroupName.ToString());
 		ensureMsgf(false, TEXT("FNetObjectGroups::CreateGroup: Maximum allowed groups allocated."));
 		return FNetObjectGroupHandle();
 	}
@@ -98,7 +98,7 @@ FNetObjectGroupHandle FNetObjectGroups::CreateGroup(FName InGroupName)
 		const FNetObjectGroupHandle ExistingGroup = FindGroupHandle(InGroupName);
 		if (ExistingGroup.IsValid())
 		{
-			UE_LOG(LogIrisGroup, Warning, TEXT("Tried to create a group named: %s. But this name was already registered to groupHandle: %u"), *InGroupName.ToString(), ExistingGroup.GetGroupIndex());
+			UE_LOGF(LogIrisGroup, Warning, "Tried to create a group named: %ls. But this name was already registered to groupHandle: %u", *InGroupName.ToString(), ExistingGroup.GetGroupIndex());
 			ensureMsgf(false, TEXT("FNetObjectGroups::CreateGroup: Group name %s is already registered"), *InGroupName.ToString());
 			return FNetObjectGroupHandle();
 		}
@@ -109,7 +109,7 @@ FNetObjectGroupHandle FNetObjectGroups::CreateGroup(FName InGroupName)
 	
 	const uint32 Index = (uint32)Groups.Emplace(FNetObjectGroup{.GroupName = InGroupName, .GroupId = NewGroupId});
 
-	UE_LOG(LogIrisGroup, Verbose, TEXT("Created GroupHandle named: %s Index: %u Id: %u"), *InGroupName.ToString(), Index, NewGroupId);
+	UE_LOGF(LogIrisGroup, Verbose, "Created GroupHandle named: %ls Index: %u Id: %u", *InGroupName.ToString(), Index, NewGroupId);
 
 	FNetObjectGroupHandle GroupHandle;
 	GroupHandle.Index = static_cast<FNetObjectGroupHandle::FGroupIndexType>(Index);
@@ -127,7 +127,7 @@ void FNetObjectGroups::DestroyGroup(FNetObjectGroupHandle GroupHandle)
 	{
 		FNetObjectGroup& Group = Groups[GroupHandle.GetGroupIndex()];
 
-		UE_LOG(LogIrisGroup, Verbose, TEXT("Destroyed GroupHandle named: %s Index: %u Id: %u"), *Group.GroupName.ToString(), GroupHandle.Index, Group.GroupId);
+		UE_LOGF(LogIrisGroup, Verbose, "Destroyed GroupHandle named: %ls Index: %u Id: %u", *Group.GroupName.ToString(), GroupHandle.Index, Group.GroupId);
 
 		ClearGroup(GroupHandle);		
 		Groups.RemoveAt(GroupHandle.GetGroupIndex());
@@ -200,11 +200,11 @@ void FNetObjectGroups::AddToGroup(FNetObjectGroupHandle GroupHandle, FInternalNe
 	FNetObjectGroup* Group = GetGroup(GroupHandle);
 	if (!Group)
 	{
-		UE_LOG(LogIrisGroup, Warning, TEXT("FNetObjectGroups::AddToGroup received invalid group (Index: %u Id: %u). Cannot add %s to it."), GroupHandle.Index, GroupHandle.UniqueId, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
+		UE_LOGF(LogIrisGroup, Warning, "FNetObjectGroups::AddToGroup received invalid group (Index: %u Id: %u). Cannot add %ls to it.", GroupHandle.Index, GroupHandle.UniqueId, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 		return;
 	}
 
-	UE_LOG(LogIrisGroup, Verbose, TEXT("FNetObjectGroups::AddToGroup Adding %s to Group %s (Index: %u Id: %u)"),
+	UE_LOGF(LogIrisGroup, Verbose, "FNetObjectGroups::AddToGroup Adding %ls to Group %ls (Index: %u Id: %u)",
 		*NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *GetGroupName(GroupHandle).ToString(), GroupHandle.Index, GroupHandle.UniqueId);
 
 	FNetObjectGroupMembership& Membership = GroupMemberships[InternalIndex];
@@ -219,7 +219,7 @@ void FNetObjectGroups::AddToGroup(FNetObjectGroupHandle GroupHandle, FInternalNe
 
 		if (CVarEnsureIfNumGroupMembershipsExceedsNum > 0 && Membership.NumMemberships() > CVarEnsureIfNumGroupMembershipsExceedsNum)
 		{
-			UE_LOG(LogIrisGroup, Error, TEXT("FNetObjectGroups::AddGroupMembership Unexpected high num groupmemberships for group %s (Index: %u Id: %u) NetObject %s is member of %d groups."),
+			UE_LOGF(LogIrisGroup, Error, "FNetObjectGroups::AddGroupMembership Unexpected high num groupmemberships for group %ls (Index: %u Id: %u) NetObject %ls is member of %d groups.",
 				*GetGroupName(GroupHandle).ToString(), GroupHandle.Index, GroupHandle.UniqueId, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Membership.NumMemberships());
 			ensure(false);
 		}
@@ -236,11 +236,11 @@ void FNetObjectGroups::RemoveFromGroup(FNetObjectGroupHandle GroupHandle, FInter
 	FNetObjectGroup* Group = GetGroup(GroupHandle);
 	if (!Group)
 	{
-		UE_LOG(LogIrisGroup, Warning, TEXT("FNetObjectGroups::RemoveFromGroup received invalid group (Index: %u Id: %u). Cannot remove %s from it."), GroupHandle.Index, GroupHandle.UniqueId, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
+		UE_LOGF(LogIrisGroup, Warning, "FNetObjectGroups::RemoveFromGroup received invalid group (Index: %u Id: %u). Cannot remove %ls from it.", GroupHandle.Index, GroupHandle.UniqueId, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 		return;
 	}
 
-	UE_LOG(LogIrisGroup, Verbose, TEXT("FNetObjectGroups::RemoveFromGroup Removing %s from Group %s (Index: %u Id: %u)"),
+	UE_LOGF(LogIrisGroup, Verbose, "FNetObjectGroups::RemoveFromGroup Removing %ls from Group %ls (Index: %u Id: %u)",
 		*NetRefHandleManager->PrintObjectFromIndex(InternalIndex), *GetGroupName(GroupHandle).ToString(), GroupHandle.Index, GroupHandle.UniqueId);
 
 	FNetObjectGroupMembership& GroupMembership = GroupMemberships[InternalIndex];
@@ -262,7 +262,7 @@ void FNetObjectGroups::AddExclusionFilterTrait(FNetObjectGroupHandle GroupHandle
 	{
 		if (!IsFilterGroup(*Group))
 		{
-			UE_LOG(LogIrisGroup, Verbose, TEXT("FNetObjectGroups::AddExclusionFilterTrait to Group %s (GroupIndex: %u)"), *GetGroupName(GroupHandle).ToString(), GroupHandle.GetGroupIndex());
+			UE_LOGF(LogIrisGroup, Verbose, "FNetObjectGroups::AddExclusionFilterTrait to Group %ls (GroupIndex: %u)", *GetGroupName(GroupHandle).ToString(), GroupHandle.GetGroupIndex());
 
 			Group->Traits |= ENetObjectGroupTraits::IsExclusionFiltering;
 
@@ -288,7 +288,7 @@ void FNetObjectGroups::RemoveExclusionFilterTrait(FNetObjectGroupHandle GroupHan
 		return;
 	}
 
-	UE_LOG(LogIrisGroup, Verbose, TEXT("FNetObjectGroups::RemoveExclusionFilterTrait to Group %s (GroupIndex: %u)"), *GetGroupName(GroupHandle).ToString(), GroupHandle.GetGroupIndex());
+	UE_LOGF(LogIrisGroup, Verbose, "FNetObjectGroups::RemoveExclusionFilterTrait to Group %ls (GroupIndex: %u)", *GetGroupName(GroupHandle).ToString(), GroupHandle.GetGroupIndex());
 
 	Group->Traits &= ~(ENetObjectGroupTraits::IsExclusionFiltering);
 

@@ -137,7 +137,7 @@ static void PlatformInitPixelFormatForDevice(HDC DeviceContext, bool bTryIsDummy
 	int32 PixelFormat = ChoosePixelFormat(DeviceContext, &PixelFormatDesc);
 	if (!PixelFormat || !SetPixelFormat(DeviceContext, PixelFormat, &PixelFormatDesc))
 	{
-		UE_LOG(LogRHI, Fatal, TEXT("Failed to set pixel format for device context."));
+		UE_LOGF(LogRHI, Fatal, "Failed to set pixel format for device context.");
 	}
 }
 
@@ -768,7 +768,7 @@ bool PlatformInitOpenGL()
 			}
 			else
 			{
-				UE_LOG(LogRHI, Error, TEXT("OpenGL %d.%d not supported by driver"), MajorVersion, MinorVersion);
+				UE_LOGF(LogRHI, Error, "OpenGL %d.%d not supported by driver", MajorVersion, MinorVersion);
 			}
 		}
 
@@ -778,7 +778,7 @@ bool PlatformInitOpenGL()
 			void* OpenGLDLL = FPlatformProcess::GetDllHandle(TEXT("opengl32.dll"));
 			if (!OpenGLDLL)
 			{
-				UE_LOG(LogRHI, Fatal, TEXT("Couldn't load opengl32.dll"));
+				UE_LOGF(LogRHI, Fatal, "Couldn't load opengl32.dll");
 			}
 
 			// Initialize entry points required by Unreal from opengl32.dll
@@ -800,7 +800,7 @@ bool PlatformInitOpenGL()
 
 // Check that all of the entry points have been initialized.
 			bool bFoundAllEntryPoints = true;
-#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 			ENUM_GL_ENTRYPOINTS_DLL(CHECK_GL_ENTRYPOINTS);
 			ENUM_GL_ENTRYPOINTS(CHECK_GL_ENTRYPOINTS);
 #undef CHECK_GL_ENTRYPOINTS

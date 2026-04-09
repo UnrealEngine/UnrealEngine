@@ -105,7 +105,7 @@ bool CompressInline(TArray<uint8>& UncompressedData, ECompressionMethod Method)
 		}
 	}
 
-	UE_LOG(LogDatasmith, Warning, TEXT("Compression failed"));
+	UE_LOGF(LogDatasmith, Warning, "Compression failed");
 	return false;
 }
 
@@ -148,7 +148,7 @@ bool DecompressInline(TArray<uint8>& CompressedData)
 			return true;
 		}
 	}
-	UE_LOG(LogDatasmith, Warning, TEXT("Decompression failed"));
+	UE_LOGF(LogDatasmith, Warning, "Decompression failed");
 	return false;
 }
 
@@ -344,7 +344,7 @@ FDatasmithPackedMeshes GetDatasmithMeshFromFile(const FString& MeshPath)
 	TUniquePtr<FArchive> Archive( IFileManager::Get().CreateFileReader(*MeshPath) );
 	if ( !Archive.IsValid() )
 	{
-		UE_LOG(LogDatasmith, Warning, TEXT("Cannot read file %s"), *MeshPath);
+		UE_LOGF(LogDatasmith, Warning, "Cannot read file %ls", *MeshPath);
 		return Result;
 	}
 
@@ -362,7 +362,7 @@ FDatasmithPackedMeshes GetDatasmithMeshFromFile(const FString& MeshPath)
 		if (Archive->IsError())
 		{
 			Result = FDatasmithPackedMeshes{};
-			UE_LOG(LogDatasmith, Warning, TEXT("Failed to read meshes from %s"), *MeshPath);
+			UE_LOGF(LogDatasmith, Warning, "Failed to read meshes from %ls", *MeshPath);
 		}
 	}
 
@@ -462,7 +462,7 @@ FDatasmithPackedCloths GetDatasmithClothFromFile(const FString& Path)  // UE_DEP
 	TUniquePtr<FArchive> Archive(IFileManager::Get().CreateFileReader(*Path));
 	if ( !Archive.IsValid() )
 	{
-		UE_LOG(LogDatasmith, Warning, TEXT("Cannot read file %s"), *Path);
+		UE_LOGF(LogDatasmith, Warning, "Cannot read file %ls", *Path);
 		return {};
 	}
 
@@ -471,7 +471,7 @@ FDatasmithPackedCloths GetDatasmithClothFromFile(const FString& Path)  // UE_DEP
 
 	if (Archive->IsError())
 	{
-		UE_LOG(LogDatasmith, Warning, TEXT("Failed to read cloth from %s"), *Path);
+		UE_LOGF(LogDatasmith, Warning, "Failed to read cloth from %ls", *Path);
 		return {};
 	}
 

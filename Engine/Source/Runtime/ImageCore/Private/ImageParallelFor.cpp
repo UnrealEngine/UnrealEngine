@@ -385,7 +385,7 @@ void FImageCore::ComputeChannelLinearMinMax(const FImageView & Image, FLinearCol
 		break;
 	default:
 		checkf(false,TEXT("ComputeChannelLinearMinMax Invalid pixel format"));
-		//UE_LOG(LogImageCore,Error,TEXT("ComputeChannelLinearMinMax Invalid pixel format"));
+		//UE_LOGF(LogImageCore,Error,"ComputeChannelLinearMinMax Invalid pixel format");
 		OutMin = OutMax = FLinearColor(ForceInit);
 		return;
 	}

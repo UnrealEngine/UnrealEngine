@@ -78,13 +78,13 @@ FScopedNvApi::FScopedNvApi()
 
 			NvAPI_ShortString ErrorString;
 			NvAPI_GetErrorMessage(Result, ErrorString);
-			UE_LOG(LogSwitchboard, Error, TEXT("NvAPI_Initialize failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+			UE_LOGF(LogSwitchboard, Error, "NvAPI_Initialize failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 		}
 	}
 
 	if (Statics::InstanceCount == 1)
 	{
-		UE_LOG(LogSwitchboard, VeryVerbose, TEXT("FScopedNvApi InstanceCount incremented to 1"));
+		UE_LOGF(LogSwitchboard, VeryVerbose, "FScopedNvApi InstanceCount incremented to 1");
 	}
 
 	// Let others know that a new instance of this class was instantiated.
@@ -104,7 +104,7 @@ FScopedNvApi::~FScopedNvApi()
 	// a future instance tries to get a gpu count or read gpu stats.
 	if (!Statics::InstanceCount)
 	{
-		UE_LOG(LogSwitchboard, VeryVerbose, TEXT("FScopedNvApi InstanceCount decremented to 0"));
+		UE_LOGF(LogSwitchboard, VeryVerbose, "FScopedNvApi InstanceCount decremented to 0");
 		Statics::PhysicalGpuHandles.Reset(); // Keep the memory.
 	}
 
@@ -125,7 +125,7 @@ FScopedNvApi::~FScopedNvApi()
 
 			NvAPI_ShortString ErrorString;
 			NvAPI_GetErrorMessage(Result, ErrorString);
-			UE_LOG(LogSwitchboard, Error, TEXT("NvAPI_Unload unexpectedly failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+			UE_LOGF(LogSwitchboard, Error, "NvAPI_Unload unexpectedly failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 		}
 	}
 
@@ -169,7 +169,7 @@ void FScopedNvApi::FillOutSyncTopologies(TArray<FSyncTopo>& SyncTopos) const
 			{
 				NvAPI_ShortString ErrorString;
 				NvAPI_GetErrorMessage(Result, ErrorString);
-				UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_GSync_GetTopology failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+				UE_LOGF(LogSwitchboard, Warning, "NvAPI_GSync_GetTopology failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 				continue;
 			}
 		}
@@ -201,7 +201,7 @@ void FScopedNvApi::FillOutSyncTopologies(TArray<FSyncTopo>& SyncTopos) const
 			{
 				NvAPI_ShortString ErrorString;
 				NvAPI_GetErrorMessage(Result, ErrorString);
-				UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_GSync_GetTopology failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+				UE_LOGF(LogSwitchboard, Warning, "NvAPI_GSync_GetTopology failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 				continue;
 			}
 		}
@@ -272,7 +272,7 @@ void FScopedNvApi::FillOutSyncTopologies(TArray<FSyncTopo>& SyncTopos) const
 			{
 				NvAPI_ShortString ErrorString;
 				NvAPI_GetErrorMessage(Result, ErrorString);
-				UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_GSync_GetStatusParameters failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+				UE_LOGF(LogSwitchboard, Warning, "NvAPI_GSync_GetStatusParameters failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 				continue;
 			}
 
@@ -293,7 +293,7 @@ void FScopedNvApi::FillOutSyncTopologies(TArray<FSyncTopo>& SyncTopos) const
 			{
 				NvAPI_ShortString ErrorString;
 				NvAPI_GetErrorMessage(Result, ErrorString);
-				UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_GSync_GetControlParameters failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+				UE_LOGF(LogSwitchboard, Warning, "NvAPI_GSync_GetControlParameters failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 				continue;
 			}
 
@@ -340,7 +340,7 @@ void FScopedNvApi::FillOutDriverVersion(FSyncStatus& SyncStatus) const
 	{
 		NvAPI_ShortString ErrorString;
 		NvAPI_GetErrorMessage(Result, ErrorString);
-		UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_SYS_GetDriverAndBranchVersion failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+		UE_LOGF(LogSwitchboard, Warning, "NvAPI_SYS_GetDriverAndBranchVersion failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 		return;
 	}
 
@@ -415,13 +415,13 @@ void FScopedNvApi::FillOutPhysicalGpuStats(FSyncStatus & SyncStatus, bool bGetUt
 		{
 			// If the handles are not valid anymore, we cache new ones and return.
 			// This query will fail but the next one should succeed.
-			UE_LOG(LogSwitchboard, Warning, TEXT("Physical GPU handles were invalidated, recaching them."));
+			UE_LOGF(LogSwitchboard, Warning, "Physical GPU handles were invalidated, recaching them.");
 			CacheGpuHandles();
 			return;
 		}
 		else
 		{
-			UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_GPU_GetDynamicPstatesInfoEx failed. Error code: %d"), NvResult);
+			UE_LOGF(LogSwitchboard, Warning, "NvAPI_GPU_GetDynamicPstatesInfoEx failed. Error code: %d", NvResult);
 		}
 
 		NV_GPU_CLOCK_FREQUENCIES ClockFreqs;
@@ -439,13 +439,13 @@ void FScopedNvApi::FillOutPhysicalGpuStats(FSyncStatus & SyncStatus, bool bGetUt
 		{
 			// If the handles are not valid anymore, we cache new ones and return.
 			// This query will fail but the next one should succeed.
-			UE_LOG(LogSwitchboard, Warning, TEXT("Physical GPU handles were invalidated, recaching them."));
+			UE_LOGF(LogSwitchboard, Warning, "Physical GPU handles were invalidated, recaching them.");
 			CacheGpuHandles();
 			return;
 		}
 		else
 		{
-			UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_GPU_GetAllClockFrequencies failed. Error code: %d"), NvResult);
+			UE_LOGF(LogSwitchboard, Warning, "NvAPI_GPU_GetAllClockFrequencies failed. Error code: %d", NvResult);
 		}
 
 		NV_GPU_THERMAL_SETTINGS ThermalSettings;
@@ -467,13 +467,13 @@ void FScopedNvApi::FillOutPhysicalGpuStats(FSyncStatus & SyncStatus, bool bGetUt
 		{
 			// If the handles are not valid anymore, we cache new ones and return.
 			// This query will fail but the next one should succeed.
-			UE_LOG(LogSwitchboard, Warning, TEXT("Physical GPU handles were invalidated, recaching them."));
+			UE_LOGF(LogSwitchboard, Warning, "Physical GPU handles were invalidated, recaching them.");
 			CacheGpuHandles();
 			return;
 		}
 		else
 		{
-			UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_GPU_GetThermalSettings failed. Error code: %d"), NvResult);
+			UE_LOGF(LogSwitchboard, Warning, "NvAPI_GPU_GetThermalSettings failed. Error code: %d", NvResult);
 		}
 	}
 }
@@ -500,7 +500,7 @@ bool FScopedNvApi::CacheGpuHandles()
 	{
 		NvAPI_ShortString ErrorString;
 		NvAPI_GetErrorMessage(NvResult, ErrorString);
-		UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_EnumPhysicalGPUs failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+		UE_LOGF(LogSwitchboard, Warning, "NvAPI_EnumPhysicalGPUs failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 		return false;
 	}
 
@@ -520,7 +520,7 @@ bool FScopedNvApi::CacheGpuHandles()
 			NvAPI_ShortString RhsErrorString;
 			NvAPI_GetErrorMessage(LhsBusResult, LhsErrorString);
 			NvAPI_GetErrorMessage(RhsBusResult, RhsErrorString);
-			UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_GPU_GetBusId failed. Errors: %s, %s"), ANSI_TO_TCHAR(LhsErrorString), ANSI_TO_TCHAR(RhsErrorString));
+			UE_LOGF(LogSwitchboard, Warning, "NvAPI_GPU_GetBusId failed. Errors: %ls, %ls", ANSI_TO_TCHAR(LhsErrorString), ANSI_TO_TCHAR(RhsErrorString));
 			return false;
 		}
 
@@ -530,7 +530,7 @@ bool FScopedNvApi::CacheGpuHandles()
 			NvAPI_ShortString RhsErrorString;
 			NvAPI_GetErrorMessage(LhsSlotResult, LhsErrorString);
 			NvAPI_GetErrorMessage(RhsSlotResult, RhsErrorString);
-			UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_GPU_GetBusSlotId failed. Errors: %s, %s"), ANSI_TO_TCHAR(LhsErrorString), ANSI_TO_TCHAR(RhsErrorString));
+			UE_LOGF(LogSwitchboard, Warning, "NvAPI_GPU_GetBusSlotId failed. Errors: %ls, %ls", ANSI_TO_TCHAR(LhsErrorString), ANSI_TO_TCHAR(RhsErrorString));
 			return false;
 		}
 
@@ -567,7 +567,7 @@ void FScopedNvApi::FillOutMosaicTopologies(TArray<FMosaicTopo>& MosaicTopos)
 		{
 			NvAPI_ShortString ErrorString;
 			NvAPI_GetErrorMessage(Result, ErrorString);
-			UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_Mosaic_EnumDisplayGrids failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+			UE_LOGF(LogSwitchboard, Warning, "NvAPI_Mosaic_EnumDisplayGrids failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 			return;
 		}
 	}
@@ -587,7 +587,7 @@ void FScopedNvApi::FillOutMosaicTopologies(TArray<FMosaicTopo>& MosaicTopos)
 		{
 			NvAPI_ShortString ErrorString;
 			NvAPI_GetErrorMessage(Result, ErrorString);
-			UE_LOG(LogSwitchboard, Warning, TEXT("NvAPI_Mosaic_EnumDisplayGrids failed. Error: %s"), ANSI_TO_TCHAR(ErrorString));
+			UE_LOGF(LogSwitchboard, Warning, "NvAPI_Mosaic_EnumDisplayGrids failed. Error: %ls", ANSI_TO_TCHAR(ErrorString));
 			return;
 		}
 

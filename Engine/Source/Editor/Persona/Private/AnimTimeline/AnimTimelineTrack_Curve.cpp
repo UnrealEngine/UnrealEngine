@@ -393,7 +393,7 @@ void FAnimTimelineTrack_Curve::Copy(UAnimTimelineClipboardContent* InOutClipboar
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Copying multiple curves from a FAnimTimelineTrack_Curve not supported. Curve: %s"), *FullCurveName.ToString())
+		UE_LOGF(LogAnimation, Warning, "Copying multiple curves from a FAnimTimelineTrack_Curve not supported. Curve: %ls", *FullCurveName.ToString())
 	}
 }
 

@@ -397,7 +397,7 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 		}
 	}
 
-	UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Running UpdatePlanarReflectionContents_RenderThread."));
+	UE_CLOGF(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, "Running UpdatePlanarReflectionContents_RenderThread.");
 
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 

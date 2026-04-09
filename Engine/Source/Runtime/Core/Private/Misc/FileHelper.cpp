@@ -49,7 +49,7 @@ bool FFileHelper::LoadFileToArray( TArray<uint8>& Result, const TCHAR* Filename,
 	{
 		if (!(Flags & FILEREAD_Silent))
 		{
-			UE_LOG(LogStreaming,Warning,TEXT("Failed to read file '%s' error."),Filename);
+			UE_LOGF(LogStreaming,Warning,"Failed to read file '%ls' error.",Filename);
 		}
 		return false;
 	}
@@ -58,7 +58,7 @@ bool FFileHelper::LoadFileToArray( TArray<uint8>& Result, const TCHAR* Filename,
 	{
 		if (!(Flags & FILEREAD_Silent))
 		{
-			UE_LOG(LogStreaming,Error,TEXT("File '%s' is too large for 32-bit reader (%lld), use TArray64."),Filename,TotalSize64);
+			UE_LOGF(LogStreaming,Error,"File '%ls' is too large for 32-bit reader (%lld), use TArray64.",Filename,TotalSize64);
 		}
 		return false;
 	}
@@ -85,7 +85,7 @@ bool FFileHelper::LoadFileToArray(TArray64<uint8>& Result, const TCHAR* Filename
 	{
 		if (!(Flags & FILEREAD_Silent))
 		{
-			UE_LOG(LogStreaming, Warning, TEXT("Failed to read file '%s' error."), Filename);
+			UE_LOGF(LogStreaming, Warning, "Failed to read file '%ls' error.", Filename);
 		}
 		return false;
 	}
@@ -207,7 +207,7 @@ bool FFileHelper::LoadFileToString(FString& Result, FArchive& Reader, EHashOptio
 
 	if (Reader.Tell() != 0)
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("Archive '%s' has already been read from."), *Reader.GetArchiveName());
+		UE_LOGF(LogStreaming, Warning, "Archive '%ls' has already been read from.", *Reader.GetArchiveName());
 		return false;
 	}
 
@@ -277,12 +277,12 @@ bool FFileHelper::LoadFileToString(FString& Result, IPlatformFile* PlatformFile,
 			{
 				if (ReadFlags & FILEREAD_NoFail)
 				{
-					UE_LOG(LogStreaming, Fatal, TEXT("Failed to read file: %s"), Filename);
+					UE_LOGF(LogStreaming, Fatal, "Failed to read file: %ls", Filename);
 				}
 
 				if (!(ReadFlags & FILEREAD_Silent))
 				{
-					UE_LOG(LogStreaming, Warning, TEXT("Failed to read file '%s' error."), Filename);
+					UE_LOGF(LogStreaming, Warning, "Failed to read file '%ls' error.", Filename);
 				}
 			}
 
@@ -441,7 +441,7 @@ bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, co
 		// make sure we can use 32-bit algorithm
 		if (RawBuffer.Num() > MAX_int32)
 		{
-			UE_LOG(LogStreaming, Error, TEXT("A widechar format file used in LoadFileToStringArray[WithPredicate], but it's too large to be processed. File: %s"), Filename);
+			UE_LOGF(LogStreaming, Error, "A widechar format file used in LoadFileToStringArray[WithPredicate], but it's too large to be processed. File: %ls", Filename);
 			return false;
 		}
 
@@ -488,7 +488,7 @@ bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, co
 
 		if (Pos - LineStart > MAX_int32)
 		{
-			UE_LOG(LogStreaming, Error, TEXT("Single line too long found in LoadFileToStringArrayWithPredicate, File: %s"), Filename);
+			UE_LOGF(LogStreaming, Error, "Single line too long found in LoadFileToStringArrayWithPredicate, File: %ls", Filename);
 			return false;
 		}
 
@@ -778,7 +778,7 @@ bool FFileHelper::SaveStringToFile( FStringView String, const TCHAR* Filename,  
 	TUniquePtr<FArchive> Ar = TUniquePtr<FArchive>( FileManager->CreateFileWriter( Filename, WriteFlags ) );
 	if (!Ar)
 	{
-		//UE_LOG(LogStreaming, Warning, TEXT("SaveStringToFile: Failed to open writer. File:%s"), Filename);
+		//UE_LOGF(LogStreaming, Warning, "SaveStringToFile: Failed to open writer. File:%ls", Filename);
 		return false;
 	}
 
@@ -819,11 +819,11 @@ bool FFileHelper::SaveStringToFile( FStringView String, const TCHAR* Filename,  
 
 	if (Ar->IsError())
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("SaveStringToFile: Ar->IsError() == true. File:%s"), Filename);
+		UE_LOGF(LogStreaming, Warning, "SaveStringToFile: Ar->IsError() == true. File:%ls", Filename);
 	}
 	if (Ar->IsCriticalError())
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("SaveStringToFile: Ar->IsCriticalError() == true. File:%s"), Filename);
+		UE_LOGF(LogStreaming, Warning, "SaveStringToFile: Ar->IsCriticalError() == true. File:%ls", Filename);
 	}
 	return !Ar->IsError() && !Ar->IsCriticalError();
 }
@@ -1197,7 +1197,7 @@ bool FFileHelper::LoadANSITextFileToStrings(const TCHAR* InFilename, IFileManage
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("Failed to open ANSI TEXT file %s"), InFilename);
+		UE_LOGF(LogStreaming, Warning, "Failed to open ANSI TEXT file %ls", InFilename);
 		return false;
 	}
 }
@@ -1338,7 +1338,7 @@ void FMaintenance::DeleteOldLogs()
 
 				if (IFileManager::Get().GetFileAgeSeconds(*FilePath) > MaxFileAgeSeconds)
 				{
-					UE_LOG(LogStreaming, Log, TEXT("Deleting old log file %s"), *FilePath);
+					UE_LOGF(LogStreaming, Log, "Deleting old log file %ls", *FilePath);
 					IFileManager::Get().Delete(*FilePath);
 					FilePaths.RemoveAt(PathIndex);
 				}

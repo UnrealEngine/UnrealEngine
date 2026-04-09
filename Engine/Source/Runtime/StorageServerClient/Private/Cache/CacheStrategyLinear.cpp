@@ -36,7 +36,7 @@ namespace StorageServer
 		SetCounters();
 
 #if ZEN_CACHE_VERBOSE_LOG
-		UE_LOG(LogCacheStrategyLinear, Display, TEXT("Zen linear cache %llu / %llu / %llu"), CurrentSize.load(), CurrentInvalidSize, AbandonAtInvalidSize);
+		UE_LOGF(LogCacheStrategyLinear, Display, "Zen linear cache %llu / %llu / %llu", CurrentSize.load(), CurrentInvalidSize, AbandonAtInvalidSize);
 #endif
 
 		if (bInvalidate ||
@@ -54,7 +54,7 @@ namespace StorageServer
 	void FCacheStrategyLinear::InvalidateAll()
 	{
 #if ZEN_CACHE_VERBOSE_LOG
-		UE_LOG(LogCacheStrategyLinear, Display, TEXT("Abandoning zen linear cache"));
+		UE_LOGF(LogCacheStrategyLinear, Display, "Abandoning zen linear cache");
 #endif
 
 		FScopeLock ScopeLock(&JournalLock);
@@ -77,7 +77,7 @@ namespace StorageServer
 #if ZEN_CACHE_VERBOSE_LOG
 		FCacheChunkInfo ChunkInfo = {};
 		Journal->TryGetChunkInfo(ChunkId, ChunkInfo);
-		UE_LOG(LogCacheStrategyLinear, Display, TEXT("CachePut Invalidate2 %s was %llx"),
+		UE_LOGF(LogCacheStrategyLinear, Display, "CachePut Invalidate2 %ls was %llx",
 			*LexToString(ChunkId),
 			ChunkInfo.ModTag.Get(0));
 #endif
@@ -105,7 +105,7 @@ namespace StorageServer
 		if (!Journal->TryGetEntry(RequestChunkId, RequestOffset, RequestSize, Entry))
 		{
 #if ZEN_CACHE_VERBOSE_LOG
-			UE_LOG(LogCacheStrategyLinear, Display, TEXT("CacheMiss Key %s %llu:%llu"),
+			UE_LOGF(LogCacheStrategyLinear, Display, "CacheMiss Key %ls %llu:%llu",
 				*LexToString(RequestChunkId),
 				RequestOffset,
 				RequestSize);
@@ -117,7 +117,7 @@ namespace StorageServer
 		if (Buffer.GetSize() != Entry.StorageSize)
 		{
 #if ZEN_CACHE_VERBOSE_LOG
-			UE_LOG(LogCacheStrategyLinear, Display, TEXT("CacheMiss Key %s %llu:%llu failed read"),
+			UE_LOGF(LogCacheStrategyLinear, Display, "CacheMiss Key %ls %llu:%llu failed read",
 				*LexToString(RequestChunkId),
 				RequestOffset,
 				RequestSize);
@@ -130,7 +130,7 @@ namespace StorageServer
 		if (Entry.StorageHash != StorageHash)
 		{
 #if ZEN_CACHE_VERBOSE_LOG
-			UE_LOG(LogCacheStrategyLinear, Display, TEXT("CacheMiss Hash %s %llu:%llu->%llu:%llu %s != %s"),
+			UE_LOGF(LogCacheStrategyLinear, Display, "CacheMiss Hash %ls %llu:%llu->%llu:%llu %ls != %ls",
 				*LexToString(RequestChunkId),
 				RequestOffset,
 				RequestSize,
@@ -144,7 +144,7 @@ namespace StorageServer
 		}
 
 #if ZEN_CACHE_VERBOSE_LOG
-		UE_LOG(LogCacheStrategyLinear, Display, TEXT("CacheHit %s %llu:%llu->%llu:%llu %s"),
+		UE_LOGF(LogCacheStrategyLinear, Display, "CacheHit %ls %llu:%llu->%llu:%llu %ls",
 			*LexToString(RequestChunkId),
 			RequestOffset,
 			RequestSize,
@@ -177,7 +177,7 @@ namespace StorageServer
 			{
 				// Invalidate whole chunk in unlikely case if ModTag's don't match, for example if asset was changed in runtime.
 #if ZEN_CACHE_VERBOSE_LOG
-				UE_LOG(LogCacheStrategyLinear, Display, TEXT("CachePut Invalidate %s %llu:%llu was %llx become %llx"),
+				UE_LOGF(LogCacheStrategyLinear, Display, "CachePut Invalidate %ls %llu:%llu was %llx become %llx",
 					*LexToString(RequestChunkId),
 					RequestOffset,
 					RequestSize,
@@ -213,7 +213,7 @@ namespace StorageServer
 				SetCounters();
 
 #if ZEN_CACHE_VERBOSE_LOG
-				UE_LOG(LogCacheStrategyLinear, Display, TEXT("CachePut %s %llu:%llu->%llu:%llu %s:%llx"),
+				UE_LOGF(LogCacheStrategyLinear, Display, "CachePut %ls %llu:%llu->%llu:%llu %ls:%llx",
 					*LexToString(RequestChunkId),
 					RequestOffset,
 					RequestSize,

@@ -263,7 +263,7 @@ void FBlueprintSupport::RepairDeferredDependenciesInObject(UObject* Object)
 
 		if (Placeholder)
 		{
-			UE_LOG(LogBlueprintSupport, Warning, TEXT("Object %s still has a %s '%s' in property %s. This indicates a failure to resolve every deferred/circular dependency in blueprints."), *Object->GetName(), *PropertyValueAsObj->GetClass()->GetName(), *PropertyValueAsObj->GetName(), *Property->GetName());
+			UE_LOGF(LogBlueprintSupport, Warning, "Object %ls still has a %ls '%ls' in property %ls. This indicates a failure to resolve every deferred/circular dependency in blueprints.", *Object->GetName(), *PropertyValueAsObj->GetClass()->GetName(), *PropertyValueAsObj->GetName(), *Property->GetName());
 
 			bool bDidRepairStalePlaceholder = false;
 
@@ -280,7 +280,7 @@ void FBlueprintSupport::RepairDeferredDependenciesInObject(UObject* Object)
 							Property->SetObjectPropertyValue(PropertyValue, Import.XObject);
 							bDidRepairStalePlaceholder = true;
 
-							UE_LOG(LogBlueprintSupport, Display, TEXT("Repaired deferred dependency on object %s: replaced '%s' with '%s'"), *Object->GetName(), *PropertyValueAsObj->GetName(), *Import.XObject->GetName());
+							UE_LOGF(LogBlueprintSupport, Display, "Repaired deferred dependency on object %ls: replaced '%ls' with '%ls'", *Object->GetName(), *PropertyValueAsObj->GetName(), *Import.XObject->GetName());
 						}
 					}
 				}
@@ -288,7 +288,7 @@ void FBlueprintSupport::RepairDeferredDependenciesInObject(UObject* Object)
 
 			if (!bDidRepairStalePlaceholder)
 			{
-				UE_LOG(LogBlueprintSupport, Error, TEXT("Failed to repair deferred dependency on object %s (%s). This may lead to blueprint execution problems."), *Object->GetName(), *PropertyValueAsObj->GetName());
+				UE_LOGF(LogBlueprintSupport, Error, "Failed to repair deferred dependency on object %ls (%ls). This may lead to blueprint execution problems.", *Object->GetName(), *PropertyValueAsObj->GetName());
 			}
 		}
 	}
@@ -2622,7 +2622,7 @@ UObject* FLinkerLoad::RequestPlaceholderValue(const FProperty* Property, const U
 				}
 				else
 				{
-					UE_LOG(LogBlueprintSupport, Error, TEXT("'%s' was not found in the import table for package '%s'."), ObjectPathStr.GetData(), *LinkerRoot->GetFullName());
+					UE_LOGF(LogBlueprintSupport, Error, "'%ls' was not found in the import table for package '%ls'.", ObjectPathStr.GetData(), *LinkerRoot->GetFullName());
 				}
 			}
 		}

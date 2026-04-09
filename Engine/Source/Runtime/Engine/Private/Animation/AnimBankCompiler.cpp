@@ -68,7 +68,7 @@ void FAnimBankCompilingManager::OnPostReachabilityAnalysis()
 			UAnimBank* AnimBank = Iterator->GetEvenIfUnreachable();
 			if (AnimBank && AnimBank->IsUnreachable())
 			{
-				UE_LOG(LogAnimBank, Verbose, TEXT("Cancelling animation bank %s compilation because it's being garbage collected"), *AnimBank->GetName());
+				UE_LOGF(LogAnimBank, Verbose, "Cancelling animation bank %ls compilation because it's being garbage collected", *AnimBank->GetName());
 
 				if (AnimBank->TryCancelAsyncTasks())
 				{

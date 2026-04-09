@@ -482,18 +482,18 @@ bool CheckOutOrAddFile(const FString& InFileToCheckOut)
 			{
 				if (SourceControlState->IsDeleted())
 				{
-					UE_LOG(LogAutomationTestExcludelist, Error, TEXT("The configuration file is marked for deletion."));
+					UE_LOGF(LogAutomationTestExcludelist, Error, "The configuration file is marked for deletion.");
 				}
 				else if (SourceControlState->CanCheckout() || SourceControlState->IsCheckedOutOther() || FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(*InFileToCheckOut))
 				{
 					ECommandResult::Type CommandResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), FilesToBeCheckedOut);
 					if (CommandResult == ECommandResult::Failed)
 					{
-						UE_LOG(LogAutomationTestExcludelist, Error, TEXT("Failed to check out the configuration file."));
+						UE_LOGF(LogAutomationTestExcludelist, Error, "Failed to check out the configuration file.");
 					}
 					else if (CommandResult == ECommandResult::Cancelled)
 					{
-						UE_LOG(LogAutomationTestExcludelist, Warning, TEXT("Checkout was cancelled."));
+						UE_LOGF(LogAutomationTestExcludelist, Warning, "Checkout was cancelled.");
 					}
 					else
 					{
@@ -505,11 +505,11 @@ bool CheckOutOrAddFile(const FString& InFileToCheckOut)
 					ECommandResult::Type CommandResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), FilesToBeCheckedOut);
 					if (CommandResult == ECommandResult::Failed)
 					{
-						UE_LOG(LogAutomationTestExcludelist, Error, TEXT("Failed to mark for add the configuration file."));
+						UE_LOGF(LogAutomationTestExcludelist, Error, "Failed to mark for add the configuration file.");
 					}
 					else if (CommandResult == ECommandResult::Cancelled)
 					{
-						UE_LOG(LogAutomationTestExcludelist, Warning, TEXT("Mark for add was cancelled."));
+						UE_LOGF(LogAutomationTestExcludelist, Warning, "Mark for add was cancelled.");
 					}
 					else
 					{
@@ -532,11 +532,11 @@ bool CheckOutOrAddFile(const FString& InFileToCheckOut)
 
 				if (CommandResult == ECommandResult::Failed)
 				{
-					UE_LOG(LogAutomationTestExcludelist, Error, TEXT("Failed to check out the configuration file."));
+					UE_LOGF(LogAutomationTestExcludelist, Error, "Failed to check out the configuration file.");
 				}
 				else if (CommandResult == ECommandResult::Cancelled)
 				{
-					UE_LOG(LogAutomationTestExcludelist, Warning, TEXT("Checkout was cancelled.."));
+					UE_LOGF(LogAutomationTestExcludelist, Warning, "Checkout was cancelled..");
 				}
 				else
 				{
@@ -576,14 +576,14 @@ void UAutomationTestExcludelistConfig::SaveConfig()
 		bIsWritable = CheckOutOrAddFile(ConfigFilename);
 		if (!bIsWritable)
 		{
-			UE_LOG(LogAutomationTestExcludelist, Warning, TEXT("Config file '%s' is readonly and could not be checked out. File will be marked writable."), *ConfigFilename);
+			UE_LOGF(LogAutomationTestExcludelist, Warning, "Config file '%ls' is readonly and could not be checked out. File will be marked writable.", *ConfigFilename);
 			bIsWritable = MakeWritable(ConfigFilename);
 		}
 	}
 
 	if (bIsFileExists && !bIsWritable)
 	{
-		UE_LOG(LogAutomationTestExcludelist, Error, TEXT("Failed to make the configuration file '%s' writable."), *ConfigFilename);
+		UE_LOGF(LogAutomationTestExcludelist, Error, "Failed to make the configuration file '%ls' writable.", *ConfigFilename);
 	}
 	else
 #endif

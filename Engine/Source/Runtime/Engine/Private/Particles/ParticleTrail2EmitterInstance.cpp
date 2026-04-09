@@ -357,7 +357,7 @@ void FParticleTrailsEmitterInstance_Base::KillParticles()
 				)
 			{
 #if defined(_TRAILS_DEBUG_KILL_PARTICLES_)
-				UE_LOG(LogParticles, Log, TEXT("Killing Particle %4d - Next = %4d, Prev = %4d, Type = %8s"), 
+				UE_LOGF(LogParticles, Log, "Killing Particle %4d - Next = %4d, Prev = %4d, Type = %8ls", 
 					CurrentIndex, 
 					TRAIL_EMITTER_GET_NEXT(TrailData->Flags),
 					TRAIL_EMITTER_GET_PREV(TrailData->Flags),
@@ -659,12 +659,12 @@ bool FParticleTrailsEmitterInstance_Base::GetParticleInTrail(
 	if ((InGetOption == GET_End) && (InGetDirection == GET_Prev))
 	{
 		// Wrong direction!
-		UE_LOG(LogParticles, Warning, TEXT("GetParticleInTrail: END particle will always be in the NEXT direction!"));
+		UE_LOGF(LogParticles, Warning, "GetParticleInTrail: END particle will always be in the NEXT direction!");
 	}
 	if ((InGetOption == GET_Start) && (InGetDirection == GET_Next))
 	{
 		// Wrong direction!
-		UE_LOG(LogParticles, Warning, TEXT("GetParticleInTrail: START particle will always be in the PREV direction!"));
+		UE_LOGF(LogParticles, Warning, "GetParticleInTrail: START particle will always be in the PREV direction!");
 	}
 
 	bool bDone = false;
@@ -1105,7 +1105,7 @@ bool FParticleTrailsEmitterInstance_Base::AddParticleHelper(int32 InTrailIdx,
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (TrailData->SpawnTime < StartTrailData->SpawnTime)
 		{
-			UE_LOG(LogParticles, Log, TEXT("BAD SPAWN TIME! Curr %8.6f (%9s), Start %8.6f (%9s), %s (%s)"), 
+			UE_LOGF(LogParticles, Log, "BAD SPAWN TIME! Curr %8.6f (%9ls), Start %8.6f (%9ls), %ls (%ls)", 
 				TrailData->SpawnTime, 
 				TrailData->bMovementSpawned ? TEXT("MOVESPAWN") : TEXT("SPAWNRATE"),
 				StartTrailData->SpawnTime,
@@ -1137,7 +1137,7 @@ bool FParticleTrailsEmitterInstance_Base::AddParticleHelper(int32 InTrailIdx,
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (TrailData->SpawnTime < StartTrailData->SpawnTime)
 		{
-			UE_LOG(LogParticles, Log, TEXT("BAD SPAWN TIME! Curr %8.6f (%9s), Start %8.6f (%9s), %s (%s)"), 
+			UE_LOGF(LogParticles, Log, "BAD SPAWN TIME! Curr %8.6f (%9ls), Start %8.6f (%9ls), %ls (%ls)", 
 				TrailData->SpawnTime, 
 				TrailData->bMovementSpawned ? TEXT("MOVESPAWN") : TEXT("SPAWNRATE"),
 				StartTrailData->SpawnTime,
@@ -1478,7 +1478,7 @@ float FParticleRibbonEmitterInstance::Spawn(float DeltaTime)
 						{
 							MaxCount = ActiveParticles;
 							FString ErrorMessage = FString::Printf(TEXT("Ribbon with too many particles: %5d vs. %5d, %s"), ActiveParticles, LocalMaxParticleInTrailCount, *TemplateName);
-							UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
+							UE_LOGF(LogParticles, Log, "%ls", *ErrorMessage);
 						}
 					}
 				}
@@ -1954,7 +1954,7 @@ bool FParticleRibbonEmitterInstance::Spawn_Source(float DeltaTime)
 								FString::Printf(TEXT("Ribbon with too many particles: %5d vs. %5d, %s"), 
 								ActiveParticles, LocalMaxParticleInTrailCount,
 								Component.GetTemplate() ? *(Component.GetTemplate()->GetName()) : TEXT("No template"));
-							UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
+							UE_LOGF(LogParticles, Log, "%ls", *ErrorMessage);
 						}
 					}
 #endif	//#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -2302,40 +2302,40 @@ bool FParticleRibbonEmitterInstance::ResolveSourcePoint(int32 InTrailIdx,
 							!ensureMsgf(!WorldOrigin.ContainsNaN(), TEXT("NaN in WorldOrigin. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName())
 							)
 						{
-							UE_LOG(LogParticles, Warning, TEXT("TrailIdx: %d"), InTrailIdx);
-							UE_LOG(LogParticles, Warning, TEXT("SourceEmitterParticleIndex: %d"), SourceEmitterParticleIndex);
-							UE_LOG(LogParticles, Warning, TEXT("ActiveParticles: %d"), SourceEmitter->ActiveParticles);
+							UE_LOGF(LogParticles, Warning, "TrailIdx: %d", InTrailIdx);
+							UE_LOGF(LogParticles, Warning, "SourceEmitterParticleIndex: %d", SourceEmitterParticleIndex);
+							UE_LOGF(LogParticles, Warning, "ActiveParticles: %d", SourceEmitter->ActiveParticles);
 
-							UE_LOG(LogParticles, Warning, TEXT("==============ParticleIndices================="));
+							UE_LOGF(LogParticles, Warning, "==============ParticleIndices=================");
 							for (int32 i = 0; i < SourceEmitter->ActiveParticles; ++i)
 							{
-								UE_LOG(LogParticles, Warning, TEXT("%d: %d"), i, SourceEmitter->ParticleIndices[i]);
+								UE_LOGF(LogParticles, Warning, "%d: %d", i, SourceEmitter->ParticleIndices[i]);
 							}
 
-							UE_LOG(LogParticles, Warning, TEXT("==============ParticleData================="));
+							UE_LOGF(LogParticles, Warning, "==============ParticleData=================");
 							for (int32 i = 0; i < SourceEmitter->ActiveParticles; ++i)
 							{
-								UE_LOG(LogParticles, Warning, TEXT("-- Particle %d --"), i);
+								UE_LOGF(LogParticles, Warning, "-- Particle %d --", i);
 								if (FBaseParticle* DumpParticle = SourceEmitter->GetParticleDirect(i))
 								{
-									UE_LOG(LogParticles, Warning, TEXT("Location:{%6.4f, %6.4f, %6.4f}"), DumpParticle->Location.X, DumpParticle->Location.Y, DumpParticle->Location.Z);
-									UE_LOG(LogParticles, Warning, TEXT("OldLocation:{%6.4f, %6.4f, %6.4f}"), DumpParticle->OldLocation.X, DumpParticle->OldLocation.Y, DumpParticle->OldLocation.Z);
-									UE_LOG(LogParticles, Warning, TEXT("BaseVelocity:{%6.4f, %6.4f, %6.4f}"), DumpParticle->BaseVelocity.X, DumpParticle->BaseVelocity.Y, DumpParticle->BaseVelocity.Z);
-									UE_LOG(LogParticles, Warning, TEXT("Velocity:{%6.4f, %6.4f, %6.4f}"), DumpParticle->Velocity.X, DumpParticle->Velocity.Y, DumpParticle->Velocity.Z);
-									UE_LOG(LogParticles, Warning, TEXT("BaseSize:{%6.4f, %6.4f, %6.4f}"), DumpParticle->BaseSize.X, DumpParticle->BaseSize.Y, DumpParticle->BaseSize.Z);
-									UE_LOG(LogParticles, Warning, TEXT("Size:{%6.4f, %6.4f, %6.4f}"), DumpParticle->Size.X, DumpParticle->Size.Y, DumpParticle->Size.Z);
-									UE_LOG(LogParticles, Warning, TEXT("RelativeTime: %6.4f"), DumpParticle->RelativeTime);
-									UE_LOG(LogParticles, Warning, TEXT("OneOverMaxLifetime: %6.4f"), DumpParticle->OneOverMaxLifetime);
-									UE_LOG(LogParticles, Warning, TEXT("Rotation: %6.4f"), DumpParticle->Rotation);
-									UE_LOG(LogParticles, Warning, TEXT("BaseRotationRate: %6.4f"), DumpParticle->BaseRotationRate);
-									UE_LOG(LogParticles, Warning, TEXT("RotationRate: %6.4f"), DumpParticle->RotationRate);
-									UE_LOG(LogParticles, Warning, TEXT("Flags: %d"), DumpParticle->Flags);
-									UE_LOG(LogParticles, Warning, TEXT("Color:{%6.4f, %6.4f, %6.4f, %6.4f}"), DumpParticle->Color.R, DumpParticle->Color.G, DumpParticle->Color.B, DumpParticle->Color.A);
-									UE_LOG(LogParticles, Warning, TEXT("BaseColor:{%6.4f, %6.4f, %6.4f, %6.4f}"), DumpParticle->BaseColor.R, DumpParticle->BaseColor.G, DumpParticle->BaseColor.B, DumpParticle->BaseColor.A)
+									UE_LOGF(LogParticles, Warning, "Location:{%6.4f, %6.4f, %6.4f}", DumpParticle->Location.X, DumpParticle->Location.Y, DumpParticle->Location.Z);
+									UE_LOGF(LogParticles, Warning, "OldLocation:{%6.4f, %6.4f, %6.4f}", DumpParticle->OldLocation.X, DumpParticle->OldLocation.Y, DumpParticle->OldLocation.Z);
+									UE_LOGF(LogParticles, Warning, "BaseVelocity:{%6.4f, %6.4f, %6.4f}", DumpParticle->BaseVelocity.X, DumpParticle->BaseVelocity.Y, DumpParticle->BaseVelocity.Z);
+									UE_LOGF(LogParticles, Warning, "Velocity:{%6.4f, %6.4f, %6.4f}", DumpParticle->Velocity.X, DumpParticle->Velocity.Y, DumpParticle->Velocity.Z);
+									UE_LOGF(LogParticles, Warning, "BaseSize:{%6.4f, %6.4f, %6.4f}", DumpParticle->BaseSize.X, DumpParticle->BaseSize.Y, DumpParticle->BaseSize.Z);
+									UE_LOGF(LogParticles, Warning, "Size:{%6.4f, %6.4f, %6.4f}", DumpParticle->Size.X, DumpParticle->Size.Y, DumpParticle->Size.Z);
+									UE_LOGF(LogParticles, Warning, "RelativeTime: %6.4f", DumpParticle->RelativeTime);
+									UE_LOGF(LogParticles, Warning, "OneOverMaxLifetime: %6.4f", DumpParticle->OneOverMaxLifetime);
+									UE_LOGF(LogParticles, Warning, "Rotation: %6.4f", DumpParticle->Rotation);
+									UE_LOGF(LogParticles, Warning, "BaseRotationRate: %6.4f", DumpParticle->BaseRotationRate);
+									UE_LOGF(LogParticles, Warning, "RotationRate: %6.4f", DumpParticle->RotationRate);
+									UE_LOGF(LogParticles, Warning, "Flags: %d", DumpParticle->Flags);
+									UE_LOGF(LogParticles, Warning, "Color:{%6.4f, %6.4f, %6.4f, %6.4f}", DumpParticle->Color.R, DumpParticle->Color.G, DumpParticle->Color.B, DumpParticle->Color.A);
+									UE_LOGF(LogParticles, Warning, "BaseColor:{%6.4f, %6.4f, %6.4f, %6.4f}", DumpParticle->BaseColor.R, DumpParticle->BaseColor.G, DumpParticle->BaseColor.B, DumpParticle->BaseColor.A)
 								}
 								else
 								{
-									UE_LOG(LogParticles, Warning, TEXT("Dump Particle was NULL"));
+									UE_LOGF(LogParticles, Warning, "Dump Particle was NULL");
 								}
 							}
 
@@ -2777,12 +2777,12 @@ bool FParticleRibbonEmitterInstance::FillReplayData(FDynamicEmitterReplayDataBas
 	if (IndexCount > MAX_TRAIL_INDICES)
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		UE_LOG(LogParticles, Warning, TEXT("RIBBON   : FillReplayData failed."));
-		UE_LOG(LogParticles, Warning, TEXT("\tIndexCount (%d) exceeds allowed value (%d)."), IndexCount, MAX_TRAIL_INDICES);
-		UE_LOG(LogParticles, Warning, TEXT("\tActiveParticleCount = %d."), ActiveParticles);
-		UE_LOG(LogParticles, Warning, TEXT("\tTriangleCount = %d."), TriangleCount);
-		UE_LOG(LogParticles, Warning, TEXT("\tTrailCount = %d."), TrailCount);
-		UE_LOG(LogParticles, Warning, TEXT("\t%s"), Component.GetTemplate() ? 
+		UE_LOGF(LogParticles, Warning, "RIBBON   : FillReplayData failed.");
+		UE_LOGF(LogParticles, Warning, "\tIndexCount (%d) exceeds allowed value (%d).", IndexCount, MAX_TRAIL_INDICES);
+		UE_LOGF(LogParticles, Warning, "\tActiveParticleCount = %d.", ActiveParticles);
+		UE_LOGF(LogParticles, Warning, "\tTriangleCount = %d.", TriangleCount);
+		UE_LOGF(LogParticles, Warning, "\tTrailCount = %d.", TrailCount);
+		UE_LOGF(LogParticles, Warning, "\t%ls", Component.GetTemplate() ? 
 			*(Component.GetTemplate()->GetPathName()) : *(Component.GetName()));
 #endif
 		return false;
@@ -2800,7 +2800,7 @@ bool FParticleRibbonEmitterInstance::FillReplayData(FDynamicEmitterReplayDataBas
 		{
 			if (!TrailTypeData->bClipSourceSegement)
 			{
-// 				UE_LOG(LogParticles, Warning, TEXT("TRAIL: GetDynamicData -- TriangleCount == 0 (APC = %4d) for PSys %s"),
+// 				UE_LOGF(LogParticles, Warning, "TRAIL: GetDynamicData -- TriangleCount == 0 (APC = %4d) for PSys %ls",
 // 					ActiveParticles, 
 // 					Component ? (Component->Template ? *Component->Template->GetName() : 
 // 					TEXT("No Template")) : TEXT("No Component"));
@@ -2811,7 +2811,7 @@ bool FParticleRibbonEmitterInstance::FillReplayData(FDynamicEmitterReplayDataBas
 						FString::Printf(TEXT("RIBBON: GetDynamicData -- TriangleCount == %d (APC = %4d) for PSys %s"),
 							TriangleCount, ActiveParticles, 
 							Component.GetTemplate() ? *Component.GetTemplate()->GetName() : TEXT("No Template"));
-					UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
+					UE_LOGF(LogParticles, Log, "%ls", *ErrorMessage);
 				}
 #endif	//#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			}
@@ -3178,7 +3178,7 @@ void FParticleAnimTrailEmitterInstance::SpawnParticle( int32& StartParticleIndex
 		}
 			break;
 		default:
-			UE_LOG(LogParticles, Fatal, TEXT("Invalid Width Mode for trail: %u"), (uint32)WidthMode);
+			UE_LOGF(LogParticles, Fatal, "Invalid Width Mode for trail: %u", (uint32)WidthMode);
 			break;
 		}
 		Particle->Location = First;
@@ -3216,7 +3216,7 @@ void FParticleAnimTrailEmitterInstance::SpawnParticle( int32& StartParticleIndex
 
 				if (TrailData->SpawnTime < StartTrailData->SpawnTime)
 				{
-					UE_LOG(LogParticles, Log, TEXT("BAD SPAWN TIME! Curr %8.6f, Start %8.6f"), TrailData->SpawnTime, StartTrailData->SpawnTime);
+					UE_LOGF(LogParticles, Log, "BAD SPAWN TIME! Curr %8.6f, Start %8.6f", TrailData->SpawnTime, StartTrailData->SpawnTime);
 				}
 
 				// Now, 'join' them
@@ -4148,12 +4148,12 @@ bool FParticleAnimTrailEmitterInstance::FillReplayData( FDynamicEmitterReplayDat
 	if (IndexCount > MAX_TRAIL_INDICES)
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		UE_LOG(LogParticles, Warning, TEXT("ANIMTRAIL: FillReplayData failed."));
-		UE_LOG(LogParticles, Warning, TEXT("\tIndexCount (%d) exceeds allowed value (%d)."), IndexCount, MAX_TRAIL_INDICES);
-		UE_LOG(LogParticles, Warning, TEXT("\tActiveParticleCount = %d."), ActiveParticles);
-		UE_LOG(LogParticles, Warning, TEXT("\tTriangleCount = %d."), TriangleCount);
-		UE_LOG(LogParticles, Warning, TEXT("\tTrailCount = %d."), TrailCount);
-		UE_LOG(LogParticles, Warning, TEXT("\t%s"), Component.GetTemplate() ? 
+		UE_LOGF(LogParticles, Warning, "ANIMTRAIL: FillReplayData failed.");
+		UE_LOGF(LogParticles, Warning, "\tIndexCount (%d) exceeds allowed value (%d).", IndexCount, MAX_TRAIL_INDICES);
+		UE_LOGF(LogParticles, Warning, "\tActiveParticleCount = %d.", ActiveParticles);
+		UE_LOGF(LogParticles, Warning, "\tTriangleCount = %d.", TriangleCount);
+		UE_LOGF(LogParticles, Warning, "\tTrailCount = %d.", TrailCount);
+		UE_LOGF(LogParticles, Warning, "\t%ls", Component.GetTemplate() ? 
 			*(Component.GetTemplate()->GetPathName()) : *(Component.GetName()));
 #endif
 		return false;
@@ -4169,7 +4169,7 @@ bool FParticleAnimTrailEmitterInstance::FillReplayData( FDynamicEmitterReplayDat
 	{
 		if (ActiveParticles > 0 && ActiveParticles != HeadOnlyParticles)
 		{
-// 				UE_LOG(LogParticles, Warning, TEXT("TRAIL: GetDynamicData -- TriangleCount == 0 (APC = %4d) for PSys %s"),
+// 				UE_LOGF(LogParticles, Warning, "TRAIL: GetDynamicData -- TriangleCount == 0 (APC = %4d) for PSys %ls",
 // 					ActiveParticles, 
 // 					Component ? (Component->Template ? *Component->Template->GetName() : 
 // 					TEXT("No Template")) : TEXT("No Component"));
@@ -4180,7 +4180,7 @@ bool FParticleAnimTrailEmitterInstance::FillReplayData( FDynamicEmitterReplayDat
 					FString::Printf(TEXT("ANIMTRAIL: GetDynamicData -- TriangleCount == 0 (APC = %4d) for PSys %s"),
 					ActiveParticles, 
 					Component.GetTemplate() ? *Component.GetTemplate()->GetName() : TEXT("No Template"));
-				UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogParticles, Log, "%ls", *ErrorMessage);
 			}
 
 			PrintAllActiveParticles();
@@ -4217,7 +4217,7 @@ bool FParticleAnimTrailEmitterInstance::FillReplayData( FDynamicEmitterReplayDat
 
 void FParticleAnimTrailEmitterInstance::PrintParticleData(FBaseParticle* Particle, FTrailsBaseTypeDataPayload* TrailData, int32 CurrentIndex, int32 TrailIndex)
 {
-	UE_LOG(LogParticles, Log, TEXT("%d| Particle %4d - Next = %4d, Prev = %4d, Type = %8s, Life=%.5f"),
+	UE_LOGF(LogParticles, Log, "%d| Particle %4d - Next = %4d, Prev = %4d, Type = %8ls, Life=%.5f",
 		TrailIndex,
 		CurrentIndex,
 		TRAIL_EMITTER_GET_NEXT(TrailData->Flags),
@@ -4230,14 +4230,14 @@ void FParticleAnimTrailEmitterInstance::PrintParticleData(FBaseParticle* Particl
 		TEXT("????"),
 		Particle->RelativeTime
 		);
-	UE_LOG(LogParticles, Log, TEXT("TI=%4d - TC=%4d, SpT=%.5f, SpD= %.5f, TU=%.4f, SpTP=%4d, RIntpC=%4d, PSF=%.4f, %s, %s"),
+	UE_LOGF(LogParticles, Log, "TI=%4d - TC=%4d, SpT=%.5f, SpD= %.5f, TU=%.4f, SpTP=%4d, RIntpC=%4d, PSF=%.4f, %ls, %ls",
 		TrailData->TrailIndex, TrailData->TriangleCount, TrailData->SpawnTime, TrailData->SpawnDelta, TrailData->TiledU, TrailData->SpawnedTessellationPoints,
 		TrailData->RenderingInterpCount, TrailData->PinchScaleFactor, TrailData->bInterpolatedSpawn ? TEXT("1") : TEXT("0"), TrailData->bMovementSpawned ? TEXT("1") : TEXT("0"));
 }
 
 void FParticleAnimTrailEmitterInstance::PrintAllActiveParticles()
 {
-	UE_LOG(LogParticles, Log, TEXT("==========================================================================="));
+	UE_LOGF(LogParticles, Log, "===========================================================================");
 	//Print out the state of all the particles. 
 	for (int32 ActiveIdx = 0; ActiveIdx < ActiveParticles; ++ActiveIdx)
 	{
@@ -4245,18 +4245,18 @@ void FParticleAnimTrailEmitterInstance::PrintAllActiveParticles()
 		DECLARE_PARTICLE_PTR(Particle, ParticleData + ParticleStride * CurrentIndex);
 		FTrailsBaseTypeDataPayload* TrailData = ((FTrailsBaseTypeDataPayload*)((uint8*)Particle + TypeDataOffset));
 		PrintParticleData(Particle, TrailData, CurrentIndex, -1);
-		UE_LOG(LogParticles, Log, TEXT("---------------------------------------------------------------------------------------"));
+		UE_LOGF(LogParticles, Log, "---------------------------------------------------------------------------------------");
 	}
-	UE_LOG(LogParticles, Log, TEXT("==========================================================================="));
+	UE_LOGF(LogParticles, Log, "===========================================================================");
 }
 
 void FParticleAnimTrailEmitterInstance::PrintTrails()
 {
 	if (ActiveParticles > 0)
 	{
-		UE_LOG(LogParticles, Log, TEXT("==========================================="));
-		UE_LOG(LogParticles, Log, TEXT("Active: %d"), ActiveParticles);
-		UE_LOG(LogParticles, Log, TEXT("==========================================="));
+		UE_LOGF(LogParticles, Log, "===========================================");
+		UE_LOGF(LogParticles, Log, "Active: %d", ActiveParticles);
+		UE_LOGF(LogParticles, Log, "===========================================");
 		TArray<int32> ParticlesVisited;
 		TArray<int32> TrailHeads;
 		for (int32 ActiveIdx = 0; ActiveIdx < ActiveParticles; ++ActiveIdx)
@@ -4280,12 +4280,12 @@ void FParticleAnimTrailEmitterInstance::PrintTrails()
 					int32 Next = TRAIL_EMITTER_GET_NEXT(TrailData->Flags);
 					if (Next == TRAIL_EMITTER_NULL_NEXT)
 					{
-						UE_LOG(LogParticles, Log, TEXT("==========================================================================="));
+						UE_LOGF(LogParticles, Log, "===========================================================================");
 						break;
 					}
 					else
 					{
-						UE_LOG(LogParticles, Log, TEXT("---------------------------------------------------------------------------------------"));
+						UE_LOGF(LogParticles, Log, "---------------------------------------------------------------------------------------");
 						CurrentIndex = Next;
 						Particle = (FBaseParticle*)(ParticleData + ParticleStride * Next);
 						TrailData = ((FTrailsBaseTypeDataPayload*)((uint8*)Particle + TypeDataOffset));
@@ -4314,7 +4314,7 @@ void FParticleTrailsEmitterInstance_Base::DumpCircularTrailsSpam()
 {
 	if (GbEnableCircularAnimTrailDump > 0)
 	{
-		UE_LOG(LogParticles, Warning, TEXT("Circular links in Anim Trail discovered. \nPSys: %s\nEmitter: %s"), *Component.GetTemplate()->GetFullName(), *SpriteTemplate->GetEmitterName().ToString());
+		UE_LOGF(LogParticles, Warning, "Circular links in Anim Trail discovered. \nPSys: %ls\nEmitter: %ls", *Component.GetTemplate()->GetFullName(), *SpriteTemplate->GetEmitterName().ToString());
 		if (GbEnableCircularAnimTrailDump > 1)
 		{
 			PrintAllActiveParticles();

@@ -224,7 +224,7 @@ public:
 		// pass along the compression to the base format
 		if (GetBaseFormatObject(BuildSettings.TextureFormatName)->CompressImage(InImage, BaseSettings, InMip0Dimensions, InMip0NumSlicesNoDepth, InMipIndex, InMipCount, DebugTexturePathName, bImageHasAlphaChannel, OutCompressedImage) == false)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to compress with base compressor [format %s]"), *BaseSettings.TextureFormatName.ToString());
+			UE_LOGF(LogTemp, Error, "Failed to compress with base compressor [format %ls]", *BaseSettings.TextureFormatName.ToString());
 			return false;
 		}
 		return true;
@@ -245,7 +245,7 @@ public:
 		// pass along the compression to the base format
 		if (GetBaseFormatObject(BuildSettings.TextureFormatName)->CompressImageTiled(Images, NumImages, BaseSettings, DebugTexturePathName, bImageHasAlphaChannel, TilerSettings, OutCompressedImage) == false)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to compress with base tiled compressor [format %s]"), *BaseSettings.TextureFormatName.ToString());
+			UE_LOGF(LogTemp, Error, "Failed to compress with base tiled compressor [format %ls]", *BaseSettings.TextureFormatName.ToString());
 			return false;
 		}
 		return true;

@@ -217,7 +217,7 @@ FPackagePath FPackagePath::FromPackageNameChecked(FStringView InPackageName)
 	FPackagePath PackagePath;
 	if (!TryFromPackageName(InPackageName, PackagePath))
 	{
-		UE_LOG(LogPackageName, Error, TEXT("FromPackageNameChecked: Invalid LongPackageName \"%.*s\""),
+		UE_LOGF(LogPackageName, Error, "FromPackageNameChecked: Invalid LongPackageName \"%.*ls\"",
 			InPackageName.Len(), InPackageName.GetData())
 	}
 	return PackagePath;
@@ -406,11 +406,8 @@ bool FPackagePath::TryFromMountedName(FStringView InPackageNameOrFilePath, FPack
 	{
 		if (ObjectName.Len() > 0)
 		{
-			UE_LOG(LogPackageName, Warning,
-				TEXT("FPackagePath::TryFromMountedName was passed an ObjectPath (%.*s) rather than a PackageName or FilePath;")
-				TEXT(" it will be converted to the PackageName.")
-				TEXT(" Accepting ObjectPaths is deprecated behavior and will be removed in a future release;")
-				TEXT(" TryFromMountedName will fail on ObjectPaths."),
+			UE_LOGF(LogPackageName, Warning,
+				"FPackagePath::TryFromMountedName was passed an ObjectPath (%.*ls) rather than a PackageName or FilePath;" " it will be converted to the PackageName." " Accepting ObjectPaths is deprecated behavior and will be removed in a future release;" " TryFromMountedName will fail on ObjectPaths.",
 					InPackageNameOrFilePath.Len(), InPackageNameOrFilePath.GetData());
 		}
 		OutPackagePath = FromMountedComponents(PackageNameRoot, FilePathRoot, RelPath, Extension, CustomExtension);
@@ -808,9 +805,8 @@ void FPackagePath::AppendLocalFullPath(FStringBuilderBase& Builder, EPackageSegm
 			}
 			else
 			{
-				UE_LOG(LogPackageName, Warning,
-					TEXT("GetLocalFullPath called on FPackagePath %s which has an unspecified header extension,")
-					TEXT(" and the path does not exist on disk. Assuming EPackageExtension::Asset."),
+				UE_LOGF(LogPackageName, Warning,
+					"GetLocalFullPath called on FPackagePath %ls which has an unspecified header extension," " and the path does not exist on disk. Assuming EPackageExtension::Asset.",
 					Builder.ToString() + BeforeLen); // Can't use GetDebugName since that can call this function recursively
 				// This warning is a bug in the calling code so we need a callstack to diagnose. But only write it on
 				// the first occurrence to prevent spam.
@@ -1082,7 +1078,7 @@ FPackagePath FPackagePath::FromLocalPath(FStringView InFilename, EPackageSegment
 	FString PackageNameString;
 	if (!FPackageName::TryConvertFilenameToLongPackageName(FileNameString, PackageNameString))
 	{
-		UE_LOG(LogPackageName, Error, TEXT("FromLocalPath: Failed converting filename \"%s\" to package name"), *FileNameString);
+		UE_LOGF(LogPackageName, Error, "FromLocalPath: Failed converting filename \"%ls\" to package name", *FileNameString);
 	}
 	FPackagePath PackagePath;
 	PackagePath.PackageName = FName(PackageNameString);
@@ -1109,7 +1105,7 @@ FPackagePath FPackagePath::FromMountedComponents(FStringView PackageNameRoot, FS
 	FString PackageNameString;
 	if (!FPackageName::TryConvertFilenameToLongPackageName(FString(FileNameString), PackageNameString))
 	{
-		UE_LOG(LogPackageName, Error, TEXT("FromMountedComponents: Invalid FileName \"%s\""), *FileNameString);
+		UE_LOGF(LogPackageName, Error, "FromMountedComponents: Invalid FileName \"%ls\"", *FileNameString);
 	}
 	FPackagePath PackagePath;
 	PackagePath.PackageName = FName(PackageNameString);
@@ -1166,7 +1162,7 @@ FString FPackagePath::GetLocalFullPath(EPackageSegment PackageSegment) const
 		}
 		else
 		{
-			UE_LOG(LogPackageName, Error, TEXT("GetLocalFullPath: Failed converting package name \"%s\" to file name"), *PackageNameString);
+			UE_LOGF(LogPackageName, Error, "GetLocalFullPath: Failed converting package name \"%ls\" to file name", *PackageNameString);
 		}
 	}
 	return TEXT("");
@@ -1184,7 +1180,7 @@ FString FPackagePath::GetLocalBaseFilenameWithPath() const
 		}
 		else
 		{
-			UE_LOG(LogPackageName, Error, TEXT("GetLocalBaseFilenameWithPath: Failed converting package name \"%s\" to file name"), *PackageNameString);
+			UE_LOGF(LogPackageName, Error, "GetLocalBaseFilenameWithPath: Failed converting package name \"%ls\" to file name", *PackageNameString);
 		}
 	}
 	return TEXT("");

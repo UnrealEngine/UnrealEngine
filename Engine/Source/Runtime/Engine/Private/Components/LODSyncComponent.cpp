@@ -27,7 +27,7 @@ void ULODSyncComponent::OnRegister()
 
 	InitializeSyncComponents();
 
-	UE_LOG(LogLODSync, Verbose, TEXT("Initialized Sync Component"));
+	UE_LOGF(LogLODSync, Verbose, "Initialized Sync Component");
 
 	// don't reset to zero because it may pop
 	CurrentLOD = FMath::Clamp(CurrentLOD, 0, CurrentNumLODs - 1);
@@ -37,7 +37,7 @@ void ULODSyncComponent::OnUnregister()
 {
 	UninitializeSyncComponents();
 
-	UE_LOG(LogLODSync, Verbose, TEXT("Uninitialized Sync Component"));
+	UE_LOGF(LogLODSync, Verbose, "Uninitialized Sync Component");
 	Super::OnUnregister();
 }
 
@@ -100,12 +100,12 @@ void ULODSyncComponent::InitializeSyncComponents()
 						DriveComponents.Add(PrimComponent);
 
 						const int LODCount = LODInterface->GetNumSyncLODs();
-						UE_LOG(LogLODSync, Verbose, TEXT("Adding new component (%s - LODCount : %d ) to sync."), *CompSync.Name.ToString(), LODCount);
+						UE_LOGF(LogLODSync, Verbose, "Adding new component (%ls - LODCount : %d ) to sync.", *CompSync.Name.ToString(), LODCount);
 						if (bFindTheMaxLOD)
 						{
 							// get max lod
 							CurrentNumLODs = FMath::Max(CurrentNumLODs, LODCount);
-							UE_LOG(LogLODSync, Verbose, TEXT("MaxLOD now is set to (%d )."), CurrentNumLODs);
+							UE_LOGF(LogLODSync, Verbose, "MaxLOD now is set to (%d ).", CurrentNumLODs);
 						}
 					}
 				}
@@ -196,13 +196,13 @@ void ULODSyncComponent::UpdateLOD()
 		{
 			HighestPriLOD = ForceLODCvar->GetInt();
 			bHaveValidSetting = true;
-			UE_LOG(LogLODSync, Verbose, TEXT("LOD Sync : Using Cvar r.ForceLod Value to set lodsync [%d]"), HighestPriLOD);
+			UE_LOGF(LogLODSync, Verbose, "LOD Sync : Using Cvar r.ForceLod Value to set lodsync [%d]", HighestPriLOD);
 		}
 		else if (ForcedLOD >= 0 && ForcedLOD < CurrentNumLODs)
 		{
 			HighestPriLOD = ForcedLOD;
 			bHaveValidSetting = true;
-			UE_LOG(LogLODSync, Verbose, TEXT("LOD Sync : Using ForcedLOD [%d]"), ForcedLOD);
+			UE_LOGF(LogLODSync, Verbose, "LOD Sync : Using ForcedLOD [%d]", ForcedLOD);
 		}
 		else
 		{
@@ -232,7 +232,7 @@ void ULODSyncComponent::UpdateLOD()
 					HighestPriLOD = DesiredLOD;
 					bHaveValidSetting = true;
 
-					UE_LOG(LogLODSync, Verbose, TEXT("LOD Sync Drivers : %s (VISIBLE) - Source LOD [%d] RemappedLOD[%d]"), *GetNameSafe(Component), DesiredSyncLOD, DesiredLOD);
+					UE_LOGF(LogLODSync, Verbose, "LOD Sync Drivers : %ls (VISIBLE) - Source LOD [%d] RemappedLOD[%d]", *GetNameSafe(Component), DesiredSyncLOD, DesiredLOD);
 
 					// This is the best possible match, so no need to keep looking
 					break;
@@ -245,7 +245,7 @@ void ULODSyncComponent::UpdateLOD()
 					bHaveValidSetting = true;
 				}
 
-				UE_LOG(LogLODSync, Verbose, TEXT("LOD Sync Drivers : %s - Source LOD [%d] RemappedLOD[%d]"), *GetNameSafe(Component), DesiredSyncLOD, DesiredLOD);
+				UE_LOGF(LogLODSync, Verbose, "LOD Sync Drivers : %ls - Source LOD [%d] RemappedLOD[%d]", *GetNameSafe(Component), DesiredSyncLOD, DesiredLOD);
 			}
 		}
 
@@ -253,7 +253,7 @@ void ULODSyncComponent::UpdateLOD()
 		{
 			// Ensure HighestPriLOD is with in the range
 			HighestPriLOD = FMath::Clamp(HighestPriLOD, MinLOD, CurrentNumLODs - 1);
-			UE_LOG(LogLODSync, Verbose, TEXT("LOD Sync : Current LOD (%d)"), HighestPriLOD);
+			UE_LOGF(LogLODSync, Verbose, "LOD Sync : Current LOD (%d)", HighestPriLOD);
 
 			TArray<int32, TInlineAllocator<16>> SubComponentLODs;
 			// The code below ensures that all elements corresponding to non-null components are

@@ -172,7 +172,7 @@ void FCompiledDataVolatilityManager::UpdateCachedSignatures()
 			const FMovieSceneCompiledDataID     SubDataID = CompiledDataManager->GetSubDataID(RootDataID, SubData.Key);
 			if (!SubDataID.IsValid())
 			{
-				UE_LOG(LogMovieScene, Error, TEXT("Invalid SubDataID for: %s"), *SubData.Value.Sequence.ToString());
+				UE_LOGF(LogMovieScene, Error, "Invalid SubDataID for: %ls", *SubData.Value.Sequence.ToString());
 				continue;
 			}
 

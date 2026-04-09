@@ -21,7 +21,7 @@ static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage)
 		const TCHAR* Buffer = FWindowsPlatformMisc::GetSystemErrorMessage(ErrorBuffer, MAX_SPRINTF, Error);
 		FString Message = FString::Printf(TEXT("FAILED (%s) with GetLastError() %d: %s!\n"), InMessage, Error, ErrorBuffer);
 		FPlatformMisc::LowLevelOutputDebugString(*Message);
-		UE_LOG(LogWindows, Fatal, TEXT("%s"), *Message);
+		UE_LOGF(LogWindows, Fatal, "%ls", *Message);
 	}
 	verify(bResult != 0);
 }
@@ -222,7 +222,7 @@ bool FWindowsPlatformNamedPipe::BlockForAsyncIO()
 		switch (State)
 		{
 			case State_Uninitialized:
-				UE_LOG(LogWindows, Fatal, TEXT("Need to Create() first!!\n"));
+				UE_LOGF(LogWindows, Fatal, "Need to Create() first!!\n");
 				check(0);
 				break;
 
@@ -346,7 +346,7 @@ bool FWindowsPlatformNamedPipe::WriteBytes(int32 NumBytes, const void* Data)
 	switch(State)
 	{
 		case State_Created:
-			UE_LOG(LogWindows, Fatal, TEXT("Need to OpenConnection() first!!\n"));
+			UE_LOGF(LogWindows, Fatal, "Need to OpenConnection() first!!\n");
 			check(0);
 			break;
 
@@ -355,7 +355,7 @@ bool FWindowsPlatformNamedPipe::WriteBytes(int32 NumBytes, const void* Data)
 			break;
 
 		case State_Uninitialized:
-			UE_LOG(LogWindows, Fatal, TEXT("Need to Create() first!!\n"));
+			UE_LOGF(LogWindows, Fatal, "Need to Create() first!!\n");
 			check(0);
 			break;
 
@@ -423,7 +423,7 @@ bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 	switch(State)
 	{
 		case State_Created:
-			UE_LOG(LogWindows, Fatal, TEXT("Need to OpenConnection() first!!\n"));
+			UE_LOGF(LogWindows, Fatal, "Need to OpenConnection() first!!\n");
 			check(0);
 			break;
 
@@ -432,7 +432,7 @@ bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 			break;
 
 		case State_Uninitialized:
-			UE_LOG(LogWindows, Fatal, TEXT("Need to Create() first!!\n"));
+			UE_LOGF(LogWindows, Fatal, "Need to Create() first!!\n");
 			check(0);
 			break;
 

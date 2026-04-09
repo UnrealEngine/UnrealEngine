@@ -217,7 +217,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogToolMenus, Warning, TEXT("Submenu that has no name is missing required delegate: %s"), *MenuData->MenuName.ToString());
+				UE_LOGF(LogToolMenus, Warning, "Submenu that has no name is missing required delegate: %ls", *MenuData->MenuName.ToString());
 			}
 		}
 		else
@@ -329,7 +329,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogToolMenus, Error, TEXT("UI command not found for menu entry: %s[%s], menu: %s"),
+				UE_LOGF(LogToolMenus, Error, "UI command not found for menu entry: %ls[%ls], menu: %ls",
 					*BlockNameOverride.ToString(), 
 					**FTextInspector::GetSourceString(LabelToDisplay.Get()),
 					*MenuData->MenuName.ToString());
@@ -476,7 +476,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Menu '%s', item '%s', Menus do not support: %s"), *MenuData->MenuName.ToString(), *BlockNameOverride.ToString(), *UEnum::GetValueAsString(Block.Type));
+			UE_LOGF(LogToolMenus, Warning, "Menu '%ls', item '%ls', Menus do not support: %ls", *MenuData->MenuName.ToString(), *BlockNameOverride.ToString(), *UEnum::GetValueAsString(Block.Type));
 		}
 	};
 
@@ -619,13 +619,13 @@ TArray<UToolMenu*> UToolMenus::CollectHierarchy(const FName InName, const TMap<F
 		UToolMenu* Current = FindMenu(AdjustedMenuName);
 		if (!Current)
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Failed to find menu: %s for %s"), *AdjustedMenuName.ToString(), *InName.ToString());
+			UE_LOGF(LogToolMenus, Warning, "Failed to find menu: %ls for %ls", *AdjustedMenuName.ToString(), *InName.ToString());
 			return TArray<UToolMenu*>();
 		}
 
 		if (Result.Contains(Current))
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Infinite loop detected in tool menu: %s"), *InName.ToString());
+			UE_LOGF(LogToolMenus, Warning, "Infinite loop detected in tool menu: %ls", *InName.ToString());
 			return TArray<UToolMenu*>();
 		}
 
@@ -681,7 +681,7 @@ void UToolMenus::AssembleMenuSection(UToolMenu* GeneratedMenu, const UToolMenu* 
 {
 	if (!DestSection)
 	{
-		UE_LOG(LogToolMenus, Warning, TEXT("Trying to add to invalid section for menu: %s, section: %s. Default section info will be used instead."), *OtherSection.Owner.TryGetName().ToString(), *OtherSection.Name.ToString());
+		UE_LOGF(LogToolMenus, Warning, "Trying to add to invalid section for menu: %ls, section: %ls. Default section info will be used instead.", *OtherSection.Owner.TryGetName().ToString(), *OtherSection.Name.ToString());
 	}
 	// Build list of blocks in expected order including blocks created by construct delegates
 	TArray<FToolMenuEntry> RemainingBlocks;
@@ -737,7 +737,7 @@ void UToolMenus::AssembleMenuSection(UToolMenu* GeneratedMenu, const UToolMenu* 
 					{
 						MenuName = Other->MenuName;
 					}
-					UE_LOG(LogToolMenus, Warning, TEXT("Possible infinite loop for menu: %s, section: %s, block: %s"), *MenuName.ToString(), *OtherSection.Name.ToString(), *Block.Name.ToString());
+					UE_LOGF(LogToolMenus, Warning, "Possible infinite loop for menu: %ls, section: %ls, block: %ls", *MenuName.ToString(), *OtherSection.Name.ToString(), *Block.Name.ToString());
 					break;
 				}
 				
@@ -854,7 +854,7 @@ void UToolMenus::AssembleMenuSection(UToolMenu* GeneratedMenu, const UToolMenu* 
 				FToolMenuEntry& Block = RemainingBlocks[0];
 				if ((Block.InsertPosition.Fallback & EToolMenuInsertFallback::Log) == EToolMenuInsertFallback::Log)
 				{
-					UE_LOG(LogToolMenus, Warning, TEXT("Menu item not found: '%s' for insert: '%s'"), *Block.InsertPosition.Name.ToString(), *Block.Name.ToString());
+					UE_LOGF(LogToolMenus, Warning, "Menu item not found: '%ls' for insert: '%ls'", *Block.InsertPosition.Name.ToString(), *Block.Name.ToString());
 				}
 				if ((Block.InsertPosition.Fallback & EToolMenuInsertFallback::Insert) == EToolMenuInsertFallback::Insert)
 				{
@@ -905,7 +905,7 @@ void UToolMenus::AssembleMenu(UToolMenu* GeneratedMenu, const UToolMenu* Other)
 			{
 				if (NumIterations++ > 5000)
 				{
-					UE_LOG(LogToolMenus, Warning, TEXT("Possible infinite loop for menu: %s, section: %s"), *Other->MenuName.ToString(), *OtherSection.Name.ToString());
+					UE_LOGF(LogToolMenus, Warning, "Possible infinite loop for menu: %ls, section: %ls", *Other->MenuName.ToString(), *OtherSection.Name.ToString());
 					break;
 				}
 
@@ -1005,7 +1005,7 @@ void UToolMenus::AssembleMenu(UToolMenu* GeneratedMenu, const UToolMenu* Other)
 		{
 			for (const FToolMenuSection& RemainingSection : RemainingSections)
 			{
-				UE_LOG(LogToolMenus, Warning, TEXT("Menu section not found: '%s' for insert: '%s'"), *RemainingSection.InsertPosition.Name.ToString(), *RemainingSection.Name.ToString());
+				UE_LOGF(LogToolMenus, Warning, "Menu section not found: '%ls' for insert: '%ls'", *RemainingSection.InsertPosition.Name.ToString(), *RemainingSection.Name.ToString());
 			}
 			break;
 		}
@@ -1173,7 +1173,7 @@ void UToolMenus::ApplyCustomizationAndProfiles(UToolMenu* GeneratedMenu)
 			}
 			else
 			{
-				UE_LOG(LogToolMenus, Verbose, TEXT("Menu Profile %s for menu %s not found!"), *ActiveProfile.ToString(), *GeneratedMenu->GetMenuName().ToString());
+				UE_LOGF(LogToolMenus, Verbose, "Menu Profile %ls for menu %ls not found!", *ActiveProfile.ToString(), *GeneratedMenu->GetMenuName().ToString());
 
 			}
 		}
@@ -1655,8 +1655,8 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(FToolBarBuilder& Too
 		// Keep track of how many blocks we've visited to ensure we don't loop indefinitely.
 		if (++NumIterations > 5000)
 		{
-			UE_LOG(LogToolMenus, Warning,
-				TEXT("Possible infinite loop for menu with section menu. parent menu: %s, menu: %s, block: %s"),
+			UE_LOGF(LogToolMenus, Warning,
+				"Possible infinite loop for menu with section menu. parent menu: %ls, menu: %ls, block: %ls",
 				*ParentMenu->MenuName.ToString(), *SubMenu->MenuName.ToString(), *Block->Name.ToString());
 			break;
 		}
@@ -1979,7 +1979,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			}
 			else
 			{
-				UE_LOG(LogToolMenus, Verbose, TEXT("UI command not found for toolbar entry: %s, toolbar: %s"),
+				UE_LOGF(LogToolMenus, Verbose, "UI command not found for toolbar entry: %ls, toolbar: %ls",
 					*Block.Name.ToString(), *MenuData->MenuName.ToString());
 			}
 
@@ -2164,7 +2164,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 	}
 	else
 	{
-		UE_LOG(LogToolMenus, Warning, TEXT("Toolbar '%s', item '%s', Toolbars do not support: %s"),
+		UE_LOGF(LogToolMenus, Warning, "Toolbar '%ls', item '%ls', Toolbars do not support: %ls",
 			*MenuData->MenuName.ToString(), *Block.Name.ToString(), *UEnum::GetValueAsString(Block.Type));
 	}
 
@@ -2612,7 +2612,7 @@ void UToolMenus::ExecuteStringCommand(const FToolMenuStringCommand StringCommand
 		}
 		else
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Unknown string command handler type: '%s'"), *TypeName.ToString());
+			UE_LOGF(LogToolMenus, Warning, "Unknown string command handler type: '%ls'", *TypeName.ToString());
 		}
 
 		ToolMenus->OnStringCommandExecuted.Broadcast(MenuName, TypeName);
@@ -3277,7 +3277,7 @@ UToolMenu* UToolMenus::RegisterMenu(const FName InName, const FName InParent, EM
 		}
 		else if (bWarnIfAlreadyRegistered)
 		{
-			UE_LOG(LogToolMenus, Warning, TEXT("Menu already registered : %s"), *InName.ToString());
+			UE_LOGF(LogToolMenus, Warning, "Menu already registered : %ls", *InName.ToString());
 		}
 
 		return Found;

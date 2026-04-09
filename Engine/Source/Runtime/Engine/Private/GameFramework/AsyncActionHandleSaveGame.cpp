@@ -41,7 +41,7 @@ void UAsyncActionHandleSaveGame::Activate()
 		return;
 	}
 
-	UE_LOG(LogScript, Error, TEXT("UAsyncActionHandleSaveGame Created with invalid operation!"));
+	UE_LOGF(LogScript, Error, "UAsyncActionHandleSaveGame Created with invalid operation!");
 
 	ExecuteCompleted(false);
 }

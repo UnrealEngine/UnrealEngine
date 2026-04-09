@@ -746,12 +746,12 @@ void FKismetDebugUtilities::AttemptToBreakExecution(UBlueprint* BlueprintObj, co
 				UpdateBreakpointStateWhenHit(NodeStoppedAt, BlueprintObj);
 					
 				//@TODO: K2: DEBUGGING: Debug print text can go eventually
-				UE_LOG(LogBlueprintDebug, Warning, TEXT("Hit breakpoint on node '%s', from offset %d"), *(NodeStoppedAt->GetDescriptiveCompiledName()), DebugOpcodeOffset);
-				UE_LOG(LogBlueprintDebug, Log, TEXT("\n%s"), *StackFrame.GetStackTrace());
+				UE_LOGF(LogBlueprintDebug, Warning, "Hit breakpoint on node '%ls', from offset %d", *(NodeStoppedAt->GetDescriptiveCompiledName()), DebugOpcodeOffset);
+				UE_LOGF(LogBlueprintDebug, Log, "\n%ls", *StackFrame.GetStackTrace());
 			}
 			else
 			{
-				UE_LOG(LogBlueprintDebug, Warning, TEXT("Unknown breakpoint hit at node %s in object %s:%04X"), *NodeStoppedAt->GetDescriptiveCompiledName(), *StackFrame.Node->GetFullName(), DebugOpcodeOffset);
+				UE_LOGF(LogBlueprintDebug, Warning, "Unknown breakpoint hit at node %ls in object %ls:%04X", *NodeStoppedAt->GetDescriptiveCompiledName(), *StackFrame.Node->GetFullName(), DebugOpcodeOffset);
 			}
 		}
 
@@ -766,21 +766,21 @@ void FKismetDebugUtilities::AttemptToBreakExecution(UBlueprint* BlueprintObj, co
 		if (UK2Node_Message* MessageNode = Cast<UK2Node_Message>(PreviousNode))
 		{
 			//Looks like object not implement one of their interfaces
-			UE_LOG(LogBlueprintDebug, Warning, TEXT("Can't break execution on function '%s'. Possibly interface '%s' in class '%s' was not fully implemented."),
+			UE_LOGF(LogBlueprintDebug, Warning, "Can't break execution on function '%ls'. Possibly interface '%ls' in class '%ls' was not fully implemented.",
 				*(PreviousNode->GetDocumentationExcerptName()),					  //Function name
 				*(MessageNode->GetTargetFunction()->GetOuterUClass()->GetName()), //Interface name
 				*(ActiveObject->GetClass()->GetName()));						  //Current object class name
 		}
 		else
 		{
-			UE_LOG(LogBlueprintDebug, Warning, TEXT("Can't break execution on function '%s'. Possibly it was not implemented in class '%s'."),
+			UE_LOGF(LogBlueprintDebug, Warning, "Can't break execution on function '%ls'. Possibly it was not implemented in class '%ls'.",
 				*(PreviousNode->GetDocumentationExcerptName()),					  //Function name
 				*(ActiveObject->GetClass()->GetName()));						  //Current object class name
 		}
 	}
 	else
 	{
-		UE_LOG(LogBlueprintDebug, Warning, TEXT("Tried to break execution in an unknown spot at object %s:%04X"), *StackFrame.Node->GetFullName(), StackFrame.Code - StackFrame.Node->Script.GetData());
+		UE_LOGF(LogBlueprintDebug, Warning, "Tried to break execution in an unknown spot at object %ls:%04X", *StackFrame.Node->GetFullName(), StackFrame.Code - StackFrame.Node->Script.GetData());
 	}
 
 	// A check to !GIsAutomationTesting was removed from here as it seemed redundant.
@@ -925,7 +925,7 @@ void FKismetDebugUtilities::CleanupBreakpoints(const UBlueprint* Blueprint)
 		{
 			if (Breakpoint.GetLocation() == nullptr)
 			{
-				UE_LOG(LogBlueprintDebug, Display, TEXT("Encountered a blueprint breakpoint in %s without an associated node. The blueprint breakpoint has been removed"), *Blueprint->GetPathName());
+				UE_LOGF(LogBlueprintDebug, Display, "Encountered a blueprint breakpoint in %ls without an associated node. The blueprint breakpoint has been removed", *Blueprint->GetPathName());
 				return true;
 			}
 			return false;

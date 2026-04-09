@@ -59,7 +59,7 @@ static void LogIOSBackgroundDownloadMessage(NSString* Message)
 	else if (UE_LOG_ACTIVE(LogIOSBackgroundDownload, Log))
 	{
 		const FString MessageWrapper(Message);
-		UE_LOG(LogIOSBackgroundDownload, Log, TEXT("%s"), *MessageWrapper);
+		UE_LOGF(LogIOSBackgroundDownload, Log, "%ls", *MessageWrapper);
 	}
 }
 
@@ -2093,19 +2093,19 @@ void FBackgroundURLSessionHandler::CleanupOldTempDownloads()
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString TempPath = FBackgroundHttpFileHashHelper::GetTemporaryRootPath();
-	UE_LOG(LogIOSBackgroundDownload, VeryVerbose, TEXT("CleanupOldTempDownloads: cleaning up %s"), *TempPath);
+	UE_LOGF(LogIOSBackgroundDownload, VeryVerbose, "CleanupOldTempDownloads: cleaning up %ls", *TempPath);
 	if (PlatformFile.DirectoryExists(*TempPath)) 
 	{
 		const FString BranchName = BuildSettings::GetBranchName();
-		UE_LOG(LogIOSBackgroundDownload, VeryVerbose, TEXT("CleanupOldTempDownloads: keeping directory: %s"), *BranchName);
+		UE_LOGF(LogIOSBackgroundDownload, VeryVerbose, "CleanupOldTempDownloads: keeping directory: %ls", *BranchName);
 		PlatformFile.IterateDirectory(*TempPath, [&BranchName, &PlatformFile](const TCHAR* FilenameOrDirectory, bool bIsDirectory) -> bool {
-			UE_LOG(LogIOSBackgroundDownload, VeryVerbose, TEXT("CleanupOldTempDownloads: considering: %s | %d"), FilenameOrDirectory, (int)bIsDirectory);
+			UE_LOGF(LogIOSBackgroundDownload, VeryVerbose, "CleanupOldTempDownloads: considering: %ls | %d", FilenameOrDirectory, (int)bIsDirectory);
 			if (bIsDirectory)
 			{
 				const FString DirectoryName = FPaths::GetCleanFilename(FilenameOrDirectory);
 				if (DirectoryName != TEXT("URLMap") && DirectoryName != BranchName)
 				{
-					UE_LOG(LogIOSBackgroundDownload, VeryVerbose, TEXT("CleanupOldTempDownloads: deleting: %s"), FilenameOrDirectory);
+					UE_LOGF(LogIOSBackgroundDownload, VeryVerbose, "CleanupOldTempDownloads: deleting: %ls", FilenameOrDirectory);
 					PlatformFile.DeleteDirectoryRecursively(FilenameOrDirectory);
 				}
 			}

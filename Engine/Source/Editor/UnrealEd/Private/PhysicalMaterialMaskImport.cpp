@@ -59,7 +59,7 @@ void FPhysicalMaterialMaskImport::ImportMaskTexture(UPhysicalMaterialMask* PhysM
 
 	if (TextureFilename.IsEmpty())
 	{
-		UE_LOG(LogPhysicalMaterialMaskImport, Error, TEXT("No texture mask selected."));
+		UE_LOGF(LogPhysicalMaterialMaskImport, Error, "No texture mask selected.");
 	}
 
 	if (UTexture* MaskTexture = ImportMaskTextureFile(PhysMatMask, TextureFilename))
@@ -79,7 +79,7 @@ EReimportResult::Type FPhysicalMaterialMaskImport::ReimportMaskTexture(UPhysical
 
 	if (TextureFilename.IsEmpty())
 	{
-		UE_LOG(LogPhysicalMaterialMaskImport, Error, TEXT("PhysicalMaterialMask does not have asset import data filename for reimport."));
+		UE_LOGF(LogPhysicalMaterialMaskImport, Error, "PhysicalMaterialMask does not have asset import data filename for reimport.");
 		return EReimportResult::Failed;
 	}
 
@@ -102,7 +102,7 @@ EReimportResult::Type FPhysicalMaterialMaskImport::ReimportMaskTextureWithNewFil
 
 	if (TextureFilename.IsEmpty())
 	{
-		UE_LOG(LogPhysicalMaterialMaskImport, Error, TEXT("No texture mask selected."));
+		UE_LOGF(LogPhysicalMaterialMaskImport, Error, "No texture mask selected.");
 		return EReimportResult::Failed;
 	}
 
@@ -164,7 +164,7 @@ UTexture* FPhysicalMaterialMaskImport::ImportMaskTextureFile(UPhysicalMaterialMa
 	TArray<uint8> TextureData;
 	if (!(FFileHelper::LoadFileToArray(TextureData, *TextureFilename) && TextureData.Num() > 0))
 	{
-		UE_LOG(LogPhysicalMaterialMaskImport, Error, TEXT("Unable to find texture file %s."), *TextureFilename);
+		UE_LOGF(LogPhysicalMaterialMaskImport, Error, "Unable to find texture file %ls.", *TextureFilename);
 	}
 	else
 	{

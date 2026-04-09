@@ -1246,7 +1246,7 @@ void FARFilter::PostSerialize(const FArchive& Ar)
 		{
 			FString ShortClassName = ShortClassFName.ToString();
 			ClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(*ShortClassName, ELogVerbosity::Warning, TEXT("FARFilter::PostSerialize"));
-			UE_CLOG(ClassPathName.IsNull(), LogAssetData, Error, TEXT("Failed to convert short class name %s to class path name."), *ShortClassName);
+			UE_CLOGF(ClassPathName.IsNull(), LogAssetData, Error, "Failed to convert short class name %ls to class path name.", *ShortClassName);
 		}
 		return ClassPathName;
 	};

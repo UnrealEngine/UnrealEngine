@@ -206,7 +206,7 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported %d threads to file in %.3fs (\"%s\")."), ThreadCount, TotalTime, *Filename);
+	UE_LOGF(TraceInsights, Log, "Exported %d threads to file in %.3fs (\"%ls\").", ThreadCount, TotalTime, *Filename);
 
 	return ThreadCount;
 }
@@ -316,7 +316,7 @@ int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimers
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported %u timers to file in %.3fs (\"%s\")."), TimerCount, TotalTime, *Filename);
+	UE_LOGF(TraceInsights, Log, "Exported %u timers to file in %.3fs (\"%ls\").", TimerCount, TotalTime, *Filename);
 
 	return int32(TimerCount);
 }
@@ -674,13 +674,13 @@ int32 FTimingExporter::ExportTimingEventsAsTextByRegions(const FString& Filename
 		{
 			RegionParams.IntervalStartTime = IntervalStartTime;
 			RegionParams.IntervalEndTime = IntervalEndTime;
-			UE_LOG(TraceInsights, Display, TEXT("Exporting timing statistics for region '%s' [%f .. %f] to '%s'"), *RegionName, RegionParams.IntervalStartTime, RegionParams.IntervalEndTime, *Filename);
+			UE_LOGF(TraceInsights, Display, "Exporting timing statistics for region '%ls' [%f .. %f] to '%ls'", *RegionName, RegionParams.IntervalStartTime, RegionParams.IntervalEndTime, *Filename);
 			ExportTimingEventsAsText(Filename, RegionParams);
 		});
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported timing statistics for %d regions in %.3fs."), ExportedRegionCount, TotalTime);
+	UE_LOGF(TraceInsights, Log, "Exported timing statistics for %d regions in %.3fs.", ExportedRegionCount, TotalTime);
 	return ExportedRegionCount;
 }
 
@@ -730,7 +730,7 @@ int32 FTimingExporter::ExportTimingEventsAsText(const FString& Filename, FExport
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported %d timing events to file in %.3fs (\"%s\")."), TimingEventCount, TotalTime, *Filename);
+	UE_LOGF(TraceInsights, Log, "Exported %d timing events to file in %.3fs (\"%ls\").", TimingEventCount, TotalTime, *Filename);
 
 	return TimingEventCount;
 }
@@ -772,7 +772,7 @@ void FTimingExporter::GetRegions(const FString& InRegionNamePattern, TMap<FStrin
 		const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(Session);
 		TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
 
-		UE_LOG(TraceInsights, Log, TEXT("Looking for regions: '%s'"), *InRegionNamePattern);
+		UE_LOGF(TraceInsights, Log, "Looking for regions: '%ls'", *InRegionNamePattern);
 
 		RegionProvider.GetDefaultTimeline().EnumerateRegions(0.0, std::numeric_limits<double>::max(),
 			[&RegionCount, &RegionNameSpec, &OutRegionGroups]
@@ -800,7 +800,7 @@ void FTimingExporter::GetRegions(const FString& InRegionNamePattern, TMap<FStrin
 	}
 	DetectRegionsStopwatch.Stop();
 	const double DetectRegionsTime = DetectRegionsStopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Display, TEXT("Detected %d regions in %.3fs."), RegionCount, DetectRegionsTime);
+	UE_LOGF(TraceInsights, Display, "Detected %d regions in %.3fs.", RegionCount, DetectRegionsTime);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -895,13 +895,13 @@ int32 FTimingExporter::ExportTimerStatisticsAsTextByRegions(const FString& Filen
 		{
 			RegionParams.IntervalStartTime = IntervalStartTime;
 			RegionParams.IntervalEndTime = IntervalEndTime;
-			UE_LOG(TraceInsights, Display, TEXT("Exporting timing statistics for region '%s' [%f .. %f] to '%s'"), *RegionName, RegionParams.IntervalStartTime, RegionParams.IntervalEndTime, *Filename);
+			UE_LOGF(TraceInsights, Display, "Exporting timing statistics for region '%ls' [%f .. %f] to '%ls'", *RegionName, RegionParams.IntervalStartTime, RegionParams.IntervalEndTime, *Filename);
 			ExportTimerStatisticsAsText(Filename, RegionParams);
 		});
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported timing statistics for %d regions in %.3fs."), ExportedRegionCount, TotalTime);
+	UE_LOGF(TraceInsights, Log, "Exported timing statistics for %d regions in %.3fs.", ExportedRegionCount, TotalTime);
 	return ExportedRegionCount;
 }
 
@@ -1000,7 +1000,7 @@ int32 FTimingExporter::ExportTimerStatisticsAsText(const FString& Filename, FExp
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 
-	UE_LOG(TraceInsights, Log, TEXT("Exported timing statistics to file in %.3fs (\"%s\")."), TotalTime, *Filename);
+	UE_LOGF(TraceInsights, Log, "Exported timing statistics to file in %.3fs (\"%ls\").", TotalTime, *Filename);
 	return 1;
 }
 
@@ -1031,13 +1031,13 @@ int32 FTimingExporter::ExportTimerCalleesByRegions(const FString& FilenamePatter
 		{
 			RegionParams.IntervalStartTime = IntervalStartTime;
 			RegionParams.IntervalEndTime = IntervalEndTime;
-			UE_LOG(TraceInsights, Display, TEXT("Exporting timing callees for region '%s' [%f .. %f] to '%s'"), *RegionName, RegionParams.IntervalStartTime, RegionParams.IntervalEndTime, *Filename);
+			UE_LOGF(TraceInsights, Display, "Exporting timing callees for region '%ls' [%f .. %f] to '%ls'", *RegionName, RegionParams.IntervalStartTime, RegionParams.IntervalEndTime, *Filename);
 			ExportTimerCalleesAsText(Filename, RegionParams);
 		});
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported timing callees for %d regions in %.3fs."), ExportedRegionCount, TotalTime);
+	UE_LOGF(TraceInsights, Log, "Exported timing callees for %d regions in %.3fs.", ExportedRegionCount, TotalTime);
 	return ExportedRegionCount;
 }
 
@@ -1522,7 +1522,7 @@ int32 FTimingExporter::ExportCountersAsText(const FString& Filename, FExportCoun
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported %d counters to file in %.3fs (\"%s\")."), CounterCount, TotalTime, *Filename);
+	UE_LOGF(TraceInsights, Log, "Exported %d counters to file in %.3fs (\"%ls\").", CounterCount, TotalTime, *Filename);
 
 	return CounterCount;
 }
@@ -1554,13 +1554,13 @@ int32 FTimingExporter::ExportCounterAsTextByRegions(const FString& FilenamePatte
 		{
 			RegionParams.IntervalStartTime = IntervalStartTime;
 			RegionParams.IntervalEndTime = IntervalEndTime;
-			UE_LOG(TraceInsights, Display, TEXT("Exporting counter %u for region '%s' [%f .. %f] to '%s'"), CounterId , *RegionName, RegionParams.IntervalStartTime, RegionParams.IntervalEndTime, *Filename);
+			UE_LOGF(TraceInsights, Display, "Exporting counter %u for region '%ls' [%f .. %f] to '%ls'", CounterId , *RegionName, RegionParams.IntervalStartTime, RegionParams.IntervalEndTime, *Filename);
 			ExportCounterAsText(Filename, CounterId, RegionParams);
 		});
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported counter values for %d regions in %.3fs."), ExportedRegionCount, TotalTime);
+	UE_LOGF(TraceInsights, Log, "Exported counter values for %d regions in %.3fs.", ExportedRegionCount, TotalTime);
 	return ExportedRegionCount;
 }
 
@@ -1744,7 +1744,7 @@ int32 FTimingExporter::ExportCounterAsText(const FString& FilenamePattern, uint3
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(TraceInsights, Log, TEXT("Exported counter %d (\"%s\", %d values) to file in %.3fs (\"%s\")."), CounterId, *CounterName, ValueCount, TotalTime, *Filename);
+	UE_LOGF(TraceInsights, Log, "Exported counter %d (\"%ls\", %d values) to file in %.3fs (\"%ls\").", CounterId, *CounterName, ValueCount, TotalTime, *Filename);
 
 	return 1;
 }

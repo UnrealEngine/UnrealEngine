@@ -246,7 +246,7 @@ public:
 	{
 		if (!InitializeFrom(InOther))
 		{
-			UE_LOG(LogClass, Fatal, TEXT("Initialize of %s to %s failed"), *InOther.GetStruct()->GetName(), *TBaseStructure<T>::Get()->GetName());
+			UE_LOGF(LogClass, Fatal, "Initialize of %ls to %ls failed", *InOther.GetStruct()->GetName(), *TBaseStructure<T>::Get()->GetName());
 		}
 	}
 
@@ -258,7 +258,7 @@ public:
 	{
 		if (!InitializeFrom(MoveTemp(InOther)))
 		{
-			UE_LOG(LogClass, Fatal, TEXT("Initialize of %s failed"), *TBaseStructure<T>::Get()->GetName());
+			UE_LOGF(LogClass, Fatal, "Initialize of %ls failed", *TBaseStructure<T>::Get()->GetName());
 		}
 	}
 
@@ -299,14 +299,14 @@ public:
 		U* Result = nullptr;
 		if (!IsValid())
 		{
-			UE_LOG(LogClass, Fatal, TEXT("Cast of nullptr to %s failed"), *TBaseStructure<U>::Get()->GetName());
+			UE_LOGF(LogClass, Fatal, "Cast of nullptr to %ls failed", *TBaseStructure<U>::Get()->GetName());
 			return Result;
 		}
 
 		Result = Cast<U>();
 		if (!Result)
 		{
-			UE_LOG(LogClass, Fatal, TEXT("Cast of %s to %s failed"), *TBaseStructure<T>::Get()->GetName(), *TBaseStructure<U>::Get()->GetName());
+			UE_LOGF(LogClass, Fatal, "Cast of %ls to %ls failed", *TBaseStructure<T>::Get()->GetName(), *TBaseStructure<U>::Get()->GetName());
 		}
 		return Result;
 	}

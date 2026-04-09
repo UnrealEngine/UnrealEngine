@@ -17,12 +17,12 @@ struct FChangeDetector
 {
 	void OnDirectoryChangedFunc(const FString& Title, const TArray<FFileChangeData>& FileChanges)
 	{
-		UE_LOG(LogTestPAL, Display, TEXT("  -- %s %d change(s) detected"), *Title, static_cast<int32>(FileChanges.Num()));
+		UE_LOGF(LogTestPAL, Display, "  -- %ls %d change(s) detected", *Title, static_cast<int32>(FileChanges.Num()));
 
 		int ChangeIdx = 0;
 		for (const auto& ThisEntry : FileChanges)
 		{
-			UE_LOG(LogTestPAL, Display, TEXT("      Change %d: %s was %s"),
+			UE_LOGF(LogTestPAL, Display, "      Change %d: %ls was %ls",
 				++ChangeIdx,
 				*ThisEntry.Filename,
 				ThisEntry.Action == FFileChangeData::FCA_Added ? TEXT("added") :
@@ -33,7 +33,7 @@ struct FChangeDetector
 			);
 		}
 
-		UE_LOG(LogTestPAL, Display, TEXT(""));
+		UE_LOGF(LogTestPAL, Display, "");
 	}
 
 	void OnDirectoryChanged(const TArray<FFileChangeData>& FileChanges)
@@ -59,30 +59,30 @@ static void DoCommand(IDirectoryWatcher *DirectoryWatcher, const FString& Comman
 
 	if (Command == TEXT("CreateDirectory"))
 	{
-		UE_LOG(LogTestPAL, Display, TEXT("Creating DIRECTORY '%s'"), *Arg);
+		UE_LOGF(LogTestPAL, Display, "Creating DIRECTORY '%ls'", *Arg);
 		verify(PlatformFile.CreateDirectory(*Arg));
 	}
 	else if (Command == TEXT("DeleteDirectory"))
 	{
-		UE_LOG(LogTestPAL, Display, TEXT("Deleting DIRECTORY '%s'"), *Arg);
+		UE_LOGF(LogTestPAL, Display, "Deleting DIRECTORY '%ls'", *Arg);
 		verify(PlatformFile.DeleteDirectory(*Arg));
 	}
 	else if (Command == TEXT("CreateModifyFile"))
 	{
 		// create file
-		UE_LOG(LogTestPAL, Display, TEXT("Creating FILE '%s'"), *Arg);
+		UE_LOGF(LogTestPAL, Display, "Creating FILE '%ls'", *Arg);
 		IFileHandle* DummyFile = PlatformFile.OpenWrite(*Arg);
 		check(DummyFile);
 		DoTick(DirectoryWatcher);
 
 		// modify file
-		UE_LOG(LogTestPAL, Display, TEXT("Modifying FILE '%s'"), *Arg);
+		UE_LOGF(LogTestPAL, Display, "Modifying FILE '%ls'", *Arg);
 		uint8 Contents = 0x32;
 		DummyFile->Write(&Contents, sizeof(Contents));
 		DoTick(DirectoryWatcher);
 
 		// close the file
-		UE_LOG(LogTestPAL, Display, TEXT("Closing FILE '%s'"), *Arg);
+		UE_LOGF(LogTestPAL, Display, "Closing FILE '%ls'", *Arg);
 		delete DummyFile;
 		DummyFile = nullptr;
 		DoTick(DirectoryWatcher);
@@ -90,7 +90,7 @@ static void DoCommand(IDirectoryWatcher *DirectoryWatcher, const FString& Comman
 	else if (Command == TEXT("DeleteFile"))
 	{
 		// delete file
-		UE_LOG(LogTestPAL, Display, TEXT("Deleting FILE '%s'"), *Arg);
+		UE_LOGF(LogTestPAL, Display, "Deleting FILE '%ls'", *Arg);
 		verify(PlatformFile.DeleteFile(*Arg));
 		DoTick(DirectoryWatcher);
 	}
@@ -114,7 +114,7 @@ int32 DirectoryWatcherTest(const TCHAR* CommandLine)
 	FPlatformMisc::SetGracefulTerminationHandler();
 
 	GEngineLoop.PreInit(CommandLine);
-	UE_LOG(LogTestPAL, Display, TEXT("Running directory watcher test."));
+	UE_LOGF(LogTestPAL, Display, "Running directory watcher test.");
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	const FString TestDir = FString::Printf(TEXT("%s/DirectoryWatcherTest-%d"), FPlatformProcess::UserTempDir(), FPlatformProcess::GetCurrentProcessId());
@@ -136,15 +136,15 @@ int32 DirectoryWatcherTest(const TCHAR* CommandLine)
 
 			auto Callback = IDirectoryWatcher::FDirectoryChanged::CreateRaw(&Detector, &FChangeDetector::OnDirectoryChanged);
 			DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(TestDir, Callback, DirectoryChangedHandle, Flags);
-			UE_LOG(LogTestPAL, Display, TEXT("Registered callback for changes in '%s'"), *TestDir);
+			UE_LOGF(LogTestPAL, Display, "Registered callback for changes in '%ls'", *TestDir);
 
 			auto Callback2 = IDirectoryWatcher::FDirectoryChanged::CreateRaw(&Detector2, &FChangeDetector::OnDirectoryChanged2);
 			DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(SubtestDir, Callback2, DirectoryChangedHandle2, Flags);
-			UE_LOG(LogTestPAL, Display, TEXT("Registered callback 2 for changes in '%s'"), *SubtestDir);
+			UE_LOGF(LogTestPAL, Display, "Registered callback 2 for changes in '%ls'", *SubtestDir);
 		}
 		else
 		{
-			UE_LOG(LogTestPAL, Fatal, TEXT("Could not get DirectoryWatcher module"));
+			UE_LOGF(LogTestPAL, Fatal, "Could not get DirectoryWatcher module");
 		}
 
 		DoTick(DirectoryWatcher);
@@ -156,7 +156,7 @@ int32 DirectoryWatcherTest(const TCHAR* CommandLine)
 		// create and remove in a sub directory
 		DoCommand(DirectoryWatcher, "CreateDirectory", (SubtestDir + TEXT("/blah")));
 
-		UE_LOG(LogTestPAL, Display, TEXT("Moving DIRECTORY '%s' -> '%s'"), *(SubtestDir + TEXT("/blah")), *(SubtestDir + TEXT("/blah2")));
+		UE_LOGF(LogTestPAL, Display, "Moving DIRECTORY '%ls' -> '%ls'", *(SubtestDir + TEXT("/blah")), *(SubtestDir + TEXT("/blah2")));
 		verify(PlatformFile.MoveFile(*(SubtestDir + TEXT("/blah2")), *(SubtestDir + TEXT("/blah"))));
 		DoTick(DirectoryWatcher);
 
@@ -186,11 +186,11 @@ int32 DirectoryWatcherTest(const TCHAR* CommandLine)
 		// Unregister requests get moved to a list for deletion during tick
 		DoTick(DirectoryWatcher);
 
-		UE_LOG(LogTestPAL, Display, TEXT("End of test"));
+		UE_LOGF(LogTestPAL, Display, "End of test");
 	}
 	else
 	{
-		UE_LOG(LogTestPAL, Fatal, TEXT("Could not create test directory %s."), *TestDir);
+		UE_LOGF(LogTestPAL, Fatal, "Could not create test directory %ls.", *TestDir);
 	}
 
 	FEngineLoop::AppPreExit();

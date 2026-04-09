@@ -2113,7 +2113,7 @@ void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlat
 			}
 			else
 			{
-				UE_LOG(LogShaderCompilers, Display, TEXT("Failed to delete old and now unused shader autogen file: %s"), *AutogenHeaderFilename);
+				UE_LOGF(LogShaderCompilers, Display, "Failed to delete old and now unused shader autogen file: %ls", *AutogenHeaderFilename);
 			}
 		}
 		else
@@ -2198,7 +2198,7 @@ void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlat
 		}
 
 
-		UE_LOG(LogShaderCompilers, Display, TEXT("Compiling shader autogen file: %s"), *AutogenHeaderFilename);
+		UE_LOGF(LogShaderCompilers, Display, "Compiling shader autogen file: %ls", *AutogenHeaderFilename);
 
 		// If this file already exists, and the text file is the same as what we are planning to write, then don't write it. In that case,
 		// we don't need to update it (since it didn't change) and it leaves the timestamp unchanged in case you need to open the file manually
@@ -2209,7 +2209,7 @@ void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlat
 			bool bFileExists = FFileHelper::LoadFileToString(PrevFileData,*AutogenHeaderFilename);
 			if (bFileExists && PrevFileData == OutputFileData)
 			{
-				UE_LOG(LogShaderCompilers, Display, TEXT("Autogen file is unchanged, skipping write."));
+				UE_LOGF(LogShaderCompilers, Display, "Autogen file is unchanged, skipping write.");
 				bWriteNeeded = false;
 			}
 		}
@@ -2220,7 +2220,7 @@ void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlat
 			bool bSaveOk = FFileHelper::SaveStringToFile(OutputFileData, *AutogenHeaderFilenameTemp, FFileHelper::EEncodingOptions::ForceAnsi);
 			if (!bSaveOk)
 			{
-				UE_LOG(LogShaderCompilers, Display, TEXT("Failed to save shader autogen file: %s"), *AutogenHeaderFilename);
+				UE_LOGF(LogShaderCompilers, Display, "Failed to save shader autogen file: %ls", *AutogenHeaderFilename);
 			}
 
 			bool bDeleteOk = FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*AutogenHeaderFilename);
@@ -2228,16 +2228,16 @@ void FShaderCompileUtilities::WriteGBufferInfoAutogen(EShaderPlatform TargetPlat
 			{
 				// note that it will fail to delete when the file does not exist, which is acceptable. so in that case
 				// write to the log, but don't error out
-				UE_LOG(LogShaderCompilers, Display, TEXT("Failed to delete old shader autogen file: %s"), *AutogenHeaderFilename);
+				UE_LOGF(LogShaderCompilers, Display, "Failed to delete old shader autogen file: %ls", *AutogenHeaderFilename);
 			}
 
 			bool bRenameOk = FPlatformFileManager::Get().GetPlatformFile().MoveFile(*AutogenHeaderFilename, *AutogenHeaderFilenameTemp);
 			if (!bRenameOk)
 			{
-				UE_LOG(LogShaderCompilers, Display, TEXT("Failed to rename shader autogen file: %s"), *AutogenHeaderFilename);
+				UE_LOGF(LogShaderCompilers, Display, "Failed to rename shader autogen file: %ls", *AutogenHeaderFilename);
 			}
 
-			UE_LOG(LogShaderCompilers, Display, TEXT("Shader autogen file written: %s"), *AutogenHeaderFilename);
+			UE_LOGF(LogShaderCompilers, Display, "Shader autogen file written: %ls", *AutogenHeaderFilename);
 		}
 	}
 }

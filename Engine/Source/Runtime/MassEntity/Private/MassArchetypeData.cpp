@@ -23,8 +23,8 @@ namespace UE::Mass
 	uint32 SanitizeChunkMemorySize(const uint32 InChunkMemorySize, const bool bLogMismatch)
 	{
 		const uint32 SanitizedSize = FMath::Clamp(InChunkMemorySize, Private::MinChunkMemorySize, Private::MaxChunkMemorySize);
-		UE_CLOG(bLogMismatch && SanitizedSize != InChunkMemorySize, LogMass, Warning
-			, TEXT("ChunkMemorySize sanitization resulted in changing value. Old: %u, modified: %u")
+		UE_CLOGF(bLogMismatch && SanitizedSize != InChunkMemorySize, LogMass, Warning
+			, "ChunkMemorySize sanitization resulted in changing value. Old: %u, modified: %u"
 			, InChunkMemorySize, SanitizedSize);
 		return SanitizedSize;
 	}

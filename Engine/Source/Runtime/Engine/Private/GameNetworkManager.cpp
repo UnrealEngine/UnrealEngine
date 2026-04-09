@@ -73,7 +73,7 @@ void AGameNetworkManager::EnableStandbyCheatDetection(bool bIsEnabled)
 		}
 		// Enable/disable based upon the passed in value and make sure the cheat time vars are valid
 		Driver->bIsStandbyCheckingEnabled = bIsEnabled && StandbyRxCheatTime > 0.f;
-		UE_LOG(LogGameNetworkManager, Log, TEXT("Standby check is %s with RxTime (%f), TxTime (%f), PingThreshold (%d), JoinInProgressStandbyWaitTime (%f)"),
+		UE_LOGF(LogGameNetworkManager, Log, "Standby check is %ls with RxTime (%f), TxTime (%f), PingThreshold (%d), JoinInProgressStandbyWaitTime (%f)",
 			Driver->bIsStandbyCheckingEnabled ? TEXT("enabled") : TEXT("disabled"),
 			StandbyRxCheatTime,
 			StandbyTxCheatTime,
@@ -116,7 +116,7 @@ void AGameNetworkManager::UpdateNetSpeeds(bool bIsLanMatch)
 	LastNetSpeedUpdateTime = GetWorld()->TimeSeconds;
 
 	int32 NewNetSpeed = CalculatedNetSpeed();
-	UE_LOG(LogNet, Log, TEXT("New Dynamic NetSpeed %i vs old %i"), NewNetSpeed, AdjustedNetSpeed);
+	UE_LOGF(LogNet, Log, "New Dynamic NetSpeed %i vs old %i", NewNetSpeed, AdjustedNetSpeed);
 
 	if ( AdjustedNetSpeed != NewNetSpeed )
 	{

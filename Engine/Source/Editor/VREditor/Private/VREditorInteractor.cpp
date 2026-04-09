@@ -1161,7 +1161,7 @@ void UVREditorInteractor::HandleInputAxis( FEditorViewportClient& ViewportClient
 					if (ensure(InputKey.IsValid()))
 					{
 						const EInputEvent InputEvent = bPressedNow ? IE_Pressed : IE_Released;
-						UE_LOG(LogVREditor, Verbose, TEXT("Synthesized D-pad event: Key %s %s"),
+						UE_LOGF(LogVREditor, Verbose, "Synthesized D-pad event: Key %ls %ls",
 							*InputKey.ToString(), InputEvent == IE_Pressed ? TEXT("pressed") : TEXT("released"));
 						UViewportInteractor::HandleInputKey(ViewportClient, InputKey, InputEvent);
 					}

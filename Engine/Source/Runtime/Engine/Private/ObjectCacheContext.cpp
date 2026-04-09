@@ -196,7 +196,7 @@ public:
 				TRawSet<FromType*>* FromObjects = ToFromMapping.Find(ToObject);
 				if (FromObjects)
 				{
-					UE_LOG(LogObjectCache, VeryVerbose, TEXT("Lookup mapping removed %s -> %s"), *InFrom->GetFullName(), *ToObject->GetFullName());
+					UE_LOGF(LogObjectCache, VeryVerbose, "Lookup mapping removed %ls -> %ls", *InFrom->GetFullName(), *ToObject->GetFullName());
 					FromObjects->Remove(InFrom);
 				}
 			}
@@ -234,7 +234,7 @@ public:
 			{
 				if (From != nullptr)
 				{
-					UE_LOG(LogObjectCache, VeryVerbose, TEXT("Lookup mapping added %s -> %s"), *GetFullName(From), *GetFullName(InTo));
+					UE_LOGF(LogObjectCache, VeryVerbose, "Lookup mapping added %ls -> %ls", *GetFullName(From), *GetFullName(InTo));
 					FromToMapping.FindOrAdd(From).FindOrAdd(InTo);
 					FromObjects.FindOrAdd(From);
 				}
@@ -324,7 +324,7 @@ public:
 				bool bIsPresent = ToObjects ? ToObjects->Contains(To) : false;
 				if (!bIsPresent)
 				{
-					UE_LOG(LogObjectCache, Display, TEXT("Missing a direct lookup from %s to %s mapping"), *GetFullName(Kvp.Key), *GetFullName(To));
+					UE_LOGF(LogObjectCache, Display, "Missing a direct lookup from %ls to %ls mapping", *GetFullName(Kvp.Key), *GetFullName(To));
 					ErrorCount++;
 				}
 			}
@@ -338,7 +338,7 @@ public:
 				bool bIsPresent = FromObjects ? FromObjects->Contains(From) : false;
 				if (!bIsPresent)
 				{
-					UE_LOG(LogObjectCache, Display, TEXT("Missing a reverse lookup from %s to %s mapping"), *GetFullName(Kvp.Key), *GetFullName(From));
+					UE_LOGF(LogObjectCache, Display, "Missing a reverse lookup from %ls to %ls mapping", *GetFullName(Kvp.Key), *GetFullName(From));
 					ErrorCount++;
 				}
 			}
@@ -489,7 +489,7 @@ void Validate()
 		ErrorCount += TempLookup.Compare(GMaterialToMaterialInstanceLookupCache);
 	}
 
-	UE_LOG(LogObjectCache, Display, TEXT("Object Cache verification found %d discrepenties"), ErrorCount);
+	UE_LOGF(LogObjectCache, Display, "Object Cache verification found %d discrepenties", ErrorCount);
 }
 
 } // namespace ObjectCacheContextImpl

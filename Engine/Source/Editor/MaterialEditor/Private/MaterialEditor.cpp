@@ -2232,7 +2232,7 @@ void FMaterialEditor::GetSaveableObjects(TArray<UObject*>& OutObjects) const
 
 void FMaterialEditor::SaveAsset_Execute()
 {
-	UE_LOG(LogMaterialEditor, Log, TEXT("Saving and Compiling material %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogMaterialEditor, Log, "Saving and Compiling material %ls", *GetEditingObjects()[0]->GetName());
 
 	// When Substrate is enabled, warns user about backward compatibility issue when a material is auto-converted 
 	// and is about to be saved
@@ -2267,7 +2267,7 @@ void FMaterialEditor::SaveAsset_Execute()
 
 void FMaterialEditor::SaveAssetAs_Execute()
 {
-	UE_LOG(LogMaterialEditor, Log, TEXT("Saving and Compiling material %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogMaterialEditor, Log, "Saving and Compiling material %ls", *GetEditingObjects()[0]->GetName());
 
 	const bool bUpdateSucceeded = (bMaterialDirty ? UpdateOriginalMaterial() : true);
 
@@ -3554,7 +3554,7 @@ void FMaterialEditor::BindCommands()
 
 void FMaterialEditor::OnApply()
 {
-	UE_LOG(LogMaterialEditor, Log, TEXT("Applying material %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogMaterialEditor, Log, "Applying material %ls", *GetEditingObjects()[0]->GetName());
 
 	UpdateOriginalMaterial();
 
@@ -5871,7 +5871,7 @@ UMaterialExpression* FMaterialEditor::CreateNewMaterialExpression(UClass* NewExp
 
 	if (!DefaultExpression->IsAllowedIn(OriginalMaterialObject))
 	{
-		UE_LOG(LogMaterialEditor, Warning, TEXT("Trying to create a disallowed material expression of type %s."), *NewExpressionClass->GetName());
+		UE_LOGF(LogMaterialEditor, Warning, "Trying to create a disallowed material expression of type %ls.", *NewExpressionClass->GetName());
 		return NULL;
 	}
 
@@ -6706,17 +6706,17 @@ void FMaterialEditor::CreateDerivedMaterialInstancesPreviews()
 		//Our earliest report we are aware of is around UE5.5.3 but there's no obvious criteria as to why, and currently unable to repro deterministically, so this debug path is temporary to try and pull more info via the CrashReporter.
 		//If you see this message and know a method to reproduce please let Epic know!
 		const FString MissingEntry = "NULL";
-		UE_LOG(LogMaterialEditor, Warning, TEXT("MaterialEditor missing valid OriginalMaterial."));
-		UE_LOG(LogMaterialEditor, Warning, TEXT("OriginalMaterialObject = %s"), *(OriginalMaterialObject ? OriginalMaterialObject->GetPathName() : MissingEntry));
-		UE_LOG(LogMaterialEditor, Warning, TEXT("Material = %s"), *(Material ? Material->GetPathName() : MissingEntry));
-		UE_LOG(LogMaterialEditor, Warning, TEXT("ExpressionPreviewMaterial = %s"), *(ExpressionPreviewMaterial ? ExpressionPreviewMaterial->GetPathName() : MissingEntry));
-		UE_LOG(LogMaterialEditor, Warning, TEXT("PreviewExpression = %s"), *(PreviewExpression ? PreviewExpression->GetPathName() : MissingEntry));
-		UE_LOG(LogMaterialEditor, Warning, TEXT("MaterialFunction = %s"), *(MaterialFunction ? MaterialFunction->GetPathName() : MissingEntry));
-		UE_LOG(LogMaterialEditor, Warning, TEXT("bMaterialDirty = %s"), *LexToString(bMaterialDirty));
-		UE_LOG(LogMaterialEditor, Warning, TEXT("bStatsFromPreviewMaterial = %s"), *LexToString(bStatsFromPreviewMaterial));
-		UE_LOG(LogMaterialEditor, Warning, TEXT("bDestructing = %s"), *LexToString(bDestructing));
+		UE_LOGF(LogMaterialEditor, Warning, "MaterialEditor missing valid OriginalMaterial.");
+		UE_LOGF(LogMaterialEditor, Warning, "OriginalMaterialObject = %ls", *(OriginalMaterialObject ? OriginalMaterialObject->GetPathName() : MissingEntry));
+		UE_LOGF(LogMaterialEditor, Warning, "Material = %ls", *(Material ? Material->GetPathName() : MissingEntry));
+		UE_LOGF(LogMaterialEditor, Warning, "ExpressionPreviewMaterial = %ls", *(ExpressionPreviewMaterial ? ExpressionPreviewMaterial->GetPathName() : MissingEntry));
+		UE_LOGF(LogMaterialEditor, Warning, "PreviewExpression = %ls", *(PreviewExpression ? PreviewExpression->GetPathName() : MissingEntry));
+		UE_LOGF(LogMaterialEditor, Warning, "MaterialFunction = %ls", *(MaterialFunction ? MaterialFunction->GetPathName() : MissingEntry));
+		UE_LOGF(LogMaterialEditor, Warning, "bMaterialDirty = %ls", *LexToString(bMaterialDirty));
+		UE_LOGF(LogMaterialEditor, Warning, "bStatsFromPreviewMaterial = %ls", *LexToString(bStatsFromPreviewMaterial));
+		UE_LOGF(LogMaterialEditor, Warning, "bDestructing = %ls", *LexToString(bDestructing));
 
-		UE_LOG(LogMaterialEditor, Fatal, TEXT("OriginalMaterial is invalid in the material editor, with no deterministic repro of the problem. This message is to highlight the crash/callstack via the crash reporter with further Log info for Epic to investigate."));
+		UE_LOGF(LogMaterialEditor, Fatal, "OriginalMaterial is invalid in the material editor, with no deterministic repro of the problem. This message is to highlight the crash/callstack via the crash reporter with further Log info for Epic to investigate.");
 	}
 
 	const int32 MaxCount = CVarMaterialEdMaxDerivedMaterialInstances.GetValueOnGameThread();
@@ -6756,7 +6756,7 @@ void FMaterialEditor::CreateDerivedMaterialInstancesPreviews()
 
 			if (bSkip)
 			{
-				UE_LOG(LogMaterialEditor, Display, TEXT("Skipping material instance '%s' with static parameters due to depending on other material instances with static parameters"), *Instance->GetName());
+				UE_LOGF(LogMaterialEditor, Display, "Skipping material instance '%ls' with static parameters due to depending on other material instances with static parameters", *Instance->GetName());
 				continue;
 			}
 
@@ -6773,7 +6773,7 @@ void FMaterialEditor::CreateDerivedMaterialInstancesPreviews()
 
 			if (bSkip)
 			{
-				UE_LOG(LogMaterialEditor, Display, TEXT("Skipping material instance '%s' because instance with same static parameters and base material is already present"), *Instance->GetName());
+				UE_LOGF(LogMaterialEditor, Display, "Skipping material instance '%ls' because instance with same static parameters and base material is already present", *Instance->GetName());
 				continue;
 			}
 
@@ -6785,7 +6785,7 @@ void FMaterialEditor::CreateDerivedMaterialInstancesPreviews()
 				const auto LandscapeMaterial = Cast<ULandscapeMaterialInstanceConstant>(Instance);
 				if (LandscapeMaterial->bEditorToolUsage)
 				{
-					UE_LOG(LogMaterialEditor, Display, TEXT("Skipping material instance '%s' because it's used by landscape editor"), *Instance->GetName());
+					UE_LOGF(LogMaterialEditor, Display, "Skipping material instance '%ls' because it's used by landscape editor", *Instance->GetName());
 					continue;
 				}
 
@@ -7533,7 +7533,7 @@ void FMaterialEditor::RefreshExpressionPreviews(bool bForceRefreshAll /*= false*
 	// null expressions are found.
 	if (Material->GetEditorOnlyData()->ExpressionCollection.Expressions.Remove(nullptr) > 0)
 	{
-		UE_LOG(LogMaterialEditor, Warning, TEXT("Null expressions found in expressions list during expression previews refresh in material '%s'."), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogMaterialEditor, Warning, "Null expressions found in expressions list during expression previews refresh in material '%ls'.", *GetEditingObjects()[0]->GetName());
 	}
 
 	if ( bAlwaysRefreshAllPreviews || bForceRefreshAll)
@@ -8609,7 +8609,7 @@ void FMaterialEditor::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Ty
 			return;
 		}
 		else if (NewName.Len() >= NAME_SIZE) {
-			UE_LOG(LogMaterialEditor, Warning, TEXT("New material graph node name '%s...' exceeds maximum length of %d and thus was truncated."), *NewName.Left(8), NAME_SIZE - 1);
+			UE_LOGF(LogMaterialEditor, Warning, "New material graph node name '%ls...' exceeds maximum length of %d and thus was truncated.", *NewName.Left(8), NAME_SIZE - 1);
 			NewName = NewName.Left(NAME_SIZE - 1);
 		}
 
@@ -8721,8 +8721,8 @@ FMaterialEditor::FScopedMaterialChecker::~FScopedMaterialChecker()
 {
 	if (Editor->Material->GetEditorOnlyData()->ExpressionCollection.Expressions.Remove(nullptr) > 0)
 	{
-		UE_LOG(LogMaterialEditor, Warning, 
-			TEXT("Material Editor internal error after operation '%hs': null expressions found in material '%s' expressions list."), 
+		UE_LOGF(LogMaterialEditor, Warning, 
+			"Material Editor internal error after operation '%s': null expressions found in material '%ls' expressions list.", 
 			DebugEditName, *Editor->Material->GetName());
 	}
 }

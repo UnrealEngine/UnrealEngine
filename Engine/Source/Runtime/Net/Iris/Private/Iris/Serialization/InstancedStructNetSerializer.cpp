@@ -237,7 +237,7 @@ void FInstancedStructNetSerializer::Deserialize(FNetSerializationContext& Contex
 		}
 		else
 		{
-			UE_LOG(LogIris, Error, TEXT("Unable to find struct using FQuantizedObjectReference %s when deserializing instanced struct."), ToCStr(StructType.ToString()));
+			UE_LOGF(LogIris, Error, "Unable to find struct using FQuantizedObjectReference %ls when deserializing instanced struct.", ToCStr(StructType.ToString()));
 			ensure(Struct != nullptr);
 
 			Context.SetError(GNetError_InvalidValue);
@@ -697,7 +697,7 @@ void FInstancedStructDescriptorCache::SetMaxCachedDescriptorCount(int32 MaxCount
 	else
 	{
 		// Clear DescriptorMap which is only used for unlimited MaxCount
-		UE_CLOG(!DescriptorMap.IsEmpty(), LogIris, Warning, TEXT("Clearing DescriptorMap from FIstancedStructDescriptorCache %s"), ToCStr(DebugName));
+		UE_CLOGF(!DescriptorMap.IsEmpty(), LogIris, Warning, "Clearing DescriptorMap from FIstancedStructDescriptorCache %ls", ToCStr(DebugName));
 		DescriptorMap.Empty();
 		DescriptorLruCache.Empty(MaxCount);
 		MaxCachedDescriptorCount = MaxCount;

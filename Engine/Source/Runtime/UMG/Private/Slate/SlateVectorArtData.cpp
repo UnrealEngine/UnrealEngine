@@ -20,7 +20,7 @@ static void StaticMeshToSlateRenderData(const UStaticMesh& DataSource, TArray<FS
 	const int32 NumSections = LOD.Sections.Num();
 	if (NumSections > 1)
 	{
-		UE_LOG(LogUMG, Warning, TEXT("StaticMesh %s has %d sections. SMeshWidget expects a static mesh with 1 section."), *DataSource.GetName(), NumSections);
+		UE_LOGF(LogUMG, Warning, "StaticMesh %ls has %d sections. SMeshWidget expects a static mesh with 1 section.", *DataSource.GetName(), NumSections);
 	}
 	else
 	{
@@ -34,7 +34,7 @@ static void StaticMeshToSlateRenderData(const UStaticMesh& DataSource, TArray<FS
 			const int32 TexCoordsPerVertex = LOD.GetNumTexCoords();
 			if (TexCoordsPerVertex > MAX_SUPPORTED_UV_SETS)
 			{
-				UE_LOG(LogStaticMesh, Warning, TEXT("[%s] has %d UV sets; slate vertex data supports at most %d"), *DataSource.GetName(), TexCoordsPerVertex, MAX_SUPPORTED_UV_SETS);
+				UE_LOGF(LogStaticMesh, Warning, "[%ls] has %d UV sets; slate vertex data supports at most %d", *DataSource.GetName(), TexCoordsPerVertex, MAX_SUPPORTED_UV_SETS);
 			}
 
 			for (uint32 i = 0; i < NumVerts; ++i)

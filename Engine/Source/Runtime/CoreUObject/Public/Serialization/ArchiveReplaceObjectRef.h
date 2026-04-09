@@ -244,7 +244,7 @@ public:
 				if(Obj == SearchObject)
 				{
 					FString ObjName = Obj->GetPathName();
-					UE_LOG(LogSerialization, Log,  TEXT("FArchiveReplaceObjectRef: Obj == SearchObject : '%s'"), *ObjName );
+					UE_LOGF(LogSerialization, Log,  "FArchiveReplaceObjectRef: Obj == SearchObject : '%ls'", *ObjName );
 				}
 #endif
 				bool bAlreadyAdded = false;

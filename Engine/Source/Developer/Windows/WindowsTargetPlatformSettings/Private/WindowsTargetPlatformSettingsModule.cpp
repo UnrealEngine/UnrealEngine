@@ -53,7 +53,7 @@ public:
 		check(sizeof(FTestHotFixPayload) == PayloadSize);
 		
 		FTestHotFixPayload* Payload = (FTestHotFixPayload*)InPayload;
-		UE_LOG(LogTemp, Log, TEXT("Hotfix Test %s"), *Payload->Message);
+		UE_LOGF(LogTemp, Log, "Hotfix Test %ls", *Payload->Message);
 		Payload->Result = Payload->ValueToReturn;
 	}
 #endif

@@ -120,7 +120,7 @@ bool FStropheWebsocketConnection::Connect(const FXmppUserJid& UserJid, const FSt
 	const int Result = xmpp_extsock_connect_client(XmppConnectionPtr, StropheWebsocketConnectionEventHandler, &ConnectionManager);
 	if (Result != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Websocket failed to connect. Error %i"), Result);
+		UE_LOGF(LogXmpp, Error, "Websocket failed to connect. Error %i", Result);
 		bSuccess = false;
 
 		ConnectionManager.ProcessLoginStatusChange(EXmppLoginStatus::LoggedOut);

@@ -60,7 +60,7 @@ private:
 	{
 		TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
 		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), ErrorCode);
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s failed due to: %s (%d)"), ErrorFunction, SystemErrorMsg, ErrorCode);
+		UE_LOGF(LogIoStoreOnDemand, Error, "%ls failed due to: %ls (%d)", ErrorFunction, SystemErrorMsg, ErrorCode);
 	}
 
 	bool bLoaded = false;

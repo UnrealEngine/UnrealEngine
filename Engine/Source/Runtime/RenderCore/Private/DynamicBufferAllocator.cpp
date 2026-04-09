@@ -156,7 +156,7 @@ FGlobalDynamicReadBuffer::FAllocation FGlobalDynamicReadBuffer::AllocateInternal
 			const uint32 NewBufferSize = FMath::Max(AlignedNum, AdjustedMinReadBufferRenderingBufferSize);
 			if (UNLIKELY(NewBufferSize > MaxViewDimensionForTypedBuffer))
 			{
-				UE_LOG(LogRendererCore, Warning, TEXT("FGlobalDynamicReadBuffer::AllocateInternal, trying to allocate a Buffer of size (in elements) %d that is greater than the platform max of %llu"), NewBufferSize, MaxViewDimensionForTypedBuffer);
+				UE_LOGF(LogRendererCore, Warning, "FGlobalDynamicReadBuffer::AllocateInternal, trying to allocate a Buffer of size (in elements) %d that is greater than the platform max of %llu", NewBufferSize, MaxViewDimensionForTypedBuffer);
 			}
 			Buffer = new FDynamicAllocReadBuffer();
 			BufferPool->Buffers.Add(Buffer);

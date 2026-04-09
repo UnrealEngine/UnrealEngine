@@ -16,10 +16,10 @@ UBTTask_RunBehaviorDynamic::UBTTask_RunBehaviorDynamic(const FObjectInitializer&
 
 EBTNodeResult::Type UBTTask_RunBehaviorDynamic::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
-	UE_CLOG(BehaviorAsset == nullptr, LogBehaviorTree, Warning, TEXT("BTTask_RunBehaviorDynamic node (\"%s\") executed with no BehaviorAsset")
+	UE_CLOGF(BehaviorAsset == nullptr, LogBehaviorTree, Warning, "BTTask_RunBehaviorDynamic node (\"%ls\") executed with no BehaviorAsset"
 		, *GetNodeName());
-	UE_CLOG(BehaviorAsset != nullptr && BehaviorAsset->RootDecorators.Num() > 0, LogBehaviorTree
-		, Error, TEXT("BTTask_RunBehaviorDynamic node (\"%s\") executed with a BehaviorAsset (\"%s\") containing root level decorators. These decorators will be ignored by design.")
+	UE_CLOGF(BehaviorAsset != nullptr && BehaviorAsset->RootDecorators.Num() > 0, LogBehaviorTree
+		, Error, "BTTask_RunBehaviorDynamic node (\"%ls\") executed with a BehaviorAsset (\"%ls\") containing root level decorators. These decorators will be ignored by design."
 		, *GetNodeName(), *BehaviorAsset->GetName());
 
 	const bool bPushed = BehaviorAsset != nullptr && OwnerComp.PushInstance(*BehaviorAsset);

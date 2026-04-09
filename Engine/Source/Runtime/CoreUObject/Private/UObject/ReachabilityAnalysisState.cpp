@@ -83,26 +83,26 @@ FString FIterationTimerStat::ToString() const
 void FStats::DumpToLog()
 {	
 #define UE_TRUE_FALSE(b) (b ? TEXT("true") : TEXT("false"))
-	UE_LOG(LogGarbage, Log, TEXT("Garbage Collection Total  %7.3fms%s"), TotalTime * 1000, bInProgress ? TEXT(" (still in progress, results may be incomplete)") : TEXT(""));
-	UE_LOG(LogGarbage, Log, TEXT("  Verify                  %7.3fms"), VerifyTime * 1000);	
-	UE_LOG(LogGarbage, Log, TEXT("  Reachability            %s"), *ReachabilityTime.ToString());
-	UE_LOG(LogGarbage, Log, TEXT("    MarkAsUnreachable     %7.3fms"), MarkObjectsAsUnreachableTime * 1000);
-	UE_LOG(LogGarbage, Log, TEXT("    Reference Collection  %s"), *ReferenceCollectionTime.ToString());
-	UE_LOG(LogGarbage, Log, TEXT("  GarbageTracking         %7.3fms"), GarbageTrackingTime * 1000);
-	UE_LOG(LogGarbage, Log, TEXT("  DissolveClusters        %7.3fms"), DissolveUnreachableClustersTime * 1000);
-	UE_LOG(LogGarbage, Log, TEXT("  GatherUnreachable       %s"), *GatherUnreachableTime.ToString());
-	UE_LOG(LogGarbage, Log, TEXT("  NotifyUnreachable       %7.3fms"), NotifyUnreachableTime * 1000);
-	UE_LOG(LogGarbage, Log, TEXT("  VerifyNoUnreachable     %7.3fms"), VerifyNoUnreachableTime * 1000);	
-	UE_LOG(LogGarbage, Log, TEXT("  Unhashing               %s"), *UnhashingTime.ToString());
-	UE_LOG(LogGarbage, Log, TEXT("  DestroyGarbage          %s"), *DestroyGarbageTime.ToString());
+	UE_LOGF(LogGarbage, Log, "Garbage Collection Total  %7.3fms%ls", TotalTime * 1000, bInProgress ? TEXT(" (still in progress, results may be incomplete)") : TEXT(""));
+	UE_LOGF(LogGarbage, Log, "  Verify                  %7.3fms", VerifyTime * 1000);	
+	UE_LOGF(LogGarbage, Log, "  Reachability            %ls", *ReachabilityTime.ToString());
+	UE_LOGF(LogGarbage, Log, "    MarkAsUnreachable     %7.3fms", MarkObjectsAsUnreachableTime * 1000);
+	UE_LOGF(LogGarbage, Log, "    Reference Collection  %ls", *ReferenceCollectionTime.ToString());
+	UE_LOGF(LogGarbage, Log, "  GarbageTracking         %7.3fms", GarbageTrackingTime * 1000);
+	UE_LOGF(LogGarbage, Log, "  DissolveClusters        %7.3fms", DissolveUnreachableClustersTime * 1000);
+	UE_LOGF(LogGarbage, Log, "  GatherUnreachable       %ls", *GatherUnreachableTime.ToString());
+	UE_LOGF(LogGarbage, Log, "  NotifyUnreachable       %7.3fms", NotifyUnreachableTime * 1000);
+	UE_LOGF(LogGarbage, Log, "  VerifyNoUnreachable     %7.3fms", VerifyNoUnreachableTime * 1000);	
+	UE_LOGF(LogGarbage, Log, "  Unhashing               %ls", *UnhashingTime.ToString());
+	UE_LOGF(LogGarbage, Log, "  DestroyGarbage          %ls", *DestroyGarbageTime.ToString());
 
-	UE_LOG(LogGarbage, Log, TEXT("Pre GC:     Objects: %7d, Roots : %7d, Clusters : %7d, Clustered Objects : %7d"), NumObjects, NumRoots, NumClusters, NumClusteredObjects);
-	UE_LOG(LogGarbage, Log, TEXT("Destroyed:  Objects: %7d, including        Clusters : %7d, Clustered Objects : %7d"), NumUnreachableObjects, NumDissolvedClusters, NumUnreachableClusteredObjects);
-	UE_LOG(LogGarbage, Log, TEXT("Number of barrier objects: %d"), NumBarrierObjects);
-	UE_LOG(LogGarbage, Log, TEXT("Number of weak references for clearing %d and objects that need weak reference clearing: %d"), NumWeakReferencesForClearing, NumObjectsThatNeedWeakReferenceClearing);
-	UE_LOG(LogGarbage, Log, TEXT("Started as full purge: %s, finished as full purge: %s"), UE_TRUE_FALSE(bStartedAsFullPurge), UE_TRUE_FALSE(bFinishedAsFullPurge));
-	UE_LOG(LogGarbage, Log, TEXT("Flushed async loading: %s"), UE_TRUE_FALSE(bFlushedAsyncLoading));
-	UE_LOG(LogGarbage, Log, TEXT("Purged previous GC objects: %s"), UE_TRUE_FALSE(bPurgedPreviousGCObjects));
+	UE_LOGF(LogGarbage, Log, "Pre GC:     Objects: %7d, Roots : %7d, Clusters : %7d, Clustered Objects : %7d", NumObjects, NumRoots, NumClusters, NumClusteredObjects);
+	UE_LOGF(LogGarbage, Log, "Destroyed:  Objects: %7d, including        Clusters : %7d, Clustered Objects : %7d", NumUnreachableObjects, NumDissolvedClusters, NumUnreachableClusteredObjects);
+	UE_LOGF(LogGarbage, Log, "Number of barrier objects: %d", NumBarrierObjects);
+	UE_LOGF(LogGarbage, Log, "Number of weak references for clearing %d and objects that need weak reference clearing: %d", NumWeakReferencesForClearing, NumObjectsThatNeedWeakReferenceClearing);
+	UE_LOGF(LogGarbage, Log, "Started as full purge: %ls, finished as full purge: %ls", UE_TRUE_FALSE(bStartedAsFullPurge), UE_TRUE_FALSE(bFinishedAsFullPurge));
+	UE_LOGF(LogGarbage, Log, "Flushed async loading: %ls", UE_TRUE_FALSE(bFlushedAsyncLoading));
+	UE_LOGF(LogGarbage, Log, "Purged previous GC objects: %ls", UE_TRUE_FALSE(bPurgedPreviousGCObjects));
 #undef UE_TRUE_FALSE
 }
 

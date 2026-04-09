@@ -1757,19 +1757,19 @@ static bool RenameInternal(AssetType* Asset, const FName OldGroupName, const FNa
 {
 	if (!Asset)
 	{
-		UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("Invalid asset"));
+		UE_LOGF(LogMaterialEditingLibrary, Warning, "Invalid asset");
 		return false;
 	}
 
 	if (Asset->HasAnyFlags(RF_ClassDefaultObject))
 	{
-		UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("Can't rename groups on a Class Default Object."));
+		UE_LOGF(LogMaterialEditingLibrary, Warning, "Can't rename groups on a Class Default Object.");
 		return false;
 	}
 
 	if (OldGroupName == NewGroupName)
 	{
-		UE_LOG(LogMaterialEditingLibrary, Log, TEXT("Old and new group names are identical: %s. Nothing to do."), *NewGroupName.ToString());
+		UE_LOGF(LogMaterialEditingLibrary, Log, "Old and new group names are identical: %ls. Nothing to do.", *NewGroupName.ToString());
 		return false;
 	}
 
@@ -1791,7 +1791,7 @@ static bool RenameInternal(AssetType* Asset, const FName OldGroupName, const FNa
 				if (CurrentGroupName && *CurrentGroupName == OldGroupName)
 				{
 					*CurrentGroupName = NewGroupName;
-					UE_LOG(LogMaterialEditingLibrary, Verbose, TEXT("Moved %s to %s."), *Expression->GetClass()->GetName(), *NewGroupName.ToString());
+					UE_LOGF(LogMaterialEditingLibrary, Verbose, "Moved %ls to %ls.", *Expression->GetClass()->GetName(), *NewGroupName.ToString());
 					NumModified++;
 				}
 			}
@@ -1800,11 +1800,11 @@ static bool RenameInternal(AssetType* Asset, const FName OldGroupName, const FNa
 
 	if (NumModified > 0)
 	{
-		UE_LOG(LogMaterialEditingLibrary, Log, TEXT("Moved %d parameters from %s into group %s"), NumModified, *OldGroupName.ToString(), *NewGroupName.ToString());
+		UE_LOGF(LogMaterialEditingLibrary, Log, "Moved %d parameters from %ls into group %ls", NumModified, *OldGroupName.ToString(), *NewGroupName.ToString());
 	}
 	else
 	{
-		UE_LOG(LogMaterialEditingLibrary, Log, TEXT("No parameters found with the group name: %s"), *OldGroupName.ToString());
+		UE_LOGF(LogMaterialEditingLibrary, Log, "No parameters found with the group name: %ls", *OldGroupName.ToString());
 	}
 
 	return NumModified > 0;

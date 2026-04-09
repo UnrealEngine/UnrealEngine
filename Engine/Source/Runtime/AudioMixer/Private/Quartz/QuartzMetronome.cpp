@@ -136,7 +136,7 @@ namespace Audio
 
 		if (InQuantizationBoundary.Multiplier < 1.0f)
 		{
-			UE_LOG(LogAudioQuartz, Warning, TEXT("Quantization Boundary being clamped to 1.0 (from %f)"), InQuantizationBoundary.Multiplier);
+			UE_LOGF(LogAudioQuartz, Warning, "Quantization Boundary being clamped to 1.0 (from %f)", InQuantizationBoundary.Multiplier);
 			InQuantizationBoundary.Multiplier = 1.f;
 		}
 
@@ -443,8 +443,8 @@ namespace Audio
 
 			if (LengthCounter > BarLength)
 			{
-				UE_LOG(LogAudioQuartz, Warning
-					, TEXT("Pulse override array on Time Signature reperesents more than a bar. The provided list will be trunctaed to 1 Bar in length"));
+				UE_LOGF(LogAudioQuartz, Warning
+					, "Pulse override array on Time Signature reperesents more than a bar. The provided list will be trunctaed to 1 Bar in length");
 
 				return;
 			}

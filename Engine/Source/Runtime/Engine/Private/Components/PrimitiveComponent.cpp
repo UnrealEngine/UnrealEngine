@@ -882,7 +882,7 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 	// if we have a scene, we don't want to disable all physics and we have no bodyinstance already
 	if(!BodyInstance.IsValidBodyInstance())
 	{
-		//UE_LOG(LogPrimitiveComponent, Warning, TEXT("Creating Physics State (%s : %s)"), *GetNameSafe(GetOuter()),  *GetName());
+		//UE_LOGF(LogPrimitiveComponent, Warning, "Creating Physics State (%ls : %ls)", *GetNameSafe(GetOuter()),  *GetName());
 
 		if (AlwaysCreatePhysicsStateConversionHackCVar > 0)
 		{
@@ -910,7 +910,7 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if ((BodyInstance.GetCollisionEnabled() != ECollisionEnabled::NoCollision) && (FMath::IsNearlyZero(BodyScale.X) || FMath::IsNearlyZero(BodyScale.Y) || FMath::IsNearlyZero(BodyScale.Z)))
 			{
-				UE_LOG(LogPhysics, Warning, TEXT("Scale for %s has a component set to zero, which will result in a bad body instance. Scale:%s Package:%s"), *GetPathNameSafe(this), *BodyScale.ToString(), *GetPackage()->GetName());
+				UE_LOGF(LogPhysics, Warning, "Scale for %ls has a component set to zero, which will result in a bad body instance. Scale:%ls Package:%ls", *GetPathNameSafe(this), *BodyScale.ToString(), *GetPackage()->GetName());
 				
 				// User warning has been output - fix up the scale to be valid for physics
 				BodyTransform.SetScale3D(FVector(
@@ -940,7 +940,7 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 				float MassDifference =  RealMass - CalcedMass;
 				if (RealMass > 1.0f && FMath::Abs(MassDifference) > 0.1f)
 				{
-					UE_LOG(LogPhysics, Log, TEXT("Calculated mass differs from real mass for %s:%s. Mass: %f  CalculatedMass: %f"),
+					UE_LOGF(LogPhysics, Log, "Calculated mass differs from real mass for %ls:%ls. Mass: %f  CalculatedMass: %f",
 						GetOwner() != NULL ? *GetOwner()->GetName() : TEXT("NoActor"),
 						*GetName(), RealMass, CalcedMass);
 				}
@@ -1358,7 +1358,7 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 
 		if (MigratedStateDataBuffer->GetDataAsByteArrayRef().IsEmpty())
 		{
-			UE_LOG(LogPrimitiveComponent, Verbose, TEXT("Migrated an empty physics state (this can be expected) | [%s] will use its default physics state or the one already had | Migration Context [%s]."), *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
+			UE_LOGF(LogPrimitiveComponent, Verbose, "Migrated an empty physics state (this can be expected) | [%ls] will use its default physics state or the one already had | Migration Context [%ls].", *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
 			return;
 		}
 
@@ -1401,7 +1401,7 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 			Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr;
 			if (!ensure(!RawMigratedData))
 			{
-				UE_LOG(LogPrimitiveComponent, Error, TEXT("[%hs] Attempted to migrated an object physics state, before processing a previous pending physics state| Discarding pending physics state and sending an empty one..."), __func__);
+				UE_LOGF(LogPrimitiveComponent, Error, "[%s] Attempted to migrated an object physics state, before processing a previous pending physics state| Discarding pending physics state and sending an empty one...", __func__);
 			}
 
 			// We need to serialize an empty buffer as array, so we can handle this case during the load phase post migration
@@ -1448,7 +1448,7 @@ void UPrimitiveComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuffer
 
 		if (ensure(MigratedStateHeader.IsValid()))
 		{
-			UE_LOG(LogPrimitiveComponent, Verbose, TEXT("[%hs] Applying migrated physics state | Data context [%s]"), __func__, Chaos::LexToString(MigratedStateHeader.DataContext));
+			UE_LOGF(LogPrimitiveComponent, Verbose, "[%s] Applying migrated physics state | Data context [%ls]", __func__, Chaos::LexToString(MigratedStateHeader.DataContext));
 
 			MigratedState.ApplyDataToElement(BodyInstance);
 		}	
@@ -1478,7 +1478,7 @@ void UPrimitiveComponent::PostMigrate(const struct FUObjectMigrationContext& Mig
 				
 				if (!ensure(!RawMigratedData))
 				{
-					UE_LOG(LogPrimitiveComponent, Error, TEXT("[%hs] Received a loaned object that destroyed our physics state, but we still have pending data to process. This should not happen..."), __func__);
+					UE_LOGF(LogPrimitiveComponent, Error, "[%s] Received a loaned object that destroyed our physics state, but we still have pending data to process. This should not happen...", __func__);
 				}
 			}
 		}
@@ -2059,7 +2059,7 @@ bool UPrimitiveComponent::ShouldCreatePhysicsState() const
 				const ECollisionEnabled::Type CollisionEnabled = GetCollisionEnabled();
 				if (CollisionEnabled == ECollisionEnabled::NoCollision || CollisionEnabled == ECollisionEnabled::QueryOnly)
 				{
-					UE_LOG(LogPhysics, Warning, TEXT("Invalid Simulate Options: Body (%s) is set to simulate physics but Collision Enabled is incompatible"), *GetReadableName());
+					UE_LOGF(LogPhysics, Warning, "Invalid Simulate Options: Body (%ls) is set to simulate physics but Collision Enabled is incompatible", *GetReadableName());
 				}
 			}
 		}
@@ -2519,7 +2519,7 @@ UMaterialInstanceDynamic* UPrimitiveComponent::CreateAndSetMaterialInstanceDynam
 	}
 	else if (!MaterialInstance)
 	{
-		UE_LOG(LogPrimitiveComponent, Warning, TEXT("CreateAndSetMaterialInstanceDynamic on %s: Material index %d is invalid."), *GetPathName(), ElementIndex);
+		UE_LOGF(LogPrimitiveComponent, Warning, "CreateAndSetMaterialInstanceDynamic on %ls: Material index %d is invalid.", *GetPathName(), ElementIndex);
 	}
 
 	return MID;
@@ -2555,7 +2555,7 @@ UMaterialInstanceDynamic* UPrimitiveComponent::CreateDynamicMaterialInstance(int
 	else if (!MaterialInstance)
 	{
 #if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
-		UE_LOG(LogPrimitiveComponent, Warning, TEXT("CreateDynamicMaterialInstance on %s: Material index %d is invalid."), *GetPathName(), ElementIndex);
+		UE_LOGF(LogPrimitiveComponent, Warning, "CreateDynamicMaterialInstance on %ls: Material index %d is invalid.", *GetPathName(), ElementIndex);
 #endif
 	}
 
@@ -2993,7 +2993,7 @@ public:
 						Indent += TEXT("  ");
 					}
 
-					UE_LOG(LogPrimitiveComponent, Log, TEXT("MOVE%s - %s %5.2fms (%f %f %f) %d %d %s"), *Indent, *Move.Actor->GetName(), Move.Time * 1000.f, Move.Delta.X, Move.Delta.Y, Move.Delta.Z, Move.bDidLineCheck, Move.bDidEncroachCheck, *Move.Actor->GetDetailedInfo());
+					UE_LOGF(LogPrimitiveComponent, Log, "MOVE%ls - %ls %5.2fms (%f %f %f) %d %d %ls", *Indent, *Move.Actor->GetName(), Move.Time * 1000.f, Move.Delta.X, Move.Delta.Y, Move.Delta.Z, Move.bDidLineCheck, Move.bDidEncroachCheck, *Move.Actor->GetDetailedInfo());
 				}
 
 				// Clear moves array
@@ -3065,7 +3065,7 @@ static bool ShouldIgnoreHitResult(const UWorld* InWorld, FHitResult const& TestH
 			{
 				if (CVarShowInitialOverlaps != 0)
 				{
-					UE_LOG(LogTemp, Log, TEXT("Overlapping %s Dir %s Dot %f Normal %s Depth %f"), *GetNameSafe(TestHit.Component.Get()), *MovementDir.ToString(), MoveDot, *TestHit.ImpactNormal.ToString(), TestHit.PenetrationDepth);
+					UE_LOGF(LogTemp, Log, "Overlapping %ls Dir %ls Dot %f Normal %ls Depth %f", *GetNameSafe(TestHit.Component.Get()), *MovementDir.ToString(), MoveDot, *TestHit.ImpactNormal.ToString(), TestHit.PenetrationDepth);
 					DrawDebugDirectionalArrow(InWorld, TestHit.TraceStart, TestHit.TraceStart + 30.f * TestHit.ImpactNormal, 5.f, bMovingOut ? FColor(64,128,255) : FColor(255,64,64), false, 4.f);
 					if (TestHit.PenetrationDepth > UE_KINDA_SMALL_NUMBER)
 					{
@@ -3477,11 +3477,11 @@ bool UPrimitiveComponent::MoveComponentImpl( const FVector& Delta, const FQuat& 
 	{
 		if (GetOwner())
 		{
-			UE_LOG(LogPrimitiveComponent, Log, TEXT("%10f executing MoveComponent for %s owned by %s"), MSec, *GetName(), *GetOwner()->GetFullName() );
+			UE_LOGF(LogPrimitiveComponent, Log, "%10f executing MoveComponent for %ls owned by %ls", MSec, *GetName(), *GetOwner()->GetFullName() );
 		}
 		else
 		{
-			UE_LOG(LogPrimitiveComponent, Log, TEXT("%10f executing MoveComponent for %s"), MSec, *GetFullName() );
+			UE_LOGF(LogPrimitiveComponent, Log, "%10f executing MoveComponent for %ls", MSec, *GetFullName() );
 		}
 	}
 #endif
@@ -3748,7 +3748,7 @@ bool UPrimitiveComponent::ComponentOverlapComponentImpl(class UPrimitiveComponen
 	USkeletalMeshComponent * OtherComp = Cast<USkeletalMeshComponent>(PrimComp);
 	if (OtherComp)
 	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapMulti : (%s) Does not support skeletalmesh with Physics Asset"), *PrimComp->GetPathName());
+		UE_LOGF(LogCollision, Warning, "ComponentOverlapMulti : (%ls) Does not support skeletalmesh with Physics Asset", *PrimComp->GetPathName());
 		return false;
 	}
 
@@ -4034,7 +4034,7 @@ void UPrimitiveComponent::BeginComponentOverlap(const FOverlapInfo& OtherOverlap
 		UPrimitiveComponent* OtherComp = OtherOverlap.OverlapInfo.Component.Get();
 		if (CanComponentsGenerateOverlap(this, OtherComp))
 		{
-			//UE_LOG(LogActor, Log, TEXT("BEGIN OVERLAP! Self=%s SelfComp=%s, Other=%s, OtherComp=%s"), *GetNameSafe(this), *GetNameSafe(MyComp), *GetNameSafe(OtherComp->GetOwner()), *GetNameSafe(OtherComp));
+			//UE_LOGF(LogActor, Log, "BEGIN OVERLAP! Self=%ls SelfComp=%ls, Other=%ls, OtherComp=%ls", *GetNameSafe(this), *GetNameSafe(MyComp), *GetNameSafe(OtherComp->GetOwner()), *GetNameSafe(OtherComp));
 			GlobalOverlapEventsCounter++;			
 			AActor* const OtherActor = OtherComp->GetOwner();
 			AActor* const MyActor = GetOwner();
@@ -4109,7 +4109,7 @@ void UPrimitiveComponent::EndComponentOverlap(const FOverlapInfo& OtherOverlap, 
 	const int32 OverlapIdx = IndexOfOverlapFast(OverlappingComponents, OtherOverlap);
 	if (OverlapIdx != INDEX_NONE)
 	{
-		//UE_LOG(LogActor, Log, TEXT("END OVERLAP! Self=%s SelfComp=%s, Other=%s, OtherComp=%s"), *GetNameSafe(this), *GetNameSafe(MyComp), *GetNameSafe(OtherActor), *GetNameSafe(OtherComp));
+		//UE_LOGF(LogActor, Log, "END OVERLAP! Self=%ls SelfComp=%ls, Other=%ls, OtherComp=%ls", *GetNameSafe(this), *GetNameSafe(MyComp), *GetNameSafe(OtherActor), *GetNameSafe(OtherComp));
 		GlobalOverlapEventsCounter++;
 		OverlappingComponents.RemoveAtSwap(OverlapIdx, EAllowShrinking::No);
 
@@ -4426,7 +4426,7 @@ bool UPrimitiveComponent::UpdateOverlapsImpl(const TOverlapArrayView* NewPending
 				// Might be able to avoid testing for new overlaps at the end location.
 				if (OverlapsAtEndLocation != nullptr && PrimitiveComponentCVars::bAllowCachedOverlapsCVar && PrevTransform.Equals(GetComponentTransform()))
 				{
-					UE_LOG(LogPrimitiveComponent, VeryVerbose, TEXT("%s->%s Skipping overlap test!"), *GetNameSafe(GetOwner()), *GetName());
+					UE_LOGF(LogPrimitiveComponent, VeryVerbose, "%ls->%ls Skipping overlap test!", *GetNameSafe(GetOwner()), *GetName());
 					const bool bCheckForInvalid = (NewPendingOverlaps && NewPendingOverlaps->Num() > 0);
 					if (bCheckForInvalid)
 					{
@@ -4441,7 +4441,7 @@ bool UPrimitiveComponent::UpdateOverlapsImpl(const TOverlapArrayView* NewPending
 				else
 				{
 					SCOPE_CYCLE_COUNTER(STAT_PerformOverlapQuery);
-					UE_LOG(LogPrimitiveComponent, VeryVerbose, TEXT("%s->%s Performing overlaps!"), *GetNameSafe(GetOwner()), *GetName());
+					UE_LOGF(LogPrimitiveComponent, VeryVerbose, "%ls->%ls Performing overlaps!", *GetNameSafe(GetOwner()), *GetName());
 					UWorld* const MyWorld = GetWorld();
 					TArray<FOverlapResult> Overlaps;
 					// note this will optionally include overlaps with components in the same actor (depending on bIgnoreChildren). 

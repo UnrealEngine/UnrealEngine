@@ -101,7 +101,7 @@ FSocket* FSocketSubsystemUnix::CreateSocket(const FName& SocketType, const FStri
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Failed to create socket %s [%s]"), *SocketType.ToString(), *SocketDescription);
+		UE_LOGF(LogSockets, Warning, "Failed to create socket %ls [%ls]", *SocketType.ToString(), *SocketDescription);
 	}
 
 	return NewSocket;
@@ -111,7 +111,7 @@ bool FSocketSubsystemUnix::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetA
 {
 	ifaddrs* Interfaces = NULL;
 	int InterfaceQueryRet = getifaddrs(&Interfaces);
-	UE_LOG(LogSockets, Verbose, TEXT("Querying net interfaces returned: %d"), InterfaceQueryRet);
+	UE_LOGF(LogSockets, Verbose, "Querying net interfaces returned: %d", InterfaceQueryRet);
 	const bool bDisableIPv6 = CVarDisableIPv6.GetValueOnAnyThread() == 1;
 	if (InterfaceQueryRet == 0)
 	{
@@ -136,7 +136,7 @@ bool FSocketSubsystemUnix::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetA
 
 				NewAddress->SetScopeId(AddressInterface);
 				OutAddresses.Add(NewAddress);
-				UE_LOG(LogSockets, Verbose, TEXT("Added address %s on interface %d"), *(NewAddress->ToString(false)), AddressInterface);
+				UE_LOGF(LogSockets, Verbose, "Added address %ls on interface %d", *(NewAddress->ToString(false)), AddressInterface);
 			}
 		}
 
@@ -144,7 +144,7 @@ bool FSocketSubsystemUnix::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetA
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("getifaddrs returned result %d"), InterfaceQueryRet);
+		UE_LOGF(LogSockets, Warning, "getifaddrs returned result %d", InterfaceQueryRet);
 		return false;
 	}
 
@@ -200,7 +200,7 @@ double FSocketSubsystemUnix::TranslatePacketTimestamp(const FPacketTimestamp& Ti
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("TranslatePacketTimestamp: Unknown ETimestampTranslation type: %i"), (uint32)Translation);
+		UE_LOGF(LogSockets, Warning, "TranslatePacketTimestamp: Unknown ETimestampTranslation type: %i", (uint32)Translation);
 	}
 
 	return ReturnVal;

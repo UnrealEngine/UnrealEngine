@@ -147,7 +147,7 @@ void FUniqueNetIdRepl::MakeReplicationDataV1()
 		const bool bIsNumeric = Contents.IsNumeric() && !(Contents.StartsWith("+") || Contents.StartsWith("-"));
 		bool bIsPadded = bIsNumeric && !bEvenChars;
 
-		//UE_LOG(LogNet, VeryVerbose, TEXT("bEvenChars: %d EncodedSize: %d bIsNumeric: %d bIsPadded: %d"), bEvenChars, EncodedSize32, bIsNumeric, bIsPadded);
+		//UE_LOGF(LogNet, VeryVerbose, "bEvenChars: %d EncodedSize: %d bIsNumeric: %d bIsPadded: %d", bEvenChars, EncodedSize32, bIsNumeric, bIsPadded);
 
 		EUniqueIdEncodingFlags EncodingFlags = (bIsNumeric || (bEvenChars && (EncodedSize32 < UINT8_MAX))) ? EUniqueIdEncodingFlags::IsEncoded : EUniqueIdEncodingFlags::NotEncoded;
 		if (bIsPadded)
@@ -199,7 +199,7 @@ void FUniqueNetIdRepl::MakeReplicationDataV1()
 			int32 HexEncodeLength = HexToBytes(Contents, ReplicationBytes.GetData() + HexStartOffset);
 			ensure(HexEncodeLength == EncodedSize32);
 			//Writer.Seek(HexStartOffset + HexEncodeLength);
-			//UE_LOG(LogNet, VeryVerbose, TEXT("HexEncoded UniqueId, serializing %d bytes"), ReplicationBytes.Num());
+			//UE_LOGF(LogNet, VeryVerbose, "HexEncoded UniqueId, serializing %d bytes", ReplicationBytes.Num());
 		}
 		else
 		{
@@ -214,7 +214,7 @@ void FUniqueNetIdRepl::MakeReplicationDataV1()
 				Writer << TypeString;
 			}
 			Writer << Contents;
-			//UE_LOG(LogNet, VeryVerbose, TEXT("Normal UniqueId, serializing %d bytes"), ReplicationBytes.Num());
+			//UE_LOGF(LogNet, VeryVerbose, "Normal UniqueId, serializing %d bytes", ReplicationBytes.Num());
 		}
 	}
 	else
@@ -265,7 +265,7 @@ bool FUniqueNetIdRepl::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 
 		Ar.Serialize(ReplicationBytes.GetData(), ReplicationBytes.Num());
 		bOutSuccess = (ReplicationBytes.Num() > 0);
-		//UE_LOG(LogNet, Warning, TEXT("UID Save: Bytes: %d Success: %d"), ReplicationBytes.Num(), bOutSuccess);
+		//UE_LOGF(LogNet, Warning, "UID Save: Bytes: %d Success: %d", ReplicationBytes.Num(), bOutSuccess);
 	}
 	else if (Ar.IsLoading())
 	{
@@ -304,7 +304,7 @@ bool FUniqueNetIdRepl::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("Error serializing unique id"));
+			UE_LOGF(LogNet, Warning, "Error serializing unique id");
 		}
 	}
 
@@ -365,30 +365,30 @@ void FUniqueNetIdRepl::NetSerializeLoadV1Encoded(FArchive& Ar, const EUniqueIdEn
 						}
 						else
 						{
-							UE_LOG(LogNet, Warning, TEXT("Error with unique id type"));
+							UE_LOGF(LogNet, Warning, "Error with unique id type");
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogNet, Warning, TEXT("Error with encoded unique id contents"));
+					UE_LOGF(LogNet, Warning, "Error with encoded unique id contents");
 				}
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("Empty Encoding!"));
+				UE_LOGF(LogNet, Warning, "Empty Encoding!");
 			}
 
 			bOutSuccess = (EncodedSize == 0) || IsValid();
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("Error with encoded unique id size"));
+			UE_LOGF(LogNet, Warning, "Error with encoded unique id size");
 		}
 	}
 	else
 	{
-		UE_LOG(LogNet, Warning, TEXT("Error with encoded type hash"));
+		UE_LOGF(LogNet, Warning, "Error with encoded type hash");
 	}
 }
 
@@ -430,17 +430,17 @@ void FUniqueNetIdRepl::NetSerializeLoadV1Unencoded(FArchive& Ar, const EUniqueId
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("Error with unique id type"));
+				UE_LOGF(LogNet, Warning, "Error with unique id type");
 			}
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("Error with unencoded unique id"));
+			UE_LOGF(LogNet, Warning, "Error with unencoded unique id");
 		}
 	}
 	else
 	{
-		UE_LOG(LogNet, Warning, TEXT("Error with encoded type hash"));
+		UE_LOGF(LogNet, Warning, "Error with encoded type hash");
 	}
 }
 
@@ -580,7 +580,7 @@ bool FUniqueNetIdRepl::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UOb
 					if (!UOnlineEngineInterface::Get()->IsLoaded(OnlineSubsystemName))
 					{
 						static bool bLogged = false;
-						UE_CLOG(!bLogged, LogNet, Log, TEXT("Attempted to ImportText to FUniqueNetIdRepl while OSS is not loaded. OSS:%s Parent:%s"), *OnlineSubsystemName.ToString(), *GetPathNameSafe(Parent));
+						UE_CLOGF(!bLogged, LogNet, Log, "Attempted to ImportText to FUniqueNetIdRepl while OSS is not loaded. OSS:%ls Parent:%ls", *OnlineSubsystemName.ToString(), *GetPathNameSafe(Parent));
 						bLogged = true;
 					}
 
@@ -662,14 +662,14 @@ void TestUniqueIdRepl(UWorld* InWorld)
 	FUniqueNetIdRepl EmptyIdIn;
 	if (EmptyIdIn.IsValid())
 	{
-		UE_LOG(LogNet, Warning, TEXT("EmptyId is valid: %s"), *EmptyIdIn.ToString());
+		UE_LOGF(LogNet, Warning, "EmptyId is valid: %ls", *EmptyIdIn.ToString());
 		bSetupSuccess = false;
 	}
 
 	FUniqueNetIdRepl ValidIdIn(UserId);
 	if (!ValidIdIn.IsValid() || UserId != ValidIdIn.GetUniqueNetId() || *UserId != *ValidIdIn)
 	{
-		UE_LOG(LogNet, Warning, TEXT("UserId input %s != UserId output %s"), UserId.IsValid() ? *UserId->ToString() : *InvalidUniqueNetIdStr, *ValidIdIn.ToString());
+		UE_LOGF(LogNet, Warning, "UserId input %ls != UserId output %ls", UserId.IsValid() ? *UserId->ToString() : *InvalidUniqueNetIdStr, *ValidIdIn.ToString());
 		bSetupSuccess = false;
 	}
 
@@ -771,13 +771,13 @@ void TestUniqueIdRepl(UWorld* InWorld)
 
 			if (EmptyIdOut.IsValid())
 			{
-				UE_LOG(LogNet, Warning, TEXT("EmptyId %s should have been invalid"), *EmptyIdOut->ToDebugString());
+				UE_LOGF(LogNet, Warning, "EmptyId %ls should have been invalid", *EmptyIdOut->ToDebugString());
 				bRegularSerializationSuccess = false;
 			}
 
 			if (EmptyIdIn != EmptyIdOut)
 			{
-				UE_LOG(LogNet, Warning, TEXT("EmptyId In/Out mismatch"));
+				UE_LOGF(LogNet, Warning, "EmptyId In/Out mismatch");
 				bRegularSerializationSuccess = false;
 			}
 
@@ -830,7 +830,7 @@ void TestUniqueIdRepl(UWorld* InWorld)
 
 			if (EncodingFailures > 0)
 			{
-				UE_LOG(LogNet, Warning, TEXT("There were %d encoding failures"), EncodingFailures);
+				UE_LOGF(LogNet, Warning, "There were %d encoding failures", EncodingFailures);
 				bNetworkSerializationSuccess = false;
 			}
 
@@ -882,19 +882,19 @@ void TestUniqueIdRepl(UWorld* InWorld)
 
 				if (DecodingFailures > 0)
 				{
-					UE_LOG(LogNet, Warning, TEXT("There were %d decoding failures"), DecodingFailures);
+					UE_LOGF(LogNet, Warning, "There were %d decoding failures", DecodingFailures);
 					bNetworkSerializationSuccess = false;
 				}
 
 				if (EmptyIdOut.IsValid())
 				{
-					UE_LOG(LogNet, Warning, TEXT("EmptyId %s should have been invalid"), *EmptyIdOut->ToDebugString());
+					UE_LOGF(LogNet, Warning, "EmptyId %ls should have been invalid", *EmptyIdOut->ToDebugString());
 					bNetworkSerializationSuccess = false;
 				}
 
 				if (EmptyIdIn != EmptyIdOut)
 				{
-					UE_LOG(LogNet, Warning, TEXT("EmptyId In/Out mismatch"));
+					UE_LOGF(LogNet, Warning, "EmptyId In/Out mismatch");
 					bNetworkSerializationSuccess = false;
 				}
 
@@ -960,7 +960,7 @@ void TestUniqueIdRepl(UWorld* InWorld)
 
 			if (ExportFailures > 0) //-V547 Expression 'ExportFailures > 0' is always false - ExportTextItem always returns true
 			{
-				UE_LOG(LogNet, Warning, TEXT("There were %d export failures"), ExportFailures);
+				UE_LOGF(LogNet, Warning, "There were %d export failures", ExportFailures);
 				bTextItemSerializationSuccess = false;
 			}
 
@@ -1036,19 +1036,19 @@ void TestUniqueIdRepl(UWorld* InWorld)
 
 				if (ImportFailures > 0)
 				{
-					UE_LOG(LogNet, Warning, TEXT("There were %d import failures"), ImportFailures);
+					UE_LOGF(LogNet, Warning, "There were %d import failures", ImportFailures);
 					bTextItemSerializationSuccess = false;
 				}
 
 				if (EmptyIdOut.IsValid())
 				{
-					UE_LOG(LogNet, Warning, TEXT("EmptyId %s should have been invalid"), *EmptyIdOut->ToDebugString());
+					UE_LOGF(LogNet, Warning, "EmptyId %ls should have been invalid", *EmptyIdOut->ToDebugString());
 					bTextItemSerializationSuccess = false;
 				}
 
 				if (EmptyIdIn != EmptyIdOut)
 				{
-					UE_LOG(LogNet, Warning, TEXT("EmptyId In/Out mismatch"));
+					UE_LOGF(LogNet, Warning, "EmptyId In/Out mismatch");
 					bTextItemSerializationSuccess = false;
 				}
 
@@ -1078,7 +1078,7 @@ void TestUniqueIdRepl(UWorld* InWorld)
 		FUniqueNetIdRepl ValidPlatformIdIn(PlatformUserId);
 		if (!ValidPlatformIdIn.IsValid() || PlatformUserId != ValidPlatformIdIn.GetUniqueNetId() || *PlatformUserId != *ValidPlatformIdIn)
 		{
-			UE_LOG(LogNet, Warning, TEXT("PlatformUserId input %s != PlatformUserId output %s"), PlatformUserId.IsValid() ? *PlatformUserId->ToString() : *InvalidUniqueNetIdStr, *ValidPlatformIdIn.ToString());
+			UE_LOGF(LogNet, Warning, "PlatformUserId input %ls != PlatformUserId output %ls", PlatformUserId.IsValid() ? *PlatformUserId->ToString() : *InvalidUniqueNetIdStr, *ValidPlatformIdIn.ToString());
 			bPlatformSerializationSuccess = false;
 		}
 
@@ -1100,7 +1100,7 @@ void TestUniqueIdRepl(UWorld* InWorld)
 
 			if (EncodingFailures > 0)
 			{
-				UE_LOG(LogNet, Warning, TEXT("There were %d platform encoding failures"), EncodingFailures);
+				UE_LOGF(LogNet, Warning, "There were %d platform encoding failures", EncodingFailures);
 				bPlatformSerializationSuccess = false;
 			}
 
@@ -1117,7 +1117,7 @@ void TestUniqueIdRepl(UWorld* InWorld)
 
 			if (DecodingFailures > 0)
 			{
-				UE_LOG(LogNet, Warning, TEXT("There were %d platform decoding failures"), DecodingFailures);
+				UE_LOGF(LogNet, Warning, "There were %d platform decoding failures", DecodingFailures);
 				bPlatformSerializationSuccess = false;
 			}
 
@@ -1140,13 +1140,13 @@ void TestUniqueIdRepl(UWorld* InWorld)
 		}
 	}
 
-	UE_LOG(LogNet, Log, TEXT("TestUniqueIdRepl tests:"));
-	UE_LOG(LogNet, Log, TEXT("	Setup: %s"), bSetupSuccess ? TEXT("PASS") : TEXT("FAIL"));
-	UE_LOG(LogNet, Log, TEXT("	Normal: %s"), bRegularSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
-	UE_LOG(LogNet, Log, TEXT("	Network: %s"), bNetworkSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
-	UE_LOG(LogNet, Log, TEXT("	TextItem: %s"), bTextItemSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
-	UE_LOG(LogNet, Log, TEXT("	Platform: %s"), bPlatformSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
-	UE_LOG(LogNet, Log, TEXT("	JSON: %s"), bJSONSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
+	UE_LOGF(LogNet, Log, "TestUniqueIdRepl tests:");
+	UE_LOGF(LogNet, Log, "	Setup: %ls", bSetupSuccess ? TEXT("PASS") : TEXT("FAIL"));
+	UE_LOGF(LogNet, Log, "	Normal: %ls", bRegularSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
+	UE_LOGF(LogNet, Log, "	Network: %ls", bNetworkSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
+	UE_LOGF(LogNet, Log, "	TextItem: %ls", bTextItemSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
+	UE_LOGF(LogNet, Log, "	Platform: %ls", bPlatformSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
+	UE_LOGF(LogNet, Log, "	JSON: %ls", bJSONSerializationSuccess ? (bSetupSuccess ? TEXT("PASS") : TEXT("SKIPPED")) : TEXT("FAIL"));
 
 #undef CHECK_REPL_VALIDITY
 #undef CHECK_REPL_EQUALITY

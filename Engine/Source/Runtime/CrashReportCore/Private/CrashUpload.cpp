@@ -113,7 +113,7 @@ FCrashUploadBase::FCrashUploadBase()
 
 FCrashUploadBase::~FCrashUploadBase()
 {
-	UE_LOG(CrashReportCoreLog, Log, TEXT("Final state (Receiver) = %s"), ToString(State));
+	UE_LOGF(CrashReportCoreLog, Log, "Final state (Receiver) = %ls", ToString(State));
 }
 
 void FCrashUploadBase::StaticInitialize(const FPlatformErrorReport& PlatformErrorReport)
@@ -138,7 +138,7 @@ void FCrashUploadBase::StaticShutdown()
 
 bool FCrashUploadBase::CompressData(const TArray<FString>& InPendingFiles, FCompressedData& OutCompressedData, TArray<uint8>& OutPostData, FCompressedHeader* OptionalHeader)
 {
-	UE_LOG(CrashReportCoreLog, Log, TEXT("CompressAndSendData have %d pending files"), InPendingFiles.Num());
+	UE_LOGF(CrashReportCoreLog, Log, "CompressAndSendData have %d pending files", InPendingFiles.Num());
 
 	// Compress all files into one archive.
 	const int32 BufferSize = 32 * 1024 * 1024;
@@ -177,29 +177,29 @@ bool FCrashUploadBase::CompressData(const TArray<FString>& InPendingFiles, FComp
 				const bool bCreated = IFileManager::Get().MakeDirectory(*FullCrashDumpLocation, true);
 				if (!bCreated)
 				{
-					UE_LOG(CrashReportCoreLog, Error, TEXT("Couldn't create directory for full crash dump %s"), *DestinationPath);
+					UE_LOGF(CrashReportCoreLog, Error, "Couldn't create directory for full crash dump %ls", *DestinationPath);
 				}
 				else
 				{
-					UE_LOG(CrashReportCoreLog, Warning, TEXT("Copying full crash minidump to %s"), *DestinationPath);
+					UE_LOGF(CrashReportCoreLog, Warning, "Copying full crash minidump to %ls", *DestinationPath);
 					IFileManager::Get().Copy(*DestinationPath, *PathOfFileToUpload, false);
 				}
 			}
 
-			UE_LOG(CrashReportCoreLog, Log, TEXT("Skipping upload of full crash dump"));
+			UE_LOGF(CrashReportCoreLog, Log, "Skipping upload of full crash dump");
 			continue;
 		}
 
 		if (!FFileHelper::LoadFileToArray(OutPostData, *PathOfFileToUpload))
 		{
-			UE_LOG(CrashReportCoreLog, Warning, TEXT("Failed to load crash report file"));
+			UE_LOGF(CrashReportCoreLog, Warning, "Failed to load crash report file");
 			continue;
 		}
 
 		const bool bSkipLogFile = !FCrashReportCoreConfig::Get().GetSendLogFile() && PathOfFileToUpload.EndsWith(TEXT(".log"));
 		if (bSkipLogFile)
 		{
-			UE_LOG(CrashReportCoreLog, Warning, TEXT("Skipping the %s"), *Filename);
+			UE_LOGF(CrashReportCoreLog, Warning, "Skipping the %ls", *Filename);
 			continue;
 		}
 
@@ -209,7 +209,7 @@ bool FCrashUploadBase::CompressData(const TArray<FString>& InPendingFiles, FComp
 		const bool bSkipXMLFile = PathOfFileToUpload.EndsWith( TEXT( ".xml" ) );
 		if (bSkipXMLFile)
 		{
-		UE_LOG( CrashReportCoreLog, Warning, TEXT( "Skipping the %s" ), *Filename );
+		UE_LOGF( CrashReportCoreLog, Warning, "Skipping the %ls", *Filename );
 		continue;
 		}*/
 
@@ -217,7 +217,7 @@ bool FCrashUploadBase::CompressData(const TArray<FString>& InPendingFiles, FComp
 		const bool bSkipWERFile = PathOfFileToUpload.Contains(TEXT("Report.wer"));
 		if (bSkipWERFile)
 		{
-			UE_LOG(CrashReportCoreLog, Warning, TEXT("Skipping the %s"), *Filename);
+			UE_LOGF(CrashReportCoreLog, Warning, "Skipping the %ls", *Filename);
 			continue;
 		}
 
@@ -227,11 +227,11 @@ bool FCrashUploadBase::CompressData(const TArray<FString>& InPendingFiles, FComp
 		const bool bSkipDiagnostics = Filename == FCrashReportClientConfig::Get().GetDiagnosticsFilename();
 		if (bSkipDiagnostics)
 		{
-		UE_LOG( CrashReportCoreLog, Warning, TEXT( "Skipping the %s" ), *Filename );
+		UE_LOGF( CrashReportCoreLog, Warning, "Skipping the %ls", *Filename );
 		continue;
 		}*/
 
-		UE_LOG(CrashReportCoreLog, Log, TEXT("CompressAndSendData compressing %d bytes ('%s')"), OutPostData.Num(), *PathOfFileToUpload);
+		UE_LOGF(CrashReportCoreLog, Log, "CompressAndSendData compressing %d bytes ('%ls')", OutPostData.Num(), *PathOfFileToUpload);
 
 		FCompressedCrashFile FileToCompress(CurrentFileIndex, Filename, OutPostData);
 		CurrentFileIndex++;
@@ -315,11 +315,11 @@ void FCrashUploadBase::SetCurrentState(EUploadState::Type InState)
 {
 	if (State == EUploadState::NotSet)
 	{
-		UE_LOG(CrashReportCoreLog, Log, TEXT("Initial state = %s"), ToString(State));
+		UE_LOGF(CrashReportCoreLog, Log, "Initial state = %ls", ToString(State));
 	}
 	else
 	{
-		UE_LOG(CrashReportCoreLog, Log, TEXT("State change from %s to %s"), ToString(State), ToString(InState));
+		UE_LOGF(CrashReportCoreLog, Log, "State change from %ls to %ls", ToString(State), ToString(InState));
 	}
 
 	State = InState;
@@ -361,7 +361,7 @@ void FCrashUploadBase::CleanCrashReportDirectory(const FString& CrashReportDirec
 		FPaths::NormalizeDirectoryName(NormalizedReportDirectory);
 		if (NormalizedReportDirectory.Contains(TEXT("/Saved/Crashes/")))
 		{
-			UE_LOG(CrashReportCoreLog, Log, TEXT("Removing crash report directory %s"), *CrashReportDirectory);
+			UE_LOGF(CrashReportCoreLog, Log, "Removing crash report directory %ls", *CrashReportDirectory);
 			IFileManager& FileManager = IFileManager::Get();
 			FileManager.DeleteDirectory(*CrashReportDirectory, false, true);
 		}
@@ -414,7 +414,7 @@ void FCrashUploadToReceiver::BeginUpload(const FPlatformErrorReport& PlatformErr
 
 	ErrorReport = PlatformErrorReport;
 	PendingFiles = FPlatformErrorReport( ErrorReport.GetReportDirectory() ).GetFilesToUpload();
-	UE_LOG(CrashReportCoreLog, Log, TEXT("Got %d pending files to upload from '%s'"), PendingFiles.Num(), *ErrorReport.GetReportDirectoryLeafName());
+	UE_LOGF(CrashReportCoreLog, Log, "Got %d pending files to upload from '%ls'", PendingFiles.Num(), *ErrorReport.GetReportDirectoryLeafName());
 
 	PauseState = EUploadState::Finished;
 	if (State == EUploadState::Ready)
@@ -442,7 +442,7 @@ bool FCrashUploadToReceiver::SendCheckReportRequest()
 		Request->SetURL(UrlPrefix / TEXT("CheckReport"));
 		Request->SetHeader(TEXT("Content-Type"), TEXT("text/plain; charset=us-ascii"));
 
-		UE_LOG( CrashReportCoreLog, Log, TEXT( "Sending HTTP request: %s" ), *Request->GetURL() );
+		UE_LOGF( CrashReportCoreLog, Log, "Sending HTTP request: %ls", *Request->GetURL() );
 	}
 	else
 	{
@@ -459,10 +459,10 @@ bool FCrashUploadToReceiver::SendCheckReportRequest()
 		Request->SetURL(UrlPrefix / TEXT("CheckReportDetail"));
 		Request->SetHeader(TEXT("Content-Type"), TEXT("text/plain; charset=utf-8"));
 
-		UE_LOG( CrashReportCoreLog, Log, TEXT( "Sending HTTP request: %s" ), *Request->GetURL() );
+		UE_LOGF( CrashReportCoreLog, Log, "Sending HTTP request: %ls", *Request->GetURL() );
 	}
 
-	UE_LOG( CrashReportCoreLog, Log, TEXT( "PostData Num: %i" ), PostData.Num() );
+	UE_LOGF( CrashReportCoreLog, Log, "PostData Num: %i", PostData.Num() );
 	Request->SetVerb(TEXT("POST"));
 	Request->SetContent(PostData);
 
@@ -474,7 +474,7 @@ void FCrashUploadToReceiver::CompressAndSendData()
 	FCompressedData CompressedData;
 	if (!CompressData(PendingFiles, CompressedData, PostData))
 	{
-		UE_LOG(CrashReportCoreLog, Warning, TEXT("Couldn't compress the crash report files"));
+		UE_LOGF(CrashReportCoreLog, Warning, "Couldn't compress the crash report files");
 		SetCurrentState(EUploadState::Cancelled);
 		return;
 	}
@@ -495,7 +495,7 @@ void FCrashUploadToReceiver::CompressAndSendData()
 	Request->SetHeader(TEXT("CompressedSize"), TTypeToString<int32>::ToString(CompressedData.CompressedSize) );
 	Request->SetHeader(TEXT("UncompressedSize"), TTypeToString<int32>::ToString(CompressedData.UncompressedSize) );
 	Request->SetHeader(TEXT("NumberOfFiles"), TTypeToString<int32>::ToString(CompressedData.FileCount) );
-	UE_LOG( CrashReportCoreLog, Log, TEXT( "Sending HTTP request: %s, Payload size: %d" ), *Request->GetURL(), CompressedData.Data.Num());
+	UE_LOGF( CrashReportCoreLog, Log, "Sending HTTP request: %ls, Payload size: %d", *Request->GetURL(), CompressedData.Data.Num());
 
 	if (Request->ProcessRequest())
 	{
@@ -503,7 +503,7 @@ void FCrashUploadToReceiver::CompressAndSendData()
 	}
 	else
 	{
-		UE_LOG(CrashReportCoreLog, Warning, TEXT("Failed to send file upload request"));
+		UE_LOGF(CrashReportCoreLog, Warning, "Failed to send file upload request");
 		SetCurrentState(EUploadState::Cancelled);
 	}	
 }
@@ -535,7 +535,7 @@ void FCrashUploadToReceiver::PostReportComplete()
 	Request->SetURL(UrlPrefix / TEXT("UploadComplete"));
 	Request->SetHeader( TEXT( "Content-Type" ), TEXT( "text/plain; charset=us-ascii" ) );
 	Request->SetContent(PostData);
-	UE_LOG( CrashReportCoreLog, Log, TEXT( "Sending HTTP request: %s, Payload size: %d" ), *Request->GetURL(), PostData.Num());
+	UE_LOGF( CrashReportCoreLog, Log, "Sending HTTP request: %ls, Payload size: %d", *Request->GetURL(), PostData.Num());
 
 	if (Request->ProcessRequest())
 	{
@@ -553,7 +553,7 @@ void FCrashUploadToReceiver::PostReportComplete()
 
 void FCrashUploadToReceiver::OnProcessRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
 {
-	UE_LOG(CrashReportCoreLog, Log, TEXT("OnProcessRequestComplete(), State=%s bSucceeded=%i"), ToString(State), (int32)bSucceeded );
+	UE_LOGF(CrashReportCoreLog, Log, "OnProcessRequestComplete(), State=%ls bSucceeded=%i", ToString(State), (int32)bSucceeded );
 	switch (State)
 	{
 	default:
@@ -580,11 +580,11 @@ void FCrashUploadToReceiver::OnProcessRequestComplete(FHttpRequestPtr HttpReques
 			{
 				if (!bSucceeded)
 				{
-					UE_LOG(CrashReportCoreLog, Warning, TEXT("Request to server failed"));
+					UE_LOGF(CrashReportCoreLog, Warning, "Request to server failed");
 				}
 				else
 				{
-					UE_LOG(CrashReportCoreLog, Warning, TEXT("Did not get a valid server response."));
+					UE_LOGF(CrashReportCoreLog, Warning, "Did not get a valid server response.");
 				}
 
 				// Failed to check with the server - skip this report for now
@@ -594,7 +594,7 @@ void FCrashUploadToReceiver::OnProcessRequestComplete(FHttpRequestPtr HttpReques
 			else if (!bCheckedOkay)
 			{
 				// Server rejected the report
-				UE_LOG(CrashReportCoreLog, Warning, TEXT("Did not get a valid server response."));
+				UE_LOGF(CrashReportCoreLog, Warning, "Did not get a valid server response.");
 				CheckPendingReportsForFilesToUpload();
 			}
 			else
@@ -608,7 +608,7 @@ void FCrashUploadToReceiver::OnProcessRequestComplete(FHttpRequestPtr HttpReques
 	case EUploadState::CompressAndSendData:
 		if (!bSucceeded)
 		{
-			UE_LOG(CrashReportCoreLog, Warning, TEXT("File upload failed to receiver"));
+			UE_LOGF(CrashReportCoreLog, Warning, "File upload failed to receiver");
 			AddReportToFailedList();
 			SetCurrentState(EUploadState::Cancelled);
 		}
@@ -653,7 +653,7 @@ void FCrashUploadToReceiver::CheckPendingReportsForFilesToUpload()
 	}
 
 	// Nothing left to upload
-	UE_LOG(CrashReportCoreLog, Log, TEXT("All uploads done"));
+	UE_LOGF(CrashReportCoreLog, Log, "All uploads done");
 	SetCurrentState(EUploadState::Finished);
 }
 
@@ -680,7 +680,7 @@ void FCrashUploadToReceiver::SendPingRequest()
 	auto Request = CreateHttpRequest();
 	Request->SetVerb(TEXT("GET"));
 	Request->SetURL(UrlPrefix / TEXT("Ping"));
-	UE_LOG( CrashReportCoreLog, Log, TEXT( "Sending HTTP request: %s" ), *Request->GetURL() );
+	UE_LOGF( CrashReportCoreLog, Log, "Sending HTTP request: %ls", *Request->GetURL() );
 
 	if (Request->ProcessRequest())
 	{
@@ -700,20 +700,20 @@ bool FCrashUploadToReceiver::ParseServerResponse(FHttpResponsePtr Response, bool
 	}
 	// Turn the snippet into a complete XML document, to keep the XML parser happy
 	FXmlFile ParsedResponse(FString("<Root>") + Response->GetContentAsString() + TEXT("</Root>"), EConstructMethod::ConstructFromBuffer);
-	UE_LOG(CrashReportCoreLog, Log, TEXT("Response->GetContentAsString(): '%s'"), *Response->GetContentAsString());
+	UE_LOGF(CrashReportCoreLog, Log, "Response->GetContentAsString(): '%ls'", *Response->GetContentAsString());
 	if (!ParsedResponse.IsValid())
 	{
-		UE_LOG(CrashReportCoreLog, Log, TEXT("Invalid response!"));
+		UE_LOGF(CrashReportCoreLog, Log, "Invalid response!");
 		OutValidReport = false;
 		return false;
 	}
 	if (auto ResultNode = ParsedResponse.GetRootNode()->FindChildNode(TEXT("CrashReporterResult")))
 	{
-		UE_LOG(CrashReportCoreLog, Log, TEXT("ResultNode->GetAttribute(TEXT(\"bSuccess\")) = %s"), *ResultNode->GetAttribute(TEXT("bSuccess")));
+		UE_LOGF(CrashReportCoreLog, Log, "ResultNode->GetAttribute(TEXT(\"bSuccess\")) = %ls", *ResultNode->GetAttribute(TEXT("bSuccess")));
 		OutValidReport = ResultNode->GetAttribute(TEXT("bSuccess")) == TEXT("true");
 		return true;
 	}
-	UE_LOG(CrashReportCoreLog, Log, TEXT("Could not find CrashReporterResult"));
+	UE_LOGF(CrashReportCoreLog, Log, "Could not find CrashReporterResult");
 	OutValidReport = false;
 	return false;
 }
@@ -758,7 +758,7 @@ void FCrashUploadToDataRouter::BeginUpload(const FPlatformErrorReport& PlatformE
 
 	ErrorReport = PlatformErrorReport;
 	PendingFiles = FPlatformErrorReport(ErrorReport.GetReportDirectory()).GetFilesToUpload();
-	UE_LOG(CrashReportCoreLog, Log, TEXT("Got %d pending files to upload from '%s'"), PendingFiles.Num(), *ErrorReport.GetReportDirectoryLeafName());
+	UE_LOGF(CrashReportCoreLog, Log, "Got %d pending files to upload from '%ls'", PendingFiles.Num(), *ErrorReport.GetReportDirectoryLeafName());
 
 	PauseState = EUploadState::Finished;
 	if (State == EUploadState::Ready)
@@ -772,7 +772,7 @@ void FCrashUploadToDataRouter::BeginUploadOptionalAttachments(const FPlatformErr
 {
 	ErrorReport = PlatformErrorReport;
 	PendingFiles = FPlatformErrorReport(ErrorReport.GetReportDirectory()).GetOptionalAttachmentsToUpload();
-	UE_LOG(CrashReportCoreLog, Log, TEXT("Got %d pending optional attachment files to upload"), PendingFiles.Num());
+	UE_LOGF(CrashReportCoreLog, Log, "Got %d pending optional attachment files to upload", PendingFiles.Num());
 
 	PauseState = EUploadState::Finished;
 	// We should only upload optional attachments when the base report was successfully uploaded (EUploadState::Finished).
@@ -792,7 +792,7 @@ void FCrashUploadToDataRouter::CompressAndSendData()
 	FCompressedData CompressedData;
 	if (!CompressData(PendingFiles, CompressedData, PostData, &CompressedHeader))
 	{
-		UE_LOG(CrashReportCoreLog, Warning, TEXT("Couldn't compress the crash report files"));
+		UE_LOGF(CrashReportCoreLog, Warning, "Couldn't compress the crash report files");
 		SetCurrentState(EUploadState::Cancelled);
 		return;
 	}
@@ -823,11 +823,11 @@ void FCrashUploadToDataRouter::CompressAndSendData()
 	}
 #endif
 	Request->SetContent(CompressedData.Data);
-	UE_LOG(CrashReportCoreLog, Log, TEXT("Sending HTTP request: %s, Payload size: %d"), *Request->GetURL(), CompressedData.Data.Num());
+	UE_LOGF(CrashReportCoreLog, Log, "Sending HTTP request: %ls, Payload size: %d", *Request->GetURL(), CompressedData.Data.Num());
 
 	if (!Request->ProcessRequest())
 	{
-		UE_LOG(CrashReportCoreLog, Warning, TEXT("Failed to send file upload request"));
+		UE_LOGF(CrashReportCoreLog, Warning, "Failed to send file upload request");
 		SetCurrentState(EUploadState::Cancelled);
 	}
 }
@@ -844,12 +844,12 @@ void FCrashUploadToDataRouter::OnProcessRequestComplete(FHttpRequestPtr HttpRequ
 	bResult = bSucceeded;
 	ResponseCode = HttpResponse.IsValid() ? HttpResponse->GetResponseCode() : -1;
 
-	UE_LOG(CrashReportCoreLog, Log, TEXT("OnProcessRequestComplete(), State=%s Response=%i ConnectedSuccesfully=%i"), ToString(State), ResponseCode, (int32)bSucceeded);
+	UE_LOGF(CrashReportCoreLog, Log, "OnProcessRequestComplete(), State=%ls Response=%i ConnectedSuccesfully=%i", ToString(State), ResponseCode, (int32)bSucceeded);
 	
 	if (!EHttpResponseCodes::IsOk(ResponseCode))
 	{
 		const FText Description = GetDescription((EHttpResponseCodes::Type)ResponseCode);
-		UE_LOG(CrashReportCoreLog, Error, TEXT("Failed to send crash report. Server returned error code %u (%s)."), ResponseCode, *Description.ToString());
+		UE_LOGF(CrashReportCoreLog, Error, "Failed to send crash report. Server returned error code %u (%ls).", ResponseCode, *Description.ToString());
 		SetCurrentState(EUploadState::Cancelled);
 	}
 	
@@ -862,7 +862,7 @@ void FCrashUploadToDataRouter::OnProcessRequestComplete(FHttpRequestPtr HttpRequ
 	case EUploadState::CompressAndSendData:
 		if (!bSucceeded)
 		{
-			UE_LOG(CrashReportCoreLog, Warning, TEXT("File upload failed to data router"));
+			UE_LOGF(CrashReportCoreLog, Warning, "File upload failed to data router");
 			AddReportToFailedList();
 			SetCurrentState(EUploadState::Cancelled);
 		}
@@ -880,7 +880,7 @@ void FCrashUploadToDataRouter::CheckPendingReportsForFilesToUpload()
 {
 	if (!PendingReportDirectories.IsEmpty())
 	{
-		UE_LOG(CrashReportCoreLog, Log, TEXT("Found additional pending reports"));
+		UE_LOGF(CrashReportCoreLog, Log, "Found additional pending reports");
 		SetCurrentState(EUploadState::CompressAndSendData);
 		for (; PendingReportDirectoryIndex < PendingReportDirectories.Num(); PendingReportDirectoryIndex++)
 		{
@@ -896,7 +896,7 @@ void FCrashUploadToDataRouter::CheckPendingReportsForFilesToUpload()
 	}
 
 	// Nothing left to upload
-	UE_LOG(CrashReportCoreLog, Log, TEXT("All uploads done"));
+	UE_LOGF(CrashReportCoreLog, Log, "All uploads done");
 	SetCurrentState(EUploadState::Finished);
 }
 

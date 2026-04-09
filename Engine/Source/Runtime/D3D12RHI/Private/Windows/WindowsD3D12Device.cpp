@@ -212,7 +212,7 @@ INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExt
 {
 	if (FAILED(INTC_LoadExtensionsLibrary(false, (uint32)EGpuVendorId::Intel, DeviceId)))
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Failed to load Intel Extensions Library!"));
+		UE_LOGF(LogD3D12RHI, Log, "Failed to load Intel Extensions Library!");
 		return nullptr;
 	}
 
@@ -246,7 +246,7 @@ INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExt
 	if (INTCExtensionInfo.RequestedExtensionVersion.HWFeatureLevel == 0 &&
 		INTCExtensionInfo.RequestedExtensionVersion.APIVersion == 0 )
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions Framework not supported by driver. Please check if a driver update is available."));
+		UE_LOGF(LogD3D12RHI, Log, "Intel Extensions Framework not supported by driver. Please check if a driver update is available.");
 		return nullptr;
 	}
 
@@ -259,7 +259,7 @@ INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExt
 
 	if (SUCCEEDED(hr))
 	{
-		UE_LOG( LogD3D12RHI, Log, TEXT( "Intel Extensions Framework enabled (version: %u.%u.%u)." ),
+		UE_LOGF( LogD3D12RHI, Log, "Intel Extensions Framework enabled (version: %u.%u.%u).",
 			INTCExtensionInfo.RequestedExtensionVersion.HWFeatureLevel,
 			INTCExtensionInfo.RequestedExtensionVersion.APIVersion,
 			INTCExtensionInfo.RequestedExtensionVersion.Revision );
@@ -268,15 +268,15 @@ INTCExtensionContext* CreateIntelExtensionsContext(ID3D12Device* Device, INTCExt
 	{
 		if (hr == E_NOINTERFACE)
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions Framework not supported by driver. Please check if a driver update is available."));
+			UE_LOGF(LogD3D12RHI, Log, "Intel Extensions Framework not supported by driver. Please check if a driver update is available.");
 		}
 		else if (hr == E_INVALIDARG)
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions Framework passed invalid creation arguments."));
+			UE_LOGF(LogD3D12RHI, Log, "Intel Extensions Framework passed invalid creation arguments.");
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions Framework failed to initialize. Error code: 0x%08x. Please check if a driver update is available."), hr);
+			UE_LOGF(LogD3D12RHI, Log, "Intel Extensions Framework failed to initialize. Error code: 0x%08x. Please check if a driver update is available.", hr);
 		}
 
 		if (IntelExtensionContext)
@@ -296,11 +296,11 @@ void DestroyIntelExtensionsContext(INTCExtensionContext* IntelExtensionContext)
 		const HRESULT hr = INTC_DestroyDeviceExtensionContext(&IntelExtensionContext);
 		if (SUCCEEDED(hr))
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions Framework unloaded"));
+			UE_LOGF(LogD3D12RHI, Log, "Intel Extensions Framework unloaded");
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions Framework error when unloading: 0x%08x"), hr);
+			UE_LOGF(LogD3D12RHI, Log, "Intel Extensions Framework error when unloading: 0x%08x", hr);
 		}
 	}
 }
@@ -323,21 +323,21 @@ bool EnableIntelAtomic64Support(INTCExtensionContext* IntelExtensionContext, INT
 				if (SUCCEEDED(hrSet))
 				{
 					GDX12INTCAtomicUInt64Emulation = true;
-					UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions 64-bit Typed Atomics emulation enabled."));
+					UE_LOGF(LogD3D12RHI, Log, "Intel Extensions 64-bit Typed Atomics emulation enabled.");
 				}
 				else
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("Failed to enable Intel Extensions 64-bit Typed Atomics emulation, error code: 0x%08x."), hrSet);
+					UE_LOGF(LogD3D12RHI, Log, "Failed to enable Intel Extensions 64-bit Typed Atomics emulation, error code: 0x%08x.", hrSet);
 				}
 			}
 			else
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("Intel Extensions 64-bit Typed Atomics emulation not needed."));
+				UE_LOGF(LogD3D12RHI, Log, "Intel Extensions 64-bit Typed Atomics emulation not needed.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("Failed to check for Intel Extensions 64-bit Typed Atomics emulation, error code: 0x%08x."), hrCheck);
+			UE_LOGF(LogD3D12RHI, Log, "Failed to check for Intel Extensions 64-bit Typed Atomics emulation, error code: 0x%08x.", hrCheck);
 		}
 	}
 
@@ -348,7 +348,7 @@ void EnableIntelAppDiscovery(uint32 DeviceId)
 {
 	if (FAILED(INTC_LoadExtensionsLibrary(false, (uint32)EGpuVendorId::Intel, DeviceId)))
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Failed to load Intel Extensions Library (App Discovery)"));
+		UE_LOGF(LogD3D12RHI, Log, "Failed to load Intel Extensions Library (App Discovery)");
 		return;
 	}
 
@@ -381,7 +381,7 @@ static bool CheckDeviceForEmulatedAtomic64Support(IDXGIAdapter* Adapter, ID3D12D
 			}
 			else
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("Failed to check for Intel Extensions 64-bit Typed Atomics emulation."));
+				UE_LOGF(LogD3D12RHI, Log, "Failed to check for Intel Extensions 64-bit Typed Atomics emulation.");
 			}
 			DestroyIntelExtensionsContext(IntelExtensionContext);
 		}
@@ -417,7 +417,7 @@ inline ERHIFeatureLevel::Type FindMaxRHIFeatureLevel(D3D_FEATURE_LEVEL InMaxFeat
 		{
 			if (FParse::Param(FCommandLine::Get(), TEXT("ForceDisableSM6")))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ERHIFeatureLevel::SM6 disabled via -ForceDisableSM6"));
+				UE_LOGF(LogD3D12RHI, Log, "ERHIFeatureLevel::SM6 disabled via -ForceDisableSM6");
 			}
 			else
 			{
@@ -500,7 +500,7 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_
 		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(DevicePtr.GetInitReference()));
 		if (FAILED(D3D12CreateDeviceResult))
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("D3D12CreateDevice failed with code 0x%08X"), static_cast<int32>(D3D12CreateDeviceResult));
+			UE_LOGF(LogD3D12RHI, Log, "D3D12CreateDevice failed with code 0x%08X", static_cast<int32>(D3D12CreateDeviceResult));
 			return false;
 		}
 
@@ -606,10 +606,10 @@ bool FD3D12DynamicRHI::SetupDisplayHDRMetaData()
 				const bool bDisplaySupportsHDROutput = (OutputDesc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
 				if (bDisplaySupportsHDROutput)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("HDR output is supported on adapter %i, display %u:"), AdapterIndex, DisplayIndex);
-					UE_LOG(LogD3D12RHI, Log, TEXT("\t\tMinLuminance = %f"), OutputDesc.MinLuminance);
-					UE_LOG(LogD3D12RHI, Log, TEXT("\t\tMaxLuminance = %f"), OutputDesc.MaxLuminance);
-					UE_LOG(LogD3D12RHI, Log, TEXT("\t\tMaxFullFrameLuminance = %f"), OutputDesc.MaxFullFrameLuminance);
+					UE_LOGF(LogD3D12RHI, Log, "HDR output is supported on adapter %i, display %u:", AdapterIndex, DisplayIndex);
+					UE_LOGF(LogD3D12RHI, Log, "\t\tMinLuminance = %f", OutputDesc.MinLuminance);
+					UE_LOGF(LogD3D12RHI, Log, "\t\tMaxLuminance = %f", OutputDesc.MaxLuminance);
+					UE_LOGF(LogD3D12RHI, Log, "\t\tMaxFullFrameLuminance = %f", OutputDesc.MaxFullFrameLuminance);
 
 					bSupportsHDROutput = true;
 				}
@@ -716,7 +716,7 @@ bool FD3D12DynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeature
 	// This is the first version that supports ID3D12Device2 which is our minimum runtime device version.
 	if (!FPlatformMisc::VerifyWindowsVersion(10, 0, 15063))
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("Missing full support for Direct3D 12. Update to Windows 1703 or newer for D3D12 support."));
+		UE_LOGF(LogD3D12RHI, Warning, "Missing full support for Direct3D 12. Update to Windows 1703 or newer for D3D12 support.");
 		return false;
 	}
 
@@ -728,20 +728,20 @@ bool FD3D12DynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeature
 
 	if (!ChosenAdapter.IsValid())
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("No adapters were found."));
+		UE_LOGF(LogD3D12RHI, Log, "No adapters were found.");
 		return false;
 	}
 
 	const FD3D12Adapter* const Adapter = ChosenAdapter.Get();
 	if (!Adapter || !Adapter->GetDesc().IsValid())
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Adapter was not found"));
+		UE_LOGF(LogD3D12RHI, Log, "Adapter was not found");
 		return false;
 	}
 
 	if (IsAdapterBlocked(Adapter))
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Adapter was blocked by RHI.BlockIHVD3D12"));
+		UE_LOGF(LogD3D12RHI, Log, "Adapter was blocked by RHI.BlockIHVD3D12");
 		return false;
 	}
 
@@ -757,8 +757,8 @@ bool FD3D12DynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeature
 		const FString SupportedFeatureLevelName = GetFeatureLevelNameInline(GetAdapterMaxFeatureLevel(Adapter));
 		const FString RequestedFeatureLevelName = GetFeatureLevelNameInline(RequestedFeatureLevel);
 
-		UE_LOG(LogD3D12RHI, Log,
-			TEXT("Adapter only supports up to Feature Level '%s', requested Feature Level was '%s'"),
+		UE_LOGF(LogD3D12RHI, Log,
+			"Adapter only supports up to Feature Level '%ls', requested Feature Level was '%ls'",
 			*SupportedFeatureLevelName,
 			*RequestedFeatureLevelName
 		);
@@ -826,7 +826,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 		HRESULT hr = D3D12EnableExperimentalFeatures(UE_ARRAY_COUNT(ExperimentalFeatures), ExperimentalFeatures, nullptr, nullptr);
 		if (SUCCEEDED(hr))
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("D3D12 experimental shader models enabled"));
+			UE_LOGF(LogD3D12RHI, Log, "D3D12 experimental shader models enabled");
 		}
 	}
 #endif
@@ -891,14 +891,14 @@ void FD3D12DynamicRHIModule::FindAdapter()
 
 				const uint32 OutputCount = CountAdapterOutputs(TempAdapter);
 
-				UE_LOG(LogD3D12RHI, Log,
-					TEXT("Found D3D12 adapter %u: %s (VendorId: %04x, DeviceId: %04x, SubSysId: %04x, Revision: %04x"),
+				UE_LOGF(LogD3D12RHI, Log,
+					"Found D3D12 adapter %u: %ls (VendorId: %04x, DeviceId: %04x, SubSysId: %04x, Revision: %04x",
 					AdapterIndex,
 					AdapterDesc.Description,
 					AdapterDesc.VendorId, AdapterDesc.DeviceId, AdapterDesc.SubSysId, AdapterDesc.Revision
 				);
-				UE_LOG(LogD3D12RHI, Log,
-					TEXT("  Max supported Feature Level %s, shader model %d.%d, binding tier %d, wave ops %s, atomic64 %s"),
+				UE_LOGF(LogD3D12RHI, Log,
+					"  Max supported Feature Level %ls, shader model %d.%d, binding tier %d, wave ops %ls, atomic64 %ls",
 					GetFeatureLevelString(DeviceInfo.MaxFeatureLevel),
 					(DeviceInfo.MaxShaderModel >> 4), (DeviceInfo.MaxShaderModel & 0xF),
 					DeviceInfo.ResourceBindingTier,
@@ -906,8 +906,8 @@ void FD3D12DynamicRHIModule::FindAdapter()
 					DeviceInfo.bSupportsAtomic64 ? TEXT("supported") : TEXT("unsupported")
 				);
 
-				UE_LOG(LogD3D12RHI, Log,
-					TEXT("  Adapter has %uMB of dedicated video memory, %uMB of dedicated system memory, and %uMB of shared system memory, %d output[s], TileBased:%s UMA:%s CacheCoherentUMA:%s GPU Upload Heaps:%s"),
+				UE_LOGF(LogD3D12RHI, Log,
+					"  Adapter has %uMB of dedicated video memory, %uMB of dedicated system memory, and %uMB of shared system memory, %d output[s], TileBased:%ls UMA:%ls CacheCoherentUMA:%ls GPU Upload Heaps:%ls",
 					(uint32)(AdapterDesc.DedicatedVideoMemory / (1024 * 1024)),
 					(uint32)(AdapterDesc.DedicatedSystemMemory / (1024 * 1024)),
 					(uint32)(AdapterDesc.SharedSystemMemory / (1024 * 1024)),
@@ -923,8 +923,8 @@ void FD3D12DynamicRHIModule::FindAdapter()
 				if (!bIsWARP)
 				{
 					const FGPUDriverInfo GPUDriverInfo = FPlatformMisc::GetGPUDriverInfo(AdapterDesc.Description, false);
-					UE_LOG(LogD3D12RHI, Log, TEXT("  Driver Version: %s (internal:%s, unified:%s)"), *GPUDriverInfo.UserDriverVersion, *GPUDriverInfo.InternalDriverVersion, *GPUDriverInfo.GetUnifiedDriverVersion());
-					UE_LOG(LogD3D12RHI, Log, TEXT("     Driver Date: %s"), *GPUDriverInfo.DriverDate);
+					UE_LOGF(LogD3D12RHI, Log, "  Driver Version: %ls (internal:%ls, unified:%ls)", *GPUDriverInfo.UserDriverVersion, *GPUDriverInfo.InternalDriverVersion, *GPUDriverInfo.GetUnifiedDriverVersion());
+					UE_LOGF(LogD3D12RHI, Log, "     Driver Date: %ls", *GPUDriverInfo.DriverDate);
 				}
 				else
 				{
@@ -937,7 +937,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 						const uint64 Minor = ((WarpVersion >> 32) & 0xffff);
 						const uint64 Build = ((WarpVersion >> 16) & 0xffff);
 						const uint64 Revision = (WarpVersion & 0xffff);
-						UE_LOG(LogD3D12RHI, Log, TEXT("  D3D10Warp Version: %d.%d.%d.%d"), Major, Minor, Build, Revision);
+						UE_LOGF(LogD3D12RHI, Log, "  D3D10Warp Version: %d.%d.%d.%d", Major, Minor, Build, Revision);
 					}
 				}
 
@@ -956,12 +956,12 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	}
 
 #if D3D12_CORE_ENABLED
-	UE_LOG(LogD3D12RHI, Log, TEXT("DirectX Agility SDK runtime %s."), CheckIfAgilitySDKLoaded() ? TEXT("found") : TEXT("not found"));
+	UE_LOGF(LogD3D12RHI, Log, "DirectX Agility SDK runtime %ls.", CheckIfAgilitySDKLoaded() ? TEXT("found") : TEXT("not found"));
 #endif
 
 	if (ChosenAdapter.IsValid() && ChosenAdapter->GetDesc().IsValid())
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Chosen D3D12 Adapter Id = %u"), ChosenAdapter->GetAdapterIndex());
+		UE_LOGF(LogD3D12RHI, Log, "Chosen D3D12 Adapter Id = %u", ChosenAdapter->GetAdapterIndex());
 
 		const DXGI_ADAPTER_DESC& AdapterDesc = ChosenAdapter->GetD3DAdapterDesc();
 		GRHIVendorId = AdapterDesc.VendorId;
@@ -972,7 +972,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	}
 	else
 	{
-		UE_LOG(LogD3D12RHI, Error, TEXT("Failed to choose a D3D12 Adapter."));
+		UE_LOGF(LogD3D12RHI, Error, "Failed to choose a D3D12 Adapter.");
 	}
 }
 
@@ -1024,11 +1024,11 @@ FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedF
 		GRHIDeviceIsUMASeparateVA = Desc.bUMA;
 		GRHIDeviceIsCacheCoherentUMA = Desc.bCacheCoherentUMA;
 		GRHIDeviceSupportsGPUUploadHeaps = Desc.bSupportsGPUUploadHeaps;
-		UE_LOG(LogD3D12RHI, Log, TEXT("Integrated GPU (iGPU): %s"), GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogD3D12RHI, Log, "Integrated GPU (iGPU): %ls", GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
 	}
 
 	const FString FeatureLevelString = LexToString(GMaxRHIFeatureLevel);
-	UE_LOG(LogD3D12RHI, Display, TEXT("Creating D3D12 RHI with Max Feature Level %s"), *FeatureLevelString);
+	UE_LOGF(LogD3D12RHI, Display, "Creating D3D12 RHI with Max Feature Level %ls", *FeatureLevelString);
 
 	GD3D12RHI = new FD3D12DynamicRHI(ChosenAdapter, bPixEventEnabled);
 #if ENABLE_RHI_VALIDATION
@@ -1045,7 +1045,7 @@ FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedF
 			check(GMaxTextureSamplers >= (int32)FDataDrivenShaderPlatformInfo::GetMaxSamplers(GShaderPlatformForFeatureLevel[Index]));
 			if (GMaxTextureSamplers < (int32)FDataDrivenShaderPlatformInfo::GetMaxSamplers(GShaderPlatformForFeatureLevel[Index]))
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("Shader platform requires at least: %d samplers, device supports: %d."), FDataDrivenShaderPlatformInfo::GetMaxSamplers(GShaderPlatformForFeatureLevel[Index]), GMaxTextureSamplers);
+				UE_LOGF(LogD3D12RHI, Error, "Shader platform requires at least: %d samplers, device supports: %d.", FDataDrivenShaderPlatformInfo::GetMaxSamplers(GShaderPlatformForFeatureLevel[Index]), GMaxTextureSamplers);
 			}
 		}
 	}
@@ -1064,14 +1064,14 @@ void FD3D12DynamicRHIModule::StartupModule()
 	static const TCHAR* WindowsPixDll = TEXT("WinPixEventRuntime.dll");
 #endif
 
-	UE_LOG(LogD3D12RHI, Log, TEXT("Loading %s for PIX profiling (from %s)."), WindowsPixDll, *WindowsPixDllRelativePath);
+	UE_LOGF(LogD3D12RHI, Log, "Loading %ls for PIX profiling (from %ls).", WindowsPixDll, *WindowsPixDllRelativePath);
 	WindowsPixDllHandle = FPlatformProcess::GetDllHandle(*FPaths::Combine(WindowsPixDllRelativePath, WindowsPixDll));
 	if (WindowsPixDllHandle == nullptr)
 	{
 		const int32 ErrorNum = FPlatformMisc::GetLastError();
 		TCHAR ErrorMsg[1024];
 		FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, ErrorNum);
-		UE_LOG(LogD3D12RHI, Error, TEXT("Failed to get %s handle: %s (%d)"), WindowsPixDll, ErrorMsg, ErrorNum);
+		UE_LOGF(LogD3D12RHI, Error, "Failed to get %ls handle: %ls (%d)", WindowsPixDll, ErrorMsg, ErrorNum);
 	}
 #endif
 }
@@ -1280,7 +1280,7 @@ static void ClearPSODriverCache()
 	}
 	else
 	{
-		UE_LOG(LogD3D12RHI, Error, TEXT("clearPSODriverCache failed: please ensure that LOCALAPPDATA points to C:\\Users\\<username>\\AppData\\Local"));
+		UE_LOGF(LogD3D12RHI, Error, "clearPSODriverCache failed: please ensure that LOCALAPPDATA points to C:\\Users\\<username>\\AppData\\Local");
 	}
 }
 
@@ -1311,7 +1311,7 @@ void FD3D12DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 				if (AdapterDesc.VendorId == DeviceInfo.vendorId && AdapterDesc.DeviceId == DeviceInfo.deviceId)
 				{
 					const uint32 AsicFamily = DeviceInfo.asicFamily;
-					UE_LOG(LogD3D12RHI, Log, TEXT("AMD asicFamily=%u"), AsicFamily);
+					UE_LOGF(LogD3D12RHI, Log, "AMD asicFamily=%u", AsicFamily);
 					GRHIDeviceIsAMDPreGCNArchitecture = DeviceInfo.asicFamily == AGSDeviceInfo::AsicFamily_PreGCN;
 					GRHIGlobals.GpuInfo.AdapterGeneration = AsicFamily;
 				}
@@ -1319,12 +1319,12 @@ void FD3D12DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 
 			if (GRHIDeviceIsAMDPreGCNArchitecture)
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("AMD Pre GCN architecture detected, some driver workarounds will be in place"));
+				UE_LOGF(LogD3D12RHI, Log, "AMD Pre GCN architecture detected, some driver workarounds will be in place");
 			}
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to initialize AMD AGS API"));
+			UE_LOGF(LogD3D12RHI, Warning, "Failed to initialize AMD AGS API");
 
 			FMemory::Memzero(&AmdInfo, sizeof(AmdInfo));
 			// If agsInitialize returns anything but AGS_SUCCESS, the context pointer should be
@@ -1372,14 +1372,14 @@ void FD3D12DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 					}
 
 					const uint32 Architecture = ArchInfo.architecture;
-					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Architecture=%u"), Architecture);
+					UE_LOGF(LogD3D12RHI, Log, "NVIDIA Architecture=%u", Architecture);
 					GRHIGlobals.GpuInfo.AdapterGeneration = Architecture;
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to initialize NVAPI"));
+			UE_LOGF(LogD3D12RHI, Warning, "Failed to initialize NVAPI");
 		}
 	}
 #endif // NVAPI_INTERFACE
@@ -1414,7 +1414,7 @@ void FD3D12DynamicRHI::Init()
 
 	const DXGI_ADAPTER_DESC& AdapterDesc = GetAdapter().GetD3DAdapterDesc();
 
-	UE_LOG(LogD3D12RHI, Log, TEXT("    GPU DeviceId: 0x%x (for the marketing name, search the web for \"GPU Device Id\")"), AdapterDesc.DeviceId);
+	UE_LOGF(LogD3D12RHI, Log, "    GPU DeviceId: 0x%x (for the marketing name, search the web for \"GPU Device Id\")", AdapterDesc.DeviceId);
 
 	// Create a device chain for the adapter we have chosen. This could be a single discrete card,
 	// a set discrete cards linked together (i.e. SLI/Crossfire) an Integrated device or any combination of the above
@@ -1437,17 +1437,17 @@ void FD3D12DynamicRHI::Init()
 
 			if (SUCCEEDED(Res))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("Disabled D3D runtime's background threads"));
+				UE_LOGF(LogD3D12RHI, Log, "Disabled D3D runtime's background threads");
 			}
 			else
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("Could not disable D3D runtime's background threads: SetBackgroundProcessingMode returned error 0x%08X"), Res);
+				UE_LOGF(LogD3D12RHI, Error, "Could not disable D3D runtime's background threads: SetBackgroundProcessingMode returned error 0x%08X", Res);
 			}
 		}
 		else
 #endif  
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Could not disable D3D runtime's background threads because the ID3D12Device6 interface is not available"));
+			UE_LOGF(LogD3D12RHI, Warning, "Could not disable D3D runtime's background threads because the ID3D12Device6 interface is not available");
 		}
 	}
 
@@ -1485,7 +1485,7 @@ void FD3D12DynamicRHI::Init()
 
 			if (GEmitRgpFrameMarkers && AMDSupportedExtensions.userMarkers == 0)
 		    {
-			    UE_LOG(LogD3D12RHI, Warning, TEXT("Attempting to use RGP frame markers without driver support. Update AMD driver."));
+			    UE_LOGF(LogD3D12RHI, Warning, "Attempting to use RGP frame markers without driver support. Update AMD driver.");
 		    }
 
 			bHasVendorSupportForAtomic64 = AMDSupportedExtensions.intrinsics19 != 0;  // "intrinsics19" includes AtomicU64
@@ -1494,7 +1494,7 @@ void FD3D12DynamicRHI::Init()
 	}
 	else if (GEmitRgpFrameMarkers)
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("Attempting to use RGP frame markers on a non-AMD device."));
+		UE_LOGF(LogD3D12RHI, Warning, "Attempting to use RGP frame markers on a non-AMD device.");
 	}
 #endif
 
@@ -1504,7 +1504,7 @@ void FD3D12DynamicRHI::Init()
 		&& !FPlatformMisc::VerifyWindowsVersion(10, 0, GMinimumWindowsBuildVersionForRayTracing))
 	{
 		DisableRayTracingSupport();
-		UE_LOG(LogD3D12RHI, Warning, TEXT("Ray tracing is disabled because it requires Windows 10 version %u"), (uint32)GMinimumWindowsBuildVersionForRayTracing);
+		UE_LOGF(LogD3D12RHI, Warning, "Ray tracing is disabled because it requires Windows 10 version %u", (uint32)GMinimumWindowsBuildVersionForRayTracing);
 	}
 
 	const FDriverVersion CurrentDriverVersion(GRHIGlobals.GpuInfo.AdapterUserDriverVersion);
@@ -1534,7 +1534,7 @@ void FD3D12DynamicRHI::Init()
 			NvAPI_Status NvStatusAtomicU64 = NvAPI_D3D12_IsNvShaderExtnOpCodeSupported(GetAdapter().GetD3DDevice(), NV_EXTN_OP_UINT64_ATOMIC, &bHasVendorSupportForAtomic64);
 			if (NvStatusAtomicU64 != NVAPI_OK)
 			{
-				UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to query support for 64 bit atomics"));
+				UE_LOGF(LogD3D12RHI, Warning, "Failed to query support for 64 bit atomics");
 			}
 
 			// NvAPI_D3D12_GetRaytracingCaps appears to leak about 100 MB so avoid calling if RayTracing is impossible
@@ -1645,11 +1645,11 @@ void FD3D12DynamicRHI::Init()
 
 				if (GRHIGlobals.SupportsShaderExecutionReordering)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Shader Execution Reordering interface supported!"));
+					UE_LOGF(LogD3D12RHI, Log, "NVIDIA Shader Execution Reordering interface supported!");
 				}
 				else
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Shader Execution Reordering NOT supported!"));
+					UE_LOGF(LogD3D12RHI, Log, "NVIDIA Shader Execution Reordering NOT supported!");
 				}
 
 				// Ray Tracing Cluster Ops
@@ -1673,11 +1673,11 @@ void FD3D12DynamicRHI::Init()
 					{
 						GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment = NVAPI_D3D12_RAYTRACING_CLAS_BYTE_ALIGNMENT;
 						GRHIGlobals.RayTracing.ClusterAccelerationStructureTemplateAlignment = NVAPI_D3D12_RAYTRACING_CLUSTER_TEMPLATE_BYTE_ALIGNMENT;
-						UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Ray Tracing Cluster Operations supported and enabled"));
+						UE_LOGF(LogD3D12RHI, Log, "NVIDIA Ray Tracing Cluster Operations supported and enabled");
 					}
 					else
 					{
-						UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Ray Tracing Cluster Operations not supported on this device"));
+						UE_LOGF(LogD3D12RHI, Log, "NVIDIA Ray Tracing Cluster Operations not supported on this device");
 					}
 				}
 			}
@@ -1685,7 +1685,7 @@ void FD3D12DynamicRHI::Init()
 			{
 				GRHIGlobals.SupportsShaderExecutionReordering = false;
 				GRHIGlobals.RayTracing.SupportsClusterOps = false;
-				UE_LOG(LogD3D12RHI, Log, TEXT("Skipped NVAPI RT queries since we the feature level is below SM6"));
+				UE_LOGF(LogD3D12RHI, Log, "Skipped NVAPI RT queries since we the feature level is below SM6");
 			}
 
 			// LSS primitive support
@@ -1723,7 +1723,7 @@ void FD3D12DynamicRHI::Init()
 			&& CurrentDriverVersion < FDriverVersion(GMinimumDriverVersionForRayTracingNVIDIA))
 		{
 			DisableRayTracingSupport();
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Ray tracing is disabled because the driver is too old"));
+			UE_LOGF(LogD3D12RHI, Warning, "Ray tracing is disabled because the driver is too old");
 		}
 
 		// Disable indirect ray tracing dispatch on drivers that have a known bug.
@@ -1731,16 +1731,15 @@ void FD3D12DynamicRHI::Init()
 			&& CurrentDriverVersion < FDriverVersion(TEXT("466.11")))
 		{
 			GRHISupportsRayTracingDispatchIndirect = false;
-			UE_LOG(LogD3D12RHI, Warning,
-				TEXT("Indirect ray tracing dispatch is disabled because of known bugs in the current driver. ")
-				TEXT("Please update to NVIDIA driver version 466.11 or newer."));
+			UE_LOGF(LogD3D12RHI, Warning,
+				"Indirect ray tracing dispatch is disabled because of known bugs in the current driver. " "Please update to NVIDIA driver version 466.11 or newer.");
 		}
 
 		if (GRHISupportsRayTracing
 			&& IsRayTracingEmulated(AdapterDesc.DeviceId))
 		{
 			DisableRayTracingSupport();
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Ray tracing is disabled for NVIDIA cards with the Pascal architecture."));
+			UE_LOGF(LogD3D12RHI, Warning, "Ray tracing is disabled for NVIDIA cards with the Pascal architecture.");
 		}
 
 		if (GRHISupportsRayTracing
@@ -1754,7 +1753,7 @@ void FD3D12DynamicRHI::Init()
 			NvAPI_Status Status = NvAPI_D3D12_SetCreatePipelineStateOptions(GetAdapter().GetD3DDevice5(), &PipelineStateOptions);
 			if (Status == NVAPI_OK)
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Extended ray tracing pipeline state applied."));
+				UE_LOGF(LogD3D12RHI, Log, "NVIDIA Extended ray tracing pipeline state applied.");
 			}
 			else
 			{
@@ -1779,12 +1778,12 @@ void FD3D12DynamicRHI::Init()
 		const auto CVarD3D12SubmissionAsyncMaxExecuteBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("r.D3D12.Submission.MaxExecuteBatchSize.Async"));
 		if (!ensure(CVarD3D12SubmissionAsyncMaxExecuteBatchSize))
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("Couldn't find CVar r.D3D12.Submission.MaxExecuteBatchSize.Async to work around a known bug in certain drivers."));
+			UE_LOGF(LogD3D12RHI, Error, "Couldn't find CVar r.D3D12.Submission.MaxExecuteBatchSize.Async to work around a known bug in certain drivers.");
 		}
 		else if (CurrentDriverVersion < FDriverVersion(TEXT("571.23")))
 		{
 			CVarD3D12SubmissionAsyncMaxExecuteBatchSize->Set(1);
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Batched command list execution is disabled for async queues due to known bugs in the current driver."));
+			UE_LOGF(LogD3D12RHI, Warning, "Batched command list execution is disabled for async queues due to known bugs in the current driver.");
 		}
 	} // if NVIDIA
 
@@ -1797,7 +1796,7 @@ void FD3D12DynamicRHI::Init()
 			CurrentDriverVersion < FDriverVersion(GMinimumDriverVersionForRayTracingAMD))
 		{
 			DisableRayTracingSupport();
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Ray tracing is disabled because the driver is too old"));
+			UE_LOGF(LogD3D12RHI, Warning, "Ray tracing is disabled because the driver is too old");
 		}
 		else
 		{
@@ -1806,7 +1805,7 @@ void FD3D12DynamicRHI::Init()
 			FMemory::Memcpy(&AMDSupportedExtensions, &AmdSupportedExtensionFlags, sizeof(uint32));
 
 			GRHISupportsRayTracingAMDHitToken = AMDSupportedExtensions.rayHitToken;
-			UE_LOG(LogD3D12RHI, Log, TEXT("AMD hit token extension is %s"), GRHISupportsRayTracingAMDHitToken ? TEXT("supported") : TEXT("not supported"));
+			UE_LOGF(LogD3D12RHI, Log, "AMD hit token extension is %ls", GRHISupportsRayTracingAMDHitToken ? TEXT("supported") : TEXT("not supported"));
 		}
 	}
 #endif // WITH_AMD_AGS
@@ -1869,7 +1868,7 @@ void FD3D12DynamicRHI::Init()
 		// Truncate GTexturePoolSize to MB (but still counted in bytes)
 		GTexturePoolSize = int64(FGenericPlatformMath::TruncToFloat(PoolSize / 1024.0f / 1024.0f)) * 1024 * 1024;
 
-		UE_LOG(LogRHI, Log, TEXT("Texture pool is %llu MB (%d%% of %llu MB)"),
+		UE_LOGF(LogRHI, Log, "Texture pool is %llu MB (%d%% of %llu MB)",
 			GTexturePoolSize / 1024 / 1024,
 			GPoolSizeVRAMPercentage,
 			FD3D12GlobalStats::GTotalGraphicsMemory / 1024 / 1024);
@@ -1884,27 +1883,27 @@ void FD3D12DynamicRHI::Init()
 	if (GRHISupportsAsyncTextureCreation)
 	{
 		GRHISupportAsyncTextureStreamOut = true;
-		UE_LOG(LogD3D12RHI, Log, TEXT("Async texture creation enabled"));
+		UE_LOGF(LogD3D12RHI, Log, "Async texture creation enabled");
 	}
 	else
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Async texture creation disabled: %s"),
+		UE_LOGF(LogD3D12RHI, Log, "Async texture creation disabled: %ls",
 			D3D12RHI_ShouldAllowAsyncResourceCreation() ? TEXT("no driver support") : TEXT("disabled by user"));
 	}
 
 	if (GRHISupportsAtomicUInt64)
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("RHI has support for 64 bit atomics"));
+		UE_LOGF(LogD3D12RHI, Log, "RHI has support for 64 bit atomics");
 	}
 	else if (bHasVendorSupportForAtomic64)
 	{
 		GRHISupportsAtomicUInt64 = true;
 
-		UE_LOG(LogD3D12RHI, Log, TEXT("RHI has vendor support for 64 bit atomics"));
+		UE_LOGF(LogD3D12RHI, Log, "RHI has vendor support for 64 bit atomics");
 	}
 	else
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("RHI does not have support for 64 bit atomics"));
+		UE_LOGF(LogD3D12RHI, Log, "RHI does not have support for 64 bit atomics");
 	}
 
 	// Detect reserved resource support
@@ -2097,15 +2096,15 @@ static void GetAvailableResolutionsForOutput(IDXGIOutput* Output, FScreenResolut
 
 	if (HResult == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
 	{
-		UE_LOG(LogD3D12RHI, Warning,
-			TEXT("RHIGetAvailableResolutions() can not be used over a remote desktop configuration")
+		UE_LOGF(LogD3D12RHI, Warning,
+			"RHIGetAvailableResolutions() can not be used over a remote desktop configuration"
 		);
 		return;
 	}
 
 	if (FAILED(HResult))
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("RHIGetAvailableResolutions failed with unknown error (0x%x)."), HResult);
+		UE_LOGF(LogD3D12RHI, Warning, "RHIGetAvailableResolutions failed with unknown error (0x%x).", HResult);
 		return;
 	}
 
@@ -2173,7 +2172,7 @@ static void GetAvailableResolutionsForOutput(IDXGIOutput* Output, FScreenResolut
 	}
 	else
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("No display modes found for the standard format DXGI_FORMAT_R8G8B8A8_UNORM!"));
+		UE_LOGF(LogD3D12RHI, Warning, "No display modes found for the standard format DXGI_FORMAT_R8G8B8A8_UNORM!");
 	}
 }
 
@@ -2368,14 +2367,14 @@ FD3D12DiagnosticBuffer::FD3D12DiagnosticBuffer(FD3D12Queue& Queue)
 	ID3D12Device3* D3D12Device3 = Queue.Device->GetParentAdapter()->GetD3DDevice3();
 	if (!D3D12Device3)
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("[GPUBreadCrumb] ID3D12Device3 not available (only available on Windows 10 1709+)"));
+		UE_LOGF(LogD3D12RHI, Warning, "[GPUBreadCrumb] ID3D12Device3 not available (only available on Windows 10 1709+)");
 		return;
 	}
 
 	D3D12_FEATURE_DATA_EXISTING_HEAPS ExistingHeapSupport{};
 	if (FAILED(D3D12Device3->CheckFeatureSupport(D3D12_FEATURE_EXISTING_HEAPS, &ExistingHeapSupport, sizeof(ExistingHeapSupport))) || !ExistingHeapSupport.Supported)
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("[GPUBreadCrumb] D3D12_FEATURE_EXISTING_HEAPS is not supported."));
+		UE_LOGF(LogD3D12RHI, Warning, "[GPUBreadCrumb] D3D12_FEATURE_EXISTING_HEAPS is not supported.");
 		return;
 	}
 
@@ -2383,7 +2382,7 @@ FD3D12DiagnosticBuffer::FD3D12DiagnosticBuffer(FD3D12Queue& Queue)
 	Data = static_cast<FQueue*>(VirtualAlloc(nullptr, Desc.Width, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
 	if (!Data)
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("[GPUBreadCrumb] Failed to VirtualAlloc resource memory"));
+		UE_LOGF(LogD3D12RHI, Warning, "[GPUBreadCrumb] Failed to VirtualAlloc resource memory");
 		return;
 	}
 
@@ -2396,7 +2395,7 @@ FD3D12DiagnosticBuffer::FD3D12DiagnosticBuffer(FD3D12Queue& Queue)
 		VirtualFree(Data, 0, MEM_RELEASE);
 		Data = nullptr;
 
-		UE_LOG(LogD3D12RHI, Warning, TEXT("[GPUBreadCrumb] Failed to OpenExistingHeapFromAddress, error: %x"), hr);
+		UE_LOGF(LogD3D12RHI, Warning, "[GPUBreadCrumb] Failed to OpenExistingHeapFromAddress, error: %x", hr);
 		return;
 	}
 	
@@ -2419,11 +2418,11 @@ FD3D12DiagnosticBuffer::FD3D12DiagnosticBuffer(FD3D12Queue& Queue)
 		VirtualFree(Data, 0, MEM_RELEASE);
 		Data = nullptr;
 
-		UE_LOG(LogD3D12RHI, Warning, TEXT("[GPUBreadCrumb] Failed to CreatePlacedResource, error: %x"), hr);
+		UE_LOGF(LogD3D12RHI, Warning, "[GPUBreadCrumb] Failed to CreatePlacedResource, error: %x", hr);
 		return;
 	}
 
-	UE_LOG(LogD3D12RHI, Log, TEXT("[GPUBreadCrumb] Successfully setup breadcrumb resource for %s"), *Name);
+	UE_LOGF(LogD3D12RHI, Log, "[GPUBreadCrumb] Successfully setup breadcrumb resource for %ls", *Name);
 
 	GpuAddress = Resource->GetGPUVirtualAddress();
 

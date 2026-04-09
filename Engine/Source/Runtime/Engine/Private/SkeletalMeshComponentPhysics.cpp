@@ -810,7 +810,7 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 
 	if (Bodies.Num() > 0)
 	{
-		UE_LOG(LogSkeletalMesh, Log, TEXT("USkeletalMeshComponent::InitArticulated : Bodies already created (%s) - call TermArticulated first."), *GetPathName());
+		UE_LOGF(LogSkeletalMesh, Log, "USkeletalMeshComponent::InitArticulated : Bodies already created (%ls) - call TermArticulated first.", *GetPathName());
 		return;
 	}
 
@@ -818,7 +818,7 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 	UWorld* World = GetWorld();
 	if (PhysicsAsset->bNotForDedicatedServer && World && (World->GetNetMode() == NM_DedicatedServer) && bAllowNotForDedServerPhysicsAssets)
 	{
-		UE_LOG(LogSkeletalMesh, Verbose, TEXT("Skipping PhysicsAsset creation on dedicated server (%s : %s) %s"), *GetNameSafe(GetOuter()), *GetName(), *PhysicsAsset->GetName());
+		UE_LOGF(LogSkeletalMesh, Verbose, "Skipping PhysicsAsset creation on dedicated server (%ls : %ls) %ls", *GetNameSafe(GetOuter()), *GetName(), *PhysicsAsset->GetName());
 		return;
 	}
 
@@ -830,7 +830,7 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 
 	if (RootBodyIndex == INDEX_NONE)
 	{
-		UE_LOG(LogSkeletalMesh, Log, TEXT("USkeletalMeshComponent::InitArticulated : Could not find root physics body: '%s'"), *GetPathName());
+		UE_LOGF(LogSkeletalMesh, Log, "USkeletalMeshComponent::InitArticulated : Could not find root physics body: '%ls'", *GetPathName());
 		return;
 	}
 
@@ -851,7 +851,7 @@ void USkeletalMeshComponent::InitArticulated(FPhysScene* PhysScene)
 	}
 	else if (Aggregate.IsValid() && NumShapes > AggregateMaxSize)
 	{
-		UE_LOG(LogSkeletalMesh, Log, TEXT("USkeletalMeshComponent::InitArticulated : Too many shapes to create aggregate, Max: %u, This: %d"), AggregateMaxSize, NumShapes);
+		UE_LOGF(LogSkeletalMesh, Log, "USkeletalMeshComponent::InitArticulated : Too many shapes to create aggregate, Max: %u, This: %d", AggregateMaxSize, NumShapes);
 	}
 
 	InstantiatePhysicsAsset(*PhysicsAsset, Scale3D, Bodies, Constraints, PhysScene, this, RootBodyIndex, Aggregate);
@@ -1115,7 +1115,7 @@ void USkeletalMeshComponent::InstantiatePhysicsAsset_Internal(const UPhysicsAsse
 				if(!InBody->IsValidBodyInstance())
 				{
 					// Disable log for now.
-					// UE_LOG(LogSkeletalMesh, Warning, TEXT("USkeletalMeshComponent::InitArticulated : Unable to initialize constraint (%s) -  Body Invalid %s."), *(this->GetPathName()), *(InBoneName.ToString()));
+					// UE_LOGF(LogSkeletalMesh, Warning, "USkeletalMeshComponent::InitArticulated : Unable to initialize constraint (%ls) -  Body Invalid %ls.", *(this->GetPathName()), *(InBoneName.ToString()));
 					return false;
 				}
 
@@ -1356,7 +1356,7 @@ void USkeletalMeshComponent::TermBodiesBelow(FName ParentBoneName)
 		int32 ParentBoneIndex = GetBoneIndex(ParentBoneName);
 		if(ParentBoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogSkeletalMesh, Log, TEXT("TermBodiesBelow: ParentBoneName '%s' is invalid"), *ParentBoneName.ToString());
+			UE_LOGF(LogSkeletalMesh, Log, "TermBodiesBelow: ParentBoneName '%ls' is invalid", *ParentBoneName.ToString());
 			return;
 		}
 
@@ -2004,7 +2004,7 @@ void USkeletalMeshComponent::SendRenderDebugPhysics(FPrimitiveSceneProxy* Overri
 				const int32 BoneIndex = BI->InstanceBoneIndex;
 				if (BoneIndex >= GetComponentSpaceTransforms().Num())
 				{
-					UE_LOG(LogSkeletalMesh, Log, TEXT("SkeletalMeshComponent : (%d) Bone index out of bounds"), BoneIndex);
+					UE_LOGF(LogSkeletalMesh, Log, "SkeletalMeshComponent : (%d) Bone index out of bounds", BoneIndex);
 					continue;
 				}
 				DebugMassData.AddDefaulted();
@@ -2040,7 +2040,7 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 		return;
 	}
 
-	DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("%3.3f UpdateMeshForBrokenConstraints"), GetWorld()->GetTimeSeconds());)
+	DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "%3.3f UpdateMeshForBrokenConstraints", GetWorld()->GetTimeSeconds());)
 
 	// Iterate through list of constraints in the physics asset
 	for(int32 ConstraintInstIndex = 0; ConstraintInstIndex < Constraints.Num(); ConstraintInstIndex++)
@@ -2056,7 +2056,7 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 				continue;
 			}
 
-			DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("  Found Broken Constraint: (%d) %s"), JointBoneIndex, *PhysicsAsset->ConstraintSetup(ConstraintInstIndex)->JointName.ToString());)
+			DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "  Found Broken Constraint: (%d) %ls", JointBoneIndex, *PhysicsAsset->ConstraintSetup(ConstraintInstIndex)->JointName.ToString());)
 
 			// Get child bodies of this joint
 			for(int32 BodySetupIndex = 0; BodySetupIndex < PhysicsAsset->SkeletalBodySetups.Num(); BodySetupIndex++)
@@ -2066,7 +2066,7 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 				if( BoneIndex != INDEX_NONE && 
 					(BoneIndex == JointBoneIndex || GetSkeletalMeshAsset()->GetRefSkeleton().BoneIsChildOf(BoneIndex, JointBoneIndex)) )
 				{
-					DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("    Found Child Bone: (%d) %s"), BoneIndex, *PhysicsAssetBodySetup->BoneName.ToString());)
+					DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "    Found Child Bone: (%d) %ls", BoneIndex, *PhysicsAssetBodySetup->BoneName.ToString());)
 
 					FBodyInstance* ChildBodyInst = Bodies[BodySetupIndex];
 					if( ChildBodyInst )
@@ -2074,7 +2074,7 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 						// Unfix Body so, it is purely physical, not kinematic.
 						if( !ChildBodyInst->IsInstanceSimulatingPhysics() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Unfixing body."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Unfixing body.");)
 							ChildBodyInst->SetInstanceSimulatePhysics(true, false, true);
 						}
 					}
@@ -2084,22 +2084,22 @@ void USkeletalMeshComponent::UpdateMeshForBrokenConstraints()
 					{
 						if( ChildConstraintInst->IsLinearPositionDriveEnabled() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Turning off LinearPositionDrive."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Turning off LinearPositionDrive.");)
 							ChildConstraintInst->SetLinearPositionDrive(false, false, false);
 						}
 						if( ChildConstraintInst->IsLinearVelocityDriveEnabled() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Turning off LinearVelocityDrive."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Turning off LinearVelocityDrive.");)
 							ChildConstraintInst->SetLinearVelocityDrive(false, false, false);
 						}
 						if( ChildConstraintInst->IsAngularOrientationDriveEnabled() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Turning off AngularPositionDrive."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Turning off AngularPositionDrive.");)
 							ChildConstraintInst->SetOrientationDriveTwistAndSwing(false, false);
 						}
 						if( ChildConstraintInst->IsAngularVelocityDriveEnabled() )
 						{
-							DEBUGBROKENCONSTRAINTUPDATE(UE_LOG(LogSkeletalMesh, Log, TEXT("      Turning off AngularVelocityDrive."));)
+							DEBUGBROKENCONSTRAINTUPDATE(UE_LOGF(LogSkeletalMesh, Log, "      Turning off AngularVelocityDrive.");)
 							ChildConstraintInst->SetAngularVelocityDriveTwistAndSwing(false, false);
 						}
 					}
@@ -2481,7 +2481,7 @@ void USkeletalMeshComponent::SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset, bool
 			UWorld* World = GetWorld();
 			if(World && World->GetPhysicsScene() != nullptr)
 			{
-			//	UE_LOG(LogSkeletalMesh, Warning, TEXT("Creating Physics State (%s : %s)"), *GetNameSafe(GetOuter()),  *GetName());			
+			//	UE_LOGF(LogSkeletalMesh, Warning, "Creating Physics State (%ls : %ls)", *GetNameSafe(GetOuter()),  *GetName());			
 				InitArticulated(World->GetPhysicsScene());
 			}
 		}
@@ -3022,14 +3022,14 @@ bool USkeletalMeshComponent::ComponentOverlapComponentImpl(class UPrimitiveCompo
 	//we do not support skeletal mesh vs skeletal mesh overlap test
 	if (PrimComp->IsA<USkeletalMeshComponent>())
 	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapComponent : (%s) Does not support skeletalmesh with Physics Asset"), *PrimComp->GetPathName());
+		UE_LOGF(LogCollision, Warning, "ComponentOverlapComponent : (%ls) Does not support skeletalmesh with Physics Asset", *PrimComp->GetPathName());
 		return false;
 	}
 
 	//We do not support skeletal mesh vs Instanced static meshes
 	if (PrimComp->IsA<UInstancedStaticMeshComponent>())
 	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapComponent : (%s) Does not support skeletalmesh with Physics Asset"), *PrimComp->GetPathName());
+		UE_LOGF(LogCollision, Warning, "ComponentOverlapComponent : (%ls) Does not support skeletalmesh with Physics Asset", *PrimComp->GetPathName());
 		return false;
 	}
 
@@ -3609,7 +3609,7 @@ const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingDa
 	if (!ShouldWaitForClothInTickFunction())
 	{
 		// Log a one-time warning
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Use of USkeletalMeshComponent::GetCurrentClothingData_GameThread requires that property bWaitForParallelClothTask be set to true"));
+		UE_LOGF(LogSkeletalMesh, Warning, "Use of USkeletalMeshComponent::GetCurrentClothingData_GameThread requires that property bWaitForParallelClothTask be set to true");
 
 		// Make it work for next frame
 		const_cast<USkeletalMeshComponent*>(this)->bWaitForParallelClothTask = true;

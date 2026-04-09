@@ -178,7 +178,7 @@ bool FComponentElementLevelEditorSelectionCustomization::SelectComponentElement(
 		return false;
 	}
 
-	UE_LOG(LogComponentLevelEditorSelection, Verbose, TEXT("Selected Component: %s (%s)"), *Component->GetPathName(), *Component->GetClass()->GetName());
+	UE_LOGF(LogComponentLevelEditorSelection, Verbose, "Selected Component: %ls (%ls)", *Component->GetPathName(), *Component->GetClass()->GetName());
 	
 	// Make sure the override delegate is bound properly
 	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
@@ -219,7 +219,7 @@ bool FComponentElementLevelEditorSelectionCustomization::DeselectComponentElemen
 		return false;
 	}
 
-	UE_LOG(LogComponentLevelEditorSelection, Verbose, TEXT("Deselected Component: %s (%s)"), *Component->GetPathName(), *Component->GetClass()->GetName());
+	UE_LOGF(LogComponentLevelEditorSelection, Verbose, "Deselected Component: %ls (%ls)", *Component->GetPathName(), *Component->GetClass()->GetName());
 	
 	// Update the selection visualization
 	if (AActor* ComponentOwner = Component->GetOwner())

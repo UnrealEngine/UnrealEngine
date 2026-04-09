@@ -478,7 +478,7 @@ void FCrashReportAnalyticsSessionSummary::LogEvent(const TCHAR* Event, bool bFor
 	// Prevent error logs coming from the logging system to be duplicated.
 	if (bForwardToUELog)
 	{
-		UE_LOG(LogCrashReportClientDiagnostics, Log, TEXT("%s"), Event);
+		UE_LOGF(LogCrashReportClientDiagnostics, Log, "%ls", Event);
 	}
 }
 

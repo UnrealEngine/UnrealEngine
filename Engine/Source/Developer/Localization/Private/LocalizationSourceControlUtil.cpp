@@ -36,7 +36,7 @@ FLocalizationSCC::~FLocalizationSCC()
 
 	if (CheckedOutFiles.Num() > 0)
 	{
-		UE_LOG(LogLocalizationSourceControl, Log, TEXT("Revision Control wrapper shutting down with checked out files."));
+		UE_LOGF(LogLocalizationSourceControl, Log, "Revision Control wrapper shutting down with checked out files.");
 	}
 
 	if (bDidInitSCC)

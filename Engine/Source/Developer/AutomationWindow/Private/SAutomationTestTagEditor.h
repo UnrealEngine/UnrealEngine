@@ -377,7 +377,7 @@ private:
 						}
 						else
 						{
-							UE_LOG(LogAutomationTestTagEditor, Error, TEXT("Could not resolve asset path for test %s, skipping from tag mapping"), *Report->GetFullTestPath());
+							UE_LOGF(LogAutomationTestTagEditor, Error, "Could not resolve asset path for test %ls, skipping from tag mapping", *Report->GetFullTestPath());
 							continue;
 						}
 					}

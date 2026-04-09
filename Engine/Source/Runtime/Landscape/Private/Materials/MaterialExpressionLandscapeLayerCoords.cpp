@@ -67,7 +67,7 @@ int32 UMaterialExpressionLandscapeLayerCoords::Compile(class FMaterialCompiler* 
 		}
 		break;
 	default:
-		UE_LOG(LogLandscape, Fatal, TEXT("Invalid mapping type %u"), (uint8)MappingType);
+		UE_LOGF(LogLandscape, Fatal, "Invalid mapping type %u", (uint8)MappingType);
 		return INDEX_NONE;
 	};
 

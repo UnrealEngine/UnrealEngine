@@ -135,7 +135,7 @@ static FD3D12ShaderResourceView::EFlags TranslateDesc(D3D12_SHADER_RESOURCE_VIEW
 
 			SRVDesc.RaytracingAccelerationStructure.Location = Info.OffsetInBytes + Buffer->ResourceLocation.GetGPUVirtualAddress();
 #else
-			UE_LOG(LogD3D12RHI, Fatal, TEXT("Raytracing not implemented."));
+			UE_LOGF(LogD3D12RHI, Fatal, "Raytracing not implemented.");
 #endif
 		}
 		else

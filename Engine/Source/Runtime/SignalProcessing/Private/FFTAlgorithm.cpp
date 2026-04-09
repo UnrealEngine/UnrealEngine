@@ -25,7 +25,7 @@ namespace Audio
 
 		if (0 == Factories.Num())
 		{
-			UE_LOG(LogSignalProcessing, Warning, TEXT("No registered IFFTAlgorithmFactories exist."));
+			UE_LOGF(LogSignalProcessing, Warning, "No registered IFFTAlgorithmFactories exist.");
 			return Factories;
 		}
 
@@ -39,7 +39,7 @@ namespace Audio
 
 			if (0 == Factories.Num())
 			{
-				UE_LOG(LogSignalProcessing, Warning, TEXT("No IFFTAlgorithmFactories named \"%s\" found."), *InAlgorithmFactoryName.ToString());
+				UE_LOGF(LogSignalProcessing, Warning, "No IFFTAlgorithmFactories named \"%ls\" found.", *InAlgorithmFactoryName.ToString());
 				return Factories;
 			}
 		}
@@ -141,7 +141,7 @@ namespace Audio
 
 			if (!FFTAlgorithm.IsValid())
 			{
-				UE_LOG(LogSignalProcessing, Warning, TEXT("IFFTAlgorithmFactory failed to create IFFTAlgorithm despite supporting FFT Settings."));
+				UE_LOGF(LogSignalProcessing, Warning, "IFFTAlgorithmFactory failed to create IFFTAlgorithm despite supporting FFT Settings.");
 			}
 			else
 			{
@@ -150,7 +150,7 @@ namespace Audio
 		}
 
 
-		UE_LOG(LogSignalProcessing, Warning, TEXT("No IFFTAlgorithmFactories can create IFFTAlgorithm for given settings."));
+		UE_LOGF(LogSignalProcessing, Warning, "No IFFTAlgorithmFactories can create IFFTAlgorithm for given settings.");
 		return TUniquePtr<IFFTAlgorithm>();
 	}
 

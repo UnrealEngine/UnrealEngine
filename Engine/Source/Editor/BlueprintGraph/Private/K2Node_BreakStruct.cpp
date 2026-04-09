@@ -470,7 +470,7 @@ void UK2Node_BreakStruct::ConvertDeprecatedNode(UEdGraph* Graph, bool bOnlySafeC
 				if (OldPinToNewPinMap.Num() == 0)
 				{
 					const UBlueprint* Blueprint = GetBlueprint();
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'cannot find input pin for break node function %s in blueprint: %s"),
+					UE_LOGF(LogBlueprint, Warning, "BackwardCompatibilityNodeConversion Error 'cannot find input pin for break node function %ls in blueprint: %ls",
 						*BreakNodeFunction->GetName(),
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"));
 

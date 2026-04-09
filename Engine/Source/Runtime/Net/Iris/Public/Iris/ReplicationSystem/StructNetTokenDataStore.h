@@ -173,10 +173,10 @@ public:
 			if (!Result.IsValid())
 			{
 				Result = CreateAndStoreTokenForKey(Key);
-				UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::GetOrCreateToken %s CreatedToken %s."), *GetTokenStoreName().ToString(), *Result.ToString());
+				UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::GetOrCreateToken %ls CreatedToken %ls.", *GetTokenStoreName().ToString(), *Result.ToString());
 			}
 		}
-		UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::GetOrCreateToken %s GetOrCreateToken %s."), *GetTokenStoreName().ToString(), *Result.ToString());
+		UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::GetOrCreateToken %ls GetOrCreateToken %ls.", *GetTokenStoreName().ToString(), *Result.ToString());
 		return Result;
 	}
 
@@ -184,19 +184,19 @@ public:
 	const T& ResolveToken(FNetToken Token, const FNetTokenStoreState* RemoteTokenStoreState = nullptr) const
 	{
 		const FNetTokenStoreState* TokenStoreState = TokenStore.IsLocalToken(Token) ? TokenStore.GetLocalNetTokenStoreState() : RemoteTokenStoreState;
-		UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::ResolveToken Starting up %s - %s. Local: %d, TokenStoreState: %p"), *GetTokenStoreName().ToString(), *Token.ToString(), TokenStore.IsLocalToken(Token), TokenStoreState);
+		UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::ResolveToken Starting up %ls - %ls. Local: %d, TokenStoreState: %p", *GetTokenStoreName().ToString(), *Token.ToString(), TokenStore.IsLocalToken(Token), TokenStoreState);
 		if (Token.IsValid() && ensureMsgf(TokenStoreState, TEXT("TStructNetTokenDataStore::ResolveToken Needs valid TokenStoreState to resolve %s"), *Token.ToString()))
 		{
 			const FNetTokenStoreKey StoreKey = GetTokenKey(Token, *TokenStoreState);
-			UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::ResolveToken Got Token Key %s - %s. StoreKeyIsValid: %d, StoreKeyID: %d, NumStoredStates: %d"), *GetTokenStoreName().ToString(), *Token.ToString(), StoreKey.IsValid(), StoreKey.GetKeyIndex(), StoredStates.Num());
+			UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::ResolveToken Got Token Key %ls - %ls. StoreKeyIsValid: %d, StoreKeyID: %d, NumStoredStates: %d", *GetTokenStoreName().ToString(), *Token.ToString(), StoreKey.IsValid(), StoreKey.GetKeyIndex(), StoredStates.Num());
 			if (StoreKey.IsValid() && StoredStates.Contains(StoreKey.GetKeyIndex()))
 			{
-				UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::ResolveToken %s Succeeded %s."), *GetTokenStoreName().ToString(), *Token.ToString());
+				UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::ResolveToken %ls Succeeded %ls.", *GetTokenStoreName().ToString(), *Token.ToString());
 				return StoredStates[StoreKey.GetKeyIndex()];
 			}
 			else
 			{
-				UE_LOG(LogNetToken, Error, TEXT("TStructNetTokenDataStore::ResolveToken %s failed to resolve %s."), *GetTokenStoreName().ToString(), *Token.ToString());
+				UE_LOGF(LogNetToken, Error, "TStructNetTokenDataStore::ResolveToken %ls failed to resolve %ls.", *GetTokenStoreName().ToString(), *Token.ToString());
 			}
 		}
 		return InvalidState;
@@ -230,26 +230,26 @@ protected:
 	{
 		if (!TokenStoreKey.IsValid() || !StoredStates.Contains(TokenStoreKey.GetKeyIndex()))
 		{
-			UE_LOG(LogNetToken, Error, TEXT("TStructNetTokenDataStore::WriteTokenData %s KeyIndex: %d FAILED"),*GetTokenStoreName().ToString(),TokenStoreKey.GetKeyIndex());
+			UE_LOGF(LogNetToken, Error, "TStructNetTokenDataStore::WriteTokenData %ls KeyIndex: %d FAILED",*GetTokenStoreName().ToString(),TokenStoreKey.GetKeyIndex());
 			Context.SetError(GNetError_InvalidValue);
 			return;
 		}
 		
 		if (!Descriptor.IsValid())
 		{
-			UE_LOG(LogNetToken, Error, TEXT("TStructNetTokenDataStore::WriteTokenData %s Failed. Serialization Descriptor Invalid."),*GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, Error, "TStructNetTokenDataStore::WriteTokenData %ls Failed. Serialization Descriptor Invalid.",*GetTokenStoreName().ToString());
 			Context.SetError(GNetError_InternalError);
 			return;
 		}
 		
-		UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::WriteTokenData %s KeyIndex: %d Serializing"),*GetTokenStoreName().ToString(),TokenStoreKey.GetKeyIndex());
+		UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::WriteTokenData %ls KeyIndex: %d Serializing",*GetTokenStoreName().ToString(),TokenStoreKey.GetKeyIndex());
 		T TempValue = StoredStates.FindRef(TokenStoreKey.GetKeyIndex());
 		
 		WriteStruct(Context, NetSerializerValuePointer(&TempValue), Descriptor);
 		
 		if (Context.HasError())
 		{
-			UE_LOG(LogNetToken, Error, TEXT("TStructNetTokenDataStore::WriteTokenData, %s, FAILED"), *GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, Error, "TStructNetTokenDataStore::WriteTokenData, %ls, FAILED", *GetTokenStoreName().ToString());
 		}
 	}
 	
@@ -258,15 +258,15 @@ protected:
 		if (!TokenStoreKey.IsValid()
 				|| !StoredStates.Contains(TokenStoreKey.GetKeyIndex()))
 		{
-			UE_LOG(LogNetToken, Error, TEXT("TStructNetTokenDataStore::WriteTokenData %s KeyIndex: %d FAILED"),*GetTokenStoreName().ToString(),TokenStoreKey.GetKeyIndex());
+			UE_LOGF(LogNetToken, Error, "TStructNetTokenDataStore::WriteTokenData %ls KeyIndex: %d FAILED",*GetTokenStoreName().ToString(),TokenStoreKey.GetKeyIndex());
 			return;
 		}
-		UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::WriteTokenData %s KeyIndex: %d Serializing"),*GetTokenStoreName().ToString(),TokenStoreKey.GetKeyIndex());
+		UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::WriteTokenData %ls KeyIndex: %d Serializing",*GetTokenStoreName().ToString(),TokenStoreKey.GetKeyIndex());
 		T TempValue = StoredStates.FindRef(TokenStoreKey.GetKeyIndex());
 		NetSerializeScriptDelegate.ExecuteIfBound(TempValue, Ar, Map);
 		if (Ar.IsError())
 		{
-			UE_LOG(LogNetToken, Error, TEXT("TStructNetTokenDataStore::WriteTokenData, %s, FAILED"), *GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, Error, "TStructNetTokenDataStore::WriteTokenData, %ls, FAILED", *GetTokenStoreName().ToString());
 		}	
 	}
 
@@ -275,33 +275,33 @@ protected:
 	{
 		if (!Descriptor.IsValid())
 		{
-			UE_LOG(LogNetToken, Error, TEXT("TStructNetTokenDataStore::ReadTokenData %s Failed. Serialization Descriptor Invalid."),*GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, Error, "TStructNetTokenDataStore::ReadTokenData %ls Failed. Serialization Descriptor Invalid.",*GetTokenStoreName().ToString());
 			return FNetTokenStoreKey();
 		}
 		
-		UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::ReadTokenData %s"), *GetTokenStoreName().ToString());
+		UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::ReadTokenData %ls", *GetTokenStoreName().ToString());
 		T Value;
 		ReadStruct( Context, NetSerializerValuePointer(&Value), Descriptor);
 		if (!Context.HasErrorOrOverflow())
 		{
-			UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::ReadTokenData %s, Succeeded"),*GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::ReadTokenData %ls, Succeeded",*GetTokenStoreName().ToString());
 			return GetOrCreatePersistentState(Value);
 		}
-		UE_LOG(LogNetToken, Error, TEXT("TStructNetTokenDataStore::ReadTokenData, %s, FAILED"), *GetTokenStoreName().ToString());
+		UE_LOGF(LogNetToken, Error, "TStructNetTokenDataStore::ReadTokenData, %ls, FAILED", *GetTokenStoreName().ToString());
 		return FNetTokenStoreKey();
 	}
 
 	virtual FNetTokenStoreKey ReadTokenData(FArchive& Ar, const FNetToken& NetToken, UPackageMap* Map = nullptr) override
 	{
 		T Value;
-		UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::ReadTokenData %s"), *GetTokenStoreName().ToString());
+		UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::ReadTokenData %ls", *GetTokenStoreName().ToString());
 		NetSerializeScriptDelegate.ExecuteIfBound(Value, Ar, Map);
 		if (!Ar.IsError())
 		{
-			UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::ReadTokenData %s, Succeeded"),*GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::ReadTokenData %ls, Succeeded",*GetTokenStoreName().ToString());
 			return GetOrCreatePersistentState(Value);
 		}
-		UE_LOG(LogNetToken, Error, TEXT("TStructNetTokenDataStore::ReadTokenData, %s, FAILED"), *GetTokenStoreName().ToString());
+		UE_LOGF(LogNetToken, Error, "TStructNetTokenDataStore::ReadTokenData, %ls, FAILED", *GetTokenStoreName().ToString());
 		return FNetTokenStoreKey();
 	}
 	
@@ -314,7 +314,7 @@ protected:
 		const uint64 HashKey = InNetTokenData.GetUniqueKey();
 		if (HashToKey.Contains(HashKey))
 		{
-			UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::GetOrCreatePersistentState %s FoundToken, Hash: %llu KeyIndex: %d"), *GetTokenStoreName().ToString(), HashKey, HashToKey[HashKey].GetKeyIndex());
+			UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::GetOrCreatePersistentState %ls FoundToken, Hash: %llu KeyIndex: %d", *GetTokenStoreName().ToString(), HashKey, HashToKey[HashKey].GetKeyIndex());
 			return HashToKey[HashKey];
 		}
 
@@ -323,10 +323,10 @@ protected:
 		{
 			HashToKey.Add(HashKey, NewKey);
 			StoredStates.Add(NewKey.GetKeyIndex(), InNetTokenData);
-			UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::GetOrCreatePersistentState %s Adding New, Hash: %llu KeyIndex: %d"), *GetTokenStoreName().ToString(), HashKey, HashToKey[HashKey].GetKeyIndex());
+			UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::GetOrCreatePersistentState %ls Adding New, Hash: %llu KeyIndex: %d", *GetTokenStoreName().ToString(), HashKey, HashToKey[HashKey].GetKeyIndex());
 			return NewKey;
 		}
-		UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::GetOrCreatePersistentState %s ERROR, Hash: %llu"), *GetTokenStoreName().ToString(), HashKey);
+		UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::GetOrCreatePersistentState %ls ERROR, Hash: %llu", *GetTokenStoreName().ToString(), HashKey);
 		return FNetTokenStoreKey();
 	}
 
@@ -348,12 +348,12 @@ private:
 		virtual void OnPostFreezeNetSerializerRegistry() override
 		{
 			bPostFreezeHasBeenCalled = true;
-			UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::OnPostFreezeNetSerializerRegistry %s"), *GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::OnPostFreezeNetSerializerRegistry %ls", *GetTokenStoreName().ToString());
 			if (!Struct)
 			{
 				Struct = StaticStruct<T>();
 			}
-			UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::OnPostFreezeNetSerializerRegistry %s Struct: %s"), *GetTokenStoreName().ToString(), *GetNameSafe(Struct));
+			UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::OnPostFreezeNetSerializerRegistry %ls Struct: %ls", *GetTokenStoreName().ToString(), *GetNameSafe(Struct));
 			
 			if (!Descriptor.IsValid())
 			{				
@@ -363,7 +363,7 @@ private:
 				Params.SkipCheckForCustomNetSerializerForStruct = 1U;
 
 				Descriptor = FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(Struct, Params);
-				UE_LOG(LogNetToken, VeryVerbose, TEXT("TStructNetTokenDataStore::OnPostFreezeNetSerializerRegistry %s Descriptor: %s"), *GetTokenStoreName().ToString(), Descriptor ? TEXT("Exists") : TEXT("NULL"));
+				UE_LOGF(LogNetToken, VeryVerbose, "TStructNetTokenDataStore::OnPostFreezeNetSerializerRegistry %ls Descriptor: %ls", *GetTokenStoreName().ToString(), Descriptor ? TEXT("Exists") : TEXT("NULL"));
 			}
 		}
 	};
@@ -434,7 +434,7 @@ void TStructAsNetTokenNetSerializerImpl<T, NetTokenDataStoreT>::Quantize(FNetSer
 	}
 	else
 	{
-		UE_LOG(LogIris, Error, TEXT("TStructAsNetTokenNetSerializerImpl<T>::Quantize Could not find required FNetTokenDataStore %s"), *NetTokenDataStoreT::GetTokenStoreName().ToString());
+		UE_LOGF(LogIris, Error, "TStructAsNetTokenNetSerializerImpl<T>::Quantize Could not find required FNetTokenDataStore %ls", *NetTokenDataStoreT::GetTokenStoreName().ToString());
 		ensure(false);
 	}
 }
@@ -451,7 +451,7 @@ void TStructAsNetTokenNetSerializerImpl<T, NetTokenDataStoreT>::Dequantize(FNetS
 	}
 	else
 	{
-		UE_LOG(LogIris, Error, TEXT("TStructAsNetTokenNetSerializerImpl<T>::Deqquantize Could not find required FNetTokenDataStore %s"), *NetTokenDataStoreT::GetTokenStoreName().ToString());
+		UE_LOGF(LogIris, Error, "TStructAsNetTokenNetSerializerImpl<T>::Deqquantize Could not find required FNetTokenDataStore %ls", *NetTokenDataStoreT::GetTokenStoreName().ToString());
 		ensure(false);
 
 		Target = SourceType();

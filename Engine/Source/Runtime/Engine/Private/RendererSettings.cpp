@@ -171,7 +171,7 @@ void URendererSettings::PreInitPropertiesFixup()
 		constexpr int32 LegacyAllowThroughTonemapper = 2;
 		if (PropagateAlphaIntValue == LegacyAllowThroughTonemapper)
 		{
-			UE_LOG(LogEngine, Warning, TEXT("r.PostProcessing.PropagateAlpha config value under /Script/Engine.RendererSettings was automatically converted from 2 to True, please version the change."));
+			UE_LOGF(LogEngine, Warning, "r.PostProcessing.PropagateAlpha config value under /Script/Engine.RendererSettings was automatically converted from 2 to True, please version the change.");
 
 			bEnableAlphaChannelInPostProcessing = true;
 			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableAlphaChannelInPostProcessing));
@@ -192,7 +192,7 @@ void URendererSettings::FixAntiAliasingOnShadingPathChange(FPropertyChangedEvent
 			if (MobileAntiAliasing == EMobileAntiAliasingMethod::MSAA)
 			{
 				MobileAntiAliasing = EMobileAntiAliasingMethod::None;
-				UE_LOG(LogTemp, Warning, TEXT("Disabling Mobile AA because MSAA is not compatible with Mobile Deferred Shading"));
+				UE_LOGF(LogTemp, Warning, "Disabling Mobile AA because MSAA is not compatible with Mobile Deferred Shading");
 			}
 		}
 		UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, MobileAntiAliasing));
@@ -208,7 +208,7 @@ void URendererSettings::FixAntiAliasingOnShadingPathChange(FPropertyChangedEvent
 		else // When we disable forward shading we need to change AA method
 		{
 			DefaultFeatureAntiAliasing = EAntiAliasingMethod::AAM_None;
-			UE_LOG(LogTemp, Warning, TEXT("Disabling AA because MSAA is not compatible with Deferred Shading"));
+			UE_LOGF(LogTemp, Warning, "Disabling AA because MSAA is not compatible with Deferred Shading");
 		}
 		UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing));
 		ExportValuesToConsoleVariables(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing)));
@@ -223,7 +223,7 @@ void URendererSettings::FixAntiAliasingOnShadingPathChange(FPropertyChangedEvent
 			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, MobileAntiAliasing));
 			ExportValuesToConsoleVariables(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, MobileAntiAliasing)));
 
-			UE_LOG(LogTemp, Error, TEXT("MSAA can't be used with Mobile Deferred Rendering. Resetting Mobile AA to None."));
+			UE_LOGF(LogTemp, Error, "MSAA can't be used with Mobile Deferred Rendering. Resetting Mobile AA to None.");
 		}
 	}
 	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing))
@@ -234,7 +234,7 @@ void URendererSettings::FixAntiAliasingOnShadingPathChange(FPropertyChangedEvent
 			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing));
 			ExportValuesToConsoleVariables(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultFeatureAntiAliasing)));
 			
-			UE_LOG(LogTemp, Error, TEXT("MSAA can't be used with Deferred Rendering. Resetting AA to None."));
+			UE_LOGF(LogTemp, Error, "MSAA can't be used with Deferred Rendering. Resetting AA to None.");
 		}
 	}
 }

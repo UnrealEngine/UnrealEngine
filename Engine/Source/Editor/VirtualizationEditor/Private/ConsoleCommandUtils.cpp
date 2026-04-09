@@ -15,7 +15,7 @@ void LogPackageError(FArchive* Ar, const TCHAR* DebugName)
 {
 	if (Ar == nullptr)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Could not find the package file: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Could not find the package file: '%ls'", DebugName);
 		return;
 	}
 
@@ -24,24 +24,24 @@ void LogPackageError(FArchive* Ar, const TCHAR* DebugName)
 
 	if (Ar->IsError())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Could not find load the package summary from disk: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Could not find load the package summary from disk: '%ls'", DebugName);
 		return;
 	}
 
 	if (Summary.Tag != PACKAGE_FILE_TAG)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Package summary seems to be corrupted: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Package summary seems to be corrupted: '%ls'", DebugName);
 		return;
 	}
 
 	int32 PackageVersion = Summary.GetFileVersionUE().ToValue();
 	if (PackageVersion >= (int32)EUnrealEngineObjectUE5Version::PAYLOAD_TOC)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Package trailer is missing from the package file: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Package trailer is missing from the package file: '%ls'", DebugName);
 		return;
 	}
 
-	UE_LOG(LogVirtualization, Error, TEXT("Package is tool old (version %d) to have a package trailer (version %d): '%s'"), PackageVersion, int(EUnrealEngineObjectUE5Version::PAYLOAD_TOC), DebugName);
+	UE_LOGF(LogVirtualization, Error, "Package is tool old (version %d) to have a package trailer (version %d): '%ls'", PackageVersion, int(EUnrealEngineObjectUE5Version::PAYLOAD_TOC), DebugName);
 }
 
 void LogPackageError(const FPackagePath& Path)
@@ -101,7 +101,7 @@ TArray<TPair<FString, UE::FPackageTrailer>> LoadPackageTrailerFromArgs(const TAr
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Arg '%s' could not be converted to a valid package path"), *Arg);
+			UE_LOGF(LogVirtualization, Error, "Arg '%ls' could not be converted to a valid package path", *Arg);
 			continue;
 		}
 

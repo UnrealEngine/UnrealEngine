@@ -125,7 +125,7 @@ namespace UE::ShaderMinifier::SDCE
 			const bool bTagged = TaggedTypes.Contains(ID);
 			
 	#if UE_SHADER_SDCE_LOG_STRUCTURAL
-			UE_LOG(LogTemp, Error, TEXT(">> ENTER %hs"), *FParseStringType::ConstructFromPtrSize(ID.Begin, ID.Length));
+			UE_LOGF(LogTemp, Error, ">> ENTER %s", *FParseStringType::ConstructFromPtrSize(ID.Begin, ID.Length));
 	#endif // UE_SHADER_SDCE_LOG_STRUCTURAL
 
 #if UE_SHADER_SDCE_TAGGED_ONLY
@@ -159,7 +159,7 @@ namespace UE::ShaderMinifier::SDCE
 	
 	#if UE_SHADER_SDCE_LOG_STRUCTURAL
 			FSmallStringView ID = SemanticCtx.GetOp(SemanticCtx.OpCount() - 1).ID;
-			UE_LOG(LogTemp, Error, TEXT(">> ENTER %hs"), *FParseStringType::ConstructFromPtrSize(ID.Begin, ID.Length));
+			UE_LOGF(LogTemp, Error, ">> ENTER %s", *FParseStringType::ConstructFromPtrSize(ID.Begin, ID.Length));
 	#endif // UE_SHADER_SDCE_LOG_STRUCTURAL
 	
 			// Not semantically relevant for now
@@ -291,7 +291,7 @@ namespace UE::ShaderMinifier::SDCE
 			);
 	
 	#if UE_SHADER_SDCE_LOG_ALL
-			UE_LOG(LogTemp, Error, TEXT("End of statement"));
+			UE_LOGF(LogTemp, Error, "End of statement");
 	#endif // UE_SHADER_SDCE_LOG_ALL
 		}
 

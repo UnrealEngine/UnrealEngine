@@ -78,7 +78,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 
 	if (!FPlatformApplicationMisc::InitSDL()) //	will not initialize more than once
 	{
-		UE_LOG(LogInit, Fatal, TEXT("FLinuxWindow::Initialize() : InitSDL() failed, cannot initialize window."));
+		UE_LOGF(LogInit, Fatal, "FLinuxWindow::Initialize() : InitSDL() failed, cannot initialize window.");
 		// unreachable
 		return;
 	}
@@ -125,7 +125,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 
 	SDL_SetBooleanProperty(Props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true);
 
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("Linux Window: X=%d Y=%d, Width=%d, Height=%d"), X, Y, ClientWidth, ClientHeight);
+	UE_LOGF(LogLinuxWindowType, Verbose, "Linux Window: X=%d Y=%d, Width=%d, Height=%d", X, Y, ClientWidth, ClientHeight);
 	switch(FLinuxPlatformApplicationMisc::WindowStyle())
 	{
 		case SDL_WINDOW_VULKAN:
@@ -155,7 +155,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		// We don't set SDL_PROP_WINDOW_CREATE_TOOLTIP_BOOLEAN to true here because it requires a parent and Slate isn't set up
 		// to provide one for tooltips
 		bIsTooltipWindow = true;
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Tooltip Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Tooltip Window ***");
 	}
 	// This is a notification window.
 	else if (InParent.IsValid() && !Definition->HasOSWindowBorder &&
@@ -167,7 +167,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_UTILITY_BOOLEAN, true );
 		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );		
 		bIsNotificationWindow = true;
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Notification Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Notification Window ***");
 	}
 	// Is it another notification window?
 	else if (InParent.IsValid() && !Definition->HasOSWindowBorder &&
@@ -179,7 +179,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, true );
         SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
 		bIsNotificationWindow = true;
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is another Notification Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is another Notification Window ***");
 	}
 	else if (!InParent.IsValid() && !Definition->HasOSWindowBorder &&
 		Definition->AcceptsInput && !Definition->IsTopmostWindow && 
@@ -191,7 +191,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		// Even parentless notification windows should be use the right window type
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_UTILITY_BOOLEAN, true );
 		bIsNotificationWindow = true;
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a parentless Notification Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a parentless Notification Window ***");
 	}
 	// This is a popup menu window?
 	else if (InParent.IsValid() && !Definition->HasOSWindowBorder &&
@@ -204,7 +204,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true );
 		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
 		bIsPopupWindow = true;
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Popup Menu Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Popup Menu Window ***");
 	}
 	// Is it a console window?
 	else if( InParent.IsValid() && !Definition->HasOSWindowBorder &&
@@ -217,7 +217,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true );
 		bIsConsoleWindow = true;
 		bIsPopupWindow = true;
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Console Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Console Window ***");
 	}
 	// Is it a drag and drop window?
 	else if (!InParent.IsValid() && !Definition->HasOSWindowBorder &&
@@ -229,7 +229,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		// TODO Experimental (The SDL_WINDOW_DND sets focus)
 		SDLWindowType = "_NET_WM_WINDOW_TYPE_DND";
 		bIsDragAndDropWindow = true;
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Drag and Drop Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Drag and Drop Window ***");
 	}
 	// Is modal dialog window?
 	else if (InParent.IsValid() && !Definition->HasOSWindowBorder &&
@@ -242,7 +242,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, true );
 		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
 		bIsDialogWindow = true;
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a Modal Dialog Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Modal Dialog Window ***");
 	}
 	// Is a Blueprint, Cascade, etc. utility window.
 	else if (InParent.IsValid() && !Definition->HasOSWindowBorder &&
@@ -252,11 +252,11 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		bShouldActivate && !Definition->SizeWillChangeOften)
 	{
 		bIsUtilityWindow = true;
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is a BP, Cascade, etc. Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a BP, Cascade, etc. Window ***");
 	}
 	else
 	{
-		UE_LOG(LogLinuxWindowType, Verbose, TEXT("*** New Window is TopLevel Window ***"));
+		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is TopLevel Window ***");
 		bIsTopLevelWindow = true;
 	}
 
@@ -439,7 +439,7 @@ SDL_HitTestResult FLinuxWindow::HitTest( SDL_Window *SDLwin, const SDL_Point *po
 			return SDL_HITTEST_NORMAL;
 		}
 
-		UE_LOG(LogLinuxWindow, Warning, TEXT("BAD HIT TEST EVENT: SDL window = %p\n"), SDLwin);
+		UE_LOGF(LogLinuxWindow, Warning, "BAD HIT TEST EVENT: SDL window = %p\n", SDLwin);
 		return SDL_HITTEST_NORMAL;
 	}
 
@@ -512,7 +512,7 @@ void FLinuxWindow::Destroy()
 		OwningApplication->RemoveEventWindow( HWnd );
 		OwningApplication->RemoveNotificationWindow( HWnd );
 
-		UE_LOG(LogLinuxWindow, Verbose, TEXT("Destroying SDL Window '%p'\n"), HWnd);
+		UE_LOGF(LogLinuxWindow, Verbose, "Destroying SDL Window '%p'\n", HWnd);
 
 		SDL_DestroyWindow( HWnd );
 		HWnd = nullptr;
@@ -940,18 +940,18 @@ uint32 FLinuxWindow::GetID() const
 
 void FLinuxWindow::LogInfo() 
 {
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("---------- Windows ID: %d Properties -----------)"), GetID());
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("InParent: %d Parent Window ID: %d"), ParentWindow.IsValid(), ParentWindow.IsValid() ? ParentWindow->GetID() : -1);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("HasOSWindowBorder: %d"), Definition->HasOSWindowBorder);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("IsTopmostWindow: %d"), Definition->IsTopmostWindow);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("HasSizingFrame: %d"), Definition->HasSizingFrame);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("AppearsInTaskbar: %d"), Definition->AppearsInTaskbar);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("AcceptsInput: %d"), Definition->AcceptsInput);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("IsModalWindow: %d"), Definition->IsModalWindow);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("IsRegularWindow: %d"), Definition->IsRegularWindow);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("ActivationPolicy: %d"), (int)Definition->ActivationPolicy);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("FocusWhenFirstShown: %d"), Definition->FocusWhenFirstShown);
-	UE_LOG(LogLinuxWindowType, Verbose, TEXT("SizeWillChangeOften: %d"), Definition->SizeWillChangeOften);
+	UE_LOGF(LogLinuxWindowType, Verbose, "---------- Windows ID: %d Properties -----------)", GetID());
+	UE_LOGF(LogLinuxWindowType, Verbose, "InParent: %d Parent Window ID: %d", ParentWindow.IsValid(), ParentWindow.IsValid() ? ParentWindow->GetID() : -1);
+	UE_LOGF(LogLinuxWindowType, Verbose, "HasOSWindowBorder: %d", Definition->HasOSWindowBorder);
+	UE_LOGF(LogLinuxWindowType, Verbose, "IsTopmostWindow: %d", Definition->IsTopmostWindow);
+	UE_LOGF(LogLinuxWindowType, Verbose, "HasSizingFrame: %d", Definition->HasSizingFrame);
+	UE_LOGF(LogLinuxWindowType, Verbose, "AppearsInTaskbar: %d", Definition->AppearsInTaskbar);
+	UE_LOGF(LogLinuxWindowType, Verbose, "AcceptsInput: %d", Definition->AcceptsInput);
+	UE_LOGF(LogLinuxWindowType, Verbose, "IsModalWindow: %d", Definition->IsModalWindow);
+	UE_LOGF(LogLinuxWindowType, Verbose, "IsRegularWindow: %d", Definition->IsRegularWindow);
+	UE_LOGF(LogLinuxWindowType, Verbose, "ActivationPolicy: %d", (int)Definition->ActivationPolicy);
+	UE_LOGF(LogLinuxWindowType, Verbose, "FocusWhenFirstShown: %d", Definition->FocusWhenFirstShown);
+	UE_LOGF(LogLinuxWindowType, Verbose, "SizeWillChangeOften: %d", Definition->SizeWillChangeOften);
 }
 
 const TSharedPtr< FLinuxWindow >& FLinuxWindow::GetParent() const

@@ -36,7 +36,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 	UWorldPartition* WorldPartition = World->GetWorldPartition();
 	if (!WorldPartition)
 	{
-		UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Failed to retrieve WorldPartition."));
+		UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Failed to retrieve WorldPartition.");
 		return false;
 	}
 
@@ -45,18 +45,18 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 	{
 		if (NewGridSize)
 		{
-			UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Cannot repair foliage actors while specifying NewGridSize."));
+			UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Cannot repair foliage actors while specifying NewGridSize.");
 			return false;
 		}
 	}
 	else if (World->GetWorldSettings()->InstancedFoliageGridSize == NewGridSize)
 	{
-		UE_LOG(LogWorldPartitionFoliageBuilder, Display, TEXT("Foliage Grid Size already is %d."), NewGridSize);
+		UE_LOGF(LogWorldPartitionFoliageBuilder, Display, "Foliage Grid Size already is %d.", NewGridSize);
 		return true;
 	}
 	else if (NewGridSize == 0)
 	{
-		UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Foliage Grid Size is invalid %d. Please specify NewGridSize parameter."), NewGridSize);
+		UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Foliage Grid Size is invalid %d. Please specify NewGridSize parameter.", NewGridSize);
 		return false;
 	}
 
@@ -67,11 +67,11 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 			// @todo_ow: This commandlet is currently unsupported for worldpartitions having multiple containers.
 			// ForEachActorWithLoading below loops on all actors of all containers of a WorldPartition and saves new actors.
 			// The new actors are saved within the main container WorldPartition container. Newly saved actors coming from different actor desc container should be saved in the right container. 
-			UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("FoliageBuilder Commandlet is unsupported on WorldPartition using more than 1 ExternalActor Folder."));
+			UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "FoliageBuilder Commandlet is unsupported on WorldPartition using more than 1 ExternalActor Folder.");
 			return false;
 		}
 
-		UE_LOG(LogWorldPartitionFoliageBuilder, Display, TEXT("Changing Foliage Grid Size from %d to %d"), World->GetWorldSettings()->InstancedFoliageGridSize, NewGridSize);
+		UE_LOGF(LogWorldPartitionFoliageBuilder, Display, "Changing Foliage Grid Size from %d to %d", World->GetWorldSettings()->InstancedFoliageGridSize, NewGridSize);
 	}
 			
 	// Update Setting
@@ -116,7 +116,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 		AInstancedFoliageActor* IFA = Cast<AInstancedFoliageActor>(ActorDescInstance->GetActor());
 		if (!IFA)
 		{
-			UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Foliage actor failed to load: %s (%s)"), *PartitionActorDesc->GetActorNameString(), *PartitionActorDesc->GetActorPackage().ToString());
+			UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Foliage actor failed to load: %ls (%ls)", *PartitionActorDesc->GetActorNameString(), *PartitionActorDesc->GetActorPackage().ToString());
 			return false;
 		}
 
@@ -136,7 +136,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 				UPackage* PackageToDelete = nullptr;
 				UPackage* PackageToAdd = nullptr;
 
-				UE_LOG(LogWorldPartitionFoliageBuilder, Display, TEXT("Repairing invalid foliage actor: %s->%s "), *PartitionActorDesc->GetActorNameString(), *ExpectedActorName);
+				UE_LOGF(LogWorldPartitionFoliageBuilder, Display, "Repairing invalid foliage actor: %ls->%ls ", *PartitionActorDesc->GetActorNameString(), *ExpectedActorName);
 
 				const FString ExpectedActorPath = FString::Printf(TEXT("%s.%s"), *World->PersistentLevel->GetPathName(), *ExpectedActorName);
 				
@@ -148,7 +148,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 					AInstancedFoliageActor* DupIFA = Cast<AInstancedFoliageActor>(DupActorDescInstance->GetActor());
 					if (!DupIFA)
 					{
-						UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Foliage actor failed to load: %s (%s)"), *DupActorDescInstance->GetActorNameString(), *DupActorDescInstance->GetActorPackage().ToString());
+						UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Foliage actor failed to load: %ls (%ls)", *DupActorDescInstance->GetActorNameString(), *DupActorDescInstance->GetActorPackage().ToString());
 						return false;
 					}
 
@@ -227,7 +227,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 		{	
 			check(IFA->GetGridSize() != NewGridSize);
 			// Harvest Instances from existing IFA and build up instance bounds
-			UE_LOG(LogWorldPartitionFoliageBuilder, Display, TEXT("Processing existing foliage actor: %s (%s)"), *PartitionActorDesc->GetActorNameString(), *PartitionActorDesc->GetActorPackage().ToString());
+			UE_LOGF(LogWorldPartitionFoliageBuilder, Display, "Processing existing foliage actor: %ls (%ls)", *PartitionActorDesc->GetActorNameString(), *PartitionActorDesc->GetActorPackage().ToString());
 		
 			IFA->ForEachFoliageInfo([IFA, &FoliageToAdd, &InstanceBounds, &NumInstances](UFoliageType* FoliageType, FFoliageInfo& FoliageInfo)
 			{
@@ -240,7 +240,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 
 				if(FoliageInfo.Instances.Num() > 0)
 				{
-					UE_LOG(LogWorldPartitionFoliageBuilder, Display, TEXT("    FoliageType: %s Count: %d"), *FoliageType->GetName(), FoliageInfo.Instances.Num());
+					UE_LOGF(LogWorldPartitionFoliageBuilder, Display, "    FoliageType: %ls Count: %d", *FoliageType->GetName(), FoliageInfo.Instances.Num());
 				}
 				NumInstances += FoliageInfo.Instances.Num();
 
@@ -311,7 +311,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 				SaveArgs.TopLevelFlags = RF_Standalone;
 				if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 				{
-					UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Error saving package %s."), *Package->GetName());
+					UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Error saving package %ls.", *Package->GetName());
 					return false;
 				}
 
@@ -321,7 +321,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 					if (!SCCHelper.AddToSourceControl(Package))
 					{
 						// It is possible the resave can't checkout everything. Continue processing.
-						UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Error adding package to revision control %s."), *Package->GetName());
+						UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Error adding package to revision control %ls.", *Package->GetName());
 						return false;
 					}
 
@@ -335,7 +335,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 					ActorReferences.Add(Reference);
 				}
                 
-				UE_LOG(LogWorldPartitionFoliageBuilder, Display, TEXT("Saved foliage actor %s (%s)."), *IntersectingActor->GetName(), *Package->GetName());
+				UE_LOGF(LogWorldPartitionFoliageBuilder, Display, "Saved foliage actor %ls (%ls).", *IntersectingActor->GetName(), *Package->GetName());
 			}
 		}
 					
@@ -350,7 +350,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 		UPackage* WorldSettingsPackage = World->GetWorldSettings()->GetPackage();
 		if (!SCCHelper.Checkout(WorldSettingsPackage))
 		{
-			UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Error checking out package %s."), *WorldSettingsPackage->GetName());
+			UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Error checking out package %ls.", *WorldSettingsPackage->GetName());
 			return false;
 		}
 
@@ -361,7 +361,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 			SaveArgs.TopLevelFlags = RF_Standalone;
 			if (!UPackage::SavePackage(World->GetPackage(), nullptr, *PackageFileName, SaveArgs))
 			{
-				UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Error saving package %s."), *WorldSettingsPackage->GetName());
+				UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Error saving package %ls.", *WorldSettingsPackage->GetName());
 				return false;
 			}
 		}
@@ -374,7 +374,7 @@ bool UWorldPartitionFoliageBuilder::RunInternal(UWorld* World, const FCellInfo& 
 			const FString PackageToDelete = ActorDescInstance->GetActorPackage().ToString();
 			if (!SCCHelper.Delete(PackageToDelete))
 			{
-				UE_LOG(LogWorldPartitionFoliageBuilder, Error, TEXT("Error deleting package %s."), *PackageToDelete);
+				UE_LOGF(LogWorldPartitionFoliageBuilder, Error, "Error deleting package %ls.", *PackageToDelete);
 				return false;
 			}
 		}

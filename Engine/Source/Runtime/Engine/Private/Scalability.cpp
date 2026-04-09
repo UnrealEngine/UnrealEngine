@@ -379,7 +379,7 @@ void UndoPlatformScalability()
 
 void ApplyScalabilityGroupFromPlatformIni(const TCHAR* InSectionName, const TCHAR* InIniFilename)
 {
-	UE_LOG(LogConfig, Log, TEXT("Applying CVar settings from Section [%s] File [%s]"), InSectionName, InIniFilename);
+	UE_LOGF(LogConfig, Log, "Applying CVar settings from Section [%ls] File [%ls]", InSectionName, InIniFilename);
 
 	TFunction<void(IConsoleVariable*, const FString&, const FString&)> Func = [&](IConsoleVariable* CVar, const FString& KeyString, const FString& ValueString)
 	{
@@ -393,7 +393,7 @@ void ApplyScalabilityGroupFromPlatformIni(const TCHAR* InSectionName, const TCHA
 			}
 
 			// Apply the platform override
-			UE_LOG(LogConfig, Verbose, TEXT("Setting scalability CVar [[%s:%s]]"), *KeyString, *ValueString);
+			UE_LOGF(LogConfig, Verbose, "Setting scalability CVar [[%ls:%ls]]", *KeyString, *ValueString);
 			CVar->Set(*ValueString, ECVF_SetByScalability);
 		}			   
 	};
@@ -411,7 +411,7 @@ void ChangeScalabilityPreviewPlatform(FName NewPlatformScalabilityName, const ES
 
 static void SetGroupQualityLevel(const TCHAR* InGroupName, int32 InQualityLevel, int32 InNumLevels)
 {
-//	UE_LOG(LogConsoleResponse, Display, TEXT("  %s %d"), InGroupName, InQualityLevel);
+//	UE_LOGF(LogConsoleResponse, Display, "  %ls %d", InGroupName, InQualityLevel);
 	FString Section = GetScalabilitySectionString(InGroupName, InQualityLevel, InNumLevels);
 
 #if WITH_EDITOR
@@ -541,7 +541,7 @@ static void SetResolutionQualityLevel(float InResolutionQualityLevel)
 		InResolutionQualityLevel = FMath::Clamp(InResolutionQualityLevel, Scalability::MinResolutionScale, Scalability::MaxResolutionScale);
 	}
 
-//	UE_LOG(LogConsoleResponse, Display, TEXT("  ResolutionQuality %.2f"), "", InResolutionQualityLevel);
+//	UE_LOGF(LogConsoleResponse, Display, "  ResolutionQuality %.2f", "", InResolutionQualityLevel);
 
 	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
 
@@ -652,7 +652,7 @@ static float GetRenderScaleLevelFromQualityLevel(int32 InQualityLevel, EQualityL
 
 	if (ResolutionValueStrings.Num() == 0)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Failed to find resolution value strings in scalability ini. Falling back to default."));
+		UE_LOGF(LogConsoleResponse, Display, "Failed to find resolution value strings in scalability ini. Falling back to default.");
 		return 100.0f;
 	}
 
@@ -772,7 +772,7 @@ static void PrintGroupInfo(const TCHAR* InGroupName, bool bInInfoMode)
 
 	FString GroupQualityLevelDisplayName = QualityLevel == -1 ? TEXT("(custom)") : FString::FromInt(QualityLevel);
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("  %s (0..3): %s"), InGroupName, *GroupQualityLevelDisplayName);
+	UE_LOGF(LogConsoleResponse, Display, "  %ls (0..3): %ls", InGroupName, *GroupQualityLevelDisplayName);
 
 	if (bInInfoMode)
 	{
@@ -780,7 +780,7 @@ static void PrintGroupInfo(const TCHAR* InGroupName, bool bInInfoMode)
 		{
 			for (int32 CVarDataIndex = 0; CVarDataIndex < CVars.Num(); ++CVarDataIndex)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("    %s"), *CVars[CVarDataIndex]);
+				UE_LOGF(LogConsoleResponse, Display, "    %ls", *CVars[CVarDataIndex]);
 			}
 		}
 	}
@@ -837,23 +837,23 @@ void ProcessCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 		}
 		else
 		{
-			UE_LOG(LogConsoleResponse, Error, TEXT("Scalability unknown parameter"));
+			UE_LOGF(LogConsoleResponse, Error, "Scalability unknown parameter");
 			bPrintCurrentSettings = false;
 		}
 	}
 
 	if (bPrintUsage)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Scalability Usage:"));
-		UE_LOG(LogConsoleResponse, Display, TEXT("  \"Scalability\" (Print scalability usage and information)"));
-		UE_LOG(LogConsoleResponse, Display, TEXT("  \"Scalability [0..3]\" (Set all scalability groups to the specified quality level and save state)"));
-		UE_LOG(LogConsoleResponse, Display, TEXT("  \"Scalability reapply\" (apply the state of the scalability group (starting with 'sg.') console variables)"));
-		UE_LOG(LogConsoleResponse, Display, TEXT("  \"Scalability auto\" (Run synth benchmark and adjust the scalability levels for your system and save state)"));
+		UE_LOGF(LogConsoleResponse, Display, "Scalability Usage:");
+		UE_LOGF(LogConsoleResponse, Display, "  \"Scalability\" (Print scalability usage and information)");
+		UE_LOGF(LogConsoleResponse, Display, "  \"Scalability [0..3]\" (Set all scalability groups to the specified quality level and save state)");
+		UE_LOGF(LogConsoleResponse, Display, "  \"Scalability reapply\" (apply the state of the scalability group (starting with 'sg.') console variables)");
+		UE_LOGF(LogConsoleResponse, Display, "  \"Scalability auto\" (Run synth benchmark and adjust the scalability levels for your system and save state)");
 	}
 
 	if (bPrintCurrentSettings)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Current Scalability Settings:"));
+		UE_LOGF(LogConsoleResponse, Display, "Current Scalability Settings:");
 
 		PrintGroupInfo(TEXT("ResolutionQuality"), bInfoMode);
 		PrintGroupInfo(TEXT("ViewDistanceQuality"), bInfoMode);
@@ -869,11 +869,11 @@ void ProcessCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 
 		if (CPUBenchmarkValue >= 0.0f)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("CPU benchmark value: %f"), CPUBenchmarkValue);
+			UE_LOGF(LogConsoleResponse, Display, "CPU benchmark value: %f", CPUBenchmarkValue);
 		}
 		if (GPUBenchmarkValue >= 0.0f)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("GPU benchmark value: %f"), GPUBenchmarkValue);
+			UE_LOGF(LogConsoleResponse, Display, "GPU benchmark value: %f", GPUBenchmarkValue);
 		}
 	}
 }

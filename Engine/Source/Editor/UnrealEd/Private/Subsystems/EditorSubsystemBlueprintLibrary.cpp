@@ -91,7 +91,7 @@ void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPla
 	// If we cannot find a match we emit a warning.
 	if (!bFoundMatch)
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("SetPreviewPlatform Blueprint Function could not find the PreviewShaderPlatform DeviceProfile combination: %s"), *PreviewShaderPlatformName.ToString());
+		UE_LOGF(LogBlueprint, Warning, "SetPreviewPlatform Blueprint Function could not find the PreviewShaderPlatform DeviceProfile combination: %ls", *PreviewShaderPlatformName.ToString());
 	}
 }
 

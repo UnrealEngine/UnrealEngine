@@ -106,7 +106,7 @@ public:
 
 	virtual void DoRun(BenchmarkState& State)
 	{
-		UE_LOG(LogBenchmarkTool, Log, TEXT("Running '%s'..."), *this->Name);
+		UE_LOGF(LogBenchmarkTool, Log, "Running '%ls'...", *this->Name);
 
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*this->Name);
 		const uint64 StartTime = FPlatformTime::Cycles64();
@@ -229,8 +229,8 @@ public:
 
 		for (BenchmarkReporter::Run& Line : RunResults)
 		{
-			UE_LOG(LogBenchmarkTool, Display, 
-				TEXT("%-30s %10ld iterations took %5ld ms (%f us/iteration)"),
+			UE_LOGF(LogBenchmarkTool, Display, 
+				"%-30ls %10ld iterations took %5ld ms (%f us/iteration)",
 				*Line.Name,
 				Line.IterationCount,
 				(uint64)Line.DurationMs,

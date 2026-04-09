@@ -729,14 +729,14 @@ namespace UE
 	{
 		if (!bEnableInstanceDataTransformSerialization)
 		{
-			UE_LOG(LogInstanceDataTransforms, Error, TEXT("Current configuration does not allow you to save IDTs."));
+			UE_LOGF(LogInstanceDataTransforms, Error, "Current configuration does not allow you to save IDTs.");
 			return;
 		}
 
 		FString ConfigFilepath = Private::InstanceDataTransformDirectory(TransformSet.StructPath);
 		if (ConfigFilepath.IsEmpty())
 		{
-			UE_LOG(LogInstanceDataTransforms, Error, TEXT("Couldn't find a valid IDT config path for '%s'. Perhaps it's not mounted?"), *TransformSet.StructPath.ToString());
+			UE_LOGF(LogInstanceDataTransforms, Error, "Couldn't find a valid IDT config path for '%ls'. Perhaps it's not mounted?", *TransformSet.StructPath.ToString());
 			return;
 		}
 
@@ -747,7 +747,7 @@ namespace UE
 			TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(JsonRaw);
 			if (!FJsonSerializer::Deserialize(JsonReader, ConfigJson))
 			{
-				UE_LOG(LogInstanceDataTransforms, Error, TEXT("'%s' is malformed and could not deserialize."), *ConfigFilepath);
+				UE_LOGF(LogInstanceDataTransforms, Error, "'%ls' is malformed and could not deserialize.", *ConfigFilepath);
 				return;
 			}
 		}
@@ -761,7 +761,7 @@ namespace UE
 		const TSharedPtr<FJsonObject>* TransformsMapPtr = nullptr;
 		if (!ConfigJson->TryGetObjectField(TEXT("Transforms"), TransformsMapPtr) || !TransformsMapPtr)
 		{
-			UE_LOG(LogInstanceDataTransforms, Error, TEXT("'Transforms' object was missing or malformed in '%s'"), *ConfigFilepath);
+			UE_LOGF(LogInstanceDataTransforms, Error, "'Transforms' object was missing or malformed in '%ls'", *ConfigFilepath);
 			return;
 		}
 
@@ -789,13 +789,13 @@ namespace UE
 		TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<TCHAR>::Create(&JsonRaw);
 		if (!FJsonSerializer::Serialize(ConfigJson.ToSharedRef(), JsonWriter))
 		{
-			UE_LOG(LogInstanceDataTransforms, Error, TEXT("'%s' failed to Serialize json for."), *ConfigFilepath);
+			UE_LOGF(LogInstanceDataTransforms, Error, "'%ls' failed to Serialize json for.", *ConfigFilepath);
 			return;
 		}
 
 		if (!FFileHelper::SaveStringToFile(JsonRaw, *ConfigFilepath))
 		{
-			UE_LOG(LogInstanceDataTransforms, Error, TEXT("'%s' failed to save."), *ConfigFilepath);
+			UE_LOGF(LogInstanceDataTransforms, Error, "'%ls' failed to save.", *ConfigFilepath);
 			return;
 		}
 	}
@@ -854,21 +854,21 @@ namespace UE
 				FString PackagePathString;
 				if (!ConfigJson->TryGetStringField(TEXT("Package"), PackagePathString))
 				{
-					UE_LOG(LogInstanceDataTransforms, Warning, TEXT("'Package' feild was missing from '%s'"), *ConfigFilepath);
+					UE_LOGF(LogInstanceDataTransforms, Warning, "'Package' feild was missing from '%ls'", *ConfigFilepath);
 					return;
 				}
 
 				FPackagePath PackagePath;
 				if (!FPackagePath::TryFromPackageName(PackagePathString, PackagePath))
 				{
-					UE_LOG(LogInstanceDataTransforms, Warning, TEXT("'ClassPackage' feild was malformed in '%s'"), *ConfigFilepath);
+					UE_LOGF(LogInstanceDataTransforms, Warning, "'ClassPackage' feild was malformed in '%ls'", *ConfigFilepath);
 					return;
 				}
 
 				const TSharedPtr<FJsonObject>* TransformsJson = nullptr;
 				if (!ConfigJson->TryGetObjectField(TEXT("Transforms"), TransformsJson) || !TransformsJson)
 				{
-					UE_LOG(LogInstanceDataTransforms, Warning, TEXT("'Transforms' object was missing or malformed in '%s'"), *ConfigFilepath);
+					UE_LOGF(LogInstanceDataTransforms, Warning, "'Transforms' object was missing or malformed in '%ls'", *ConfigFilepath);
 					return;
 				}
 
@@ -881,7 +881,7 @@ namespace UE
 					const TArray<TSharedPtr<FJsonValue>>* TransformOperationsJson;
 					if (!TransformSetInfo.Value->TryGetArray(TransformOperationsJson) || !TransformOperationsJson)
 					{
-						UE_LOG(LogInstanceDataTransforms, Warning, TEXT("Transform array was malformed for '%s' in '%s'"), *TransformSetInfo.Key, *ConfigFilepath);
+						UE_LOGF(LogInstanceDataTransforms, Warning, "Transform array was malformed for '%ls' in '%ls'", *TransformSetInfo.Key, *ConfigFilepath);
 						return;
 					}
 
@@ -890,7 +890,7 @@ namespace UE
 						TSharedPtr<FJsonObject>* TransformInfo;
 						if (!TransformOperationJson->TryGetObject(TransformInfo) || !TransformInfo)
 						{
-							UE_LOG(LogInstanceDataTransforms, Warning, TEXT("Found a malfomed object in the Transform array for '%s' in '%s'"), *TransformSetInfo.Key, *ConfigFilepath);
+							UE_LOGF(LogInstanceDataTransforms, Warning, "Found a malfomed object in the Transform array for '%ls' in '%ls'", *TransformSetInfo.Key, *ConfigFilepath);
 							continue;
 						}
 
@@ -898,13 +898,13 @@ namespace UE
 
 						if (!(*TransformInfo)->TryGetStringField(TEXT("OpCode"), Operation.OpCode))
 						{
-							UE_LOG(LogInstanceDataTransforms, Warning, TEXT("An element of the Transform array for '%s' in '%s' was missing a 'OpCode' field"), *TransformSetInfo.Key, *ConfigFilepath);
+							UE_LOGF(LogInstanceDataTransforms, Warning, "An element of the Transform array for '%ls' in '%ls' was missing a 'OpCode' field", *TransformSetInfo.Key, *ConfigFilepath);
 							continue;
 						}
 						const FTransformFunction* Func = RegisteredOperations.Find(Operation.OpCode);
 						if (!Func)
 						{
-							UE_LOG(LogInstanceDataTransforms, Warning, TEXT("The transform OpCode in '%s' was malformed. '%s' is not a valid operation."), *ConfigFilepath, *Operation.OpCode);
+							UE_LOGF(LogInstanceDataTransforms, Warning, "The transform OpCode in '%ls' was malformed. '%ls' is not a valid operation.", *ConfigFilepath, *Operation.OpCode);
 							continue;
 						}
 

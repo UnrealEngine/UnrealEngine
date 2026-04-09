@@ -48,7 +48,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 		const FString* ConfigPathParamVal = ParamVals.Find(FString(TEXT("Config")));
 		if (!ConfigPathParamVal)
 		{
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("No config specified."));
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "No config specified.");
 			return -1;
 		}
 		ConfigPath = *ConfigPathParamVal;
@@ -60,7 +60,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 		const FString* SectionNameParamVal = ParamVals.Find(FString(TEXT("Section")));
 		if (!SectionNameParamVal)
 		{
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("No config section specified."));
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "No config section specified.");
 			return -1;
 		}
 		SectionName = *SectionNameParamVal;
@@ -70,7 +70,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 	FString SourcePath;
 	if (!GetPathFromConfig(*SectionName, TEXT("SourcePath"), SourcePath, ConfigPath))
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("No source path specified."));
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "No source path specified.");
 		return -1;
 	}
 
@@ -78,7 +78,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 	FString NativeCulture;
 	if (!GetStringFromConfig(*SectionName, TEXT("NativeCulture"), NativeCulture, ConfigPath))
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("No native culture specified."));
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "No native culture specified.");
 		return -1;
 	}
 
@@ -86,7 +86,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 	TArray<FString> CulturesToGenerate;
 	if (GetStringArrayFromConfig(*SectionName, TEXT("CulturesToGenerate"), CulturesToGenerate, ConfigPath) == 0)
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("No cultures specified for import."));
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "No cultures specified for import.");
 		return -1;
 	}
 
@@ -94,7 +94,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 	FString ManifestName;
 	if (!GetStringFromConfig(*SectionName, TEXT("ManifestName"), ManifestName, ConfigPath))
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("No manifest name specified."));
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "No manifest name specified.");
 		return -1;
 	}
 
@@ -102,7 +102,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 	FString ArchiveName;
 	if (!GetStringFromConfig(*SectionName, TEXT("ArchiveName"), ArchiveName, ConfigPath))
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("No archive name specified."));
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "No archive name specified.");
 		return -1;
 	}
 
@@ -117,12 +117,12 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 	FString RawAudioPath;
 	if (!GetPathFromConfig(*SectionName, TEXT("RawAudioPath"), RawAudioPath, ConfigPath))
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("No raw audio path specified."));
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "No raw audio path specified.");
 		return -1;
 	}
 	if (!FPaths::DirectoryExists(RawAudioPath))
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Invalid raw audio path specified: %s."), *RawAudioPath);
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Invalid raw audio path specified: %ls.", *RawAudioPath);
 		return -1;
 	}
 
@@ -130,12 +130,12 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 	FString ImportedDialogueFolder;
 	if (!GetStringFromConfig(*SectionName, TEXT("ImportedDialogueFolder"), ImportedDialogueFolder, ConfigPath))
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("No imported dialogue folder specified."));
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "No imported dialogue folder specified.");
 		return -1;
 	}
 	if (ImportedDialogueFolder.IsEmpty())
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Imported dialogue folder cannot be empty."));
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Imported dialogue folder cannot be empty.");
 		return -1;
 	}
 
@@ -146,7 +146,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 		FText LoadError;
 		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("%s"), *LoadError.ToString());
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "%ls", *LoadError.ToString());
 			return -1;
 		}
 	}
@@ -163,7 +163,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 	TArray<FAssetData> AssetDataArrayForDialogueWaves;
 	if (!FLocalizedAssetUtil::GetAssetsByPathAndClass(AssetRegistry, *RootAssetPath, UDialogueWave::StaticClass()->GetClassPathName(), /*bIncludeLocalizedAssets*/false, AssetDataArrayForDialogueWaves))
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Unable to get dialogue wave asset data from asset registry."));
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Unable to get dialogue wave asset data from asset registry.");
 		return -1;
 	}
 
@@ -219,7 +219,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 		// Verify that the found asset is a dialogue wave
 		if (AssetData.GetClass() != UDialogueWave::StaticClass())
 		{
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Asset registry found asset '%s', but it's not actually a dialogue wave."), *AssetData.GetSoftObjectPath().ToString());
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Asset registry found asset '%ls', but it's not actually a dialogue wave.", *AssetData.GetSoftObjectPath().ToString());
 			continue;
 		}
 
@@ -229,14 +229,14 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 		// Verify that the dialogue wave was loaded
 		if (!DialogueWave)
 		{
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Asset registry found asset '%s', but the dialogue wave could not be loaded."), *AssetData.GetSoftObjectPath().ToString());
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Asset registry found asset '%ls', but the dialogue wave could not be loaded.", *AssetData.GetSoftObjectPath().ToString());
 			continue;
 		}
 
 		FString _Unused_DialogueWaveRoot, DialogueWaveSubPath, _Unused_DialogueWaveAssetName;
 		if (!FPackageName::SplitLongPackageName(AssetData.PackageName.ToString(), _Unused_DialogueWaveRoot, DialogueWaveSubPath, _Unused_DialogueWaveAssetName))
 		{
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Failed to split dialogue wave package name '%s'."), *AssetData.PackageName.ToString());
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Failed to split dialogue wave package name '%ls'.", *AssetData.PackageName.ToString());
 			continue;
 		}
 
@@ -278,7 +278,7 @@ int32 UImportLocalizedDialogueCommandlet::Main(const FString& Params)
 		UObject* LocalizedAsset = LocalizedAssetData.GetAsset();
 		if (!LocalizedAsset)
 		{
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Asset registry found localized asset '%s' to delete, but the asset could not be loaded."), *LocalizedAssetData.GetSoftObjectPath().ToString());
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Asset registry found localized asset '%ls' to delete, but the asset could not be loaded.", *LocalizedAssetData.GetSoftObjectPath().ToString());
 			continue;
 		}
 
@@ -324,7 +324,7 @@ bool UImportLocalizedDialogueCommandlet::ImportDialogueForCulture(FLocTextHelper
 
 		if (!LocalizedDialogueWave)
 		{
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Failed to create a localized dialogue wave '%s' for culture '%s'. No dialogue will be imported for this culture."), *DialogueWave->GetName(), *InCultureImportInfo.Name);
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Failed to create a localized dialogue wave '%ls' for culture '%ls'. No dialogue will be imported for this culture.", *DialogueWave->GetName(), *InCultureImportInfo.Name);
 			return false;
 		}
 
@@ -348,7 +348,7 @@ bool UImportLocalizedDialogueCommandlet::ImportDialogueForCulture(FLocTextHelper
 				AssetsToKeep.Add(FSoftObjectPath(ContextMapping.SoundWave));
 			}
 
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Log, TEXT("No internationalization manifest entry was found for context '%s' in culture '%s'. This context will be skipped."), *ContextLocalizationKey, *InCultureImportInfo.Name);
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Log, "No internationalization manifest entry was found for context '%ls' in culture '%ls'. This context will be skipped.", *ContextLocalizationKey, *InCultureImportInfo.Name);
 			continue;
 		}
 
@@ -407,7 +407,7 @@ bool UImportLocalizedDialogueCommandlet::ImportDialogueForCulture(FLocTextHelper
 		const FString ContextLocalizedDialogue = GetTranslatedTextForContext(*ContextMappingPtr);
 		if (ContextLocalizedDialogue.IsEmpty())
 		{
-			UE_LOG(LogImportLocalizedDialogueCommandlet, Warning, TEXT("No dialogue was imported for context '%s' in culture '%s' as it has an empty translation."), *LocalizedDialogueWave->GetContextLocalizationKey(*ContextMappingPtr), *InCultureImportInfo.Name);
+			UE_LOGF(LogImportLocalizedDialogueCommandlet, Warning, "No dialogue was imported for context '%ls' in culture '%ls' as it has an empty translation.", *LocalizedDialogueWave->GetContextLocalizationKey(*ContextMappingPtr), *InCultureImportInfo.Name);
 		}
 		else
 		{
@@ -445,7 +445,7 @@ bool UImportLocalizedDialogueCommandlet::ImportDialogueForCulture(FLocTextHelper
 			}
 			else
 			{
-				UE_LOG(LogImportLocalizedDialogueCommandlet, Warning, TEXT("No dialogue was imported for context '%s' in culture '%s' as no suitable audio file could be found to import."), *LocalizedDialogueWave->GetContextLocalizationKey(*ContextMappingPtr), *InCultureImportInfo.Name);
+				UE_LOGF(LogImportLocalizedDialogueCommandlet, Warning, "No dialogue was imported for context '%ls' in culture '%ls' as no suitable audio file could be found to import.", *LocalizedDialogueWave->GetContextLocalizationKey(*ContextMappingPtr), *InCultureImportInfo.Name);
 			}
 		}
 
@@ -512,7 +512,7 @@ USoundWave* UImportLocalizedDialogueCommandlet::ImportSoundWave(const FString& I
 	UPackage* const SoundWavePackage = CreatePackage( *InSoundWavePackageName);
 	if (!SoundWavePackage)
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Failed to create a sound wave package '%s'."), *InSoundWavePackageName);
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Failed to create a sound wave package '%ls'.", *InSoundWavePackageName);
 		return nullptr;
 	}
 
@@ -523,7 +523,7 @@ USoundWave* UImportLocalizedDialogueCommandlet::ImportSoundWave(const FString& I
 	USoundWave* const SoundWave = AudioEditorModule->ImportSoundWave(SoundWavePackage, *InSoundWaveAssetName, *InWavFilename);
 	if (!SoundWave)
 	{
-		UE_LOG(LogImportLocalizedDialogueCommandlet, Error, TEXT("Failed to import the sound wave asset '%s.%s' from '%s'"), *InSoundWavePackageName, *InSoundWaveAssetName, *InWavFilename);
+		UE_LOGF(LogImportLocalizedDialogueCommandlet, Error, "Failed to import the sound wave asset '%ls.%ls' from '%ls'", *InSoundWavePackageName, *InSoundWaveAssetName, *InWavFilename);
 		return nullptr;
 	}
 

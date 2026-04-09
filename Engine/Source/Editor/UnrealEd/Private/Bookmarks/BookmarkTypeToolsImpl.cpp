@@ -73,7 +73,7 @@ private:
 			}
 		}
 		
-		UE_LOG(LogEditorBookmarks, Warning, TEXT("FBookmarkTypeToolsImpl::GetBookmarkTypeActions - Unable to get appropriate BookmarkTypeActions for Class %s"), *GetPathNameSafe(Class));
+		UE_LOGF(LogEditorBookmarks, Warning, "FBookmarkTypeToolsImpl::GetBookmarkTypeActions - Unable to get appropriate BookmarkTypeActions for Class %ls", *GetPathNameSafe(Class));
 		return nullptr;
 	}
 
@@ -136,7 +136,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogEditorBookmarks, Error, TEXT("FBookmarkTypeToolsImpl::CreateOrSetBookmark - Failed to create bookmark at Index %d"), InIndex);
+				UE_LOGF(LogEditorBookmarks, Error, "FBookmarkTypeToolsImpl::CreateOrSetBookmark - Failed to create bookmark at Index %d", InIndex);
 
 				const FText NotifyMessage = LOCTEXT("CreateOrSetBookmarkFailedFormat", "Failed to save bookmark {0}");
 				Notify(FText::Format(NotifyMessage, InIndex), false);
@@ -187,12 +187,12 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogEditorBookmarks, Warning, TEXT("FBookmarkTypeToolsImpl::JumpToBookmark - Null Bookmark at index %d"), InIndex);
+					UE_LOGF(LogEditorBookmarks, Warning, "FBookmarkTypeToolsImpl::JumpToBookmark - Null Bookmark at index %d", InIndex);
 				}
 			}
 			else
 			{
-				UE_LOG(LogEditorBookmarks, Warning, TEXT("FBookmarkTypeToolsImpl::JumpToBookmark - Invalid bookmark index %d"), InIndex);
+				UE_LOGF(LogEditorBookmarks, Warning, "FBookmarkTypeToolsImpl::JumpToBookmark - Invalid bookmark index %d", InIndex);
 			}
 
 			if (bFailed)
@@ -286,7 +286,7 @@ public:
 		{
 			if (WorldSettings != InWorldSettings)
 			{
-				UE_LOG(LogEditorBookmarks, Warning, TEXT("FBookmarkTypeToolsImpl::UpgradeBookmarks - Viewport client does not correspond to correct world (Viewport WorldSettings = %s Expected WorldSettings = %s)"),
+				UE_LOGF(LogEditorBookmarks, Warning, "FBookmarkTypeToolsImpl::UpgradeBookmarks - Viewport client does not correspond to correct world (Viewport WorldSettings = %ls Expected WorldSettings = %ls)",
 					*GetPathNameSafe(WorldSettings), *GetPathNameSafe(InWorldSettings));
 				return;
 			}

@@ -117,7 +117,7 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 	{
 		if (bReportErrors)
 		{
-			UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed sending request to storage server."));
+			UE_LOGF(LogStorageServerConnection, Fatal, "Failed sending request to storage server.");
 		}
 
 		return {TIoStatusOr<FIoBuffer>(FIoStatus(EIoErrorCode::WriteError)), EStorageServerContentType::Unknown};

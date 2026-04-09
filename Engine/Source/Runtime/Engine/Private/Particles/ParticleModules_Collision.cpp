@@ -403,7 +403,7 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 				{
 					if ((Hit.Normal.IsNearlyZero() == false) && (FMath::Abs(Hit.Normal.Z) + VerticalFudgeFactor) < 1.0f)
 					{
-						//UE_LOG(LogParticles, Log, TEXT("Particle from %s had a non-vertical hit!"), *Context.GetTemplateName());
+						//UE_LOGF(LogParticles, Log, "Particle from %ls had a non-vertical hit!", *Context.GetTemplateName());
 						bDecrementMaxCount = false;
 					}
 				}

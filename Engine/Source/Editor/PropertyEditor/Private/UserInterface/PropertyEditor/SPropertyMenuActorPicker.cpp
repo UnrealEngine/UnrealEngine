@@ -228,7 +228,7 @@ void SPropertyMenuActorPicker::OnActorSelected( AActor* InActor )
 		Args.Add("ErrorMessage", Error);
 		const FText LogMessage = FText::Format(LOCTEXT("InvalidActorName", "The chosen actor, {ActorLabel}, has an invalid name of {ActorName}.\n{ErrorMessage}"), Args);
 		
-		UE_LOG(LogPropertyNode, Warning, TEXT("%s"), *LogMessage.ToString());
+		UE_LOGF(LogPropertyNode, Warning, "%ls", *LogMessage.ToString());
 	}
 
 

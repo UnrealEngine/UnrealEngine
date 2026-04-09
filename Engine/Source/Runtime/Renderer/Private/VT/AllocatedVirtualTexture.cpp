@@ -205,7 +205,7 @@ void FAllocatedVirtualTexture::Destroy(FVirtualTextureSystem* System)
 					Message.Appendf(TEXT("(vAddress: %d, PhysicalSpace: %d) "), MappedPage.Page.vAddress, MappedPage.PhysicalSpaceID);
 				}
 				Message.Appendf(TEXT("]"));
-				UE_LOG(LogVirtualTexturing, Warning, TEXT("%s"), Message.ToString());
+				UE_LOGF(LogVirtualTexturing, Warning, "%ls", Message.ToString());
 			}
 		}
 #endif // DO_CHECK
@@ -331,7 +331,7 @@ bool FAllocatedVirtualTexture::TryMapLockedTiles(FVirtualTextureSystem* InSystem
 	// Generally there should be no delay, but if the system is saturated, it's possible that locked pages may not be loaded immediately
 	if (bHasMissingTiles && InSystem->GetFrame() > FrameAllocated + 30u)
 	{
-		UE_LOG(LogVirtualTexturing, Verbose, TEXT("Failed to map lowest resolution mip for AllocatedVT %s (%d frames)"), *Description.Name.ToString(), InSystem->GetFrame() - FrameAllocated);
+		UE_LOGF(LogVirtualTexturing, Verbose, "Failed to map lowest resolution mip for AllocatedVT %ls (%d frames)", *Description.Name.ToString(), InSystem->GetFrame() - FrameAllocated);
 	}
 
 	return !bHasMissingTiles;

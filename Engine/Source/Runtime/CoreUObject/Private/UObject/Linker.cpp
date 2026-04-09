@@ -498,13 +498,13 @@ static void LogGetPackageLinkerError(FUObjectSerializeContext* LoadContext, cons
 		if (LoadFlags & (LOAD_NoWarn | LOAD_Quiet))
 		{
 			SET_WARN_COLOR(COLOR_RED);
-			UE_LOG(LogLinker, Log, TEXT("%s"), *FullErrorMessage.ToString());
+			UE_LOGF(LogLinker, Log, "%ls", *FullErrorMessage.ToString());
 			CLEAR_WARN_COLOR();
 		}
 		else
 		{
 			SET_WARN_COLOR(COLOR_RED);
-			UE_LOG(LogLinker, Warning, TEXT("%s"), *FullErrorMessage.ToString());
+			UE_LOGF(LogLinker, Warning, "%ls", *FullErrorMessage.ToString());
 			CLEAR_WARN_COLOR();
 			// we only want to output errors that content creators will be able to make sense of,
 			// so any errors we cant get links out of we will just let be output to the output log (above)
@@ -549,13 +549,13 @@ static void LogGetPackageLinkerError(FUObjectSerializeContext* LoadContext, cons
 			if (LoadFlags & (LOAD_NoWarn | LOAD_Quiet))
 			{
 				SET_WARN_COLOR(COLOR_RED);
-				UE_LOG(LogLinker, Log, TEXT("%s"), *FullErrorMessage.ToString());
+				UE_LOGF(LogLinker, Log, "%ls", *FullErrorMessage.ToString());
 				CLEAR_WARN_COLOR();
 			}
 			else
 			{
 				SET_WARN_COLOR(COLOR_RED);
-				UE_LOG(LogLinker, Warning, TEXT("%s"), *FullErrorMessage.ToString());
+				UE_LOGF(LogLinker, Warning, "%ls", *FullErrorMessage.ToString());
 				CLEAR_WARN_COLOR();
 				Local::OutputErrorDetail(LoadContext, NAME_LoadErrors);
 			}
@@ -605,7 +605,7 @@ static FPackagePath GetPackagePath(UPackage* InOuter, const TCHAR* InPackageName
 		}
 		else
 		{
-			UE_LOG(LogLinker, Warning, TEXT("GetPackagePath: Path \"%s\" is not in a mounted path; returning empty PackagePath. LoadPackage or GetPackageLinker will fail."), InPackageNameOrFileName);
+			UE_LOGF(LogLinker, Warning, "GetPackagePath: Path \"%ls\" is not in a mounted path; returning empty PackagePath. LoadPackage or GetPackageLinker will fail.", InPackageNameOrFileName);
 			return FPackagePath();
 		}
 	}
@@ -616,7 +616,7 @@ static FPackagePath GetPackagePath(UPackage* InOuter, const TCHAR* InPackageName
 	}
 	else
 	{
-		UE_LOG(LogLinker, Warning, TEXT("GetPackagePath was passed an empty PackageName."));
+		UE_LOGF(LogLinker, Warning, "GetPackagePath was passed an empty PackageName.");
 		return FPackagePath();
 	}
 }
@@ -834,7 +834,7 @@ void ConditionalFlushAsyncLoadingForLinkers(TConstArrayView<FLinkerLoad*> InLink
 
 		if (RequestIds.Num())
 		{
-			UE_LOG(LogLinker, Log, TEXT("Conditionally flushing loading for linker(s) (%s)"), *GetPathNameSafe(InLinkers[0]->LinkerRoot));
+			UE_LOGF(LogLinker, Log, "Conditionally flushing loading for linker(s) (%ls)", *GetPathNameSafe(InLinkers[0]->LinkerRoot));
 
 			FlushAsyncLoading(RequestIds);
 		}

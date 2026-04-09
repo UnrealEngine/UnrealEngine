@@ -170,21 +170,21 @@ TUniquePtr<FDatasmithSceneReceiver::FSceneState> FDatasmithSceneReceiver::ParseS
 		FString Name;
 		if (!ElementSnapshot.GetValueAs("Name", Name))
 		{
-			UE_LOG(LogDatasmith, Error, TEXT("Directlink snapshot parsing failed: missing element name for node #%d."), NodeId);
+			UE_LOGF(LogDatasmith, Error, "Directlink snapshot parsing failed: missing element name for node #%d.", NodeId);
 			return NewSceneState;
 		}
 
 		uint64 Type = 0;
 		if (!ElementSnapshot.GetValueAs("Type", Type))
 		{
-			UE_LOG(LogDatasmith, Error, TEXT("Directlink snapshot parsing failed: missing element type info for node '%s'"), *Name);
+			UE_LOGF(LogDatasmith, Error, "Directlink snapshot parsing failed: missing element type info for node '%ls'", *Name);
 			return NewSceneState;
 		}
 
 		uint64 Subtype = 0;
 		if (!ElementSnapshot.GetValueAs("Subtype", Subtype))
 		{
-			UE_LOG(LogDatasmith, Error, TEXT("Directlink snapshot parsing failed: missing element subtype info for node '%s'"), *Name);
+			UE_LOGF(LogDatasmith, Error, "Directlink snapshot parsing failed: missing element subtype info for node '%ls'", *Name);
 			return NewSceneState;
 		}
 
@@ -249,7 +249,7 @@ TUniquePtr<FDatasmithSceneReceiver::FSceneState> FDatasmithSceneReceiver::ParseS
 
 	if (!NewSceneState->Scene)
 	{
-		UE_LOG(LogDatasmith, Error, TEXT("Directlink snapshot parsing failed: cannot find the scene root element."));
+		UE_LOGF(LogDatasmith, Error, "Directlink snapshot parsing failed: cannot find the scene root element.");
 		return NewSceneState;
 	}
 
@@ -259,7 +259,7 @@ TUniquePtr<FDatasmithSceneReceiver::FSceneState> FDatasmithSceneReceiver::ParseS
 
 		if (EnumHasAllFlags(FoundUnsupportedTypes, EDatasmithElementType::Material))
 		{
-			UE_LOG(LogDatasmith, Warning, TEXT("Datasmith scene \"%s\" imported with DirectLink contains deprecated IDatasmithMaterialElement, they will be ignored."), Scene.GetName());
+			UE_LOGF(LogDatasmith, Warning, "Datasmith scene \"%ls\" imported with DirectLink contains deprecated IDatasmithMaterialElement, they will be ignored.", Scene.GetName());
 			for (int MaterialIndex = Scene.GetMaterialsCount() - 1; 0 <= MaterialIndex; --MaterialIndex)
 			{
 				TSharedPtr<IDatasmithBaseMaterialElement> CurrentMaterial = Scene.GetMaterial(MaterialIndex);

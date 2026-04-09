@@ -36,7 +36,7 @@ void FVoiceModule::StartupModule()
 	bEnabled = false;
 	if (!GConfig->GetBool(TEXT("Voice"), TEXT("bEnabled"), bEnabled, GEngineIni))
 	{
-		UE_LOG(LogVoice, Warning, TEXT("Missing bEnabled key in Voice of DefaultEngine.ini"));
+		UE_LOGF(LogVoice, Warning, "Missing bEnabled key in Voice of DefaultEngine.ini");
 	}
 
 #if PLATFORM_SUPPORTS_VOICE_CAPTURE
@@ -44,7 +44,7 @@ void FVoiceModule::StartupModule()
 	{
 		if (!InitVoiceCapture())
 		{
-			UE_LOG(LogVoice, Warning, TEXT("Failed to initialize voice capture module"));
+			UE_LOGF(LogVoice, Warning, "Failed to initialize voice capture module");
 			ShutdownVoiceCapture();
 		}
 	}

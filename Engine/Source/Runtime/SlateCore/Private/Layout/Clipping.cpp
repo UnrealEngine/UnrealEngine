@@ -349,7 +349,7 @@ void FSlateClippingManager::PopClip()
 	}
 	else
 	{
-		UE_LOG(LogSlate, Error, TEXT("Attempting to pop clipping state below 0."));
+		UE_LOGF(LogSlate, Error, "Attempting to pop clipping state below 0.");
 	}
 }
 

@@ -65,14 +65,14 @@ TSharedPtr<ICollectionContainer> FCollectionManager::AddCollectionContainer(cons
 		// CollectionSource is the key, so make sure there is only one container.
 		if (CollectionContainer->GetCollectionSource() == CollectionSource)
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Collection source '%s' already added."), *CollectionSource->GetName().ToString());
+			UE_LOGF(LogCollectionManager, Warning, "Collection source '%ls' already added.", *CollectionSource->GetName().ToString());
 			return nullptr;
 		}
 
 		// Names should also be unique.
 		if (CollectionContainer->GetCollectionSource()->GetName() == CollectionSource->GetName())
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Collection source shares the same name with existing collection container '%s'."), *CollectionSource->GetName().ToString());
+			UE_LOGF(LogCollectionManager, Warning, "Collection source shares the same name with existing collection container '%ls'.", *CollectionSource->GetName().ToString());
 			return nullptr;
 		}
 	}

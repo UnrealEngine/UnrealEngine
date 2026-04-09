@@ -139,7 +139,7 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
 
 		if (!Buffer)
 		{
-			UE_LOG(LogRHI, Fatal, TEXT("Shader expected a uniform buffer at slot %u but got null instead (Shader='%s' UB='%s'). Rendering code needs to set a valid uniform buffer for this slot.")
+			UE_LOGF(LogRHI, Fatal, "Shader expected a uniform buffer at slot %u but got null instead (Shader='%ls' UB='%ls'). Rendering code needs to set a valid uniform buffer for this slot."
 			       , BufferIndex
 			       , Shader.GetShaderName()
 			       , *Shader.GetUniformBufferName(BufferIndex)
@@ -159,14 +159,8 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
 			}
 
 			// This might mean you are accessing a data you haven't bound e.g. GBuffer
-			UE_LOG(LogRHI, Fatal,
-			       TEXT("Uniform buffer bound to slot %u is not what the shader expected:\n")
-			       TEXT("\tBound                : Uniform Buffer[%s] with Hash[0x%08x]\n")
-			       TEXT("\tExpected             : Uniform Buffer[%s] with Hash[0x%08x]\n")
-			       TEXT("\tShader Name          : %s\n")
-			       TEXT("\tLayout CB Size       : %d\n")
-			       TEXT("\tLayout Num Resources : %d\n")
-			       TEXT("\tResource Types       : %s\n")
+			UE_LOGF(LogRHI, Fatal,
+			       "Uniform buffer bound to slot %u is not what the shader expected:\n" "\tBound                : Uniform Buffer[%ls] with Hash[0x%08x]\n" "\tExpected             : Uniform Buffer[%ls] with Hash[0x%08x]\n" "\tShader Name          : %ls\n" "\tLayout CB Size       : %d\n" "\tLayout Num Resources : %d\n" "\tResource Types       : %ls\n"
 			       , BufferIndex
 			       , *BufferLayout.GetDebugName(), BufferLayout.GetHash()
 			       , *Shader.GetUniformBufferName(BufferIndex), SRT.ResourceTableLayoutHashes[BufferIndex]

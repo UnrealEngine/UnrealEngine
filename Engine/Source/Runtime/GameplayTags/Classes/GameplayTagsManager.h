@@ -929,7 +929,7 @@ private:
 	{
 		if (!bUseFastReplication)
 		{
-			UE_LOG(LogGameplayTags, Warning, TEXT("%hs called when not using FastReplication (not rebuilding the fast replication cache)"), __func__);
+			UE_LOGF(LogGameplayTags, Warning, "%s called when not using FastReplication (not rebuilding the fast replication cache)", __func__);
 		}
 		else if (bNetworkIndexInvalidated)
 		{

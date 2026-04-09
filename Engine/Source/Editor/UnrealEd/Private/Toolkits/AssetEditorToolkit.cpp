@@ -674,7 +674,7 @@ void FAssetEditorToolkit::SaveAsset_Execute()
 		if ((Object == nullptr) || !Object->IsAsset())
 		{
 			// Log an invalid object but don't try to save it
-			UE_LOG(LogAssetEditorToolkit, Log, TEXT("Invalid object to save: %s"), (Object != nullptr) ? *Object->GetFullName() : TEXT("Null Object"));
+			UE_LOGF(LogAssetEditorToolkit, Log, "Invalid object to save: %ls", (Object != nullptr) ? *Object->GetFullName() : TEXT("Null Object"));
 		}
 		else
 		{

@@ -1157,7 +1157,7 @@ void FSCSEditorViewportClient::ToggleShowGrid()
 
 void FSCSEditorViewportClient::BeginTransaction(const FText& Description)
 {
-	//UE_LOG(LogSCSEditorViewport, Log, TEXT("FSCSEditorViewportClient::BeginTransaction() pre: %s %08x"), SessionName, *((uint32*)&ScopedTransaction));
+	//UE_LOGF(LogSCSEditorViewport, Log, "FSCSEditorViewportClient::BeginTransaction() pre: %ls %08x", SessionName, *((uint32*)&ScopedTransaction));
 
 	if(!ScopedTransaction)
 	
@@ -1170,12 +1170,12 @@ void FSCSEditorViewportClient::BeginTransaction(const FText& Description)
 		}
 	}
 
-	//UE_LOG(LogSCSEditorViewport, Log, TEXT("FSCSEditorViewportClient::BeginTransaction() post: %s %08x"), SessionName, *((uint32*)&ScopedTransaction));
+	//UE_LOGF(LogSCSEditorViewport, Log, "FSCSEditorViewportClient::BeginTransaction() post: %ls %08x", SessionName, *((uint32*)&ScopedTransaction));
 }
 
 void FSCSEditorViewportClient::EndTransaction()
 {
-	//UE_LOG(LogSCSEditorViewport, Log, TEXT("FSCSEditorViewportClient::EndTransaction(): %08x"), *((uint32*)&ScopedTransaction));
+	//UE_LOGF(LogSCSEditorViewport, Log, "FSCSEditorViewportClient::EndTransaction(): %08x", *((uint32*)&ScopedTransaction));
 
 	if(ScopedTransaction)
 	{

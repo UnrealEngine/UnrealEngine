@@ -186,7 +186,7 @@ namespace UE::ShaderMinifier::SDCE
 		void AddComplexAccessor(FSmallStringView ID)
 		{
 #if UE_SHADER_SDCE_LOG_COMPLEX
-			UE_LOG(LogTemp, Error, TEXT("Added complex symbol: %hs"), *FAnsiString::ConstructFromPtrSize(ID.Begin, ID.Length));
+			UE_LOGF(LogTemp, Error, "Added complex symbol: %s", *FAnsiString::ConstructFromPtrSize(ID.Begin, ID.Length));
 #endif // UE_SHADER_SDCE_LOG_COMPLEX
 	
 			if (ID.Begin)

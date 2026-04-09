@@ -595,7 +595,7 @@ int32 UWorldPartitionRuntimeHash::GetDataLayersStreamingPriority(const TArray<co
 				MismatchedLayers.Appendf(TEXT("%s "), *DataLayerInstance->GetDataLayerShortName());
 			}
 		}
-		UE_LOG(LogWorldPartition, Log, TEXT("Found data layers streaming priority mismatch. The following data layers (%s) have lower priority than (%s) - using the highest found priority (%d) for this cell."), MismatchedLayers.ToString(), HighestPriorityLayers.ToString(), StreamingPriority);
+		UE_LOGF(LogWorldPartition, Log, "Found data layers streaming priority mismatch. The following data layers (%ls) have lower priority than (%ls) - using the highest found priority (%d) for this cell.", MismatchedLayers.ToString(), HighestPriorityLayers.ToString(), StreamingPriority);
 	}
 #endif
 
@@ -669,7 +669,7 @@ bool UWorldPartitionRuntimeHash::InjectExternalStreamingObject(URuntimeHashExter
 	InjectedExternalStreamingObjects.Add(InExternalStreamingObject, &bAlreadyInSet);
 	if (bAlreadyInSet)
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("External streaming object %s already injected."), *InExternalStreamingObject->GetName());
+		UE_LOGF(LogWorldPartition, Warning, "External streaming object %ls already injected.", *InExternalStreamingObject->GetName());
 		return false;
 	}
 	return true;
@@ -684,7 +684,7 @@ bool UWorldPartitionRuntimeHash::RemoveExternalStreamingObject(URuntimeHashExter
 	check(IsValid(InExternalStreamingObject));
 	if (!InjectedExternalStreamingObjects.Remove(InExternalStreamingObject))
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("External streaming object %s was not injected."), *InExternalStreamingObject->GetName());
+		UE_LOGF(LogWorldPartition, Warning, "External streaming object %ls was not injected.", *InExternalStreamingObject->GetName());
 		return false;
 	}
 	return true;
@@ -713,19 +713,19 @@ UWorldPartitionRuntimeHash* UWorldPartitionRuntimeHash::ConvertWorldPartitionHas
 		{
 			if (UWorldPartitionRuntimeHash* NewHash = (*Converter)(InSrcHash))
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("Converted '%s' runtime hash class from '%s' to '%s'."), *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
+				UE_LOGF(LogWorldPartition, Log, "Converted '%ls' runtime hash class from '%ls' to '%ls'.", *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
 				return NewHash;
 			}
 			else
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Failed to convert '%s' runtime hash class from '%s' to '%s'."), *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
+				UE_LOGF(LogWorldPartition, Warning, "Failed to convert '%ls' runtime hash class from '%ls' to '%ls'.", *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
 			}
 		}
 		CurrentSrcClass = CurrentSrcClass->GetSuperClass();
 	}
 
 	// No converter found, create a new hash of the target type with default values
-	UE_LOG(LogWorldPartition, Log, TEXT("No converter found to convert '%s' runtime hash class from '%s' to '%s', creating new with default values."), *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
+	UE_LOGF(LogWorldPartition, Log, "No converter found to convert '%ls' runtime hash class from '%ls' to '%ls', creating new with default values.", *InSrcHash->GetPackage()->GetName(), *InSrcHash->GetClass()->GetName(), *InDstClass->GetName());
 	UWorldPartitionRuntimeHash* NewHash = NewObject<UWorldPartitionRuntimeHash>(InSrcHash->GetOuter(), InDstClass, NAME_None, RF_Transactional);
 	NewHash->SetDefaultValues();
 	return NewHash;

@@ -60,13 +60,13 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 			if (UE_LOG_ACTIVE(LogIris, Error))
 			{
 				const FString RootObjectReferenceStr = Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext);
-				UE_LOG(LogIris, Error, TEXT("%hs: Failed to resolve stable reference: %s . Could not find stable object to bind to."), __FUNCTION__, *RootObjectReferenceStr);
+				UE_LOGF(LogIris, Error, "%s: Failed to resolve stable reference: %ls . Could not find stable object to bind to.", __FUNCTION__, *RootObjectReferenceStr);
 				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Stable object not found. Reference: %s"), *RootObjectReferenceStr);
 			}
 			return InstantiateResult;
 		}
 
-		UE_LOG(LogIris, Verbose, TEXT("%hs: Found stable object: %s with Handle: %s via: %s"), __FUNCTION__, *GetNameSafe(RootObjectPtr), *Context.Handle.ToString(), *Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext));
+		UE_LOGF(LogIris, Verbose, "%s: Found stable object: %ls with Handle: %ls via: %ls", __FUNCTION__, *GetNameSafe(RootObjectPtr), *Context.Handle.ToString(), *Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext));
 
 		return FInstantiateResult{ .Instance = RootObjectPtr };
 	}
@@ -82,13 +82,13 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 			FInstantiateResult InstantiateResult;
 			if (UE_LOG_ACTIVE(LogIris, Error))
 			{
-				UE_LOG(LogIris, Error, TEXT("%hs Unable to find pre-registered root object: %s"), __FUNCTION__, *Context.Handle.ToString());
+				UE_LOGF(LogIris, Error, "%s Unable to find pre-registered root object: %ls", __FUNCTION__, *Context.Handle.ToString());
 				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Pre-registered object not found. Handle %s"), *Context.Handle.ToString());
 			}
 			return InstantiateResult;
 		}
 
-		UE_LOG(LogIris, Verbose, TEXT("%hs: Found pre-registered object: %s with Handle: %s"), __FUNCTION__, *GetNameSafe(RegisteredObject), *Context.Handle.ToString());
+		UE_LOGF(LogIris, Verbose, "%s: Found pre-registered object: %ls with Handle: %ls", __FUNCTION__, *GetNameSafe(RegisteredObject), *Context.Handle.ToString());
 
 		return FInstantiateResult{ .Instance = RegisteredObject };
 	}
@@ -103,7 +103,7 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 		if (UE_LOG_ACTIVE(LogIris, Error))
 		{
 			const FString TemplateReferenceStr = Bridge->DescribeObjectReference(RootObjectHeader->Reference, Context.ResolveContext);
-			UE_LOG(LogIris, Error, TEXT("%hs Unable to instantiate root object, failed to resolve template: %s"), __FUNCTION__, *TemplateReferenceStr);
+			UE_LOGF(LogIris, Error, "%s Unable to instantiate root object, failed to resolve template: %ls", __FUNCTION__, *TemplateReferenceStr);
 			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic object template not found. TemplateReference: %s"), *TemplateReferenceStr);
 		}
 		return InstantiateResult;
@@ -120,7 +120,7 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 	// Dynamic objects may be destroyed.
 	Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 
-	UE_LOG(LogIris, Verbose, TEXT("%hs: Spawned %s from template: %s with Handle: %s"), __FUNCTION__, *GetNameSafe(DynamicRootObject), *GetNameSafe(Template), *Context.Handle.ToString());
+	UE_LOGF(LogIris, Verbose, "%s: Spawned %ls from template: %ls with Handle: %ls", __FUNCTION__, *GetNameSafe(DynamicRootObject), *GetNameSafe(Template), *Context.Handle.ToString());
 			
 	return Result;
 }
@@ -128,7 +128,7 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UNetRootObjectFactory::DetachedFromReplication(const FDestroyedContext& Context)
 {
-	UE_LOG(LogIris, Verbose, TEXT("%hs: %s | Reason: %s | Flags: %s"), __FUNCTION__, *GetNameSafe(Context.DestroyedInstance), LexToString(Context.DestroyReason), LexToString(Context.DestroyFlags));
+	UE_LOGF(LogIris, Verbose, "%s: %ls | Reason: %ls | Flags: %ls", __FUNCTION__, *GetNameSafe(Context.DestroyedInstance), LexToString(Context.DestroyReason), LexToString(Context.DestroyFlags));
 
 	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy ||
 		Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff)
@@ -150,7 +150,7 @@ void UNetRootObjectFactory::DetachedFromReplication(const FDetachContext& Contex
 {
 	using namespace UE::Net;
 
-	UE_LOG(LogIris, Verbose, TEXT("%hs: %s | Reason: %s"), __FUNCTION__, *GetNameSafe(Context.DetachedInstance), LexToString(Context.Reason));
+	UE_LOGF(LogIris, Verbose, "%s: %ls | Reason: %ls", __FUNCTION__, *GetNameSafe(Context.DetachedInstance), LexToString(Context.Reason));
 
 	if (!Context.DetachedInstance)
 	{
@@ -208,7 +208,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetRootObjectFactory::CreateAndFi
 
 	if (!RootObjectPtr)
 	{
-		UE_LOG(LogIris, Error, TEXT("%hs: no instance associated with handle: %s"), __FUNCTION__, *Handle.ToString());
+		UE_LOGF(LogIris, Error, "%s: no instance associated with handle: %ls", __FUNCTION__, *Handle.ToString());
 		return nullptr;
 	}
 
@@ -232,7 +232,7 @@ bool UNetRootObjectFactory::FillHeader(UE::Net::FNetRootObjectCreationHeader* Ro
 
 	if (!RootObjectReference.IsValid())
 	{
-		UE_LOG(LogIris, Error, TEXT("%hs: could not create NetReference for %s (handle: %s)"), __FUNCTION__, *GetNameSafe(RootObjectPtr), *Handle.ToString());
+		UE_LOGF(LogIris, Error, "%s: could not create NetReference for %ls (handle: %ls)", __FUNCTION__, *GetNameSafe(RootObjectPtr), *Handle.ToString());
 		return false;
 	}
 
@@ -261,7 +261,7 @@ bool UNetRootObjectFactory::FillHeader(UE::Net::FNetRootObjectCreationHeader* Ro
 	const FNetObjectReference ArchetypeReference = Bridge->GetOrCreateObjectReference(Archetype);
 	if (!ArchetypeReference.IsValid())
 	{
-		UE_LOG(LogIris, Error, TEXT("%hs: could not create NetReference for archetype: %s"), __FUNCTION__, *GetNameSafe(Archetype));
+		UE_LOGF(LogIris, Error, "%s: could not create NetReference for archetype: %ls", __FUNCTION__, *GetNameSafe(Archetype));
 		return false;
 	}
 

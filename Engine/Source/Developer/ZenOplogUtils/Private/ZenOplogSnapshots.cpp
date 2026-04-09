@@ -24,13 +24,13 @@ namespace UE
 			FPlatformProcess::WaitForProc(ProcHandle);
 			if (!FPlatformProcess::GetProcReturnCode(ProcHandle, &ReturnCode))
 			{
-				UE_LOG(LogOplogSnapshotUtils, Warning, TEXT("Failed to get return code from zen process"));
+				UE_LOGF(LogOplogSnapshotUtils, Warning, "Failed to get return code from zen process");
 			}
 			FPlatformProcess::CloseProc(ProcHandle);
 		}
 		else
 		{
-			UE_LOG(LogOplogSnapshotUtils, Warning, TEXT("Failed to launch zen utility from %s"), *ZenUtilPath);
+			UE_LOGF(LogOplogSnapshotUtils, Warning, "Failed to launch zen utility from %ls", *ZenUtilPath);
 		}
 		return ReturnCode;
 	}
@@ -97,12 +97,12 @@ namespace UE
 			}
 			else
 			{
-				UE_LOG(LogOplogSnapshotUtils, Warning, TEXT("Failed to parse json in %s"), *FString(PathToJson));
+				UE_LOGF(LogOplogSnapshotUtils, Warning, "Failed to parse json in %ls", *FString(PathToJson));
 			}
 		}
 		else
 		{
-			UE_LOG(LogOplogSnapshotUtils, Warning, TEXT("Failed to load snapshot file %s"), *FString(PathToJson));
+			UE_LOGF(LogOplogSnapshotUtils, Warning, "Failed to load snapshot file %ls", *FString(PathToJson));
 		}
 		return NewSnapshots;
 	}
@@ -136,7 +136,7 @@ namespace UE
 			FString CommitID = BuildRecord.GetCommitIdentifier();
 			if (Context->bLogAllOutput)
 			{
-				UE_LOG(LogOplogSnapshotUtils, Display, TEXT("\t%s"), *CommitID);
+				UE_LOGF(LogOplogSnapshotUtils, Display, "\t%ls", *CommitID);
 			}
 			if (CommitID == Context->FindCommitID)
 			{
@@ -149,7 +149,7 @@ namespace UE
 				return;
 			}
 		}
-		UE_LOG(LogOplogSnapshotUtils, Warning, TEXT("Failed to find a matching build with commit ID %s in %s/%s"), *Context->FindCommitID, *Context->FoundNamespace, *Context->FoundBucket);
+		UE_LOGF(LogOplogSnapshotUtils, Warning, "Failed to find a matching build with commit ID %ls in %ls/%ls", *Context->FindCommitID, *Context->FoundNamespace, *Context->FoundBucket);
 		Context->ResultPromise.SetValue({});
 	}
 
@@ -165,14 +165,14 @@ namespace UE
 
 		if (Context->bLogAllOutput)
 		{
-			UE_LOG(LogOplogSnapshotUtils, Display, TEXT("Searching for bucket %s"), *BucketNameToFind);
+			UE_LOGF(LogOplogSnapshotUtils, Display, "Searching for bucket %ls", *BucketNameToFind);
 		}
 
 		for (const TPair<FString, FString>& NamespaceAndBucket : NamespacesAndBuckets)
 		{
 			if (Context->bLogAllOutput)
 			{
-				UE_LOG(LogOplogSnapshotUtils, Display, TEXT("%s -> %s"), *NamespaceAndBucket.Key, *NamespaceAndBucket.Value);
+				UE_LOGF(LogOplogSnapshotUtils, Display, "%ls -> %ls", *NamespaceAndBucket.Key, *NamespaceAndBucket.Value);
 			}
 			if (NamespaceAndBucket.Value == BucketNameToFind.ToString())
 			{
@@ -188,7 +188,7 @@ namespace UE
 			}
 		}
 
-		UE_LOG(LogOplogSnapshotUtils, Warning, TEXT("Failed to find a matching build namespace/bucket"));
+		UE_LOGF(LogOplogSnapshotUtils, Warning, "Failed to find a matching build namespace/bucket");
 		Context->ResultPromise.SetValue({});
 	}
 
@@ -229,20 +229,20 @@ namespace UE
 			}
 			else
 			{
-				UE_LOG(LogOplogSnapshotUtils, Error, TEXT("Failed to connect to build service"));
+				UE_LOGF(LogOplogSnapshotUtils, Error, "Failed to connect to build service");
 				switch (FailureReason)
 				{
 				case FBuildServiceInstance::EConnectionFailureReason::FailedToAcquireAccessToken:
-					UE_LOG(LogOplogSnapshotUtils, Error, TEXT("\tFailed to acquire access token"));
+					UE_LOGF(LogOplogSnapshotUtils, Error, "\tFailed to acquire access token");
 					break;
 				case FBuildServiceInstance::EConnectionFailureReason::FailedToResolveHost:
-					UE_LOG(LogOplogSnapshotUtils, Error, TEXT("Failed to resolve host"));
+					UE_LOGF(LogOplogSnapshotUtils, Error, "Failed to resolve host");
 					break;
 				case FBuildServiceInstance::EConnectionFailureReason::UnexpectedState:
-					UE_LOG(LogOplogSnapshotUtils, Error, TEXT("Unexpected state"));
+					UE_LOGF(LogOplogSnapshotUtils, Error, "Unexpected state");
 					break;
 				default:
-					UE_LOG(LogOplogSnapshotUtils, Error, TEXT("Unknown error"));
+					UE_LOGF(LogOplogSnapshotUtils, Error, "Unknown error");
 					break;
 				}
 				Context->ResultPromise.SetValue({});

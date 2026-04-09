@@ -291,20 +291,20 @@ FLandscapeGrassMapsBuilder::~FLandscapeGrassMapsBuilder()
 		for (auto It = ComponentStates.CreateIterator(); It; ++It)
 		{
 			FComponentState* State = It.Value();
-			UE_LOG(LogGrass, Warning, TEXT("Failed to clear grass data state after %d iterations (stage:%d ticks:%d), forcing deletion of the state."), Iterations, State->Stage, State->TickCount);
+			UE_LOGF(LogGrass, Warning, "Failed to clear grass data state after %d iterations (stage:%d ticks:%d), forcing deletion of the state.", Iterations, State->Stage, State->TickCount);
 
 			if (State->Stage == EComponentStage::Rendering)
 			{
 				if ((State->ActiveRender != nullptr) && (State->ActiveRender->GameThreadAsyncReadbackPtr != nullptr))
 				{
-					UE_LOG(LogGrass, Warning, TEXT("  %s"), *State->ActiveRender->GameThreadAsyncReadbackPtr->ToString());
+					UE_LOGF(LogGrass, Warning, "  %ls", *State->ActiveRender->GameThreadAsyncReadbackPtr->ToString());
 				}
 			}
 			else if (State->Stage == EComponentStage::AsyncFetch)
 			{
 				if (State->AsyncFetchTask.Get() != nullptr)
 				{
-					UE_LOG(LogGrass, Warning, TEXT("  AsyncFetchTask: %p"), State->AsyncFetchTask.Get());
+					UE_LOGF(LogGrass, Warning, "  AsyncFetchTask: %p", State->AsyncFetchTask.Get());
 				}
 			}
 		}
@@ -838,7 +838,7 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 
 					if (bDebugThisComponent)
 					{
-						UE_LOG(LogGrass, Display, TEXT("Issuing debug render for the grassmap on component'%s'"), *State->Component->GetName());
+						UE_LOGF(LogGrass, Display, "Issuing debug render for the grassmap on component'%ls'", *State->Component->GetName());
 						DebugComponents.Add(Component);;
 					}
 				}
@@ -1075,7 +1075,7 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 		const double CurTime = FPlatformTime::Seconds();
 		if (CurTime > LastChangeTime + 30.0)
 		{
-			UE_LOG(LogGrass, Error, TEXT("ERROR: BuildGrassMapsNowForComponents() took too long, grass maps are not up to date"));
+			UE_LOGF(LogGrass, Error, "ERROR: BuildGrassMapsNowForComponents() took too long, grass maps are not up to date");
 			break;
 		}
 
@@ -1129,13 +1129,13 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 				uint32 CurrentGrassMapGenHash = Component->ComputeGrassMapGenerationHash();
 				if (CurrentGrassMapGenHash != Component->GrassData->GenerationHash)
 				{
-					UE_LOG(LogGrass, Warning, TEXT("Unexpected content change while generating grass maps synchronously (Component:%p %p %s Ticks:%d WorldType:%d OldHash:%x NewHash:%x StateHash:%x NumElems:%d)"),
+					UE_LOGF(LogGrass, Warning, "Unexpected content change while generating grass maps synchronously (Component:%p %p %ls Ticks:%d WorldType:%d OldHash:%x NewHash:%x StateHash:%x NumElems:%d)",
 						Component, State->Component, *Component->GetPathName(),
 						State->TickCount,
 						World->WorldType, Component->GrassData->GenerationHash, CurrentGrassMapGenHash, State->GrassMapGenerationHash,
 						Component->GrassData->NumElements);
 
-					UE_LOG(LogGrass, Warning, TEXT("  GrassBuilder State: Pend:%d (Heap:%d) Strm:%d Rend:%d Fetch:%d Pop:%d NR:%d Total:%d"),
+					UE_LOGF(LogGrass, Warning, "  GrassBuilder State: Pend:%d (Heap:%d) Strm:%d Rend:%d Fetch:%d Pop:%d NR:%d Total:%d",
 						PendingCount, PendingComponentsHeap.Num(), StreamingCount, RenderingCount, AsyncFetchCount, PopulatedCount, NotReadyCount, ComponentStates.Num());
 
 					check(State->Component == Component);
@@ -1222,12 +1222,12 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 		}
 	}
 
-	UE_LOG(LogGrass, Verbose, TEXT("BuildGrassMapsNowForComponents() updated %d/%d components in %f seconds"), UpToDateCount, LandscapeComponents.Num(), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogGrass, Verbose, "BuildGrassMapsNowForComponents() updated %d/%d components in %f seconds", UpToDateCount, LandscapeComponents.Num(), FPlatformTime::Seconds() - StartTime);
 	
 	// warn if we failed to build grass maps, except when there are no registered states (which happens when we migrate levels from project to project - because it doesn't register before saving)
 	if ((UpToDateCount != LandscapeComponents.Num()) && (ComponentStates.Num() > 0))
 	{
-		UE_LOG(LogGrass, Warning, TEXT("Failed to build grass maps for %d/%d landscape components, check if you are using a render preview mode, or a non-SM5 capable render device.  (%d pending, %d streaming, %d rendering, %d fetching, %d built)"),
+		UE_LOGF(LogGrass, Warning, "Failed to build grass maps for %d/%d landscape components, check if you are using a render preview mode, or a non-SM5 capable render device.  (%d pending, %d streaming, %d rendering, %d fetching, %d built)",
 			LandscapeComponents.Num() - UpToDateCount,
 			LandscapeComponents.Num(),
 			PendingCount, StreamingCount, RenderingCount, AsyncFetchCount, PopulatedCount);
@@ -1790,7 +1790,7 @@ void FLandscapeGrassMapsBuilder::Build(UE::Landscape::EBuildFlags InBuildFlags)
 			Proxy->UpdateGrassTypeSummary();
 		}
 
-		UE_LOG(LogGrass, Verbose, TEXT("FLandscapeGrassMapsBuilder::Build() building %d component grass maps (%d / %d valid)"),
+		UE_LOGF(LogGrass, Verbose, "FLandscapeGrassMapsBuilder::Build() building %d component grass maps (%d / %d valid)",
 			LandscapeComponentsToBuild.Num(), ValidCount, TotalCount);
 
 		// build the grass maps

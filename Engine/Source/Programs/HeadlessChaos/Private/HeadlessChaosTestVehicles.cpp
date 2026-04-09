@@ -487,10 +487,10 @@ namespace ChaosTest
 				PosA += VelA * DeltaTime;
 				PosB += VelB * DeltaTime;
 
-				UE_LOG(LogChaos, Warning, TEXT("Drag %f %f"), DragA, DragB);
-				UE_LOG(LogChaos, Warning, TEXT("Vel %f %f"), VelA, VelB);
+				UE_LOGF(LogChaos, Warning, "Drag %f %f", DragA, DragB);
+				UE_LOGF(LogChaos, Warning, "Vel %f %f", VelA, VelB);
 
-				UE_LOG(LogChaos, Warning, TEXT("------"));
+				UE_LOGF(LogChaos, Warning, "------");
 			}
 		}*/
 	}
@@ -831,13 +831,13 @@ namespace ChaosTest
 		//{
 		//	Engine.Simulate(DeltaTime);
 
-		//	//UE_LOG(LogChaos, Warning, TEXT("EngineSpeed %.2f rad/sec (%.1f RPM)"), Engine.GetEngineSpeed(), Engine.GetEngineRPM());
+		//	//UE_LOGF(LogChaos, Warning, "EngineSpeed %.2f rad/sec (%.1f RPM)", Engine.GetEngineSpeed(), Engine.GetEngineRPM());
 		//}
 
 		//EXPECT_GT(Engine.GetEngineRPM(), Engine.Setup().EngineIdleRPM);
 
-		////UE_LOG(LogChaos, Warning, TEXT(""));
-		////UE_LOG(LogChaos, Warning, TEXT("No Throttle"));
+		////UE_LOGF(LogChaos, Warning, "");
+		////UE_LOGF(LogChaos, Warning, "No Throttle");
 
 		//Engine.SetThrottle(0.0f);
 
@@ -846,7 +846,7 @@ namespace ChaosTest
 		//{
 		//	Engine.Simulate(DeltaTime);
 
-		//	//UE_LOG(LogChaos, Warning, TEXT("EngineSpeed %.2f rad/sec (%.1f RPM)"), Engine.GetEngineSpeed(), Engine.GetEngineRPM());
+		//	//UE_LOGF(LogChaos, Warning, "EngineSpeed %.2f rad/sec (%.1f RPM)", Engine.GetEngineSpeed(), Engine.GetEngineRPM());
 		//}
 
 		//EXPECT_LT(Engine.GetEngineRPM() - Engine.Setup().EngineIdleRPM, TOLERANCE);
@@ -881,7 +881,7 @@ namespace ChaosTest
 
 		if (bLoggingEnabled)
 		{
-			UE_LOG(LogChaos, Warning, TEXT("--------------------START---------------------"));
+			UE_LOGF(LogChaos, Warning, "--------------------START---------------------");
 		}
 
 		while (SimulationTimeOut < MaxSimTime)
@@ -896,7 +896,7 @@ namespace ChaosTest
 
 			if (bLoggingEnabled)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Wheel.GetForceFromFriction() %s"), *Wheel.GetForceFromFriction().ToString());
+				UE_LOGF(LogChaos, Warning, "Wheel.GetForceFromFriction() %ls", *Wheel.GetForceFromFriction().ToString());
 			}
 
 			if (FMath::Abs(Velocity.X) < 0.05f)
@@ -910,7 +910,7 @@ namespace ChaosTest
 
 		if (bLoggingEnabled)
 		{
-			UE_LOG(LogChaos, Warning, TEXT("---------------------END----------------------"));
+			UE_LOGF(LogChaos, Warning, "---------------------END----------------------");
 		}
 
 
@@ -1412,7 +1412,7 @@ namespace ChaosTest
 
 			//for (int i = 0; i < 4; i++)
 			//{
-			//	UE_LOG(LogChaos, Warning, TEXT("SM = %f"), OutSprungMasses[i]);
+			//	UE_LOGF(LogChaos, Warning, "SM = %f", OutSprungMasses[i]);
 			//}
 			EXPECT_LT(FMath::Abs(OutSprungMasses[0] - TotalMass * 1.f / 3.f), Tolerance);
 			EXPECT_LT(FMath::Abs(OutSprungMasses[1] - TotalMass * 1.f / 6.f), Tolerance);
@@ -1510,7 +1510,7 @@ namespace ChaosTest
 
 		float WheelRadius = 2.0f;
 		//const float SuspendedDisplacement = SprungMass * Gravity / Setup.SpringRate;
-		//UE_LOG(LogChaos, Warning, TEXT("SuspendedDisplacement %.1f cm"), SuspendedDisplacement);
+		//UE_LOGF(LogChaos, Warning, "SuspendedDisplacement %.1f cm", SuspendedDisplacement);
 
 		//////////////////////////////////////////////////////////////////////////
 

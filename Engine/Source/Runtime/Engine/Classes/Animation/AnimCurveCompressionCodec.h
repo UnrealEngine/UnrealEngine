@@ -44,7 +44,7 @@ class UAnimCurveCompressionCodec : public UObject
 	/*
 	 * Called on load and when cooking to validate that the compressed data is good.
 	 * Codecs should perform necessary validation and emit an error when appropriate.
-	 * e.g: UE_LOG(LogAnimationCompression, Error, TEXT("Bad data!"));
+	 * e.g: UE_LOGF(LogAnimationCompression, Error, "Bad data!");
 	 * 
 	 * Returns true when the data is valid, false otherwise.
 	 */

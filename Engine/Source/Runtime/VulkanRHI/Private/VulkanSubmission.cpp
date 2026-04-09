@@ -738,7 +738,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 						}
 						else
 						{
-							UE_LOG(LogVulkanRHI, Warning, TEXT("Could not read back query: [PoolType=%d, Index=%d, View=%d]"), (int32)QueryPool->GetPoolType(), QueryIndex, ViewIndex);
+							UE_LOGF(LogVulkanRHI, Warning, "Could not read back query: [PoolType=%d, Index=%d, View=%d]", (int32)QueryPool->GetPoolType(), QueryIndex, ViewIndex);
 						}
 					}
 
@@ -760,10 +760,8 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 									if (!bWarnOnce)
 									{
 										bWarnOnce = true;
-										UE_LOG(LogVulkanRHI, Warning,
-											TEXT("GPU timestamp can't be moved to CPU timeline.  ")
-											TEXT("Calibration data is invalid (Curr=%lld  Cal=%lld)!  ")
-											TEXT("CPU and GPU profiling data will not line up!"),
+										UE_LOGF(LogVulkanRHI, Warning,
+											"GPU timestamp can't be moved to CPU timeline.  " "Calibration data is invalid (Curr=%lld  Cal=%lld)!  " "CPU and GPU profiling data will not line up!",
 										QueryResult, GPUCalibrationTimestamp);
 									}
 

@@ -90,7 +90,7 @@ namespace
 	public:
 		virtual void FlushLine(const FString& Line) override
 		{
-			UE_LOG(LogSlateUGS, Log, TEXT("%s"), *Line);
+			UE_LOGF(LogSlateUGS, Log, "%ls", *Line);
 		}
 	};
 

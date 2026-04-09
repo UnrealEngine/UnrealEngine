@@ -42,7 +42,7 @@ void FDirtyNetObjectTracker::Init(const FDirtyNetObjectTrackerInitParams& Params
 
 	AllowExternalAccess();
 
-	UE_LOG(LogIrisDirtyTracker, Log, TEXT("FDirtyNetObjectTracker::Init[%u]: CurrentMaxSize: %u"), ReplicationSystemId, NetObjectIdCount);
+	UE_LOGF(LogIrisDirtyTracker, Log, "FDirtyNetObjectTracker::Init[%u]: CurrentMaxSize: %u", ReplicationSystemId, NetObjectIdCount);
 }
 
 void FDirtyNetObjectTracker::Deinit()
@@ -92,7 +92,7 @@ bool FDirtyNetObjectTracker::MarkPushbasedPropertiesDirty(FInternalNetRefIndex O
 
 	if (Protocol->PushModelOwnerCount > 1U)
 	{
-		UE_LOG(LogIris, Error, TEXT("Failed to mark dirty due to too many pushmodel state owners ObjectIndex %d"), ObjectIndex);					
+		UE_LOGF(LogIris, Error, "Failed to mark dirty due to too many pushmodel state owners ObjectIndex %d", ObjectIndex);					
 		return false;
 	}
 
@@ -103,7 +103,7 @@ bool FDirtyNetObjectTracker::MarkPushbasedPropertiesDirty(FInternalNetRefIndex O
 			const FReplicationProtocol::FRepIndexToFragmentIndexTable& FragmentIndexTable = Protocol->PushModelOwnerRepIndexToFragmentIndexTable[OwnerIndex];
 			if (RepIndex >= FragmentIndexTable.NumEntries)
 			{
-				UE_LOG(LogIris, Verbose, TEXT("Trying to mark invalid property dirty (Could be a disabled property). Invalid memberindex %s : RepIndex [%d][%d]"), *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
+				UE_LOGF(LogIris, Verbose, "Trying to mark invalid property dirty (Could be a disabled property). Invalid memberindex %ls : RepIndex [%d][%d]", *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
 				return;
 			}
 			const FReplicationProtocol::FRepIndexToFragmentIndex FragmentIndex = FragmentIndexTable.RepIndexToFragmentIndex[RepIndex];
@@ -120,7 +120,7 @@ bool FDirtyNetObjectTracker::MarkPushbasedPropertiesDirty(FInternalNetRefIndex O
 			const FReplicationStateMemberRepIndexToMemberIndexDescriptor& RepIndexToMemberIndexDescriptor = StateDescriptor->MemberRepIndexToMemberIndexDescriptors[RepIndex];
 			if (RepIndexToMemberIndexDescriptor.MemberIndex == FReplicationStateMemberRepIndexToMemberIndexDescriptor::InvalidEntry)
 			{
-				UE_LOG(LogIris, Verbose, TEXT("Trying to mark not existing property dirty. Invalid memberindex %s : RepIndex [%d][%d]"), *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
+				UE_LOGF(LogIris, Verbose, "Trying to mark not existing property dirty. Invalid memberindex %ls : RepIndex [%d][%d]", *LocalNetRefHandleManager->PrintObjectFromIndex(ObjectIndex), OwnerIndex, RepIndex);
 				return;
 			}
 
@@ -276,7 +276,7 @@ void FDirtyNetObjectTracker::MarkNetObjectDirty(FInternalNetRefIndex NetObjectIn
 
 	if (NetObjectIndex >= NetObjectIdCount || NetObjectIndex == InvalidInternalNetRefIndex)
 	{
-		UE_LOG(LogIrisDirtyTracker, Warning, TEXT("FDirtyNetObjectTracker::MarkNetObjectDirty received invalid NetObjectIndex: %u | Max: %u"), NetObjectIndex, NetObjectIdCount);
+		UE_LOGF(LogIrisDirtyTracker, Warning, "FDirtyNetObjectTracker::MarkNetObjectDirty received invalid NetObjectIndex: %u | Max: %u", NetObjectIndex, NetObjectIdCount);
 		return;
 	}
 
@@ -291,7 +291,7 @@ void FDirtyNetObjectTracker::MarkNetObjectDirty(FInternalNetRefIndex NetObjectIn
 
 	DirtyNetObjectsData[BitOffset/StorageTypeBitCount] |= BitMask;
 
-	UE_LOG(LogIrisDirtyTracker, Verbose, TEXT("FDirtyNetObjectTracker::MarkNetObjectDirty[%u]: %s"), ReplicationSystemId, *NetRefHandleManager->PrintObjectFromIndex(NetObjectIndex));
+	UE_LOGF(LogIrisDirtyTracker, Verbose, "FDirtyNetObjectTracker::MarkNetObjectDirty[%u]: %ls", ReplicationSystemId, *NetRefHandleManager->PrintObjectFromIndex(NetObjectIndex));
 }
 
 void FDirtyNetObjectTracker::ForceNetUpdate(FInternalNetRefIndex NetObjectIndex)
@@ -305,7 +305,7 @@ void FDirtyNetObjectTracker::ForceNetUpdate(FInternalNetRefIndex NetObjectIndex)
 	// Flag the object dirty so we update filters etc too
 	MarkNetObjectDirty(NetObjectIndex);
 
-	UE_LOG(LogIrisDirtyTracker, Verbose, TEXT("FDirtyNetObjectTracker::ForceNetUpdateObjects[%u]: %s"), ReplicationSystemId, *NetRefHandleManager->PrintObjectFromIndex(NetObjectIndex));
+	UE_LOGF(LogIrisDirtyTracker, Verbose, "FDirtyNetObjectTracker::ForceNetUpdateObjects[%u]: %ls", ReplicationSystemId, *NetRefHandleManager->PrintObjectFromIndex(NetObjectIndex));
 }
 
 void FDirtyNetObjectTracker::LockExternalAccess()

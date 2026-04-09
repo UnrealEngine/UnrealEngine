@@ -34,17 +34,17 @@ void FLogTraceAnalyzer::OnAnalysisEnd()
 	const uint64 InsertCount = LogProvider.GetInsertCount();
 	if (InsertCount > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[Logs] Number of inserts (out of order messages): %llu"), InsertCount);
+		UE_LOGF(LogTraceServices, Warning, "[Logs] Number of inserts (out of order messages): %llu", InsertCount);
 	}
 
 	const uint64 UnknownSpecTotalCount = LogProvider.GetUnknownSpecTotalCount();
 	if (UnknownSpecTotalCount > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[Logs] Number of log messages received with unknown spec (LogPoint): %llu (%llu still unresolved)"),
+		UE_LOGF(LogTraceServices, Warning, "[Logs] Number of log messages received with unknown spec (LogPoint): %llu (%llu still unresolved)",
 			UnknownSpecTotalCount, LogProvider.GetUnresolvedSpecCount());
 	}
 
-	UE_LOG(LogTraceServices, Log, TEXT("[Logs] Analysis completed (%llu messages, %llu specs, %llu categories)."),
+	UE_LOGF(LogTraceServices, Log, "[Logs] Analysis completed (%llu messages, %llu specs, %llu categories).",
 		LogProvider.GetMessageCount(),
 		LogProvider.GetMessageSpecCount(),
 		LogProvider.GetCategoryCount());

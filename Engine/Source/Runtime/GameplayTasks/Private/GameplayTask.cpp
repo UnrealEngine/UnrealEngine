@@ -321,8 +321,8 @@ void UGameplayTask::Resume()
 
 	TaskState = EGameplayTaskState::Active;
 
-	UE_CLOG(TasksComponent.IsValid() == false, LogGameplayTasks, Error
-		, TEXT("%s Resume called while TasksComponent is no longer valid"), *GetName());
+	UE_CLOGF(TasksComponent.IsValid() == false, LogGameplayTasks, Error
+		, "%ls Resume called while TasksComponent is no longer valid", *GetName());
 
 	if (TasksComponent.IsValid())
 	{

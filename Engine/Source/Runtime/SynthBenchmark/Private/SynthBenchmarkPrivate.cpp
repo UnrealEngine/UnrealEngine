@@ -97,7 +97,7 @@ void PrintGPUStats(FSynthBenchmarkStat(&GPUStats)[NumMethods], const TCHAR* EndS
 {
 	for (uint32 MethodId = 0; MethodId < NumMethods; ++MethodId)
 	{
-		UE_LOG(LogSynthBenchmark, Display, TEXT("         ... %.3f %s, Confidence=%.0f%% '%s'%s"),
+		UE_LOGF(LogSynthBenchmark, Display, "         ... %.3f %ls, Confidence=%.0f%% '%ls'%ls",
 			1.0f / GPUStats[MethodId].GetNormalizedTime(),
 			GPUStats[MethodId].GetValueType(),
 			GPUStats[MethodId].GetConfidence(),
@@ -119,14 +119,14 @@ void FSynthBenchmark::Run(FSynthBenchmarkResults& InOut, bool bGPUBenchmark, flo
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogSynthBenchmark, Display, TEXT("FSynthBenchmark (V0.95):  requested WorkScale=%.2f"), WorkScale);
-	UE_LOG(LogSynthBenchmark, Display, TEXT("==============="));
+	UE_LOGF(LogSynthBenchmark, Display, "FSynthBenchmark (V0.95):  requested WorkScale=%.2f", WorkScale);
+	UE_LOGF(LogSynthBenchmark, Display, "===============");
 	
 #if UE_BUILD_DEBUG
-	UE_LOG(LogSynthBenchmark, Display, TEXT("         Note: Values are not trustable because this is a DEBUG build!"));
+	UE_LOGF(LogSynthBenchmark, Display, "         Note: Values are not trustable because this is a DEBUG build!");
 #endif
 	
-	UE_LOG(LogSynthBenchmark, Display, TEXT("Main Processor:"));
+	UE_LOGF(LogSynthBenchmark, Display, "Main Processor:");
 
 	// developer machine: Intel Xeon E5-2660 2.2GHz
 	// divided by the actual value on a developer machine to normalize the results
@@ -140,37 +140,37 @@ void FSynthBenchmark::Run(FSynthBenchmarkResults& InOut, bool bGPUBenchmark, flo
 
 	for(uint32 i = 0; i < UE_ARRAY_COUNT(InOut.CPUStats); ++i)
 	{
-		UE_LOG(LogSynthBenchmark, Display, TEXT("         ... %f %s '%s'"), InOut.CPUStats[i].GetNormalizedTime(), InOut.CPUStats[i].GetValueType(), InOut.CPUStats[i].GetDesc());
+		UE_LOGF(LogSynthBenchmark, Display, "         ... %f %ls '%ls'", InOut.CPUStats[i].GetNormalizedTime(), InOut.CPUStats[i].GetValueType(), InOut.CPUStats[i].GetDesc());
 	}
 
-	UE_LOG(LogSynthBenchmark, Display, TEXT(""));
+	UE_LOGF(LogSynthBenchmark, Display, "");
 
 	bool bAppIs64Bit = (sizeof(void*) == 8);
 
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  CompiledTarget_x_Bits: %s"), bAppIs64Bit ? TEXT("64") : TEXT("32"));
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  UE_BUILD_SHIPPING: %d"), UE_BUILD_SHIPPING);
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  UE_BUILD_TEST: %d"), UE_BUILD_TEST);
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  UE_BUILD_DEBUG: %d"), UE_BUILD_DEBUG);
+	UE_LOGF(LogSynthBenchmark, Display, "  CompiledTarget_x_Bits: %ls", bAppIs64Bit ? TEXT("64") : TEXT("32"));
+	UE_LOGF(LogSynthBenchmark, Display, "  UE_BUILD_SHIPPING: %d", UE_BUILD_SHIPPING);
+	UE_LOGF(LogSynthBenchmark, Display, "  UE_BUILD_TEST: %d", UE_BUILD_TEST);
+	UE_LOGF(LogSynthBenchmark, Display, "  UE_BUILD_DEBUG: %d", UE_BUILD_DEBUG);
 
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  TotalPhysicalGBRam: %d"), FPlatformMemory::GetPhysicalGBRam());
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  NumberOfCores (physical): %d"), FPlatformMisc::NumberOfCores());
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  NumberOfCores (logical): %d"), FPlatformMisc::NumberOfCoresIncludingHyperthreads());
+	UE_LOGF(LogSynthBenchmark, Display, "  TotalPhysicalGBRam: %d", FPlatformMemory::GetPhysicalGBRam());
+	UE_LOGF(LogSynthBenchmark, Display, "  NumberOfCores (physical): %d", FPlatformMisc::NumberOfCores());
+	UE_LOGF(LogSynthBenchmark, Display, "  NumberOfCores (logical): %d", FPlatformMisc::NumberOfCoresIncludingHyperthreads());
 
 	for (uint32 MethodId = 0; MethodId < UE_ARRAY_COUNT(InOut.CPUStats); ++MethodId)
 	{
-		UE_LOG(LogSynthBenchmark, Display, TEXT("  CPU Perf Index %d: %.1f (weight %.2f)"), MethodId, InOut.CPUStats[MethodId].ComputePerfIndex(), InOut.CPUStats[MethodId].GetWeight());
+		UE_LOGF(LogSynthBenchmark, Display, "  CPU Perf Index %d: %.1f (weight %.2f)", MethodId, InOut.CPUStats[MethodId].ComputePerfIndex(), InOut.CPUStats[MethodId].GetWeight());
 	}
 	
 	// separator line
-	UE_LOG(LogSynthBenchmark, Display, TEXT(" "));
+	UE_LOGF(LogSynthBenchmark, Display, " ");
 
-	UE_LOG(LogSynthBenchmark, Display, TEXT("Graphics:"));
+	UE_LOGF(LogSynthBenchmark, Display, "Graphics:");
 
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  Adapter Name: '%s'"), *GRHIAdapterName);
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  (On Optimus the name might be wrong, memory should be ok)"));
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  Vendor Id: 0x%X"), GRHIVendorId);
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  Device Id: 0x%X"), GRHIDeviceId);
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  Device Revision: 0x%X"), GRHIDeviceRevision);
+	UE_LOGF(LogSynthBenchmark, Display, "  Adapter Name: '%ls'", *GRHIAdapterName);
+	UE_LOGF(LogSynthBenchmark, Display, "  (On Optimus the name might be wrong, memory should be ok)");
+	UE_LOGF(LogSynthBenchmark, Display, "  Vendor Id: 0x%X", GRHIVendorId);
+	UE_LOGF(LogSynthBenchmark, Display, "  Device Id: 0x%X", GRHIDeviceId);
+	UE_LOGF(LogSynthBenchmark, Display, "  Device Revision: 0x%X", GRHIDeviceRevision);
 
 	if (FApp::CanEverRender())
 	{
@@ -203,7 +203,7 @@ void FSynthBenchmark::Run(FSynthBenchmarkResults& InOut, bool bGPUBenchmark, flo
 			{
 				RendererModule.GPUBenchmark(InOut, WorkScale * GSynthBenchmarkGPUWarmupWorkScale);
 				GPUTime = InOut.ComputeTotalGPUTime();
-				UE_LOG(LogSynthBenchmark, Display, TEXT("  GPU warmup (round %d) test: %.2fs"), Round + 1, GPUTime);
+				UE_LOGF(LogSynthBenchmark, Display, "  GPU warmup (round %d) test: %.2fs", Round + 1, GPUTime);
 				PrintGPUStats(InOut.GPUStats, TEXT(" (likely to be inaccurate)"));
 			}
 
@@ -213,32 +213,32 @@ void FSynthBenchmark::Run(FSynthBenchmarkResults& InOut, bool bGPUBenchmark, flo
 			{
 				RendererModule.GPUBenchmark(InOut, WorkScale);
 				GPUTime = InOut.ComputeTotalGPUTime();
-				UE_LOG(LogSynthBenchmark, Display, TEXT("  GPU final test: %.2fs"), GPUTime);
+				UE_LOGF(LogSynthBenchmark, Display, "  GPU final test: %.2fs", GPUTime);
 				PrintGPUStats(InOut.GPUStats, TEXT(""));
 			}
 
 			if (GPUTime > 0.0f)
 			{
-				UE_LOG(LogSynthBenchmark, Display, TEXT("  GPU Final Results:"));
+				UE_LOGF(LogSynthBenchmark, Display, "  GPU Final Results:");
 				PrintGPUStats(InOut.GPUStats, TEXT(""));
-				UE_LOG(LogSynthBenchmark, Display, TEXT(""));
+				UE_LOGF(LogSynthBenchmark, Display, "");
 
 				for (uint32 MethodId = 0; MethodId < UE_ARRAY_COUNT(InOut.GPUStats); ++MethodId)
 				{
-					UE_LOG(LogSynthBenchmark, Display, TEXT("  GPU Perf Index %d: %.1f (weight %.2f)"), MethodId, InOut.GPUStats[MethodId].ComputePerfIndex(), InOut.GPUStats[MethodId].GetWeight());
+					UE_LOGF(LogSynthBenchmark, Display, "  GPU Perf Index %d: %.1f (weight %.2f)", MethodId, InOut.GPUStats[MethodId].ComputePerfIndex(), InOut.GPUStats[MethodId].GetWeight());
 				}
 			}
 		}
 
 		if (GPUTime > 0.0f)
 		{
-			UE_LOG(LogSynthBenchmark, Display, TEXT("  GPUIndex: %.1f"), InOut.ComputeGPUPerfIndex());
+			UE_LOGF(LogSynthBenchmark, Display, "  GPUIndex: %.1f", InOut.ComputeGPUPerfIndex());
 		}
 	}
 
-	UE_LOG(LogSynthBenchmark, Display, TEXT("  CPUIndex: %.1f"), InOut.ComputeCPUPerfIndex());
-	UE_LOG(LogSynthBenchmark, Display, TEXT(""));
-	UE_LOG(LogSynthBenchmark, Display, TEXT("         ... Total Time: %f sec"),  (float)(FPlatformTime::Seconds() - StartTime));
+	UE_LOGF(LogSynthBenchmark, Display, "  CPUIndex: %.1f", InOut.ComputeCPUPerfIndex());
+	UE_LOGF(LogSynthBenchmark, Display, "");
+	UE_LOGF(LogSynthBenchmark, Display, "         ... Total Time: %f sec",  (float)(FPlatformTime::Seconds() - StartTime));
 }
 
 // could be moved to a more central place, from FWindowsPlatformSurvey::WriteFStringToResults

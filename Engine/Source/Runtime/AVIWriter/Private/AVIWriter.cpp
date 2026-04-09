@@ -206,7 +206,7 @@ public:
 		// Initialize the COM library.
 		if (!FWindowsPlatformMisc::CoInitialize()) 
 		{
-			UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Could not initialize COM library!" ));
+			UE_LOGF(LogAVIWriter, Error, "ERROR - Could not initialize COM library!");
 			return;
 		}
 
@@ -214,7 +214,7 @@ public:
 		HRESULT hr = CoCreateInstance(CLSID_FilterGraph, NULL, CLSCTX_INPROC_SERVER, IID_IGraphBuilder, (void **)&Graph);
 		if (FAILED(hr)) 
 		{
-			UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Could not create the Filter Graph Manager!" ));
+			UE_LOGF(LogAVIWriter, Error, "ERROR - Could not create the Filter Graph Manager!");
 			FWindowsPlatformMisc::CoUninitialize();
 			return;
 		}
@@ -223,7 +223,7 @@ public:
 		hr = CoCreateInstance(CLSID_CaptureGraphBuilder2 , NULL, CLSCTX_INPROC, IID_ICaptureGraphBuilder2, (void **) &Capture);
 		if (FAILED(hr)) 
 		{
-			UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Could not create the Capture Graph Manager!" ));
+			UE_LOGF(LogAVIWriter, Error, "ERROR - Could not create the Capture Graph Manager!");
 			FWindowsPlatformMisc::CoUninitialize();
 			return;
 		}
@@ -232,7 +232,7 @@ public:
 		hr = Capture->SetFiltergraph(Graph);
 		if (FAILED(hr))
 		{
-			UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Failed to set capture filter graph!" ));
+			UE_LOGF(LogAVIWriter, Error, "ERROR - Failed to set capture filter graph!");
 			FWindowsPlatformMisc::CoUninitialize();
 			return;
 		}
@@ -240,7 +240,7 @@ public:
 		CaptureFilter = new FCaptureSource(*this);
 		if (FAILED(hr)) 
 		{
-			UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Could not create CaptureSource filter!" ));
+			UE_LOGF(LogAVIWriter, Error, "ERROR - Could not create CaptureSource filter!");
 			Graph->Release();
 			FWindowsPlatformMisc::CoUninitialize(); 
 			return;
@@ -250,7 +250,7 @@ public:
 		hr = Graph->AddFilter(CaptureFilter, L"Capture"); 
 		if (FAILED(hr)) 
 		{
-			UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Could not add CaptureSource filter!" ));
+			UE_LOGF(LogAVIWriter, Error, "ERROR - Could not add CaptureSource filter!");
 			CaptureFilter->Release();
 			Graph->Release();
 			FWindowsPlatformMisc::CoUninitialize(); 
@@ -267,7 +267,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogAVIWriter, Warning, TEXT( "WARNING - Codec %s not found"), *Options.CodecName);
+				UE_LOGF(LogAVIWriter, Warning, "WARNING - Codec %ls not found", *Options.CodecName);
 			}
 		}
 
@@ -312,7 +312,7 @@ public:
 		hr = Graph->AddFilter(pMux, TEXT("AVI Mux"));
 		if (FAILED(hr)) 
 		{
-			UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Failed to create AVI Mux!" ));
+			UE_LOGF(LogAVIWriter, Error, "ERROR - Failed to create AVI Mux!");
 			Graph->Release();
 			FWindowsPlatformMisc::CoUninitialize(); 
 			return;
@@ -324,7 +324,7 @@ public:
 		hr = Graph->AddFilter(FileWriter, TEXT("File Writer"));
 		if (FAILED(hr)) 
 		{
-			UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Failed to create file writer!" ));
+			UE_LOGF(LogAVIWriter, Error, "ERROR - Failed to create file writer!");
 			Graph->Release();
 			FWindowsPlatformMisc::CoUninitialize(); 
 			return;
@@ -342,7 +342,7 @@ public:
 			hr = Graph->Connect(GetPin(CaptureFilter, PINDIR_OUTPUT), GetPin(EncodingFilter, PINDIR_INPUT));
 			if (FAILED(hr))
 			{
-				UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Failed to connect capture filter to encoding filter! (%d)" ), hr);
+				UE_LOGF(LogAVIWriter, Error, "ERROR - Failed to connect capture filter to encoding filter! (%d)", hr);
 				Graph->Release();
 				FWindowsPlatformMisc::CoUninitialize(); 
 				return;
@@ -351,7 +351,7 @@ public:
 			hr = Graph->Connect(GetPin(EncodingFilter, PINDIR_OUTPUT), GetPin(pMux, PINDIR_INPUT));
 			if (FAILED(hr))
 			{
-				UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Failed to connect encoding filter to muxer! (%d)" ), hr);
+				UE_LOGF(LogAVIWriter, Error, "ERROR - Failed to connect encoding filter to muxer! (%d)", hr);
 				Graph->Release();
 				FWindowsPlatformMisc::CoUninitialize(); 
 				return;
@@ -362,7 +362,7 @@ public:
 			hr = Graph->Connect(GetPin(CaptureFilter, PINDIR_OUTPUT), GetPin(pMux, PINDIR_INPUT));
 			if (FAILED(hr))
 			{
-				UE_LOG(LogAVIWriter, Error, TEXT( "ERROR - Failed to connect capture filter to muxer! (%d)" ), hr);
+				UE_LOGF(LogAVIWriter, Error, "ERROR - Failed to connect capture filter to muxer! (%d)", hr);
 				Graph->Release();
 				FWindowsPlatformMisc::CoUninitialize(); 
 				return;
@@ -469,7 +469,7 @@ public:
 			CFRelease(FilePath);
 			CFRelease(FileURL);
 			if (Error) {
-				UE_LOG(LogMovieCapture, Error, TEXT(" AVAssetWriter initWithURL failed "));
+				UE_LOGF(LogMovieCapture, Error, " AVAssetWriter initWithURL failed ");
 				return;
 			}
 			

@@ -235,7 +235,7 @@ FIoStatus FHttpIoDispatcher::Initialize(TSharedPtr<IHttpIoDispatcher> Dispatcher
 		return FIoStatus(EIoErrorCode::InvalidCode);
 	}
 
-	UE_LOG(LogHttpIoDispatcher, Log, TEXT("Initializing HTTP I/O dispatcher"));
+	UE_LOGF(LogHttpIoDispatcher, Log, "Initializing HTTP I/O dispatcher");
 	GHttpIoDispatcher = Dispatcher;
 
 	return FIoStatus::Ok;
@@ -248,7 +248,7 @@ FIoStatus FHttpIoDispatcher::Shutdown()
 		return FIoStatus::Invalid;
 	}
 
-	UE_LOG(LogHttpIoDispatcher, Log, TEXT("Shutting down HTTP I/O dispatcher"));
+	UE_LOGF(LogHttpIoDispatcher, Log, "Shutting down HTTP I/O dispatcher");
 	GHttpIoDispatcher->Shutdown();
 	GHttpIoDispatcher.Reset();
 

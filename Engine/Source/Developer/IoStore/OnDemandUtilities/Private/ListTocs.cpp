@@ -393,7 +393,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 	FS3ClientCredentials Credentials;
 	if (Params.CredentialsFile.IsEmpty() == false)
 	{
-		UE_LOG(LogIas, Display, TEXT("Loading credentials file '%s'"), *Params.CredentialsFile);
+		UE_LOGF(LogIas, Display, "Loading credentials file '%ls'", *Params.CredentialsFile);
 		FS3CredentialsProfileStore CredentialsStore = FS3CredentialsProfileStore::FromFile(Params.CredentialsFile);
 		if (CredentialsStore.TryGetCredentials(Params.CredentialsFileKeyName, Credentials) == false)
 		{
@@ -401,7 +401,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 		}
 		else
 		{
-			UE_LOG(LogIas, Display, TEXT("Found credentials for '%s'"), *Params.CredentialsFileKeyName);
+			UE_LOGF(LogIas, Display, "Found credentials for '%ls'", *Params.CredentialsFileKeyName);
 		}
 	}
 	else
@@ -415,7 +415,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 
 	if (!Params.TocPath.IsEmpty())
 	{
-		UE_LOG(LogIas, Display, TEXT("Loading TOC from file '%s'"), *Params.TocPath);
+		UE_LOGF(LogIas, Display, "Loading TOC from file '%ls'", *Params.TocPath);
 
 		const int64 FileSize = IFileManager::Get().FileSize(*Params.TocPath);
 		if (FileSize <= 0)
@@ -459,7 +459,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 			Path << PrefixView << TEXT("/");
 		}
 
-		UE_LOG(LogIas, Display, TEXT("Fetching TOC's from '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *Params.Bucket, Path.ToString());
+		UE_LOGF(LogIas, Display, "Fetching TOC's from '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *Params.Bucket, Path.ToString());
 		FS3ListObjectResponse Response = Client.ListObjects(FS3ListObjectsRequest
 		{
 			Params.Bucket,
@@ -469,7 +469,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 
 		if (Response.Objects.IsEmpty())
 		{
-			UE_LOG(LogIas, Display, TEXT("Not TOC's found at '%s/%s/%s' (%s)"), *Client.GetConfig().ServiceUrl, *Params.Bucket, Path.ToString(), *Response.GetErrorStatus());
+			UE_LOGF(LogIas, Display, "Not TOC's found at '%ls/%ls/%ls' (%ls)", *Client.GetConfig().ServiceUrl, *Params.Bucket, Path.ToString(), *Response.GetErrorStatus());
 			return FIoStatus(EIoErrorCode::NotFound);
 		}
 
@@ -486,7 +486,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 				return;
 			}
 
-			UE_LOG(LogIas, Display, TEXT("Fetching TOC '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *Params.Bucket, *Obj.Key);
+			UE_LOGF(LogIas, Display, "Fetching TOC '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *Params.Bucket, *Obj.Key);
 			FS3GetObjectResponse TocResponse = Client.GetObject(FS3GetObjectRequest
 			{
 				Params.Bucket,
@@ -495,7 +495,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 
 			if (TocResponse.IsOk() == false)
 			{
-				UE_LOG(LogIas, Warning, TEXT("Failed to fetch TOC '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *Params.Bucket, *Obj.Key);
+				UE_LOGF(LogIas, Warning, "Failed to fetch TOC '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *Params.Bucket, *Obj.Key);
 				return;
 			}
 
@@ -505,7 +505,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 
 			if (Ar.IsError() || Toc.Header.Magic != FOnDemandTocHeader::ExpectedMagic)
 			{
-				UE_LOG(LogIas, Warning, TEXT("Failed to serialize TOC '%s/%s/%s'. Header version/magic mimsatch"), *Client.GetConfig().ServiceUrl, *Params.Bucket, *Obj.Key);
+				UE_LOGF(LogIas, Warning, "Failed to serialize TOC '%ls/%ls/%ls'. Header version/magic mimsatch", *Client.GetConfig().ServiceUrl, *Params.Bucket, *Obj.Key);
 				return;
 			}
 
@@ -536,7 +536,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 	}
 	else
 	{
-		UE_LOG(LogIas, Display, TEXT("Fetching TOC '%s/%s'"), *Client.GetConfig().ServiceUrl, *Params.TocKey);
+		UE_LOGF(LogIas, Display, "Fetching TOC '%ls/%ls'", *Client.GetConfig().ServiceUrl, *Params.TocKey);
 		FS3GetObjectResponse TocResponse = Client.GetObject(FS3GetObjectRequest
 		{
 			.Key = Params.TocKey
@@ -561,7 +561,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 			}
 			else
 			{
-				UE_LOG(LogIas, Warning, TEXT("Failed to serialize TOC '%s/%s'. Header magic mimsatch"), *Client.GetConfig().ServiceUrl, *Params.TocKey);
+				UE_LOGF(LogIas, Warning, "Failed to serialize TOC '%ls/%ls'. Header magic mimsatch", *Client.GetConfig().ServiceUrl, *Params.TocKey);
 			}
 		}
 	}
@@ -599,24 +599,24 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 			Url.Reset();
 			Url << Client.GetConfig().ServiceUrl << TEXT("/") << Params.Bucket << TEXT("/") << Desc.Key;
 
-			UE_LOG(LogIas, Display, TEXT(""));
-			UE_LOG(LogIas, Display, TEXT("%d) %s"), Counter++, *Desc.Key);
-			UE_LOG(LogIas, Display, TEXT("%-20s: %s"),TEXT("Date"), *Desc.DateTime.ToString());
-			UE_LOG(LogIas, Display, TEXT("%-20s: %s"), TEXT("BuildVersion"), *Desc.Toc.Meta.BuildVersion);
-			UE_LOG(LogIas, Display, TEXT("%-20s: %s"), TEXT("TargetPlatform"), *Desc.Toc.Meta.TargetPlatform);
-			UE_LOG(LogIas, Display, TEXT("%-20s: %.2lf KiB"), TEXT("TocSize"), double(Desc.Size) / 1024.0);
-			UE_LOG(LogIas, Display, TEXT("%-20s: %llu"), TEXT("ChunkCount"), Desc.ChunkCount);
-			UE_LOG(LogIas, Display, TEXT("%-20s: %.2lf MiB"), TEXT("TotalChunkSize"), double(Desc.TotalChunkSize) / 1024.0 / 1024.0);
+			UE_LOGF(LogIas, Display, "");
+			UE_LOGF(LogIas, Display, "%d) %ls", Counter++, *Desc.Key);
+			UE_LOGF(LogIas, Display, "%-20ls: %ls",TEXT("Date"), *Desc.DateTime.ToString());
+			UE_LOGF(LogIas, Display, "%-20ls: %ls", TEXT("BuildVersion"), *Desc.Toc.Meta.BuildVersion);
+			UE_LOGF(LogIas, Display, "%-20ls: %ls", TEXT("TargetPlatform"), *Desc.Toc.Meta.TargetPlatform);
+			UE_LOGF(LogIas, Display, "%-20ls: %.2lf KiB", TEXT("TocSize"), double(Desc.Size) / 1024.0);
+			UE_LOGF(LogIas, Display, "%-20ls: %llu", TEXT("ChunkCount"), Desc.ChunkCount);
+			UE_LOGF(LogIas, Display, "%-20ls: %.2lf MiB", TEXT("TotalChunkSize"), double(Desc.TotalChunkSize) / 1024.0 / 1024.0);
 			if (Params.TocPath.IsEmpty())
 			{
-				UE_LOG(LogIas, Display, TEXT("%-20s: %s"), TEXT("Url"), Url.ToString());
+				UE_LOGF(LogIas, Display, "%-20ls: %ls", TEXT("Url"), Url.ToString());
 			}
 			else
 			{
-				UE_LOG(LogIas, Display, TEXT("%-20s: %s"), TEXT("FilePath"), *Params.TocPath);
+				UE_LOGF(LogIas, Display, "%-20ls: %ls", TEXT("FilePath"), *Params.TocPath);
 			}
 		}
-		UE_LOG(LogIas, Display, TEXT(""));
+		UE_LOGF(LogIas, Display, "");
 		
 		if (bFilteredQuery == false)
 		{
@@ -624,20 +624,20 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 			Stats.GetKeys(Keys);
 			Keys.Sort();
 
-			UE_LOG(LogIas, Display, TEXT("%-80s %15s %15s"), TEXT("BuildVersion"), TEXT("Chunk(s)"), TEXT("MiB"));
-			UE_LOG(LogIas, Display, TEXT("-------------------------------------------------------------------------------------------------------------------"));
+			UE_LOGF(LogIas, Display, "%-80ls %15ls %15ls", TEXT("BuildVersion"), TEXT("Chunk(s)"), TEXT("MiB"));
+			UE_LOGF(LogIas, Display, "-------------------------------------------------------------------------------------------------------------------");
 			for (const FString& Key : Keys)
 			{
 				if (Key != Params.Bucket)
 				{
 					const FChunkStats& ChunkStats = Stats.FindChecked(Key);
-					UE_LOG(LogIas, Display, TEXT("%-80s %15d %15.2f"), *Key, ChunkStats.Chunks.Num(), double(ChunkStats.TotalChunkSize) / 1024.0 / 1024.0);
+					UE_LOGF(LogIas, Display, "%-80ls %15d %15.2f", *Key, ChunkStats.Chunks.Num(), double(ChunkStats.TotalChunkSize) / 1024.0 / 1024.0);
 				}
 			}
-			UE_LOG(LogIas, Display, TEXT("-------------------------------------------------------------------------------------------------------------------"));
+			UE_LOGF(LogIas, Display, "-------------------------------------------------------------------------------------------------------------------");
 			FChunkStats& BucketStats = Stats.FindOrAdd(Params.Bucket);
-			UE_LOG(LogIas, Display, TEXT("%-80s %15d %15.2f"), *Params.Bucket, BucketStats.Chunks.Num(), double(BucketStats.TotalChunkSize) / 1024.0 / 1024.0);
-			UE_LOG(LogIas, Display, TEXT(""));
+			UE_LOGF(LogIas, Display, "%-80ls %15d %15.2f", *Params.Bucket, BucketStats.Chunks.Num(), double(BucketStats.TotalChunkSize) / 1024.0 / 1024.0);
+			UE_LOGF(LogIas, Display, "");
 		}
 	}
 	else
@@ -665,7 +665,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 		JsonWriter->WriteObjectEnd();
 		JsonWriter->Close();
 
-		UE_LOG(LogIas, Display, TEXT("Saving file '%s'"), *Params.OutFile);
+		UE_LOGF(LogIas, Display, "Saving file '%ls'", *Params.OutFile);
 		if (!FFileHelper::SaveStringToFile(Json, *Params.OutFile))
 		{
 			return FIoStatus(EIoErrorCode::WriteError, TEXTVIEW("Failed writing JSON file")); 
@@ -705,7 +705,7 @@ FIoStatus ListTocs(const FListTocsParams& Params)
 		JsonWriter->WriteObjectEnd();
 		JsonWriter->Close();
 
-		UE_LOG(LogIas, Display, TEXT("Saving chunk key(s) '%s'"), *Params.ChunkKeys);
+		UE_LOGF(LogIas, Display, "Saving chunk key(s) '%ls'", *Params.ChunkKeys);
 		if (!FFileHelper::SaveStringToFile(Json, *Params.ChunkKeys))
 		{
 			return FIoStatus(EIoErrorCode::WriteError, TEXTVIEW("Failed writing JSON file")); 

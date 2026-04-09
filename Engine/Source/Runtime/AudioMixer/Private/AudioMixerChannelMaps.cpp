@@ -54,7 +54,7 @@ namespace Audio
 			if (ElapsedTimeInMs > MinTimeBetweenWarningsInMs)
 			{
 				TimeOfLastLogMsgInCycles = FPlatformTime::Cycles64();
-				UE_LOG(LogAudioMixer, Warning, TEXT("Unsupported source channel (%d) count or output channels (%d)"), NumSourceChannels, NumOutputChannels);
+				UE_LOGF(LogAudioMixer, Warning, "Unsupported source channel (%d) count or output channels (%d)", NumSourceChannels, NumOutputChannels);
 			}	
 #endif //!NO_LOGGING
 			
@@ -211,7 +211,7 @@ namespace Audio
 									if (ExistingChannelIndex != ChannelOverrideIndex)
 									{
 										const TCHAR* ExistingChannelName = EAudioMixerChannel::ToString(EAudioMixerChannel::Type(ExistingChannelIndex));
-										UE_LOG(LogAudioMixer, Warning, TEXT("Azimuth value '%d' for audio mixer channel '%s' is already used by '%s'. Azimuth values must be unique."),
+										UE_LOGF(LogAudioMixer, Warning, "Azimuth value '%d' for audio mixer channel '%ls' is already used by '%ls'. Azimuth values must be unique.",
 											AzimuthPositionOverride, ChannelName, ExistingChannelName);
 									}
 									break;
@@ -225,7 +225,7 @@ namespace Audio
 						}
 						else
 						{
-							UE_LOG(LogAudioMixer, Warning, TEXT("Azimuth value, %d, for audio mixer channel %s out of range. Must be [0, 360)."), AzimuthPositionOverride, ChannelName);
+							UE_LOGF(LogAudioMixer, Warning, "Azimuth value, %d, for audio mixer channel %ls out of range. Must be [0, 360).", AzimuthPositionOverride, ChannelName);
 						}
 					}
 				}

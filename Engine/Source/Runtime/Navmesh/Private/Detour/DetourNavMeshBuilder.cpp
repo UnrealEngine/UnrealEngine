@@ -565,7 +565,7 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 		//check value will fit in to an unsigned short
 		if (value > std::numeric_limits<unsigned short>::max())
 		{
-			UE_LOG(LogDetour, Error, TEXT("dtCreateNavMeshData: %s is too large to fit in an unsigned short!"), text);
+			UE_LOGF(LogDetour, Error, "dtCreateNavMeshData: %ls is too large to fit in an unsigned short!", text);
 
 			bAllValuesSet = false;
 			headerVal = 0;
@@ -609,7 +609,7 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 
 	if (!bAllValuesSet)
 	{
-		UE_LOG(LogDetour, Error, TEXT("dtCreateNavMeshData: Tile %d, %d: Layer %d: Some dtMeshHeader values are too large to fit in an unsigned short, tile not Generated! Please decrease the size of your nav mesh tiles."), params->tileX, params->tileY, params->tileLayer);
+		UE_LOGF(LogDetour, Error, "dtCreateNavMeshData: Tile %d, %d: Layer %d: Some dtMeshHeader values are too large to fit in an unsigned short, tile not Generated! Please decrease the size of your nav mesh tiles.", params->tileX, params->tileY, params->tileLayer);
 
 		dtFree(offMeshConClass, DT_ALLOC_TEMP);
 		dtFree(data, DT_ALLOC_PERM_TILE_DATA);

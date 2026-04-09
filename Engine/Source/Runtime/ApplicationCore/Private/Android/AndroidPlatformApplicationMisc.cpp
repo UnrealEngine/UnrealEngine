@@ -244,7 +244,7 @@ EScreenPhysicalAccuracy FAndroidApplicationMisc::ComputePhysicalScreenDimensions
 
 	if (ScreenDensity <= 0 || Accuracy == EScreenPhysicalAccuracy::Unknown)
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("ComputePhysicalScreenDimensions : Incorrect ScreenDensity or Unknown ScreenPhysicalAccuracy. ScreenDensity: %d, Accuracy: %d"),
+		UE_LOGF(LogAndroid, Warning, "ComputePhysicalScreenDimensions : Incorrect ScreenDensity or Unknown ScreenPhysicalAccuracy. ScreenDensity: %d, Accuracy: %d",
 			ScreenDensity,
 			Accuracy);
 
@@ -254,7 +254,7 @@ EScreenPhysicalAccuracy FAndroidApplicationMisc::ComputePhysicalScreenDimensions
 	OutScreenDimensions = FVector2f(NativeScreenResolution) / (float)ScreenDensity;
 	OutScreenSize = OutScreenDimensions.Size();
 
-	UE_LOG(LogAndroid, Display, TEXT("ComputePhysicalScreenDimensions : NativeScreenResolution: %s, ScreenDensity: %d, OutScreenDimensions (inches): %s, OutScreenSize (inches): %f"),
+	UE_LOGF(LogAndroid, Display, "ComputePhysicalScreenDimensions : NativeScreenResolution: %ls, ScreenDensity: %d, OutScreenDimensions (inches): %ls, OutScreenSize (inches): %f",
 		*NativeScreenResolution.ToString(),
 		ScreenDensity,
 		*OutScreenDimensions.ToString(),

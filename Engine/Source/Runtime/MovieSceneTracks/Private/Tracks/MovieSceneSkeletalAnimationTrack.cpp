@@ -87,14 +87,14 @@ void UMovieSceneSkeletalAnimationTrack::PostLoad()
 		if (Section == nullptr)
 		{
 #if WITH_EDITOR
-			UE_LOG(LogMovieScene, Warning, TEXT("Removing null section from %s:%s"), *GetPathName(), *GetDisplayName().ToString());
+			UE_LOGF(LogMovieScene, Warning, "Removing null section from %ls:%ls", *GetPathName(), *GetDisplayName().ToString());
 #endif
 			AnimationSections.RemoveAt(SectionIndex);
 		}
 		else if (Section->GetRange().IsEmpty())
 		{
 #if WITH_EDITOR
-			//UE_LOG(LogMovieScene, Warning, TEXT("Removing section %s:%s with empty range"), *GetPathName(), *GetDisplayName().ToString());
+			//UE_LOGF(LogMovieScene, Warning, "Removing section %ls:%ls with empty range", *GetPathName(), *GetDisplayName().ToString());
 #endif
 			AnimationSections.RemoveAt(SectionIndex);
 		}

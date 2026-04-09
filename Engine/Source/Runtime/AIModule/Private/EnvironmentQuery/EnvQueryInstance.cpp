@@ -146,7 +146,7 @@ bool FEnvQueryInstance::PrepareContext(UClass* ContextClass, FEnvQueryContextDat
 
 	if (ContextData.NumValues == 0)
 	{
-		UE_LOG(LogEQS, Log, TEXT("Query [%s] is missing values for context [%s], skipping test %d:%d [%s]"),
+		UE_LOGF(LogEQS, Log, "Query [%ls] is missing values for context [%ls], skipping test %d:%d [%ls]",
 			*QueryName, *UEnvQueryTypes::GetShortTypeName(ContextClass).ToString(),
 			OptionIndex, CurrentTest,
 			CurrentTest >=0 ? *UEnvQueryTypes::GetShortTypeName(Options[OptionIndex].Tests[CurrentTest]).ToString() : TEXT("Generator")
@@ -215,7 +215,7 @@ bool FEnvQueryInstance::PrepareContext(UClass* Context, TArray<FVector>& Data)
 
 		if (Data.Num() != ContextData.NumValues)
 		{
-			UE_LOG(LogEQS, Warning, TEXT("FEnvQuery::PrepareContext found %d invalid vectors from context %s"), ContextData.NumValues - Data.Num(), *Context->GetPathName());
+			UE_LOGF(LogEQS, Warning, "FEnvQuery::PrepareContext found %d invalid vectors from context %ls", ContextData.NumValues - Data.Num(), *Context->GetPathName());
 		}
 	}
 
@@ -251,7 +251,7 @@ bool FEnvQueryInstance::PrepareContext(UClass* Context, TArray<FRotator>& Data)
 
 		if (Data.Num() != ContextData.NumValues)
 		{
-			UE_LOG(LogEQS, Warning, TEXT("FEnvQuery::PrepareContext found %d invalid rotators from context %s"), ContextData.NumValues - Data.Num(), *Context->GetPathName());
+			UE_LOGF(LogEQS, Warning, "FEnvQuery::PrepareContext found %d invalid rotators from context %ls", ContextData.NumValues - Data.Num(), *Context->GetPathName());
 		}
 	}
 
@@ -404,7 +404,7 @@ void FEnvQueryInstance::ExecuteOneStep(double TimeLimit)
 			const double GenTime = FPlatformTime::Seconds() - BeforeGenTime;
 			if (GenTime >= GenerationTimeWarningSeconds)
 			{				
-				UE_LOG(LogEQS, Warning, TEXT("Query %s is over generation time warning. %f second (limit is %f second)"), *QueryName, GenTime, GenerationTimeWarningSeconds);
+				UE_LOGF(LogEQS, Warning, "Query %ls is over generation time warning. %f second (limit is %f second)", *QueryName, GenTime, GenerationTimeWarningSeconds);
 			}
 #endif // UE_BUILD_SHIPPING
 		}
@@ -472,7 +472,7 @@ void FEnvQueryInstance::ExecuteOneStep(double TimeLimit)
 	}
 	else
 	{
-		UE_LOG(LogEQS, Warning, TEXT("Query [%s] is trying to execute non existing test! [option:%d test:%d]"), 
+		UE_LOGF(LogEQS, Warning, "Query [%ls] is trying to execute non existing test! [option:%d test:%d]", 
 			*QueryName, OptionIndex, CurrentTest);
 	}
 
@@ -565,7 +565,7 @@ FString FEnvQueryInstance::GetExecutionTimeDescription() const
 #if !NO_LOGGING
 void FEnvQueryInstance::Log(const FString Msg) const
 {
-	UE_LOG(LogEQS, Warning, TEXT("%s"), *Msg);
+	UE_LOGF(LogEQS, Warning, "%ls", *Msg);
 }
 #endif // !NO_LOGGING
 
@@ -756,8 +756,8 @@ void FEnvQueryInstance::PickSingleItem(int32 ItemIndex)
 
 	if (Items.IsValidIndex(ItemIndex) == false)
 	{
-		UE_LOG(LogEQS, Warning
-			, TEXT("Query [%s] tried to pick item %d as best item, but this index is out of scope (num items: %d). Falling back to item 0.")
+		UE_LOGF(LogEQS, Warning
+			, "Query [%ls] tried to pick item %d as best item, but this index is out of scope (num items: %d). Falling back to item 0."
 			, *QueryName, ItemIndex, Items.Num());
 		ItemIndex = 0;
 	}

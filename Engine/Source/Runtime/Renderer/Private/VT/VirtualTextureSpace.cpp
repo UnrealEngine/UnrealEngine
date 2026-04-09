@@ -577,7 +577,7 @@ void FVirtualTextureSpace::EndUpdates(FRDGBuilder& GraphBuilder, FUpdateContext 
 
 void FVirtualTextureSpace::DumpToConsole(bool verbose)
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("-= Space ID %i =-"), ID);
+	UE_LOGF(LogConsoleResponse, Display, "-= Space ID %i =-", ID);
 	Allocator.DumpToConsole(verbose);
 }
 

@@ -477,7 +477,7 @@ bool FThreadManager::CheckThreadListSafeToContinueIteration()
 {
 	if (bIsThreadListDirty)
 	{
-		UE_LOG(LogCore, Error, TEXT("FThreadManager::Threads was modified during unsafe iteration. Iteration will be aborted."));
+		UE_LOGF(LogCore, Error, "FThreadManager::Threads was modified during unsafe iteration. Iteration will be aborted.");
 		return false;
 	}
 

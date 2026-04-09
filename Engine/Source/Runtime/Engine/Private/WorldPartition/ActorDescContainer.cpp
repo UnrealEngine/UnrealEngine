@@ -125,7 +125,7 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 		}
 	}
 
-	UE_LOG(LogWorldPartition, Verbose, TEXT("Parsed actor descriptor container package '%s': %d external actors, %d internal actors"), *InitParams.PackageName.ToString(), ExternalAssets.Num(), InternalAssets.Num());
+	UE_LOGF(LogWorldPartition, Verbose, "Parsed actor descriptor container package '%ls': %d external actors, %d internal actors", *InitParams.PackageName.ToString(), ExternalAssets.Num(), InternalAssets.Num());
 
 	TSet<FTopLevelAssetPath> ClassPathsToPrefetch;
 	FWorldPartitionClassDescRegistry& ClassDescRegistry = FWorldPartitionClassDescRegistry::Get();
@@ -165,12 +165,12 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 								
 			if (!ActorDesc.IsValid())
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Invalid actor descriptor for actor '%s' from package '%s'"), *Asset.GetObjectPathString(), *Asset.PackageName.ToString());
+				UE_LOGF(LogWorldPartition, Warning, "Invalid actor descriptor for actor '%ls' from package '%ls'", *Asset.GetObjectPathString(), *Asset.PackageName.ToString());
 				InvalidActors.Emplace(Asset);
 			} 
 			else if (!ActorDesc->GetNativeClass().IsValid())
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Invalid actor native class: Actor: '%s' (guid '%s') from package '%s'"),
+				UE_LOGF(LogWorldPartition, Warning, "Invalid actor native class: Actor: '%ls' (guid '%ls') from package '%ls'",
 					*ActorDesc->GetActorNameString(),
 					*ActorDesc->GetGuid().ToString(),
 					*ActorDesc->GetActorPackage().ToString());
@@ -178,7 +178,7 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 			}
 			else if (ActorDesc->GetBaseClass().IsValid() && !ClassDescRegistry.IsRegisteredClass(ActorDesc->GetBaseClass()))
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Unknown actor base class `%s`: Actor: '%s' (guid '%s') from package '%s'"),
+				UE_LOGF(LogWorldPartition, Warning, "Unknown actor base class `%ls`: Actor: '%ls' (guid '%ls') from package '%ls'",
 					*ActorDesc->GetBaseClass().ToString(),
 					*ActorDesc->GetActorNameString(),
 					*ActorDesc->GetGuid().ToString(),
@@ -193,7 +193,7 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 			// actor descriptors, such as duplicated actor GUIDs or multiple actors in the same package, etc.
 			else if (FWorldPartitionActorDesc* ExistingDescPackage = ActorDescsByPackage.FindRef(ActorDesc->GetActorPackage()))
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Duplicate actor descriptor in package `%s`: Actor: '%s' -> Existing actor '%s'"), 
+				UE_LOGF(LogWorldPartition, Warning, "Duplicate actor descriptor in package `%ls`: Actor: '%ls' -> Existing actor '%ls'", 
 					*ActorDesc->GetActorPackage().ToString(), 
 					*ActorDesc->GetActorNameString(), 
 					*ExistingDescPackage->GetActorNameString());
@@ -209,7 +209,7 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 			{
 				const FWorldPartitionActorDesc* ExistingActorDesc = ExistingActorDescPtr->Get();
 				check(ExistingActorDesc->GetGuid() == ActorDesc->GetGuid());
-				UE_LOG(LogWorldPartition, Warning, TEXT("Duplicate actor descriptor guid `%s`: Actor: '%s' from package '%s' -> Existing actor '%s' from package '%s'"), 
+				UE_LOGF(LogWorldPartition, Warning, "Duplicate actor descriptor guid `%ls`: Actor: '%ls' from package '%ls' -> Existing actor '%ls' from package '%ls'", 
 					*ActorDesc->GetGuid().ToString(), 
 					*ActorDesc->GetActorNameString(), 
 					*ActorDesc->GetActorPackage().ToString(),
@@ -232,18 +232,18 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 
 			if (!ActorDesc.IsValid())
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Invalid actor descriptor for actor '%s' from package '%s'"), *ActorDescInitParams.PathName.ToString(), *InitParams.PackageName.ToString());
+				UE_LOGF(LogWorldPartition, Warning, "Invalid actor descriptor for actor '%ls' from package '%ls'", *ActorDescInitParams.PathName.ToString(), *InitParams.PackageName.ToString());
 			} 
 			else if (!ActorDesc->GetNativeClass().IsValid())
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Invalid actor native class: Actor: '%s' (guid '%s') from package '%s'"),
+				UE_LOGF(LogWorldPartition, Warning, "Invalid actor native class: Actor: '%ls' (guid '%ls') from package '%ls'",
 					*ActorDesc->GetActorNameString(),
 					*ActorDesc->GetGuid().ToString(),
 					*ActorDesc->GetActorPackage().ToString());
 			}
 			else if (ActorDesc->GetBaseClass().IsValid() && !ClassDescRegistry.IsRegisteredClass(ActorDesc->GetBaseClass()) && ClassPathsToPrefetch.Contains(ActorDesc->GetBaseClass()))
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Unknown actor base class `%s`: Actor: '%s' (guid '%s') from package '%s'"),
+				UE_LOGF(LogWorldPartition, Warning, "Unknown actor base class `%ls`: Actor: '%ls' (guid '%ls') from package '%ls'",
 					*ActorDesc->GetBaseClass().ToString(),
 					*ActorDesc->GetActorNameString(),
 					*ActorDesc->GetGuid().ToString(),
@@ -257,7 +257,7 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 				{
 					const FWorldPartitionActorDesc* ExistingActorDesc = ExistingActorDescPtr->Get();
 					check(ExistingActorDesc->GetGuid() == ActorDesc->GetGuid());
-					UE_LOG(LogWorldPartition, Warning, TEXT("Duplicate actor descriptor guid `%s`: Actor: '%s' from package '%s' -> Existing actor '%s' from package '%s'"), 
+					UE_LOGF(LogWorldPartition, Warning, "Duplicate actor descriptor guid `%ls`: Actor: '%ls' from package '%ls' -> Existing actor '%ls' from package '%ls'", 
 						*ActorDesc->GetGuid().ToString(), 
 						*ActorDesc->GetActorNameString(), 
 						*ActorDesc->GetActorPackage().ToString(),
@@ -422,7 +422,7 @@ void UActorDescContainer::RegisterActorDescriptor(FWorldPartitionActorDesc* InAc
 		
 	ActorsByName.Add(InActorDesc->GetActorName(), ActorsByGuid.FindChecked(InActorDesc->GetGuid()));
 
-	UE_LOG(LogWorldPartition, Verbose, TEXT("\tRegistered actor descriptor '%s'"), *InActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Verbose));
+	UE_LOGF(LogWorldPartition, Verbose, "\tRegistered actor descriptor '%ls'", *InActorDesc->ToString(FWorldPartitionActorDesc::EToStringMode::Verbose));
 }
 
 void UActorDescContainer::UnregisterActorDescriptor(FWorldPartitionActorDesc* InActorDesc)
@@ -437,14 +437,14 @@ void UActorDescContainer::UnregisterActorDescriptor(FWorldPartitionActorDesc* In
 		{
 			if ((*ActorDesc)->GetGuid() == InActorDesc->GetGuid())
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("Removed actor '%s' from container '%s' with unexpected name `%s`"), *InActorDesc->GetActorNameString(), *ContainerPackageName.ToString(), *ActorName.ToString());
+				UE_LOGF(LogWorldPartition, Log, "Removed actor '%ls' from container '%ls' with unexpected name `%ls`", *InActorDesc->GetActorNameString(), *ContainerPackageName.ToString(), *ActorName.ToString());
 				ActorsByName.Remove(ActorName);				
 				bRemoved = true;
 				break;
 			}
 		}
 
-		UE_CLOG(!bRemoved, LogWorldPartition, Log, TEXT("Missing actor '%s' from container '%s'"), *InActorDesc->GetActorNameString(), *ContainerPackageName.ToString());
+		UE_CLOGF(!bRemoved, LogWorldPartition, Log, "Missing actor '%ls' from container '%ls'", *InActorDesc->GetActorNameString(), *ContainerPackageName.ToString());
 	}
 }
 

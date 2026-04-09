@@ -107,7 +107,7 @@ namespace PrivateUtils
 			SaveArgs.TopLevelFlags = RF_Standalone;
 			if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 			{
-				UE_LOG(LogWorldPartition, Error, TEXT("Error saving package %s."), *Package->GetName());
+				UE_LOGF(LogWorldPartition, Error, "Error saving package %ls.", *Package->GetName());
 				check(0);
 			}
 		}
@@ -269,7 +269,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 	IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr;
 	if (WPHLODUtilities == nullptr)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("%hs requires plugin 'World Partition HLOD Utilities'."), __FUNCTION__);
+		UE_LOGF(LogWorldPartition, Error, "%s requires plugin 'World Partition HLOD Utilities'.", __FUNCTION__);
 		return false;
 	}
 
@@ -354,7 +354,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				// Create RuntimePartitions setup in the Standalone HLOD world based on the source world
 				if (!StandaloneHLODWorldPartition->RuntimeHash->CopyGridSetupFrom(WorldPartition->RuntimeHash))
 				{
-					UE_LOG(LogWorldPartition, Warning, TEXT("Standalone HLOD World Init - failed to copy grid setup from the source world"));
+					UE_LOGF(LogWorldPartition, Warning, "Standalone HLOD World Init - failed to copy grid setup from the source world");
 				}
 
 				// Save World Data Layers Package
@@ -435,7 +435,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 
 				const FCellUniqueId CellUniqueId = GetCellUniqueId(CellDescInstance);
 
-				UE_LOG(LogWorldPartition, Display, TEXT("[%d / %d] %s %s..."), ++CellDescInstanceIndex, CellDescInstances.Num(), *LOCTEXT("ProcessingCell", "Processing cell").ToString(), *CellUniqueId.Name);
+				UE_LOGF(LogWorldPartition, Display, "[%d / %d] %ls %ls...", ++CellDescInstanceIndex, CellDescInstances.Num(), *LOCTEXT("ProcessingCell", "Processing cell").ToString(), *CellUniqueId.Name);
 
 				TArray<IStreamingGenerationContext::FActorInstance> ActorInstances;
 				for (const IStreamingGenerationContext::FActorSetInstance* ActorSetInstance : CellDescInstance.ActorSetInstances)
@@ -503,7 +503,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 								}
 								else
 								{
-									UE_LOG(LogWorldPartition, Log, TEXT("Couldn't find data layer %s in Standalone HLOD world"), *DataLayerInstanceWithAsset->GetDataLayerFullName());
+									UE_LOGF(LogWorldPartition, Log, "Couldn't find data layer %ls in Standalone HLOD world", *DataLayerInstanceWithAsset->GetDataLayerFullName());
 								}
 							}
 						}
@@ -597,7 +597,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				CurrentWorldPartition = WorldPartition;
 			}
 
-			UE_LOG(LogWorldPartition, Log, TEXT("%s"), *LOCTEXT("CreatingHLODContext:", "Creating HLOD context:").ToString());
+			UE_LOGF(LogWorldPartition, Log, "%ls", *LOCTEXT("CreatingHLODContext:", "Creating HLOD context:").ToString());
 			for (const FGuid& HLODActorGuid : HLODActorGuids)
 			{
 				FWorldPartitionActorDescInstance* HLODActorDescInstance = nullptr;
@@ -648,7 +648,7 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 					ActorSetInstance.DataLayers = DataLayerManager->GetRuntimeDataLayerInstances(RuntimeDataLayerInstanceNames.ToArray());
 				}
 
-				UE_LOG(LogWorldPartition, Log, TEXT("\t- %s"), *HLODActorDescInstance->ToString());
+				UE_LOGF(LogWorldPartition, Log, "\t- %ls", *HLODActorDescInstance->ToString());
 			}
 
 			HLODLevel++;

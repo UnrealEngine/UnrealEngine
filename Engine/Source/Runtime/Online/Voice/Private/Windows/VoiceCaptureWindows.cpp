@@ -109,7 +109,7 @@ bool FVoiceCaptureWindows::Init(const FString& DeviceName, int32 SampleRate, int
 	FVoiceCaptureDeviceWindows* VoiceDev = FVoiceCaptureDeviceWindows::Get();
 	if (!VoiceDev)
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("No voice capture interface."));
+		UE_LOGF(LogVoiceCapture, Warning, "No voice capture interface.");
 		return false;
 	}
 	
@@ -152,20 +152,20 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 
 	if (SampleRate < 8000 || SampleRate > 48000)
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Voice capture doesn't support %d hz"), SampleRate);
+		UE_LOGF(LogVoiceCapture, Warning, "Voice capture doesn't support %d hz", SampleRate);
 		return false;
 	}
 
 	if (NumChannels < 0 || NumChannels > 2)
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Voice capture only supports 1 or 2 channels"));
+		UE_LOGF(LogVoiceCapture, Warning, "Voice capture only supports 1 or 2 channels");
 		return false;
 	}
 
 	FVoiceCaptureDeviceWindows* VoiceDev = FVoiceCaptureDeviceWindows::Get();
 	if (!VoiceDev)
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("No voice capture interface."));
+		UE_LOGF(LogVoiceCapture, Warning, "No voice capture interface.");
 		return false;
 	}
 
@@ -181,7 +181,7 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 
 	if (DeviceInfo)
 	{
-		UE_LOG(LogVoiceCapture, Display, TEXT("Creating capture %s [%d:%d]"), *DeviceInfo->DeviceName, SampleRate, NumChannels);
+		UE_LOGF(LogVoiceCapture, Display, "Creating capture %ls [%d:%d]", *DeviceInfo->DeviceName, SampleRate, NumChannels);
 		CV->VoiceCaptureDeviceGuid = DeviceInfo->DeviceId;
 
 		// DSDEVID_DefaultCapture WAVEINCAPS 
@@ -189,7 +189,7 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 		if (FAILED(hr))
 		{
 			//DSERR_ALLOCATED, DSERR_INVALIDPARAM, DSERR_NOAGGREGATION, DSERR_OUTOFMEMORY
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to create capture device 0x%08x"), hr);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to create capture device 0x%08x", hr);
 			return false;
 		}
 
@@ -198,7 +198,7 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 		hr = CV->VoiceCaptureDev->GetCaps(&CV->VoiceCaptureDevCaps);
 		if (FAILED(hr))
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to get mic device caps 0x%08x"), hr);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to get mic device caps 0x%08x", hr);
 			return false;
 		}
 
@@ -225,7 +225,7 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 		hr = CV->VoiceCaptureDev->CreateCaptureBuffer(&CV->VoiceCaptureBufferDesc, &VoiceBuffer, nullptr);
 		if (FAILED(hr))
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to create voice capture buffer 0x%08x"), hr);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to create voice capture buffer 0x%08x", hr);
 			return false;
 		}
 
@@ -234,7 +234,7 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 		VoiceBuffer = nullptr;
 		if (FAILED(hr))
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to create voice capture buffer 0x%08x"), hr);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to create voice capture buffer 0x%08x", hr);
 			return false;
 		}
 
@@ -242,7 +242,7 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 		hr = CV->VoiceCaptureBuffer8->GetCaps(&CV->VoiceCaptureBufferCaps8);
 		if (FAILED(hr))
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to get voice buffer caps 0x%08x"), hr);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to get voice buffer caps 0x%08x", hr);
 			return false;
 		}
 
@@ -266,13 +266,13 @@ bool FVoiceCaptureWindows::CreateCaptureBuffer(const FString& DeviceName, int32 
 		}
 		else
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to create voice buffer notifications"));
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to create voice buffer notifications");
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("No voice capture device %s found."), *DeviceName);
+		UE_LOGF(LogVoiceCapture, Warning, "No voice capture device %ls found.", *DeviceName);
 		return false;
 	}
 
@@ -308,14 +308,14 @@ bool FVoiceCaptureWindows::Start()
 
 	if (CV->VoiceCaptureBuffer8 == nullptr)
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("CV->VoiceCaptureBuffer8 == nullptr"));
+		UE_LOGF(LogVoiceCapture, Warning, "CV->VoiceCaptureBuffer8 == nullptr");
 		return false;
 	}
 
 	HRESULT hr = CV->VoiceCaptureBuffer8->Start(DSCBSTART_LOOPING);
 	if (FAILED(hr))
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to start capture 0x%08x"), hr);
+		UE_LOGF(LogVoiceCapture, Warning, "Failed to start capture 0x%08x", hr);
 		return false;
 	}
 
@@ -342,7 +342,7 @@ bool FVoiceCaptureWindows::ChangeDevice(const FString& DeviceName, int32 SampleR
 	}
 	else
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Unable to change device, not initialized"));
+		UE_LOGF(LogVoiceCapture, Warning, "Unable to change device, not initialized");
 		return false;
 	}
 }
@@ -356,7 +356,7 @@ bool FVoiceCaptureWindows::IsCapturing()
 		HRESULT hr = CV->VoiceCaptureBuffer8->GetStatus(&Status);
 		if (FAILED(hr))
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to get voice buffer status 0x%08x"), hr);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to get voice buffer status 0x%08x", hr);
 		}
 
 		// Status & DSCBSTATUS_LOOPING
@@ -389,7 +389,7 @@ void FVoiceCaptureWindows::ProcessData()
 	HRESULT hr = CV->VoiceCaptureBuffer8 ? CV->VoiceCaptureBuffer8->GetCurrentPosition(&CurrentCapturePos, &CurrentReadPos) : E_FAIL;
 	if (FAILED(hr))
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to get voice buffer cursor position 0x%08x"), hr);
+		UE_LOGF(LogVoiceCapture, Warning, "Failed to get voice buffer cursor position 0x%08x", hr);
 		VoiceCaptureState = EVoiceCaptureState::Error;
 		return;
 	}
@@ -397,7 +397,7 @@ void FVoiceCaptureWindows::ProcessData()
 	DWORD LockSize = ((CurrentReadPos - CV->NextCaptureOffset) + CV->VoiceCaptureBufferCaps8.dwBufferBytes) % CV->VoiceCaptureBufferCaps8.dwBufferBytes;
 	if(LockSize != 0) 
 	{ 
-		//UE_LOG( LogVoiceCapture, Log, TEXT( "LockSize: %i, CurrentCapturePos: %i, CurrentReadPos: %i, NextCaptureOffset: %i" ), LockSize, CurrentCapturePos, CurrentReadPos, CV->NextCaptureOffset );
+		//UE_LOGF( LogVoiceCapture, Log, "LockSize: %i, CurrentCapturePos: %i, CurrentReadPos: %i, NextCaptureOffset: %i", LockSize, CurrentCapturePos, CurrentReadPos, CV->NextCaptureOffset );
 
 		DWORD CaptureFlags = 0;
 		DWORD CaptureLength = 0;
@@ -414,7 +414,7 @@ void FVoiceCaptureWindows::ProcessData()
 
 			if (UncompressedAudioBuffer.Num() + CaptureLength + CaptureLength2 > (DWORD)UncompressedAudioBuffer.Max())
 			{ 
-				UE_LOG(LogVoiceCapture, Warning, TEXT("Resetting UncompressedAudioBuffer."));
+				UE_LOGF(LogVoiceCapture, Warning, "Resetting UncompressedAudioBuffer.");
 				UncompressedAudioBuffer.Empty(UncompressedAudioBuffer.Max());
 				VoiceCaptureState = EVoiceCaptureState::NoData;
 			}
@@ -658,13 +658,13 @@ void FVoiceCaptureWindows::ProcessData()
 #if !UE_BUILD_SHIPPING
 			// TODO: look at actually using something like this for time stamping
 			const double NewTime = FPlatformTime::Seconds();
-			UE_LOG(LogVoiceCapture, VeryVerbose, TEXT("LastCapture: %f %s"), (NewTime - LastCaptureTime) * 1000.0, EVoiceCaptureState::ToString(VoiceCaptureState));
+			UE_LOGF(LogVoiceCapture, VeryVerbose, "LastCapture: %f %ls", (NewTime - LastCaptureTime) * 1000.0, EVoiceCaptureState::ToString(VoiceCaptureState));
 			LastCaptureTime = NewTime;
 #endif
 		}
 		else
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to lock voice buffer 0x%08x"), hr);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to lock voice buffer 0x%08x", hr);
 			VoiceCaptureState = EVoiceCaptureState::Error;
 		}
 	}
@@ -772,7 +772,7 @@ bool FVoiceCaptureWindows::CreateNotifications(uint32 BufferSize)
 		CV->StopEvent = CreateEvent(nullptr, true, false, nullptr);
 		if (CV->StopEvent == NULL || CV->StopEvent == INVALID_HANDLE_VALUE)
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Error creating stop event"));
+			UE_LOGF(LogVoiceCapture, Warning, "Error creating stop event");
 		}
 		else
 		{
@@ -789,7 +789,7 @@ bool FVoiceCaptureWindows::CreateNotifications(uint32 BufferSize)
 			}
 			else
 			{
-				UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to set stop notifications 0x%08x"), hr);
+				UE_LOGF(LogVoiceCapture, Warning, "Failed to set stop notifications 0x%08x", hr);
 
 				CloseHandle(CV->StopEvent);
 				CV->StopEvent = INVALID_HANDLE_VALUE;
@@ -800,7 +800,7 @@ bool FVoiceCaptureWindows::CreateNotifications(uint32 BufferSize)
 	}
 	else
 	{
-		UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to create voice notification interface 0x%08x"), hr);
+		UE_LOGF(LogVoiceCapture, Warning, "Failed to create voice notification interface 0x%08x", hr);
 	}
 
 	return bSuccess;
@@ -817,7 +817,7 @@ bool FVoiceCaptureWindows::Tick(float DeltaTime)
 
 		if (CV->StopEvent != INVALID_HANDLE_VALUE && WaitForSingleObject(CV->StopEvent, 0) == WAIT_OBJECT_0)
 		{
-			UE_LOG(LogVoiceCapture, Verbose, TEXT("Voice capture stopped"));
+			UE_LOGF(LogVoiceCapture, Verbose, "Voice capture stopped");
 			ResetEvent(CV->StopEvent);
 			VoiceCaptureState = EVoiceCaptureState::NotCapturing;
 			UncompressedAudioBuffer.Empty(UncompressedAudioBuffer.Max());
@@ -838,38 +838,38 @@ void FVoiceCaptureWindows::DumpState() const
 	if (CV)
 	{
 		extern FString PrintMSGUID(LPGUID Guid);
-		UE_LOG(LogVoiceCapture, Display, TEXT("Device %s"), *PrintMSGUID(&CV->VoiceCaptureDeviceGuid));
+		UE_LOGF(LogVoiceCapture, Display, "Device %ls", *PrintMSGUID(&CV->VoiceCaptureDeviceGuid));
 
 		UE_LOG(LogVoiceCapture, Display, TEXT("CaptureDev: 0x%08" UPTRINT_x_FMT), CV->VoiceCaptureDev);
 		UE_LOG(LogVoiceCapture, Display, TEXT("CaptureBuffer: 0x%08" UPTRINT_x_FMT), CV->VoiceCaptureBuffer8);
 
-		UE_LOG(LogVoiceCapture, Display, TEXT("Capture Format"));
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Tag: %d"), CV->WavFormat.wFormatTag);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Channels: %d"), CV->WavFormat.nChannels);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- BitsPerSample: %d"), CV->WavFormat.wBitsPerSample);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- SamplesPerSec: %d"), CV->WavFormat.nSamplesPerSec);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- BlockAlign: %d"), CV->WavFormat.nBlockAlign);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- AvgBytesPerSec: %d"), CV->WavFormat.nAvgBytesPerSec);
+		UE_LOGF(LogVoiceCapture, Display, "Capture Format");
+		UE_LOGF(LogVoiceCapture, Display, "- Tag: %d", CV->WavFormat.wFormatTag);
+		UE_LOGF(LogVoiceCapture, Display, "- Channels: %d", CV->WavFormat.nChannels);
+		UE_LOGF(LogVoiceCapture, Display, "- BitsPerSample: %d", CV->WavFormat.wBitsPerSample);
+		UE_LOGF(LogVoiceCapture, Display, "- SamplesPerSec: %d", CV->WavFormat.nSamplesPerSec);
+		UE_LOGF(LogVoiceCapture, Display, "- BlockAlign: %d", CV->WavFormat.nBlockAlign);
+		UE_LOGF(LogVoiceCapture, Display, "- AvgBytesPerSec: %d", CV->WavFormat.nAvgBytesPerSec);
 
-		UE_LOG(LogVoiceCapture, Display, TEXT("Capture Buffer"));
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Flags: 0x%08x"), CV->VoiceCaptureBufferDesc.dwFlags);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- BufferBytes: %d"), CV->VoiceCaptureBufferDesc.dwBufferBytes);
+		UE_LOGF(LogVoiceCapture, Display, "Capture Buffer");
+		UE_LOGF(LogVoiceCapture, Display, "- Flags: 0x%08x", CV->VoiceCaptureBufferDesc.dwFlags);
+		UE_LOGF(LogVoiceCapture, Display, "- BufferBytes: %d", CV->VoiceCaptureBufferDesc.dwBufferBytes);
 		UE_LOG(LogVoiceCapture, Display, TEXT("- Format: 0x%08" UPTRINT_x_FMT), CV->VoiceCaptureBufferDesc.lpwfxFormat);
 
-		UE_LOG(LogVoiceCapture, Display, TEXT("Device Caps"));
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Size: %d"), CV->VoiceCaptureDevCaps.dwSize);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Flags: 0x%08x"), CV->VoiceCaptureDevCaps.dwFlags);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Formats: %d"), CV->VoiceCaptureDevCaps.dwFormats);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Channels: %d"), CV->VoiceCaptureDevCaps.dwChannels);
+		UE_LOGF(LogVoiceCapture, Display, "Device Caps");
+		UE_LOGF(LogVoiceCapture, Display, "- Size: %d", CV->VoiceCaptureDevCaps.dwSize);
+		UE_LOGF(LogVoiceCapture, Display, "- Flags: 0x%08x", CV->VoiceCaptureDevCaps.dwFlags);
+		UE_LOGF(LogVoiceCapture, Display, "- Formats: %d", CV->VoiceCaptureDevCaps.dwFormats);
+		UE_LOGF(LogVoiceCapture, Display, "- Channels: %d", CV->VoiceCaptureDevCaps.dwChannels);
 
-		UE_LOG(LogVoiceCapture, Display, TEXT("D3D8 Caps"));
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Size: %d"), CV->VoiceCaptureBufferCaps8.dwSize);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- Flags: 0x%08x"), CV->VoiceCaptureBufferCaps8.dwFlags);
-		UE_LOG(LogVoiceCapture, Display, TEXT("- BufferBytes: %d"), CV->VoiceCaptureBufferCaps8.dwBufferBytes);
+		UE_LOGF(LogVoiceCapture, Display, "D3D8 Caps");
+		UE_LOGF(LogVoiceCapture, Display, "- Size: %d", CV->VoiceCaptureBufferCaps8.dwSize);
+		UE_LOGF(LogVoiceCapture, Display, "- Flags: 0x%08x", CV->VoiceCaptureBufferCaps8.dwFlags);
+		UE_LOGF(LogVoiceCapture, Display, "- BufferBytes: %d", CV->VoiceCaptureBufferCaps8.dwBufferBytes);
 	}
 	else
 	{
-		UE_LOG(LogVoiceCapture, Display, TEXT("No capture device to dump state"));
+		UE_LOGF(LogVoiceCapture, Display, "No capture device to dump state");
 	}
 #endif // !NO_LOGGING
 }

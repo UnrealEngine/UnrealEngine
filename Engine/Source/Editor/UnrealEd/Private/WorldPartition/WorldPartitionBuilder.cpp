@@ -33,11 +33,11 @@ namespace FWorldPartitionBuilderLog
 	{
 		if (bErrorsAsWarnings)
 		{
-			UE_LOG(LogWorldPartitionBuilder, Warning, TEXT("%s"), *Msg);
+			UE_LOGF(LogWorldPartitionBuilder, Warning, "%ls", *Msg);
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionBuilder, Error, TEXT("%s"), *Msg);
+			UE_LOGF(LogWorldPartitionBuilder, Error, "%ls", *Msg);
 		}
 	}
 }
@@ -82,7 +82,7 @@ bool UWorldPartitionBuilder::RunBuilder(UWorld* World)
 	// Validate builder settings
 	if (IsRunningCommandlet() && RequiresCommandletRendering() && !IsAllowCommandletRendering())
 	{
-		UE_LOG(LogWorldPartitionBuilder, Error, TEXT("The option \"-AllowCommandletRendering\" must be provided for the %s process to work"), *GetClass()->GetName());
+		UE_LOGF(LogWorldPartitionBuilder, Error, "The option \"-AllowCommandletRendering\" must be provided for the %ls process to work", *GetClass()->GetName());
 		return false;
 	}
 
@@ -101,7 +101,7 @@ bool UWorldPartitionBuilder::RunBuilder(UWorld* World)
 	// Perform builder pre world initialisation
 	if (!PreWorldInitialization(World, SCCHelper))
 	{
-		UE_LOG(LogWorldPartitionBuilder, Error, TEXT("PreWorldInitialization failed"));
+		UE_LOGF(LogWorldPartitionBuilder, Error, "PreWorldInitialization failed");
 		return false;
 	}
 
@@ -146,7 +146,7 @@ bool UWorldPartitionBuilder::RunBuilder(UWorld* World)
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionBuilder, Log, TEXT("WorldPartition builder '%s' only works on partitioned worlds - skipping processing of '%s'."), *GetClass()->GetName(), *World->GetPathName());
+			UE_LOGF(LogWorldPartitionBuilder, Log, "WorldPartition builder '%ls' only works on partitioned worlds - skipping processing of '%ls'.", *GetClass()->GetName(), *World->GetPathName());
 		}
 	}
 
@@ -222,11 +222,11 @@ bool UWorldPartitionBuilder::Run(UWorld* World, FPackageSourceControlHelper& Pac
 		const int64 IterationCount = ((LoadingMode == ELoadingMode::IterativeCells2D) ? 1 : NumCellsIterations.Z) * NumCellsIterations.Y * NumCellsIterations.X;
 		int64 IterationIndex = 0;
 
-		UE_LOG(LogWorldPartitionBuilder, Display, TEXT("Iterative Cell Mode"));
-		UE_LOG(LogWorldPartitionBuilder, Display, TEXT("Cell Size:       %d"), IterativeCellSize);
-		UE_LOG(LogWorldPartitionBuilder, Display, TEXT("Cell Overlap:    %d"), IterativeCellOverlapSize);
-		UE_LOG(LogWorldPartitionBuilder, Display, TEXT("WorldBounds:     Min %s, Max %s"), *CellInfo.EditorBounds.Min.ToString(), *CellInfo.EditorBounds.Max.ToString());
-		UE_LOG(LogWorldPartitionBuilder, Display, TEXT("Iteration Count: %lld"), IterationCount);
+		UE_LOGF(LogWorldPartitionBuilder, Display, "Iterative Cell Mode");
+		UE_LOGF(LogWorldPartitionBuilder, Display, "Cell Size:       %d", IterativeCellSize);
+		UE_LOGF(LogWorldPartitionBuilder, Display, "Cell Overlap:    %d", IterativeCellOverlapSize);
+		UE_LOGF(LogWorldPartitionBuilder, Display, "WorldBounds:     Min %ls, Max %ls", *CellInfo.EditorBounds.Min.ToString(), *CellInfo.EditorBounds.Max.ToString());
+		UE_LOGF(LogWorldPartitionBuilder, Display, "Iteration Count: %lld", IterationCount);
 		
 		TArray<TUniquePtr<IWorldPartitionActorLoaderInterface::ILoaderAdapter>> LoaderAdapters;
 
@@ -240,11 +240,11 @@ bool UWorldPartitionBuilder::Run(UWorld* World, FPackageSourceControlHelper& Pac
 					
 					if (ShouldSkipCell(FWorldBuilderCellCoord(x, y, z)))
 					{
-						UE_LOG(LogWorldPartitionBuilder, Display, TEXT("[%lld / %lld] Processing cells... (skipped)"), IterationIndex, IterationCount);
+						UE_LOGF(LogWorldPartitionBuilder, Display, "[%lld / %lld] Processing cells... (skipped)", IterationIndex, IterationCount);
 						continue;
 					}
 					
-					UE_LOG(LogWorldPartitionBuilder, Display, TEXT("[%lld / %lld] Processing cells..."), IterationIndex, IterationCount);
+					UE_LOGF(LogWorldPartitionBuilder, Display, "[%lld / %lld] Processing cells...", IterationIndex, IterationCount);
 
 					double MinX = static_cast<double>(x * IterativeCellSize);
 					double MinY = static_cast<double>(y * IterativeCellSize);
@@ -265,7 +265,7 @@ bool UWorldPartitionBuilder::Run(UWorld* World, FPackageSourceControlHelper& Pac
 					CellInfo.Location = FWorldBuilderCellCoord(x, y, z);
 					CellInfo.Bounds = BoundsToLoad;
 
-					UE_LOG(LogWorldPartitionBuilder, Verbose, TEXT("Loading Bounds: Min %s, Max %s"), *BoundsToLoad.Min.ToString(), *BoundsToLoad.Max.ToString());
+					UE_LOGF(LogWorldPartitionBuilder, Verbose, "Loading Bounds: Min %ls, Max %ls", *BoundsToLoad.Min.ToString(), *BoundsToLoad.Max.ToString());
 
 					LoaderAdapters.Emplace_GetRef(MakeUnique<FLoaderAdapterShape>(World, BoundsToLoad, TEXT("Loaded Region")))->Load();
 
@@ -358,14 +358,14 @@ void UWorldPartitionBuilder::LoadDataLayers(UWorld* InWorld)
 				}
 			}
 			
-			UE_LOG(LogWorldPartitionBuilder, Display, TEXT("DataLayer '%s' Loaded: %d"), *UDataLayerInstance::GetDataLayerText(DataLayer).ToString(), bShouldBeLoaded ? 1 : 0);
+			UE_LOGF(LogWorldPartitionBuilder, Display, "DataLayer '%ls' Loaded: %d", *UDataLayerInstance::GetDataLayerText(DataLayer).ToString(), bShouldBeLoaded ? 1 : 0);
 			
 			return true;
 		});
 	
 		if (bUpdateEditorCells)
 		{
-			UE_LOG(LogWorldPartitionBuilder, Display, TEXT("DataLayer load state changed refreshing editor cells"));
+			UE_LOGF(LogWorldPartitionBuilder, Display, "DataLayer load state changed refreshing editor cells");
 			FDataLayersEditorBroadcast::StaticOnActorDataLayersEditorLoadingStateChanged(false);
 		}
 	}
@@ -377,7 +377,7 @@ bool UWorldPartitionBuilder::SavePackages(const TArray<UPackage*>& Packages, FPa
 	{
 		return true;
 	}
-	UE_LOG(LogWorldPartitionBuilder, Display, TEXT("Saving %d packages..."), Packages.Num());
+	UE_LOGF(LogWorldPartitionBuilder, Display, "Saving %d packages...", Packages.Num());
 
 	const TArray<FString> PackageFilenames = SourceControlHelpers::PackageFilenames(Packages);
 
@@ -391,7 +391,7 @@ bool UWorldPartitionBuilder::SavePackages(const TArray<UPackage*>& Packages, FPa
 	// Display all affected files : that can be useful when analyzing what was saved (or at least what we tried to) by this commandlet : 
 	TStringBuilder<0> PackageNamesString;
 	Algo::ForEach(PackageNames, [&PackageNamesString](const FString& InPackageName) { PackageNamesString.Appendf(TEXT("\t%s\n"), *InPackageName); });
-	UE_LOG(LogWorldPartitionBuilder, Display, TEXT("%s"), PackageNamesString.ToString());
+	UE_LOGF(LogWorldPartitionBuilder, Display, "%ls", PackageNamesString.ToString());
 
 	bool bSuccess = PackageHelper.GetDesiredStatesForModification(PackageNames, PackagesToCheckout, PackagesToAdd, bErrorsAsWarnings);
 	if (!bSuccess && !bErrorsAsWarnings)
@@ -466,7 +466,7 @@ bool UWorldPartitionBuilder::DeletePackages(const TArray<FString>& PackageNames,
 {
 	if (PackageNames.Num() > 0)
 	{
-		UE_LOG(LogWorldPartitionBuilder, Display, TEXT("Deleting %d packages..."), PackageNames.Num());
+		UE_LOGF(LogWorldPartitionBuilder, Display, "Deleting %d packages...", PackageNames.Num());
 		return PackageHelper.Delete(PackageNames, bErrorsAsWarnings);
 	}
 

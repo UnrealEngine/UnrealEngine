@@ -87,8 +87,8 @@ void ReportStatistics()
 
 		if ( GDebugMode == false )
 		{
-			UE_LOG(LogLightmass, Log,  TEXT("Time in SendMessage() = %s"), *FPlatformTime::PrettyTime(GStatistics.SendMessageTime) );
-			UE_LOG(LogLightmass, Log,  TEXT("Task request roundtrip = %s"), *FPlatformTime::PrettyTime(FTiming::GetAverageTiming()) );
+			UE_LOGF(LogLightmass, Log,  "Time in SendMessage() = %ls", *FPlatformTime::PrettyTime(GStatistics.SendMessageTime) );
+			UE_LOGF(LogLightmass, Log,  "Task request roundtrip = %ls", *FPlatformTime::PrettyTime(FTiming::GetAverageTiming()) );
 		}
 	}
 	else
@@ -143,7 +143,7 @@ void ReportLogFile()
 	}
 	if ( !bIsOk )
 	{
-		UE_LOG(LogLightmass, Log, TEXT("Failed to send back log file through Swarm!"));
+		UE_LOGF(LogLightmass, Log, "Failed to send back log file through Swarm!");
 	}
 }
 
@@ -159,7 +159,7 @@ void BuildStaticLighting(const FGuid& SceneGuid, int32 NumThreads, bool bDumpTex
 	// Place a marker in the memory profile data.
 	UE::Private::GMalloc->Exec(NULL, TEXT("SNAPSHOTMEMORY"), *GLog);
 
-	UE_LOG(LogLightmass, Log, TEXT("Building static lighting..."));
+	UE_LOGF(LogLightmass, Log, "Building static lighting...");
 
 	// time it
 	double SetupTimeStart = FPlatformTime::Seconds();
@@ -178,7 +178,7 @@ void BuildStaticLighting(const FGuid& SceneGuid, int32 NumThreads, bool bDumpTex
 	FScene Scene;
 	if( !Importer.ImportScene( Scene, SceneGuid ) )
 	{
-		UE_LOG(LogLightmass, Log, TEXT("Failed to import scene file"));
+		UE_LOGF(LogLightmass, Log, "Failed to import scene file");
 		exit( 1 );
 	}
 	GStatistics.ImportTimeEnd = FPlatformTime::Seconds();
@@ -210,7 +210,7 @@ void BuildStaticLighting(const FGuid& SceneGuid, int32 NumThreads, bool bDumpTex
 
 	double EndTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogLightmass, Log, TEXT("Lighting complete [Startup = %s, Lighting = %s]"), *FPlatformTime::PrettyTime(LightTimeStart - SetupTimeStart), *FPlatformTime::PrettyTime(EndTime - LightTimeStart));
+	UE_LOGF(LogLightmass, Log, "Lighting complete [Startup = %ls, Lighting = %ls]", *FPlatformTime::PrettyTime(LightTimeStart - SetupTimeStart), *FPlatformTime::PrettyTime(EndTime - LightTimeStart));
 
 	if (GReportDetailedStats)
 	{

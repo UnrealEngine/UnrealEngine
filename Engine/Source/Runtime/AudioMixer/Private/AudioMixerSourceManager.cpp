@@ -183,7 +183,7 @@ static FAutoConsoleCommand GModulationSetMaxPitchRange(
 		{
 			if (Args.Num() < 1)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Failed to set max modulation pitch range: Range not provided"));
+				UE_LOGF(LogAudioMixer, Error, "Failed to set max modulation pitch range: Range not provided");
 				return;
 			}
 
@@ -207,7 +207,7 @@ static FAutoConsoleCommand GModulationSetMaxPitchRange(
 	{																																			\
 		FString CustomMessage = FString::Printf(Format, ##__VA_ARGS__);																			\
 		FString LogMessage = FString::Printf(TEXT("<Debug Sound Log> [Id=%d][Name=%s]: %s"), SourceId, *SourceInfos[SourceId].GetDebugName(), *CustomMessage);	\
-		UE_LOG(LogAudioMixer, Log, TEXT("%s"), *LogMessage);																								\
+		UE_LOGF(LogAudioMixer, Log, "%ls", *LogMessage);																								\
 	}
 
 #else
@@ -883,7 +883,7 @@ namespace Audio
 				// Make sure we've actually emptied the command queue from the render thread before writing to it
 				if (FlushCommandBufferOnTimeoutCvar && NextCommandBuffer.SourceCommandQueue.Num() != 0)
 				{
-					UE_LOG(LogAudioMixer, Warning, TEXT("Audio render callback stopped. Flushing %d commands."), NextCommandBuffer.SourceCommandQueue.Num());
+					UE_LOGF(LogAudioMixer, Warning, "Audio render callback stopped. Flushing %d commands.", NextCommandBuffer.SourceCommandQueue.Num());
 
 					// Pop and execute all the commands that came since last update tick
 					for (int32 Id = 0; Id < NextCommandBuffer.SourceCommandQueue.Num(); ++Id)
@@ -922,7 +922,7 @@ namespace Audio
 				// Make sure we've actually emptied the command queue from the render thread before writing to it
 				if (CommandBuffers[NextIndex].SourceCommandQueue.Num() != 0)
 				{
-					UE_LOG(LogAudioMixer, Warning, TEXT("Source command queue not empty: %d"), CommandBuffers[NextIndex].SourceCommandQueue.Num());
+					UE_LOGF(LogAudioMixer, Warning, "Source command queue not empty: %d", CommandBuffers[NextIndex].SourceCommandQueue.Num());
 				}
 				bPumpQueue = true;
 			}
@@ -939,7 +939,7 @@ namespace Audio
 
 		if (SourceId < NumLegacySources && MixerSources[SourceId] == nullptr)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Ignoring double release of SourceId: %i"), SourceId);
+			UE_LOGF(LogAudioMixer, Warning, "Ignoring double release of SourceId: %i", SourceId);
 			return;
 		}
 
@@ -1352,7 +1352,7 @@ namespace Audio
 			{
 				if (false == MixerDevice->QuantizedEventClockManager.DoesClockExist(QuantData.ClockName))
 				{
-					UE_LOG(LogAudioMixer, Warning, TEXT("Quantization Clock: '%s' Does not exist."), *QuantData.ClockName.ToString());
+					UE_LOGF(LogAudioMixer, Warning, "Quantization Clock: '%ls' Does not exist.", *QuantData.ClockName.ToString());
 					QuantData.QuantizedCommandPtr->Cancel();
 				}
 				else
@@ -1779,8 +1779,8 @@ namespace Audio
 			SourceInfo.bIsPaused = false;
 			SourceInfo.bIsActive = true;
 
-			UE_CLOG(Audio::MatchesLogFilter(*SourceInfo.GetDebugName()), LogAudioTiming, Verbose,
-				TEXT("FMixerSourceManager::Play (render thread), Wave=%s, SourceId=%d"), *SourceInfo.GetDebugName(), SourceId);
+			UE_CLOGF(Audio::MatchesLogFilter(*SourceInfo.GetDebugName()), LogAudioTiming, Verbose,
+				"FMixerSourceManager::Play (render thread), Wave=%ls, SourceId=%d", *SourceInfo.GetDebugName(), SourceId);
 
 			AUDIO_MIXER_DEBUG_LOG(SourceId, TEXT("Is playing"));
 		}, AUDIO_MIXER_THREAD_COMMAND_STRING("Play()"));
@@ -1839,7 +1839,7 @@ namespace Audio
 
 		if (SourceInfo.bIsPausedForQuantization)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("StopInternal() cancelling command [%s]"), *SourceInfo.QuantizedCommandHandle.CommandPtr->GetCommandName().ToString());
+			UE_LOGF(LogAudioMixer, Display, "StopInternal() cancelling command [%ls]", *SourceInfo.QuantizedCommandHandle.CommandPtr->GetCommandName().ToString());
 			SourceInfo.QuantizedCommandHandle.Cancel();
 			SourceInfo.bIsPausedForQuantization = false;
 		}
@@ -2469,8 +2469,8 @@ namespace Audio
 		// Fill array with elements all at once to avoid sequential Add() operation overhead.
 		const int32 NumSamples = NumOutputFrames * SourceInfo.NumInputChannels;
 
-		UE_CLOG(Audio::MatchesLogFilter(*SourceInfo.GetDebugName()), LogAudioTiming, Verbose,
-			TEXT("ComputeSourceBuffer Name=%s, NumOutputFrames=%d, FramesPlayed=%lld, CurrentFrameIndex=%d "),
+		UE_CLOGF(Audio::MatchesLogFilter(*SourceInfo.GetDebugName()), LogAudioTiming, Verbose,
+			"ComputeSourceBuffer Name=%ls, NumOutputFrames=%d, FramesPlayed=%lld, CurrentFrameIndex=%d ",
 			*SourceInfo.GetDebugName(), NumOutputFrames, SourceInfo.NumFramesPlayed, SourceInfo.CurrentFrameIndex);
 
 		// Initialize both the pre-distance attenuation buffer and the source buffer
@@ -4016,7 +4016,7 @@ namespace Audio
 				}
 				for (auto i : CmdsCounts)
 				{
-					UE_LOG(LogAudioMixer, Display, TEXT("Commands %s:%d"), StringCast<TCHAR>(i.Key).Get(), i.Value);
+					UE_LOGF(LogAudioMixer, Display, "Commands %ls:%d", StringCast<TCHAR>(i.Key).Get(), i.Value);
 				}
 			}
 #endif //!UE_BUILD_SHIPPING						
@@ -4154,7 +4154,7 @@ namespace Audio
 		// If we have no commands enqueued, exit
 		if (NumCommands.GetValue() == 0)
 		{
-			UE_LOG(LogAudioMixer, Verbose, TEXT("No commands were queued while flushing the source manager."));
+			UE_LOGF(LogAudioMixer, Verbose, "No commands were queued while flushing the source manager.");
 			return;
 		}
 
@@ -4173,11 +4173,11 @@ namespace Audio
 		{
 			CommandsProcessedEvent->Trigger();
 			bTimedOut = true;
-			UE_LOG(LogAudioMixer, Warning, TEXT("Timed out waiting to flush the source manager command queue (1)."));
+			UE_LOGF(LogAudioMixer, Warning, "Timed out waiting to flush the source manager command queue (1).");
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Verbose, TEXT("Flush succeeded in the source manager command queue (1)."));
+			UE_LOGF(LogAudioMixer, Verbose, "Flush succeeded in the source manager command queue (1).");
 		}
 
 		// Call update to trigger a final pump of commands
@@ -4197,11 +4197,11 @@ namespace Audio
 		else if (!CommandsProcessedEvent->Wait(1000))
 		{
 			CommandsProcessedEvent->Trigger();
-			UE_LOG(LogAudioMixer, Warning, TEXT("Timed out waiting to flush the source manager command queue (2)."));
+			UE_LOGF(LogAudioMixer, Warning, "Timed out waiting to flush the source manager command queue (2).");
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Verbose, TEXT("Flush succeeded the source manager command queue (2)."));
+			UE_LOGF(LogAudioMixer, Verbose, "Flush succeeded the source manager command queue (2).");
 		}
 	}
 
@@ -4253,12 +4253,12 @@ namespace Audio
 			RenderThreadPhase == ESourceManagerRenderThreadPhase::PumpCmds)
 		{
 			FReadScopeLock Lock(CurrentlyExecutingCmdLock);
-			UE_LOG(LogAudioMixer, Warning, TEXT("Stall in Cmd Queue: Cmd='%s', Executing For: %2.5f secs, AudioRenderThread='%s'"),
+			UE_LOGF(LogAudioMixer, Warning, "Stall in Cmd Queue: Cmd='%ls', Executing For: %2.5f secs, AudioRenderThread='%ls'",
 				*CurrentlyExecuteingCmd.GetSafeDebugString(), CurrentlyExecuteingCmd.GetExecuteTimeInSeconds(), ToCStr(LexToString(RenderThreadPhase)));
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Stall in AudioRenderThread Phase: '%s'"), ToCStr(LexToString(RenderThreadPhase)));
+			UE_LOGF(LogAudioMixer, Warning, "Stall in AudioRenderThread Phase: '%ls'", ToCStr(LexToString(RenderThreadPhase)));
 		}
 	}
 
@@ -4295,7 +4295,7 @@ namespace Audio
 		}
 		for (FMixerSourceBuffer::FDiagnosticState& i : InflightTasks)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Inflight Task: %s, %2.2f secs, Procedural=%d"),
+			UE_LOGF(LogAudioMixer, Warning, "Inflight Task: %ls, %2.2f secs, Procedural=%d",
 				*i.WaveName.ToString(), i.RunTimeInSecs, (int32)i.bProcedural);
 		}
 	}
@@ -4328,7 +4328,7 @@ namespace Audio
 			const SIZE_T StackTraceSize = 65536;
 			ANSICHAR StackTrace[StackTraceSize] = { 0 };
 			FPlatformStackWalk::ThreadStackWalkAndDump(StackTrace, StackTraceSize, 0, InThreadId);
-			UE_LOG(LogAudioMixer, Warning, TEXT("***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%s"), InThreadId, ANSI_TO_TCHAR(StackTrace));
+			UE_LOGF(LogAudioMixer, Warning, "***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%ls", InThreadId, ANSI_TO_TCHAR(StackTrace));
 		}
 	}
 

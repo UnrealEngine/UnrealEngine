@@ -277,7 +277,7 @@ struct FRunningProcess
 	{
 		if (!FPlatformProcess::CreatePipe(StdoutParentReadPipe, StdoutChildWritePipe))
 		{
-			UE_LOG(LogSwitchboard, Error, TEXT("Could not create pipe to read process output!"));
+			UE_LOGF(LogSwitchboard, Error, "Could not create pipe to read process output!");
 			return false;
 		}
 
@@ -285,14 +285,14 @@ struct FRunningProcess
 		{
 			if (!FPlatformProcess::CreatePipe(StderrParentReadPipe, StderrChildWritePipe))
 			{
-				UE_LOG(LogSwitchboard, Error, TEXT("Could not create pipe to read process stderr!"));
+				UE_LOGF(LogSwitchboard, Error, "Could not create pipe to read process stderr!");
 				return false;
 			}
 		}
 
 		if (!FPlatformProcess::CreatePipe(StdinChildReadPipe, StdinParentWritePipe, true))
 		{
-			UE_LOG(LogSwitchboard, Error, TEXT("Could not create pipe to write process input!"));
+			UE_LOGF(LogSwitchboard, Error, "Could not create pipe to write process input!");
 			return false;
 		}
 
@@ -409,13 +409,13 @@ FSwitchboardListener::FSwitchboardListener(const FSwitchboardCommandLineOptions&
 	const FIPv4Address DefaultIp = FIPv4Address(0, 0, 0, 0);
 	if (!Options.Address.IsSet())
 	{
-		UE_LOG(LogSwitchboard, Warning, TEXT("Defaulting to: -ip=%s"), *DefaultIp.ToString());
+		UE_LOGF(LogSwitchboard, Warning, "Defaulting to: -ip=%ls", *DefaultIp.ToString());
 	}
 
 	const uint16 DefaultPort = 2980;
 	if (!Options.Port.IsSet())
 	{
-		UE_LOG(LogSwitchboard, Warning, TEXT("Defaulting to: -port=%u"), DefaultPort);
+		UE_LOGF(LogSwitchboard, Warning, "Defaulting to: -port=%u", DefaultPort);
 	}
 
 	ListenerEndpoint = MakeUnique<FIPv4Endpoint>(Options.Address.Get(DefaultIp), Options.Port.Get(DefaultPort));
@@ -679,7 +679,7 @@ bool FSwitchboardListener::ParseIncomingMessage(const FString& InMessage, const 
 		{
 			if (CreateTaskResult.bEcho)
 			{
-				UE_LOG(LogSwitchboard, Display, TEXT("Received %s command"), CreateTaskResult.Task->GetCommandName());
+				UE_LOGF(LogSwitchboard, Display, "Received %ls command", CreateTaskResult.Task->GetCommandName());
 			}
 
 			SendMessage(CreateCommandAcceptedMessage(CreateTaskResult.Task->TaskID), InEndpoint);
@@ -692,7 +692,7 @@ bool FSwitchboardListener::ParseIncomingMessage(const FString& InMessage, const 
 		static FString UnauthenticatedError = FString::Printf(TEXT("Rejecting '%s' command for unauthenticated client %s"),
 			*CreateTaskResult.CommandName.Get(TEXT("(?)")), *InEndpoint.ToString());
 
-		UE_LOG(LogSwitchboard, Error, TEXT("%s"), *UnauthenticatedError);
+		UE_LOGF(LogSwitchboard, Error, "%ls", *UnauthenticatedError);
 
 		// just use an empty ID if we couldn't find one
 		SendMessage(CreateCommandDeclinedMessage(CreateTaskResult.MessageID.Get(FGuid()), UnauthenticatedError), InEndpoint);
@@ -711,7 +711,7 @@ bool FSwitchboardListener::ParseIncomingMessage(const FString& InMessage, const 
 		static FString ParseError = FString::Printf(TEXT("Could not parse message %s with ID %s"),
 			*InMessage,
 			CreateTaskResult.MessageID.IsSet() ? *CreateTaskResult.MessageID.GetValue().ToString() : TEXT("(?)"));
-		UE_LOG(LogSwitchboard, Error, TEXT("%s"), *ParseError);
+		UE_LOGF(LogSwitchboard, Error, "%ls", *ParseError);
 			
 		// just use an empty ID if we couldn't find one
 		SendMessage(CreateCommandDeclinedMessage(CreateTaskResult.MessageID.Get(FGuid()), ParseError), InEndpoint);
@@ -1065,7 +1065,7 @@ bool FSwitchboardListener::Task_StartProcess(const FSwitchboardStartTask& InRunT
 
 		// log error
 		const FString ErrorMsg = FString::Printf(TEXT("Could not start program %s"), *InRunTask.Command);
-		UE_LOG(LogSwitchboard, Error, TEXT("%s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "%ls", *ErrorMsg);
 
 		// notify Switchboard
 		SendMessage(
@@ -1088,7 +1088,7 @@ bool FSwitchboardListener::Task_StartProcess(const FSwitchboardStartTask& InRunT
 		GpuClockerManager->LockGpuClocksForPid(NewProcess->PID);
 	}
 
-	UE_LOG(LogSwitchboard, Display, TEXT("Started process %d: %s %s"), NewProcess->PID, *InRunTask.Command, *InRunTask.Arguments);
+	UE_LOGF(LogSwitchboard, Display, "Started process %d: %ls %ls", NewProcess->PID, *InRunTask.Command, *InRunTask.Arguments);
 
 	RunningProcesses.Add(NewProcess);
 
@@ -1422,7 +1422,7 @@ bool FSwitchboardListener::KillProcessNow(FRunningProcess* InProcess, float Soft
 		return false;
 	}
 
-	UE_LOG(LogSwitchboard, Display, TEXT("Killing app with PID %d"), InProcess->PID);
+	UE_LOGF(LogSwitchboard, Display, "Killing app with PID %d", InProcess->PID);
 
 #if PLATFORM_WINDOWS
 
@@ -1472,7 +1472,7 @@ bool FSwitchboardListener::Task_ReceiveFileFromClient(const FSwitchboardReceiveF
 		if (!InReceiveFileFromClientTask.bForceOverwrite)
 		{
 			const FString ErrorMsg = FString::Printf(TEXT("Destination %s already exist"), *Destination);
-			UE_LOG(LogSwitchboard, Error, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogSwitchboard, Error, "%ls", *ErrorMsg);
 			SendMessage(CreateReceiveFileFromClientFailedMessage(Destination, ErrorMsg), InReceiveFileFromClientTask.Recipient);
 			return false;
 		}
@@ -1486,7 +1486,7 @@ bool FSwitchboardListener::Task_ReceiveFileFromClient(const FSwitchboardReceiveF
 	TArray<uint8> DecodedFileContent = {};
 	FBase64::Decode(InReceiveFileFromClientTask.FileContent, DecodedFileContent);
 
-	UE_LOG(LogSwitchboard, Display, TEXT("Writing %d bytes to %s"), DecodedFileContent.Num(), *Destination);
+	UE_LOGF(LogSwitchboard, Display, "Writing %d bytes to %ls", DecodedFileContent.Num(), *Destination);
 	if (FFileHelper::SaveArrayToFile(DecodedFileContent, *Destination))
 	{
 		SendMessage(CreateReceiveFileFromClientCompletedMessage(Destination), InReceiveFileFromClientTask.Recipient);
@@ -1494,7 +1494,7 @@ bool FSwitchboardListener::Task_ReceiveFileFromClient(const FSwitchboardReceiveF
 	}
 
 	const FString ErrorMsg = FString::Printf(TEXT("Error while trying to write to %s"), *Destination);
-	UE_LOG(LogSwitchboard, Error, TEXT("%s"), *ErrorMsg);
+	UE_LOGF(LogSwitchboard, Error, "%ls", *ErrorMsg);
 	SendMessage(CreateReceiveFileFromClientFailedMessage(Destination, ErrorMsg), InReceiveFileFromClientTask.Recipient);
 	return false;
 }
@@ -1506,7 +1506,7 @@ bool FSwitchboardListener::Task_RedeployListener(const FSwitchboardRedeployListe
 	if (RedeployStatus.State != FRedeployStatus::EState::None)
 	{
 		const FString ErrorMsg(TEXT("Redeploy already in progress"));
-		UE_LOG(LogSwitchboard, Error, TEXT("Redeploy listener: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Redeploy listener: %ls", *ErrorMsg);
 		SendMessage(CreateRedeployStatusMessage(InRedeployListenerTask.TaskID, false, ErrorMsg), InRedeployListenerTask.Recipient);
 		return false;
 	}
@@ -1523,12 +1523,12 @@ bool FSwitchboardListener::Task_RedeployListener(const FSwitchboardRedeployListe
 	{
 		const FString ErrorMsg = FString::Printf(TEXT("Incorrect checksum %s; expected %s"),
 			*Hash.ToString(), *InRedeployListenerTask.ExpectedHash.ToString());
-		UE_LOG(LogSwitchboard, Error, TEXT("Redeploy listener: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Redeploy listener: %ls", *ErrorMsg);
 		SendMessage(CreateRedeployStatusMessage(InRedeployListenerTask.TaskID, false, ErrorMsg), InRedeployListenerTask.Recipient);
 		return false;
 	}
 
-	UE_LOG(LogSwitchboard, Display, TEXT("Successfully validated new listener checksum"));
+	UE_LOGF(LogSwitchboard, Display, "Successfully validated new listener checksum");
 
 	const uint32 CurrentPid = FPlatformProcess::GetCurrentProcessId();
 
@@ -1539,11 +1539,11 @@ bool FSwitchboardListener::Task_RedeployListener(const FSwitchboardRedeployListe
 
 	const FString TempNewListenerPath = FPaths::CreateTempFilename(*ThisExeDir, TEXT("SwitchboardListener-New"), *ThisExeExt);
 
-	UE_LOG(LogSwitchboard, Display, TEXT("Writing new listener to \"%s\" (%d bytes)"), *TempNewListenerPath, DecodedFileContent.Num());
+	UE_LOGF(LogSwitchboard, Display, "Writing new listener to \"%ls\" (%d bytes)", *TempNewListenerPath, DecodedFileContent.Num());
 	if (!FFileHelper::SaveArrayToFile(DecodedFileContent, *TempNewListenerPath))
 	{
 		const FString ErrorMsg = FString::Printf(TEXT("Unable to write new listener to \"%s\""), *TempNewListenerPath);
-		UE_LOG(LogSwitchboard, Error, TEXT("Redeploy listener: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Redeploy listener: %ls", *ErrorMsg);
 		SendMessage(CreateRedeployStatusMessage(InRedeployListenerTask.TaskID, false, ErrorMsg), InRedeployListenerTask.Recipient);
 		return false;
 	}
@@ -1565,7 +1565,7 @@ bool FSwitchboardListener::Task_RedeployListener(const FSwitchboardRedeployListe
 	if (IpcSemaphore == nullptr)
 	{
 		const FString ErrorMsg(TEXT("Unable to create IPC semaphore"));
-		UE_LOG(LogSwitchboard, Error, TEXT("Redeploy listener: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Redeploy listener: %ls", *ErrorMsg);
 		SendMessage(CreateRedeployStatusMessage(InRedeployListenerTask.TaskID, false, ErrorMsg), InRedeployListenerTask.Recipient);
 		return false;
 	}
@@ -1590,7 +1590,7 @@ bool FSwitchboardListener::Task_RedeployListener(const FSwitchboardRedeployListe
 	if (!RedeployedProcHandle.IsValid())
 	{
 		const FString ErrorMsg(TEXT("Unable to launch new listener"));
-		UE_LOG(LogSwitchboard, Error, TEXT("Redeploy listener: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Redeploy listener: %ls", *ErrorMsg);
 		SendMessage(CreateRedeployStatusMessage(InRedeployListenerTask.TaskID, false, ErrorMsg), InRedeployListenerTask.Recipient);
 		return false;
 	}
@@ -1603,7 +1603,7 @@ bool FSwitchboardListener::Task_RedeployListener(const FSwitchboardRedeployListe
 	{
 		const uint32 LastError = FPlatformMisc::GetLastError();
 		const FString ErrorMsg = FString::Printf(TEXT("Unable to move old listener to \"%s\" (error code %u)"), *TempThisListenerPath, LastError);
-		UE_LOG(LogSwitchboard, Error, TEXT("Redeploy listener: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Redeploy listener: %ls", *ErrorMsg);
 		SendMessage(CreateRedeployStatusMessage(InRedeployListenerTask.TaskID, false, ErrorMsg), InRedeployListenerTask.Recipient);
 		return false;
 	}
@@ -1615,7 +1615,7 @@ bool FSwitchboardListener::Task_RedeployListener(const FSwitchboardRedeployListe
 	{
 		const uint32 LastError = FPlatformMisc::GetLastError();
 		const FString ErrorMsg = FString::Printf(TEXT("Unable to move new listener to \"%s\" (error code %u)"), *TempThisListenerPath, LastError);
-		UE_LOG(LogSwitchboard, Error, TEXT("Redeploy listener: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Redeploy listener: %ls", *ErrorMsg);
 		SendMessage(CreateRedeployStatusMessage(InRedeployListenerTask.TaskID, false, ErrorMsg), InRedeployListenerTask.Recipient);
 		return false;
 	}
@@ -1627,12 +1627,12 @@ bool FSwitchboardListener::Task_RedeployListener(const FSwitchboardRedeployListe
 	if (IpcAcquired == false)
 	{
 		const FString ErrorMsg(TEXT("Timed out waiting for child process to sync"));
-		UE_LOG(LogSwitchboard, Error, TEXT("Redeploy listener: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Redeploy listener: %ls", *ErrorMsg);
 		SendMessage(CreateRedeployStatusMessage(InRedeployListenerTask.TaskID, false, ErrorMsg), InRedeployListenerTask.Recipient);
 		return false;
 	}
 
-	UE_LOG(LogSwitchboard, Display, TEXT("Redeploy complete; shutting down"));
+	UE_LOGF(LogSwitchboard, Display, "Redeploy complete; shutting down");
 	SendMessage(CreateRedeployStatusMessage(InRedeployListenerTask.TaskID, true, FString(TEXT("Redeployed instance is ready"))), InRedeployListenerTask.Recipient);
 
 	RedeployStatus.State = FRedeployStatus::EState::Complete;
@@ -1646,24 +1646,24 @@ void FSwitchboardListener::RollbackRedeploy()
 	SWITCHBOARD_TRACE_CPUPROFILER_EVENT_SCOPE(FSwitchboardListener::RollbackRedeploy);
 
 	// Unwind redeploy actions, in reverse order of corresponding state transitions.
-	UE_LOG(LogSwitchboard, Warning, TEXT("Rolling back redeploy..."));
+	UE_LOGF(LogSwitchboard, Warning, "Rolling back redeploy...");
 
 	if ((uint8)RedeployStatus.State >= (uint8)FRedeployStatus::EState::NewListenerRenamed)
 	{
-		UE_LOG(LogSwitchboard, Warning, TEXT("Moving new listener back to temporary location"));
+		UE_LOGF(LogSwitchboard, Warning, "Moving new listener back to temporary location");
 		IFileManager::Get().Move(*RedeployStatus.TempNewListenerPath, *RedeployStatus.OriginalThisExePath, false);
 	}
 
 	if ((uint8)RedeployStatus.State >= (uint8)FRedeployStatus::EState::ThisListenerRenamed)
 	{
-		UE_LOG(LogSwitchboard, Warning, TEXT("Moving this listener back to original location"));
+		UE_LOGF(LogSwitchboard, Warning, "Moving this listener back to original location");
 		IFileManager::Get().Move(*RedeployStatus.OriginalThisExePath, *RedeployStatus.TempThisListenerPath, false);
 		RedeployStatus.TempThisListenerPath.Reset();
 	}
 
 	if ((uint8)RedeployStatus.State >= (uint8)FRedeployStatus::EState::NewListenerStarted)
 	{
-		UE_LOG(LogSwitchboard, Warning, TEXT("Terminating temporary listener"));
+		UE_LOGF(LogSwitchboard, Warning, "Terminating temporary listener");
 		FPlatformProcess::TerminateProc(RedeployStatus.ListenerProc);
 		FPlatformProcess::WaitForProc(RedeployStatus.ListenerProc);
 		FPlatformProcess::CloseProc(RedeployStatus.ListenerProc);
@@ -1671,7 +1671,7 @@ void FSwitchboardListener::RollbackRedeploy()
 
 	if ((uint8)RedeployStatus.State >= (uint8)FRedeployStatus::EState::NewListenerWrittenTemp)
 	{
-		UE_LOG(LogSwitchboard, Warning, TEXT("Removing temporary listener"));
+		UE_LOGF(LogSwitchboard, Warning, "Removing temporary listener");
 		IFileManager::Get().Delete(*RedeployStatus.TempNewListenerPath, true);
 		RedeployStatus.OriginalThisExePath.Reset();
 		RedeployStatus.TempNewListenerPath.Reset();
@@ -1704,7 +1704,7 @@ bool FSwitchboardListener::Task_SendFileToClient(const FSwitchboardSendFileToCli
 	if (!FPaths::FileExists(SourceFilePath))
 	{
 		const FString ErrorMsg = FString::Printf(TEXT("Could not find file %s"), *SourceFilePath);
-		UE_LOG(LogSwitchboard, Error, TEXT("%s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "%ls", *ErrorMsg);
 		SendMessage(CreateSendFileToClientFailedMessage(InSendFileToClientTask.Source, ErrorMsg), InSendFileToClientTask.Recipient);
 		return false;
 	}
@@ -1713,7 +1713,7 @@ bool FSwitchboardListener::Task_SendFileToClient(const FSwitchboardSendFileToCli
 	if (!FFileHelper::LoadFileToArray(FileContent, *SourceFilePath))
 	{
 		const FString ErrorMsg = FString::Printf(TEXT("Error reading from file %s"), *SourceFilePath);
-		UE_LOG(LogSwitchboard, Error, TEXT("%s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "%ls", *ErrorMsg);
 		SendMessage(CreateSendFileToClientFailedMessage(InSendFileToClientTask.Source, ErrorMsg), InSendFileToClientTask.Recipient);
 		return false;
 	}
@@ -2177,7 +2177,7 @@ FRunningProcess* FSwitchboardListener::FindOrStartFlipModeMonitorForUUID(const F
 
 	if (!MonitorProcess->CreatePipes())
 	{
-		UE_LOG(LogSwitchboard, Error, TEXT("Could not create pipe to read MonitorProcess output!"));
+		UE_LOGF(LogSwitchboard, Error, "Could not create pipe to read MonitorProcess output!");
 		return nullptr;
 	}
 
@@ -2239,14 +2239,14 @@ FRunningProcess* FSwitchboardListener::FindOrStartFlipModeMonitorForUUID(const F
 
 		// Log error
 		const FString ErrorMsg = FString::Printf(TEXT("Could not start FlipMode monitor %s"), *MonitorProcess->Path);
-		UE_LOG(LogSwitchboard, Error, TEXT("%s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "%ls", *ErrorMsg);
 
 		FreeFlipModeMonitorSessionId(SessionId);
 		return nullptr;
 	}
 
 	// Log success
-	UE_LOG(LogSwitchboard, Display, TEXT("Started FlipMode monitor %d: %s %s"), MonitorProcess->PID, *MonitorProcess->Path, *Arguments);
+	UE_LOGF(LogSwitchboard, Display, "Started FlipMode monitor %d: %ls %ls", MonitorProcess->PID, *MonitorProcess->Path, *Arguments);
 
 	// The UUID corresponds to the program being monitored. This will be used when looking for the Monitor of a given process.
 	// The monitor auto-closes when monitored program closes.
@@ -2621,7 +2621,7 @@ bool FSwitchboardListener::Task_SetInactiveTimeout(const FSwitchboardSetInactive
 	float& ClientTimeout = ConnectionsByEndpoint[Client]->InactiveTimeout;
 	if (RequestedTimeout != ClientTimeout)
 	{
-		UE_LOG(LogSwitchboard, Display, TEXT("Changing client %s inactive timeout from %.0f to %.0f seconds"),
+		UE_LOGF(LogSwitchboard, Display, "Changing client %ls inactive timeout from %.0f to %.0f seconds",
 			*Client.ToString(), ClientTimeout, RequestedTimeout);
 		ClientTimeout = RequestedTimeout;
 	}
@@ -2650,7 +2650,7 @@ bool FSwitchboardListener::Task_FreeListenerBinary(const FSwitchboardFreeListene
 	{
 		const uint32 LastError = FPlatformMisc::GetLastError();
 		const FString ErrorMsg = FString::Printf(TEXT("Unable to move listener exe to \"%s\" (error code %u)"), *MovedListenerPath, LastError);
-		UE_LOG(LogSwitchboard, Error, TEXT("Free listener binary: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Free listener binary: %ls", *ErrorMsg);
 		SendMessage(CreateTaskDeclinedMessage(InFreeListenerBinaryTask, ErrorMsg, {}), InFreeListenerBinaryTask.Recipient);
 		return false;
 	}
@@ -2659,7 +2659,7 @@ bool FSwitchboardListener::Task_FreeListenerBinary(const FSwitchboardFreeListene
 	{
 		const uint32 LastError = FPlatformMisc::GetLastError();
 		const FString ErrorMsg = FString::Printf(TEXT("Unable to copy listener exe back to \"%s\" (error code %u)"), *OriginalThisExePath, LastError);
-		UE_LOG(LogSwitchboard, Error, TEXT("Free listener binary: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Free listener binary: %ls", *ErrorMsg);
 		SendMessage(CreateTaskDeclinedMessage(InFreeListenerBinaryTask, ErrorMsg, {}), InFreeListenerBinaryTask.Recipient);
 		return false;
 	}
@@ -2679,7 +2679,7 @@ bool FSwitchboardListener::Task_StartLiveLogStream(const FSwitchboardStartLiveLo
 	{
 		const FString ErrorMsg = FString::Printf(TEXT("Log file does not exist: %s"), *LogFilePath);
 
-		UE_LOG(LogSwitchboard, Error, TEXT("Start live log stream: %s"), *ErrorMsg);
+		UE_LOGF(LogSwitchboard, Error, "Start live log stream: %ls", *ErrorMsg);
 
 		SendMessage(CreateTaskDeclinedMessage(InStartLiveLogStreamTask, ErrorMsg, {}), ClientEndpoint);
 
@@ -2705,11 +2705,11 @@ bool FSwitchboardListener::Task_StartLiveLogStream(const FSwitchboardStartLiveLo
 
 		if (InStartLiveLogStreamTask.ProcessUUID.IsValid())
 		{
-			UE_LOG(LogSwitchboard, Log, TEXT("Starting live log stream for %s with associated process UUID: %s"), *LogFilePath, *InStartLiveLogStreamTask.ProcessUUID.ToString());
+			UE_LOGF(LogSwitchboard, Log, "Starting live log stream for %ls with associated process UUID: %ls", *LogFilePath, *InStartLiveLogStreamTask.ProcessUUID.ToString());
 		}
 		else
 		{
-			UE_LOG(LogSwitchboard, Log, TEXT("Starting live log stream for %s with no associated process UUID"), *LogFilePath);
+			UE_LOGF(LogSwitchboard, Log, "Starting live log stream for %ls with no associated process UUID", *LogFilePath);
 		}
 
 		// Handle start position based on StartOffset parameter
@@ -2717,7 +2717,7 @@ bool FSwitchboardListener::Task_StartLiveLogStream(const FSwitchboardStartLiveLo
 		{
 			// Use explicit start offset if provided
 			NewStream.LastFilePosition = InStartLiveLogStreamTask.StartOffset;
-			UE_LOG(LogSwitchboard, Log, TEXT("Starting live log stream from byte offset: %lld"), NewStream.LastFilePosition);
+			UE_LOGF(LogSwitchboard, Log, "Starting live log stream from byte offset: %lld", NewStream.LastFilePosition);
 		}
 		else if (!NewStream.bTailOnly)
 		{
@@ -2739,7 +2739,7 @@ bool FSwitchboardListener::Task_StartLiveLogStream(const FSwitchboardStartLiveLo
 
 	// Send success response
 	SendMessage(CreateCommandAcceptedMessage(InStartLiveLogStreamTask.TaskID), ClientEndpoint);
-	UE_LOG(LogSwitchboard, Log, TEXT("Started live log stream for %s"), *LogFilePath);
+	UE_LOGF(LogSwitchboard, Log, "Started live log stream for %ls", *LogFilePath);
 
 	return true;
 }
@@ -2769,7 +2769,7 @@ bool FSwitchboardListener::Task_StopLiveLogStream(const FSwitchboardStopLiveLogS
 	if (bStreamFound)
 	{
 		SendMessage(CreateCommandAcceptedMessage(InStopLiveLogStreamTask.TaskID), ClientEndpoint);
-		UE_LOG(LogSwitchboard, Log, TEXT("Stopped live log stream for %s"), *LogFilePath);
+		UE_LOGF(LogSwitchboard, Log, "Stopped live log stream for %ls", *LogFilePath);
 
 		return true;
 	}
@@ -2817,7 +2817,7 @@ void FSwitchboardListener::HandleLiveLogStreams()
 
 			if (!bProcessStillRunning)
 			{
-				UE_LOG(LogSwitchboard, Log, TEXT("Stopping live log stream for %s because the associated Unreal process has ended"), *Stream.LogFilePath);
+				UE_LOGF(LogSwitchboard, Log, "Stopping live log stream for %ls because the associated Unreal process has ended", *Stream.LogFilePath);
 				StreamsToRemove.Add(StreamIdx);
 				continue;
 			}
@@ -2852,7 +2852,7 @@ void FSwitchboardListener::HandleLiveLogStreams()
 
 		if (!PlatformFile.FileExists(*Stream.LogFilePath))
 		{
-			UE_LOG(LogSwitchboard, Warning, TEXT("Live log file does not exist: %s"), *Stream.LogFilePath);
+			UE_LOGF(LogSwitchboard, Warning, "Live log file does not exist: %ls", *Stream.LogFilePath);
 			continue;
 		}
 
@@ -2862,7 +2862,7 @@ void FSwitchboardListener::HandleLiveLogStreams()
 
 		if (!FileHandle)
 		{
-			UE_LOG(LogSwitchboard, Warning, TEXT("Live log file cannot be opened for reading: %s"), *Stream.LogFilePath);
+			UE_LOGF(LogSwitchboard, Warning, "Live log file cannot be opened for reading: %ls", *Stream.LogFilePath);
 			continue;
 		}
 
@@ -2958,7 +2958,7 @@ void FSwitchboardListener::CleanUpDisconnectedSockets()
 		const double InactiveTime = CurrentTime - Connection.Value->LastActivityTime;
 		if (ClientTimeout > 0.0f && InactiveTime > ClientTimeout)
 		{
-			UE_LOG(LogSwitchboard, Warning, TEXT("Client %s has been inactive for more than %.1fs -- closing connection"), *Client.ToString(), ClientTimeout);
+			UE_LOGF(LogSwitchboard, Warning, "Client %ls has been inactive for more than %.1fs -- closing connection", *Client.ToString(), ClientTimeout);
 			TUniquePtr<FSwitchboardDisconnectTask> DisconnectTask = MakeUnique<FSwitchboardDisconnectTask>(FGuid(), Client);
 			DisconnectTasks.Enqueue(MoveTemp(DisconnectTask));
 		}
@@ -2973,11 +2973,11 @@ void FSwitchboardListener::CleanUpDisconnectedSockets()
 
 		if (RedeployStatus.InProgress() && Client == RedeployStatus.RequestingClient)
 		{
-			UE_LOG(LogSwitchboard, Warning, TEXT("Client %s disconnected before redeploy completed"), *Client.ToString());
+			UE_LOGF(LogSwitchboard, Warning, "Client %ls disconnected before redeploy completed", *Client.ToString());
 			RollbackRedeploy();
 		}
 
-		UE_LOG(LogSwitchboard, Display, TEXT("Client %s disconnecting"), *Client.ToString());
+		UE_LOGF(LogSwitchboard, Display, "Client %ls disconnecting", *Client.ToString());
 
 		if (FConnectionRef* MaybeConnection = ConnectionsByEndpoint.Find(Client))
 		{
@@ -3064,7 +3064,7 @@ void FSwitchboardListener::HandleRunningProcesses(TArray<TSharedPtr<FRunningProc
 
 				int32 ReturnCode = 0;
 				FPlatformProcess::GetProcReturnCode(Process->Handle, &ReturnCode);
-				UE_LOG(LogSwitchboard, Display, TEXT("Process %d (%s) exited with returncode: %d"),
+				UE_LOGF(LogSwitchboard, Display, "Process %d (%ls) exited with returncode: %d",
 					Process->PID, *Process->Name, ReturnCode);
 
 				if (ReturnCode != 0)
@@ -3072,13 +3072,13 @@ void FSwitchboardListener::HandleRunningProcesses(TArray<TSharedPtr<FRunningProc
 					if (Process->Stdout.Num() > 0)
 					{
 						FUTF8ToTCHAR StdoutConv(reinterpret_cast<const ANSICHAR*>(Process->Stdout.GetData()), Process->Stdout.Num());
-						UE_LOG(LogSwitchboard, Display, TEXT("Stdout:\n%.*s"), StdoutConv.Length(), StdoutConv.Get());
+						UE_LOGF(LogSwitchboard, Display, "Stdout:\n%.*ls", StdoutConv.Length(), StdoutConv.Get());
 					}
 
 					if (Process->Stderr.Num() > 0)
 					{
 						FUTF8ToTCHAR StderrConv(reinterpret_cast<const ANSICHAR*>(Process->Stderr.GetData()), Process->Stderr.Num());
-						UE_LOG(LogSwitchboard, Display, TEXT("Stderr:\n%.*s"), StderrConv.Length(), StderrConv.Get());
+						UE_LOGF(LogSwitchboard, Display, "Stderr:\n%.*ls", StderrConv.Length(), StderrConv.Get());
 					}
 				}
 
@@ -3154,13 +3154,13 @@ bool FSwitchboardListener::SendMessage(const FString& InMessage, const FIPv4Endp
 	if (!ConnectionsByEndpoint.Contains(InEndpoint))
 	{
 		// this happens when a client disconnects while a task it had issued is not finished
-		UE_LOG(LogSwitchboard, Verbose, TEXT("Trying to send message to disconnected client %s"), *InEndpoint.ToString());
+		UE_LOGF(LogSwitchboard, Verbose, "Trying to send message to disconnected client %ls", *InEndpoint.ToString());
 		return false;
 	}
 
 	FConnectionRef Connection = ConnectionsByEndpoint[InEndpoint];
 
-	UE_LOG(LogSwitchboardProtocol, Verbose, TEXT("Sending message to client '%s' : %s"), *InEndpoint.ToString(), *InMessage);
+	UE_LOGF(LogSwitchboardProtocol, Verbose, "Sending message to client '%ls' : %ls", *InEndpoint.ToString(), *InMessage);
 
 	uint64 Utf8Length = FPlatformString::ConvertedLength<UTF8CHAR>(*InMessage, InMessage.Len() + 1);
 	FByteArrayRef SendArray = MakeShared<TArray<uint8>>();

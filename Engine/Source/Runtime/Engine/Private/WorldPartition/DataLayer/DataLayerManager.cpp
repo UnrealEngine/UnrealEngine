@@ -131,7 +131,7 @@ FAutoConsoleCommand UDataLayerManager::SetDataLayerRuntimeStateCommand(
 	{
 		if (InArgs.Num() < 2)
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("%s : Requires at least 2 arguments. First argument should be the target state and the next ones should be the list of DataLayers."), *GSetDataLayerRuntimeStateCommandCommandName);
+			UE_LOGF(LogWorldPartition, Warning, "%ls : Requires at least 2 arguments. First argument should be the target state and the next ones should be the list of DataLayers.", *GSetDataLayerRuntimeStateCommandCommandName);
 			return;
 		}
 
@@ -141,7 +141,7 @@ FAutoConsoleCommand UDataLayerManager::SetDataLayerRuntimeStateCommand(
 		EDataLayerRuntimeState State;
 		if (!GetDataLayerRuntimeStateFromName(StatetStr, State))
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("%s : Invalid first argument, expected one of these values : Unloaded, Loaded, Activated."), *GSetDataLayerRuntimeStateCommandCommandName);
+			UE_LOGF(LogWorldPartition, Warning, "%ls : Invalid first argument, expected one of these values : Unloaded, Loaded, Activated.", *GSetDataLayerRuntimeStateCommandCommandName);
 			return;
 		}
 
@@ -309,7 +309,7 @@ bool UDataLayerManager::SetDataLayerInstanceRuntimeState(const UDataLayerInstanc
 	{
 		return InDataLayerInstance->GetOuterWorldDataLayers()->SetDataLayerRuntimeState(InDataLayerInstance, InState, bInIsRecursive);
 	}
-	UE_LOG(LogWorldPartition, Error, TEXT("Invalid Data Layer Instance."));
+	UE_LOGF(LogWorldPartition, Error, "Invalid Data Layer Instance.");
 	return false;
 }
 
@@ -341,7 +341,7 @@ EDataLayerRuntimeState UDataLayerManager::GetDataLayerInstanceRuntimeState(const
 	{
 		return InDataLayerInstance->GetRuntimeState();
 	}
-	UE_LOG(LogWorldPartition, Error, TEXT("Invalid Data Layer Instance."));
+	UE_LOGF(LogWorldPartition, Error, "Invalid Data Layer Instance.");
 	return EDataLayerRuntimeState::Unloaded;
 }
 
@@ -351,7 +351,7 @@ EDataLayerRuntimeState UDataLayerManager::GetDataLayerInstanceEffectiveRuntimeSt
 	{
 		return InDataLayerInstance->GetEffectiveRuntimeState();
 	}
-	UE_LOG(LogWorldPartition, Error, TEXT("Invalid Data Layer Instance."));
+	UE_LOGF(LogWorldPartition, Error, "Invalid Data Layer Instance.");
 	return EDataLayerRuntimeState::Unloaded;
 }
 
@@ -642,7 +642,7 @@ TArray<UDataLayerInstance*> UDataLayerManager::ConvertArgsToDataLayers(const TAr
 			{
 				if (bShortNameFound)
 				{
-					UE_LOG(LogWorldPartition, Error, TEXT("Found 2 data layers with the ShortName %s when converting arguments. Consider using the data layers FullName or renaming one of the two."), *SanitizedDataLayerName);
+					UE_LOGF(LogWorldPartition, Error, "Found 2 data layers with the ShortName %ls when converting arguments. Consider using the data layers FullName or renaming one of the two.", *SanitizedDataLayerName);
 					return false;
 				}
 

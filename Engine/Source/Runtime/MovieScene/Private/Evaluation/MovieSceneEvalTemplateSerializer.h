@@ -34,7 +34,7 @@ bool SerializeInlineValue(TInlineValue<T, N>& Impl, FArchive& Ar, bool bWarnOnEr
 			if (bWarnOnError)
 			{
 				// We only throw this warning in cooked builds as that is the only place where this deserialized data matters
-				UE_LOG(LogMovieScene, Warning, TEXT("Unknown or invalid type (%s) found in serialized data. This will no longer work."), *TypeName);
+				UE_LOGF(LogMovieScene, Warning, "Unknown or invalid type (%ls) found in serialized data. This will no longer work.", *TypeName);
 			}
 
 			// If it wasn't found, just deserialize an empty struct instead, and set ourselves to default

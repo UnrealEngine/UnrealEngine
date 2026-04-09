@@ -666,7 +666,7 @@ bool ResizeTextureSourceToPowerOfTwo(UTexture * Texture)
 
 	if ( ! UE::TextureUtilitiesCommon::Experimental::ResizeTextureSourceDataToNearestPowerOfTwo(Texture) )
 	{
-		UE_LOG(LogTexture, Display, TEXT("Texture (%s) did not resize."), *Texture->GetName());
+		UE_LOGF(LogTexture, Display, "Texture (%ls) did not resize.", *Texture->GetName());
 
 		// did not resize, but may have done PreEditChange
 		return false;
@@ -674,7 +674,7 @@ bool ResizeTextureSourceToPowerOfTwo(UTexture * Texture)
 	
 	const FIntPoint AfterSourceSize = Texture->Source.GetLogicalSize();
 
-	UE_LOG(LogTexture, Display, TEXT("Texture (%s) did resize Before Size=%dx%d After Size=%dx%d"), *Texture->GetName(),
+	UE_LOGF(LogTexture, Display, "Texture (%ls) did resize Before Size=%dx%d After Size=%dx%d", *Texture->GetName(),
 		BeforeSourceSize.X,BeforeSourceSize.Y,AfterSourceSize.X,AfterSourceSize.Y);
 
 	// ?? if Texture was set to stretch to Pow2, we could remove that now, but leaving it is harmless
@@ -715,12 +715,12 @@ bool ResizeTextureSource(UTexture * Texture,int TargetSize)
 	Texture->GetBuiltTextureSize(RunningPlatform, BeforeSizeX, BeforeSizeY);
 	
 	const FIntPoint BeforeSourceSize = Texture->Source.GetLogicalSize();
-	UE_LOG(LogTexture, Display, TEXT("Texture (%s) Resizing to <= %d Source Size=%dx%d Built Size=%dx%d"), *Texture->GetName() , TargetSize,
+	UE_LOGF(LogTexture, Display, "Texture (%ls) Resizing to <= %d Source Size=%dx%d Built Size=%dx%d", *Texture->GetName() , TargetSize,
 		BeforeSourceSize.X,BeforeSourceSize.Y,BeforeSizeX,BeforeSizeY);
 
 	if ( ! UE::TextureUtilitiesCommon::Experimental::DownsizeTextureSourceData(Texture, TargetSize, RunningPlatform))
 	{
-		UE_LOG(LogTexture, Display, TEXT("Texture (%s) did not resize."), *Texture->GetName());
+		UE_LOGF(LogTexture, Display, "Texture (%ls) did not resize.", *Texture->GetName());
 
 		// did not resize, but may have done PreEditChange
 		return false;
@@ -745,7 +745,7 @@ bool ResizeTextureSource(UTexture * Texture,int TargetSize)
 		Texture->GetBuiltTextureSize(RunningPlatform, AfterSizeX, AfterSizeY);
 	}
 	
-	UE_LOG(LogTexture, Display, TEXT("Texture (%s) did resize Source Size=%dx%d Built Size=%dx%d"), *Texture->GetName(),
+	UE_LOGF(LogTexture, Display, "Texture (%ls) did resize Source Size=%dx%d Built Size=%dx%d", *Texture->GetName(),
 		AfterSourceSize.X,AfterSourceSize.Y,AfterSizeX,AfterSizeY);
 
 	if ( BeforeSizeX != AfterSizeX || BeforeSizeY != AfterSizeY )
@@ -753,7 +753,7 @@ bool ResizeTextureSource(UTexture * Texture,int TargetSize)
 		// not a warning, just FYI
 		// changing built size is totally possible and expected to happen sometimes
 		//	basically any time you resize smaller than the previous in-game size
-		UE_LOG(LogTexture,Display,TEXT("DoResizeTextureSource failed to preserve built size; was: %dx%d now: %dx%d on [%s]"),
+		UE_LOGF(LogTexture,Display,"DoResizeTextureSource failed to preserve built size; was: %dx%d now: %dx%d on [%ls]",
 			BeforeSizeX,BeforeSizeY,
 			AfterSizeX,AfterSizeY,
 			*Texture->GetFullName());
@@ -906,7 +906,7 @@ bool ConvertTo8bitTextureSource(UTexture * Texture,bool NormalMapsKeep16bits)
 		return false;
 	}
 	
-	UE_LOG(LogTexture, Display, TEXT("Texture (%s) changing format from %s to %s, TC = %s"), 
+	UE_LOGF(LogTexture, Display, "Texture (%ls) changing format from %ls to %ls, TC = %ls", 
 		*Texture->GetName() ,
 		*StaticEnum<ETextureSourceFormat>()->GetDisplayNameTextByValue(InTSF).ToString(), // these have TSF_ on the strings
 		*StaticEnum<ETextureSourceFormat>()->GetDisplayNameTextByValue(OutTSF).ToString(),
@@ -924,7 +924,7 @@ bool CompressTextureSourceWithJPEG(UTexture * Texture)
 	// calls Pre/PostEditChange :
 	bool bDid = UE::TextureUtilitiesCommon::Experimental::CompressTextureSourceWithJPEG(Texture);
 	
-	UE_LOG(LogTexture, Display, TEXT("Texture (%s) %s"), 
+	UE_LOGF(LogTexture, Display, "Texture (%ls) %ls", 
 		*Texture->GetName() ,
 		bDid ? TEXT("was changed to JPEG compression.") : TEXT("was not changed.")
 		);
@@ -939,7 +939,7 @@ void STextureAssetList::DoAction()
 	{
 		UTexture * Texture = Entry.Texture;
 
-		UE_LOG(LogTexture, Display, TEXT("Texture (%s) Enabled=%d"), *Texture->GetName() , (int)Entry.IsEnabled);
+		UE_LOGF(LogTexture, Display, "Texture (%ls) Enabled=%d", *Texture->GetName() , (int)Entry.IsEnabled);
 
 		if ( Entry.IsEnabled )
 		{

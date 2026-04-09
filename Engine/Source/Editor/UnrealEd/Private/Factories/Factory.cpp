@@ -116,7 +116,7 @@ UObject* UFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, FName I
 		FString Data;
 		if (!FFileHelper::LoadFileToString(Data, *Filename))
 		{
-			UE_LOG(LogFactory, Error, TEXT("Failed to load file '%s' to string"), *Filename);
+			UE_LOGF(LogFactory, Error, "Failed to load file '%ls' to string", *Filename);
 			return nullptr;
 		}
 
@@ -131,7 +131,7 @@ UObject* UFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, FName I
 		TArray64<uint8> Data;
 		if (!FFileHelper::LoadFileToArray(Data, *Filename))
 		{
-			UE_LOG(LogFactory, Error, TEXT("Failed to load file '%s' to array"), *Filename);
+			UE_LOGF(LogFactory, Error, "Failed to load file '%ls' to array", *Filename);
 			return nullptr;
 		}
 
@@ -182,11 +182,11 @@ bool UFactory::FactoryCanImport( const FString& Filename )
 				}
 			}
 
-			UE_LOG(LogFactory, Warning, TEXT("Factory import failed due to invalid format: %s"), *Filename);
+			UE_LOGF(LogFactory, Warning, "Factory import failed due to invalid format: %ls", *Filename);
 		}
 		else
 		{
-			UE_LOG(LogFactory, Warning, TEXT("Factory import failed due to inability to load file %s"), *Filename);
+			UE_LOGF(LogFactory, Warning, "Factory import failed due to inability to load file %ls", *Filename);
 		}
 	}
 
@@ -218,7 +218,7 @@ UObject* UFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName,
 
 	if (CanCreateNew())
 	{
-		UE_LOG(LogFactory, Log, TEXT("FactoryCreateNew: %s with %s (%i %i %s)"), *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
+		UE_LOGF(LogFactory, Log, "FactoryCreateNew: %ls with %ls (%i %i %ls)", *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
 		ParseParms(Parms);
 
 		Result = FactoryCreateNew(InClass, InOuter, InName, InFlags, nullptr, GWarn);
@@ -227,11 +227,11 @@ UObject* UFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName,
 	{
 		if (FileSize == INDEX_NONE)
 		{
-			UE_LOG(LogFactory, Error, TEXT("Can't find file '%s' for import"), *Filename);
+			UE_LOGF(LogFactory, Error, "Can't find file '%ls' for import", *Filename);
 		}
 		else
 		{
-			UE_LOG(LogFactory, Log, TEXT("FactoryCreateFile: %s with %s (%i %i %s)"), *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
+			UE_LOGF(LogFactory, Log, "FactoryCreateFile: %ls with %ls (%i %i %ls)", *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
 
 			Result = FactoryCreateFile(InClass, InOuter, InName, InFlags, *Filename, Parms, GWarn, OutCanceled);
 		}
@@ -688,7 +688,7 @@ UObject* UFactory::CreateOrOverwriteAsset(UClass* InClass, UObject* InParent, FN
 	// otherwise delete and replace
 	if (!ObjectTools::DeleteSingleObject(ExistingAsset))
 	{
-		UE_LOG(LogFactory, Warning, TEXT("Could not delete existing asset %s"), *ExistingAsset->GetFullName());
+		UE_LOGF(LogFactory, Warning, "Could not delete existing asset %ls", *ExistingAsset->GetFullName());
 		return nullptr;
 	}
 

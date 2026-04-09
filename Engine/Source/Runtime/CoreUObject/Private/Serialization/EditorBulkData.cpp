@@ -124,11 +124,11 @@ static void LogPackageOpenFailureMessage(const FPackagePath& PackagePath, EPacka
 	{
 		TCHAR SystemErrorMsg[2048] = { 0 };
 		FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
-		UE_LOG(LogSerialization, Error, TEXT("Could not open the file '%s' for reading due to system error: '%s' (%d))"), *PackagePath.GetLocalFullPath(PackageSegment), SystemErrorMsg, SystemError);
+		UE_LOGF(LogSerialization, Error, "Could not open the file '%ls' for reading due to system error: '%ls' (%d))", *PackagePath.GetLocalFullPath(PackageSegment), SystemErrorMsg, SystemError);
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Error, TEXT("Could not open (%s) to read FEditorBulkData with an unknown error"), *PackagePath.GetLocalFullPath(PackageSegment));
+		UE_LOGF(LogSerialization, Error, "Could not open (%ls) to read FEditorBulkData with an unknown error", *PackagePath.GetLocalFullPath(PackageSegment));
 	}
 }
 
@@ -350,7 +350,7 @@ FArchive& operator<<(FArchive& Ar, FSharedBuffer& Buffer)
 			else
 			{
 				Ar.SetError();
-				UE_LOG(LogSerialization, Error, TEXT("Not enough data remaining in archive (%s) to load the payload. Bytes required: %lld vs bytes remaining %lld"), *Ar.GetArchiveName(), BufferLength, SpaceRemaining);
+				UE_LOGF(LogSerialization, Error, "Not enough data remaining in archive (%ls) to load the payload. Bytes required: %lld vs bytes remaining %lld", *Ar.GetArchiveName(), BufferLength, SpaceRemaining);
 			}
 		}
 	}
@@ -627,8 +627,8 @@ static FGuid CreateUniqueGuid(const FGuid& NonUniqueGuid, const UObject* Owner, 
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Warning,
-			TEXT("CreateFromBulkData received an invalid FGuid. A temporary one will be generated until the package is next re-saved! Package: '%s'"),
+		UE_LOGF(LogSerialization, Warning,
+			"CreateFromBulkData received an invalid FGuid. A temporary one will be generated until the package is next re-saved! Package: '%ls'",
 			DebugName);
 		return FGuid::NewGuid();
 	}
@@ -750,7 +750,7 @@ void FEditorBulkData::LogRegisterError(UE::BulkDataRegistry::ERegisterResult Val
 			{
 				static FName BulkDataDuplicatesSystemName("BulkDataDuplicates");
 				UE::SavePackageUtilities::OnAddResaveOnDemandPackage.Execute(BulkDataDuplicatesSystemName, OwnerPackage->GetFName());
-				UE_LOG(LogBulkDataRegistry, Display, TEXT("AddPackageToResave %s: BulkData %s collided with an ID in package %s."),
+				UE_LOGF(LogBulkDataRegistry, Display, "AddPackageToResave %ls: BulkData %ls collided with an ID in package %ls.",
 					*OwnerPathName, *FailedBulkDataId.ToString(), *OtherOwnerPackageName);
 			}
 			else
@@ -774,21 +774,19 @@ void FEditorBulkData::LogRegisterError(UE::BulkDataRegistry::ERegisterResult Val
 					*OwnerPathName, *FailedBulkDataId.ToString(), *OtherOwnerPackageName, *SilenceWarningMessage);
 				if (bSuppressWarning)
 				{
-					UE_LOG(LogBulkDataRegistry, Verbose, TEXT("%s"), *LogMessage);
+					UE_LOGF(LogBulkDataRegistry, Verbose, "%ls", *LogMessage);
 				}
 				else
 				{
-					UE_LOG(LogBulkDataRegistry, Warning, TEXT("%s"), *LogMessage);
+					UE_LOGF(LogBulkDataRegistry, Warning, "%ls", *LogMessage);
 				}
 			}
 			bMessageLogged = true;
 		}
 		else if (bOtherExists)
 		{
-			UE_LOG(LogBulkDataRegistry, Verbose,
-				TEXT("%s failed to register BulkData %s from %s in the BulkDataRegistry: it already exists with owner %s.\n")
-				TEXT("            Payload: %s\n")
-				TEXT("    ExistingPayload: %s"),
+			UE_LOGF(LogBulkDataRegistry, Verbose,
+				"%ls failed to register BulkData %ls from %ls in the BulkDataRegistry: it already exists with owner %ls.\n" "            Payload: %ls\n" "    ExistingPayload: %ls",
 				*OwnerPathName, *FailedBulkDataId.ToString(), CallerName, *OtherOwnerPackageName,
 				*WriteToString<64>(GetPayloadId()), *WriteToString<64>(OtherBulkData.GetPayloadId()));
 			bMessageLogged = true;
@@ -796,8 +794,8 @@ void FEditorBulkData::LogRegisterError(UE::BulkDataRegistry::ERegisterResult Val
 	}
 	if (!bMessageLogged)
 	{
-		UE_LOG(LogBulkDataRegistry, Warning,
-			TEXT("%s failed to register BulkData %s from %s in the BulkDataRegistry: %s."),
+		UE_LOGF(LogBulkDataRegistry, Warning,
+			"%ls failed to register BulkData %ls from %ls in the BulkDataRegistry: %ls.",
 			*OwnerPathName, *FailedBulkDataId.ToString(), CallerName, LexToString(Value));
 	}
 #endif
@@ -1191,7 +1189,7 @@ void FEditorBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAllowRegiste
 				// TODO: Consider removing in 5.2+
 				if (IsDataVirtualized() && Trailer->FindPayloadStatus(PayloadContentId) != EPayloadStatus::StoredVirtualized)
 				{
-					UE_LOG(LogSerialization, Warning, TEXT("Payload was saved with an invalid flag and required fixing. Please re-save the package! [%s]"), *GetDebugNameFromOwner(Owner));
+					UE_LOGF(LogSerialization, Warning, "Payload was saved with an invalid flag and required fixing. Please re-save the package! [%ls]", *GetDebugNameFromOwner(Owner));
 					EnumRemoveFlags(Flags, EFlags::IsVirtualized);
 				}
 			}
@@ -1200,7 +1198,7 @@ void FEditorBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAllowRegiste
 				// This check is for older virtualized formats that might be seen in older test projects.
 				// But we only care if the archive has a linker! (loading from a package)
 				// TODO: Consider removing in 5.2+
-				UE_CLOG(IsDataVirtualized() && Ar.GetLinker() != nullptr, LogSerialization, Warning, TEXT("Payload is virtualized in an older format and should be re-saved! [%s]"), *GetDebugNameFromOwner(Owner));
+				UE_CLOGF(IsDataVirtualized() && Ar.GetLinker() != nullptr, LogSerialization, Warning, "Payload is virtualized in an older format and should be re-saved! [%ls]", *GetDebugNameFromOwner(Owner));
 				if (!IsDataVirtualized() && !EnumHasAnyFlags(Flags, EFlags::IsCooked))
 				{
 					Ar << OffsetInFile;
@@ -1335,7 +1333,7 @@ FCompressedBuffer FEditorBulkData::LoadFromDisk() const
 	if (PackagePath.IsEmpty())
 	{
 		// Bulkdata objects without a valid package path should not get this far when attempting to access a payload!
-		UE_LOG(LogSerialization, Error, TEXT("Cannot load a payload as the package path is empty!"));
+		UE_LOGF(LogSerialization, Error, "Cannot load a payload as the package path is empty!");
 		return FCompressedBuffer();
 	}
 
@@ -1347,8 +1345,8 @@ FCompressedBuffer FEditorBulkData::LoadFromDisk() const
 	{
 		if (IsReferencingOldBulkData())
 		{
-			UE_LOG(LogSerialization, Error, 
-				TEXT("Cannot attempt to load the payload '%s' from '%s' as the package is no longer attached to the file on disk and the payload is in an old style bulkdata structure"), 
+			UE_LOGF(LogSerialization, Error, 
+				"Cannot attempt to load the payload '%ls' from '%ls' as the package is no longer attached to the file on disk and the payload is in an old style bulkdata structure", 
 				*LexToString(PayloadContentId), 
 				*PackagePath.GetLocalFullPath(EPackageSegment::Header));
 
@@ -1357,8 +1355,8 @@ FCompressedBuffer FEditorBulkData::LoadFromDisk() const
 
 		if (!IsStoredInPackageTrailer())
 		{
-			UE_LOG(LogSerialization, Error, 
-				TEXT("Cannot attempt to load the payload '%s' from '%s' as the package is no longer attached to the file on disk and the payload is not stored in a package trailer"),
+			UE_LOGF(LogSerialization, Error, 
+				"Cannot attempt to load the payload '%ls' from '%ls' as the package is no longer attached to the file on disk and the payload is not stored in a package trailer",
 				*LexToString(PayloadContentId),
 				*PackagePath.GetLocalFullPath(EPackageSegment::Header));
 
@@ -1372,8 +1370,8 @@ FCompressedBuffer FEditorBulkData::LoadFromDisk() const
 		}
 		else
 		{
-			UE_LOG(LogSerialization, Error,
-				TEXT("Cannot attempt to load the payload '%s' from '%s' as the package is no longer attached to the file on disk and the payload was not found in the package trailer"),
+			UE_LOGF(LogSerialization, Error,
+				"Cannot attempt to load the payload '%ls' from '%ls' as the package is no longer attached to the file on disk and the payload was not found in the package trailer",
 				*LexToString(PayloadContentId),
 				*PackagePath.GetLocalFullPath(EPackageSegment::Header));
 
@@ -1398,7 +1396,7 @@ FCompressedBuffer FEditorBulkData::LoadFromPackageFile() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FEditorBulkData::LoadFromPackageFile);
 
-	UE_LOG(LogSerialization, Verbose, TEXT("Attempting to load payload from the package file '%s'"), *PackagePath.GetLocalFullPath(EPackageSegment::Header));
+	UE_LOGF(LogSerialization, Verbose, "Attempting to load payload from the package file '%ls'", *PackagePath.GetLocalFullPath(EPackageSegment::Header));
 
 	// Open a reader to the file
 	TUniquePtr<FArchive> BulkArchive;
@@ -1443,7 +1441,7 @@ FCompressedBuffer FEditorBulkData::LoadFromPackageTrailer() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FEditorBulkData::LoadFromPackageTrailer);
 
-	UE_LOG(LogSerialization, Verbose, TEXT("Attempting to load a payload via the package trailer from file '%s'"), *PackagePath.GetLocalFullPath(EPackageSegment::Header));
+	UE_LOGF(LogSerialization, Verbose, "Attempting to load a payload via the package trailer from file '%ls'", *PackagePath.GetLocalFullPath(EPackageSegment::Header));
 
 	// TODO: Could just get the trailer from the owning FLinkerLoad if still attached
 
@@ -1479,7 +1477,7 @@ FCompressedBuffer FEditorBulkData::LoadFromPackageTrailer() const
 	{
 		FCompressedBuffer CompressedPayload = Trailer.LoadLocalPayload(PayloadContentId, *BulkArchive);
 
-		UE_CLOG(CompressedPayload.IsNull(), LogSerialization, Error, TEXT("Could not find the payload '%s' in the package trailer of file '%s'"),
+		UE_CLOGF(CompressedPayload.IsNull(), LogSerialization, Error, "Could not find the payload '%ls' in the package trailer of file '%ls'",
 			*LexToString(PayloadContentId ), 
 			*PackagePath.GetLocalFullPath(EPackageSegment::Header));
 
@@ -1487,7 +1485,7 @@ FCompressedBuffer FEditorBulkData::LoadFromPackageTrailer() const
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Error, TEXT("Could not read the package trailer from file '%s'"), *PackagePath.GetLocalFullPath(EPackageSegment::Header));
+		UE_LOGF(LogSerialization, Error, "Could not read the package trailer from file '%ls'", *PackagePath.GetLocalFullPath(EPackageSegment::Header));
 		return FCompressedBuffer();
 	}
 }
@@ -1502,13 +1500,13 @@ FCompressedBuffer FEditorBulkData::LoadFromSidecarFileInternal(ErrorVerbosity Ve
 		FPackageTrailer Trailer;
 		if (!FPackageTrailer::TryLoadFromArchive(*Result.Archive, Trailer))
 		{
-			UE_CLOG(Verbosity > ErrorVerbosity::None, LogSerialization, Error, TEXT("Unable to parse FPackageTrailer in '%s'"), *PackagePath.GetLocalFullPath(EPackageSegment::PayloadSidecar));
+			UE_CLOGF(Verbosity > ErrorVerbosity::None, LogSerialization, Error, "Unable to parse FPackageTrailer in '%ls'", *PackagePath.GetLocalFullPath(EPackageSegment::PayloadSidecar));
 			return FCompressedBuffer();
 		}
 
 		FCompressedBuffer CompressedPayload = Trailer.LoadLocalPayload(PayloadContentId, *Result.Archive);
 
-		UE_CLOG(CompressedPayload.IsNull(), LogSerialization, Error, TEXT("Could not find the payload '%s' in '%s'"),
+		UE_CLOGF(CompressedPayload.IsNull(), LogSerialization, Error, "Could not find the payload '%ls' in '%ls'",
 			*LexToString(PayloadContentId),
 			*PackagePath.GetLocalFullPath(EPackageSegment::PayloadSidecar));
 
@@ -1526,7 +1524,7 @@ FCompressedBuffer FEditorBulkData::LoadFromSidecarFile() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FEditorBulkData::LoadFromSidecarFile);
 
-	UE_LOG(LogSerialization, Verbose, TEXT("Attempting to load payload from the sidecar file: '%s'"),
+	UE_LOGF(LogSerialization, Verbose, "Attempting to load payload from the sidecar file: '%ls'",
 		*PackagePath.GetLocalFullPath(EPackageSegment::PayloadSidecar));
 
 	if (CVarShouldAllowSidecarSyncing.GetValueOnAnyThread())
@@ -1534,7 +1532,7 @@ FCompressedBuffer FEditorBulkData::LoadFromSidecarFile() const
 		FCompressedBuffer PayloadFromDisk = LoadFromSidecarFileInternal(ErrorVerbosity::None);
 		if (PayloadFromDisk.IsNull())
 		{
-			UE_LOG(LogSerialization, Verbose, TEXT("Initial load from sidecar failed, attempting to sync the file: '%s'"),
+			UE_LOGF(LogSerialization, Verbose, "Initial load from sidecar failed, attempting to sync the file: '%ls'",
 				*PackagePath.GetLocalFullPath(EPackageSegment::PayloadSidecar));
 
 			if (UE::Virtualization::Experimental::IVirtualizationSourceControlUtilities* SourceControlInterface = GetSourceControlInterface())
@@ -1547,7 +1545,7 @@ FCompressedBuffer FEditorBulkData::LoadFromSidecarFile() const
 			}
 			else
 			{
-				UE_LOG(LogSerialization, Error, TEXT("Failed to find IVirtualizationSourceControlUtilities, unable to try and sync: '%s'"),
+				UE_LOGF(LogSerialization, Error, "Failed to find IVirtualizationSourceControlUtilities, unable to try and sync: '%ls'",
 					*PackagePath.GetLocalFullPath(EPackageSegment::PayloadSidecar));
 			}
 		}
@@ -1593,7 +1591,7 @@ bool FEditorBulkData::SerializeData(FArchive& Ar, FCompressedBuffer& InPayload, 
 		else
 		{
 			Ar.SetError();
-			UE_LOG(LogSerialization, Error, TEXT("Not enough data remaining in archive (%s) to load the payload. Bytes required: %lld vs bytes remaining %lld"), *Ar.GetArchiveName(), Size, SpaceRemaining);
+			UE_LOGF(LogSerialization, Error, "Not enough data remaining in archive (%ls) to load the payload. Bytes required: %lld vs bytes remaining %lld", *Ar.GetArchiveName(), Size, SpaceRemaining);
 
 			return false;
 		}
@@ -1678,7 +1676,7 @@ FCompressedBuffer FEditorBulkData::PullData() const
 			PayloadSize,
 			PulledPayload.GetRawSize());
 
-		UE_CLOG(PulledPayload.IsNull(), LogSerialization, Error, TEXT("Failed to pull payload '%s'%s"),
+		UE_CLOGF(PulledPayload.IsNull(), LogSerialization, Error, "Failed to pull payload '%ls'%ls",
 			*LexToString(PayloadContentId),
 			PostFixStatus(Flags));
 
@@ -1686,7 +1684,7 @@ FCompressedBuffer FEditorBulkData::PullData() const
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Error, TEXT("Failed to pull payload '%s' as the virtualization system is disabled%s"),
+		UE_LOGF(LogSerialization, Error, "Failed to pull payload '%ls' as the virtualization system is disabled%ls",
 			*LexToString(PayloadContentId), 
 			PostFixStatus(Flags));
 
@@ -2029,7 +2027,7 @@ FCompressedBuffer FEditorBulkData::GetDataInternal() const
 		
 		checkf(Payload.IsNull(), TEXT("Pulling data somehow assigned it to the bulk data object!")); //Make sure that we did not assign the buffer internally
 
-		UE_CLOG(!IsDataValid(*this, CompressedPayload), LogSerialization, UE_CORRUPTED_DATA_SEVERITY, TEXT("Virtualized payload '%s' is corrupt! Check the backend storage."), *LexToString(PayloadContentId));
+		UE_CLOGF(!IsDataValid(*this, CompressedPayload), LogSerialization, UE_CORRUPTED_DATA_SEVERITY, "Virtualized payload '%ls' is corrupt! Check the backend storage.", *LexToString(PayloadContentId));
 		
 		TRACE_COUNTER_ADD(EditorBulkData_PayloadDataPulled, (int64)CompressedPayload.GetCompressedSize());
 		return CompressedPayload;
@@ -2040,8 +2038,8 @@ FCompressedBuffer FEditorBulkData::GetDataInternal() const
 		
 		check(Payload.IsNull()); //Make sure that we did not assign the buffer internally
 
-		UE_CLOG(CompressedPayload.IsNull(), LogSerialization, Error, TEXT("Failed to load payload '%s"), *LexToString(PayloadContentId));
-		UE_CLOG(!IsDataValid(*this, CompressedPayload), LogSerialization, UE_CORRUPTED_DATA_SEVERITY, TEXT("Payload '%s' loaded from package '%s' is corrupt! Check the package file on disk."),
+		UE_CLOGF(CompressedPayload.IsNull(), LogSerialization, Error, "Failed to load payload '%ls", *LexToString(PayloadContentId));
+		UE_CLOGF(!IsDataValid(*this, CompressedPayload), LogSerialization, UE_CORRUPTED_DATA_SEVERITY, "Payload '%ls' loaded from package '%ls' is corrupt! Check the package file on disk.",
 			*LexToString(PayloadContentId),
 			*PackagePath.GetDebugName());
 
@@ -2453,7 +2451,7 @@ bool FEditorBulkData::TryPayloadValidationForSaving(const FCompressedBuffer& Pay
 		}
 		else
 		{
-			UE_LOG(LogSerialization, Error, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogSerialization, Error, "%ls", *ErrorMessage);
 		}
 
 		return false;

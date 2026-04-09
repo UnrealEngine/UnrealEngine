@@ -246,7 +246,7 @@ void FObjectNetSerializerBase<T>::Serialize(FNetSerializationContext& Context, c
 
 	if (!TObjectNetSerializerTraits<T>::bCanSerializeRemoteReference && Source.IsRemoteReference())
 	{
-		UE_LOG(LogIris, Error, TEXT("FObjectNetSerializerBase::Serialize: traits disallow remote references but trying to serialize a remote reference: %s"), *Source.ToString());
+		UE_LOGF(LogIris, Error, "FObjectNetSerializerBase::Serialize: traits disallow remote references but trying to serialize a remote reference: %ls", *Source.ToString());
 		Context.SetError(GNetError_InvalidNetHandle);
 		return;
 	}
@@ -278,7 +278,7 @@ void FObjectNetSerializerBase<T>::Deserialize(FNetSerializationContext& Context,
 
 	if (!TObjectNetSerializerTraits<T>::bCanSerializeRemoteReference && !bIsNetObjectReference)
 	{
-		UE_LOG(LogIris, Error, TEXT("FObjectNetSerializerBase::Deserialize: traits disallow remote references but trying to deserialize a remote reference"));
+		UE_LOGF(LogIris, Error, "FObjectNetSerializerBase::Deserialize: traits disallow remote references but trying to deserialize a remote reference");
 		Context.SetError(GNetError_InvalidNetHandle);
 		return;
 	}
@@ -383,7 +383,7 @@ void FObjectNetSerializerBase<T>::Dequantize(FNetSerializationContext& Context, 
 	}
 	else
 	{
-		UE_LOG(LogIris, Error, TEXT("FObjectNetSerializerBase::Dequantize: source is a remote ref but target type doesn't support remote refs."));
+		UE_LOGF(LogIris, Error, "FObjectNetSerializerBase::Dequantize: source is a remote ref but target type doesn't support remote refs.");
 		Context.SetError(GNetError_InvalidNetHandle);
 		return;
 	}
@@ -440,7 +440,7 @@ UObject* FObjectNetSerializerBase<T>::GetValidatedRawPtrValue(UObject* Value, co
 {
 	if (PropertyClass && Value && !Value->IsA(PropertyClass))
 	{
-		UE_LOG(LogIris, Warning, TEXT("Forged object: got %s, expecting %s"), *Value->GetFullName(), *PropertyClass->GetFullName());
+		UE_LOGF(LogIris, Warning, "Forged object: got %ls, expecting %ls", *Value->GetFullName(), *PropertyClass->GetFullName());
 		return nullptr;
 	}
 	else

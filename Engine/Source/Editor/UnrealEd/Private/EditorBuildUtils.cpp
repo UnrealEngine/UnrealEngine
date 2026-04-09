@@ -559,7 +559,7 @@ bool FEditorBuildUtils::EditorBuild( UWorld* InWorld, FName Id, const bool bAllo
 	}
 	else
 	{
-		UE_LOG(LogEditorBuildUtils, Warning, TEXT("Invalid build Id: %s"), *Id.ToString());
+		UE_LOGF(LogEditorBuildUtils, Warning, "Invalid build Id: %ls", *Id.ToString());
 		bDoBuild = false;
 	}
 
@@ -576,7 +576,7 @@ bool FEditorBuildUtils::EditorBuild( UWorld* InWorld, FName Id, const bool bAllo
 	if ( bDoBuild && BuildProgressWidget.IsValid() )
 	{
 		// Display elapsed build time.
-		UE_LOG(LogEditorBuildUtils, Log,  TEXT("Build time %s"), *BuildProgressWidget.Pin()->BuildElapsedTimeText().ToString() );
+		UE_LOGF(LogEditorBuildUtils, Log,  "Build time %ls", *BuildProgressWidget.Pin()->BuildElapsedTimeText().ToString() );
 	}
 
 	// Build completed, hide the build progress dialog.
@@ -618,7 +618,7 @@ bool FEditorBuildUtils::EditorBuild( UWorld* InWorld, FName Id, const bool bAllo
 void FEditorBuildUtils::LogErrorMessage( const FText& InErrorMessage, FText& OutAccumulatedErrors )
 {
 	OutAccumulatedErrors = FText::Format( LOCTEXT("AccumulateErrors", "{0}\n{1}"), OutAccumulatedErrors, InErrorMessage );
-	UE_LOG(LogEditorBuildUtils, Warning, TEXT("%s"), *InErrorMessage.ToString() );
+	UE_LOGF(LogEditorBuildUtils, Warning, "%ls", *InErrorMessage.ToString() );
 }
 
 /**
@@ -1631,7 +1631,7 @@ bool FEditorBuildUtils::EditorBuildTextureStreaming(UWorld* InWorld, EViewModeIn
 					FMaterialUtilities::ExportMaterialUVDensities(MaterialInterface, QualityLevel, ShaderPlatform, ExportErrors);
 				}
 			}
-			UE_LOG(LogLevel, Display, TEXT("Export Material TexCoord Scales took %.3f seconds."), FPlatformTime::Seconds() - StartTime);
+			UE_LOGF(LogLevel, Display, "Export Material TexCoord Scales took %.3f seconds.", FPlatformTime::Seconds() - StartTime);
 			ExportErrors.OutputToLog();
 		}
 		else

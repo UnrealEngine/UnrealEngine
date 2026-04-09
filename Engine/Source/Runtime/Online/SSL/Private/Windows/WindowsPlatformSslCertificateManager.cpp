@@ -46,25 +46,25 @@ void FWindowsPlatformSslCertificateManager::BuildRootCertificateArray()
 				{
 					TCHAR Name[128];
 					CertGetNameString(CertContext, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, Name, UE_ARRAY_COUNT(Name));
-					UE_LOG(LogSsl, Log, TEXT("Unable to convert certificate: name:%s error:%s"), Name, *GetSslErrorString());
+					UE_LOGF(LogSsl, Log, "Unable to convert certificate: name:%ls error:%ls", Name, *GetSslErrorString());
 				}
 			}
 			else
 			{
 				TCHAR Name[128];
 				CertGetNameString(CertContext, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, Name, UE_ARRAY_COUNT(Name));
-				UE_LOG(LogSsl, Log, TEXT("Unhandled certificate encoding: name:%s encodingType:0x%08x"), Name, CertContext->dwCertEncodingType);
+				UE_LOGF(LogSsl, Log, "Unhandled certificate encoding: name:%ls encodingType:0x%08x", Name, CertContext->dwCertEncodingType);
 			}
 		}
 		CertCloseStore(SystemRootStore, 0);
 	}
 	else if (RootCertificateArray.Num() > 0)
 	{
-		UE_LOG(LogSsl, Warning, TEXT("Unable to open ROOT certificate store. Platform provided certificates will not be used"));
+		UE_LOGF(LogSsl, Warning, "Unable to open ROOT certificate store. Platform provided certificates will not be used");
 	}
 	else
 	{
-		UE_LOG(LogSsl, Warning, TEXT("Unable to open ROOT certificate store. TLS may not work."));
+		UE_LOGF(LogSsl, Warning, "Unable to open ROOT certificate store. TLS may not work.");
 	}
 }
 

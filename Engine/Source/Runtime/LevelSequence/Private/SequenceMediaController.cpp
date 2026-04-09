@@ -99,7 +99,7 @@ void ALevelSequenceMediaController::Client_Play()
 
 	const float StartTimeSeconds = Sequence->GetSequencePlayer()->GetStartTime().AsSeconds() + CurrentServerTime;
 
-	UE_LOG(LogLevelSequence, Log, TEXT("Initiating playback of sequence '%s' starting at time %fs"), *Sequence->GetName(), StartTimeSeconds);
+	UE_LOGF(LogLevelSequence, Log, "Initiating playback of sequence '%ls' starting at time %fs", *Sequence->GetName(), StartTimeSeconds);
 
 	Sequence->GetSequencePlayer()->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(StartTimeSeconds, EUpdatePositionMethod::Jump));
 	Sequence->GetSequencePlayer()->Play();
@@ -131,7 +131,7 @@ void ALevelSequenceMediaController::Client_ConditionallyForceTime(float DesyncTh
 		const double NewTimeSeconds = Sequence->GetSequencePlayer()->GetStartTime().AsSeconds() + (CurrentServerTime - ServerStartTimeSeconds);
 		Sequence->GetSequencePlayer()->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(NewTimeSeconds, EUpdatePositionMethod::Jump));
 
-		UE_LOG(LogLevelSequence, Warning, TEXT("Forcibly synchronizing sequence '%s' to time %f to server time (it is out by %fs)."), *Sequence->GetName(), NewTimeSeconds, Difference);
+		UE_LOGF(LogLevelSequence, Warning, "Forcibly synchronizing sequence '%ls' to time %f to server time (it is out by %fs).", *Sequence->GetName(), NewTimeSeconds, Difference);
 	}
 }
 

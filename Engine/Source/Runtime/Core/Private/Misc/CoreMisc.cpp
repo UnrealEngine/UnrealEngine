@@ -146,7 +146,7 @@ FDerivedDataCacheInterface& GetDerivedDataCacheRef()
 	FDerivedDataCacheInterface* Cache = GetDerivedDataCache();
 	if (!Cache)
 	{
-		UE_LOG(LogInit, Fatal, TEXT("Derived Data Cache was requested, but not available."));
+		UE_LOGF(LogInit, Fatal, "Derived Data Cache was requested, but not available.");
 		CA_ASSUME(Cache); // Suppress static analysis warning in unreachable code (fatal error)
 	}
 	return *Cache;
@@ -191,7 +191,7 @@ class ITargetPlatformManagerModule& GetTargetPlatformManagerRef()
 	class ITargetPlatformManagerModule* SingletonInterface = GetTargetPlatformManager();
 	if (!SingletonInterface)
 	{
-		UE_LOG(LogInit, Fatal, TEXT("Target platform manager was requested, but not available."));
+		UE_LOGF(LogInit, Fatal, "Target platform manager was requested, but not available.");
 		CA_ASSUME( SingletonInterface != NULL );	// Suppress static analysis warning in unreachable code (fatal error)
 	}
 	return *SingletonInterface;
@@ -435,7 +435,7 @@ bool GIsRetrievingVTablePtr = false;
 
 void EnsureRetrievingVTablePtrDuringCtor(const TCHAR* CtorSignature)
 {
-	UE_CLOG(!GIsRetrievingVTablePtr, LogCore, Fatal, TEXT("The %s constructor is for internal usage only for hot-reload purposes. Please do NOT use it."), CtorSignature);
+	UE_CLOGF(!GIsRetrievingVTablePtr, LogCore, Fatal, "The %ls constructor is for internal usage only for hot-reload purposes. Please do NOT use it.", CtorSignature);
 }
 
 /*----------------------------------------------------------------------------
@@ -467,13 +467,13 @@ void NotifyLoadingStateChanged(bool bState, const TCHAR *Message)
 	if (bState)
 	{
 		RecursiveCount++;
-		UE_LOG(LogStreaming, Display, TEXT("Loading Interval Starting %s"), Message);
+		UE_LOGF(LogStreaming, Display, "Loading Interval Starting %ls", Message);
 	}
 	else
 	{
 		RecursiveCount--;
 		check(RecursiveCount >= 0);
-		UE_LOG(LogStreaming, Display, TEXT("Loading Interval Ending   %s"), Message);
+		UE_LOGF(LogStreaming, Display, "Loading Interval Ending   %ls", Message);
 	}
 
 	if (RecursiveCount == 1 && bState)
@@ -488,7 +488,7 @@ void NotifyLoadingStateChanged(bool bState, const TCHAR *Message)
 	if (!RecursiveCount)
 	{
 		LoadCount++;
-		UE_LOG(LogStreaming, Display, TEXT("Loading Interval  %5d loading time intervals   %7.2fs spent loading    %7.2fs spent not loading"), LoadCount, TotalActiveTime, TotalInactiveTime);
+		UE_LOGF(LogStreaming, Display, "Loading Interval  %5d loading time intervals   %7.2fs spent loading    %7.2fs spent not loading", LoadCount, TotalActiveTime, TotalInactiveTime);
 	}
 	GLastTimeForNotifyAsyncLoadingStateHasMaybeChanged = Now;
 }
@@ -518,7 +518,7 @@ namespace UEAsserts_Private
 		const int32 TempStrSize = 4096;
 		TCHAR TempStr[TempStrSize];
 		GET_TYPED_VARARGS(TCHAR, TempStr, TempStrSize, TempStrSize - 1, FormattedMsg, FormattedMsg);
-		UE_LOG(LogCore, Error, TEXT("%s"), TempStr);
+		UE_LOGF(LogCore, Error, "%ls", TempStr);
 	}
 }
 #endif

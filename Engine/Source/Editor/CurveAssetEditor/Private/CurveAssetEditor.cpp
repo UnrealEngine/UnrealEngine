@@ -345,7 +345,7 @@ TSharedRef<SDockTab> FCurveAssetEditor::SpawnTab_CurveAsset( const FSpawnTabArgs
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("Non-rich curves are not supported in the Curve Asset editor at this time."));
+			UE_LOGF(LogTemp, Error, "Non-rich curves are not supported in the Curve Asset editor at this time.");
 		}
 	}
 

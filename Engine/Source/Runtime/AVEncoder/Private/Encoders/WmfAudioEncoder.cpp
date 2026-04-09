@@ -146,7 +146,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			!ValidateValue(TEXT("AAC NumChannels"), InConfig.NumChannels, {1,2,6}, ErrorStr))
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
-			UE_LOG(LogAVEncoder, Error, TEXT("%s"), *ErrorStr);
+			UE_LOGF(LogAVEncoder, Error, "%ls", *ErrorStr);
 			return false;
 		}
 	}
@@ -157,7 +157,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_LOG(LogAVEncoder, Log, TEXT("AudioEncoder config: %d channels, %d Hz, %.2f Kbps"), InConfig.NumChannels, InConfig.Samplerate, InConfig.Bitrate / 1000.0f);
+	UE_LOGF(LogAVEncoder, Log, "AudioEncoder config: %d channels, %d Hz, %.2f Kbps", InConfig.NumChannels, InConfig.Samplerate, InConfig.Bitrate / 1000.0f);
 
 	Config = InConfig;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -261,7 +261,7 @@ void FWmfAudioEncoder::Encode(const FAudioFrame& Frame)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_LOG(LogAVEncoder, Verbose, TEXT("Audio input: time %.3f, duration %.3f, %d samples"), Frame.Timestamp.GetTotalSeconds(), Frame.Duration.GetTotalSeconds(), Frame.Data.GetNumSamples());
+	UE_LOGF(LogAVEncoder, Verbose, "Audio input: time %.3f, duration %.3f, %d samples", Frame.Timestamp.GetTotalSeconds(), Frame.Duration.GetTotalSeconds(), Frame.Data.GetNumSamples());
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Convert float audio data to PCM
@@ -298,7 +298,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		DWORD OutputSize;
 		CHECK_HR_VOID(OutputSample.GetSample()->GetTotalLength(&OutputSize));
 
-		UE_LOG(LogAVEncoder, Verbose, TEXT("Audio encoded: time %.3f, duration %.3f, size %d"), OutputSample.GetTime().GetTotalSeconds(), OutputSample.GetDuration().GetTotalSeconds(), OutputSize);
+		UE_LOGF(LogAVEncoder, Verbose, "Audio encoded: time %.3f, duration %.3f, size %d", OutputSample.GetTime().GetTotalSeconds(), OutputSample.GetDuration().GetTotalSeconds(), OutputSize);
 
 		FMediaPacket Packet(EPacketType::Audio);
 		Packet.Timestamp = OutputSample.GetTime();
@@ -454,7 +454,7 @@ TUniquePtr<FAudioEncoder> FWmfAudioEncoderFactory::CreateEncoder(const FString& 
 	
 	else
 	{
-		UE_LOG(LogAVEncoder, Error, TEXT("FWmfAudioEncoderFactory doesn't support the %s codec"), *Codec);
+		UE_LOGF(LogAVEncoder, Error, "FWmfAudioEncoderFactory doesn't support the %ls codec", *Codec);
 		return nullptr;
 	}
 }

@@ -62,8 +62,8 @@ FSoundWaveProxyReader::FSoundWaveProxyReader(FSoundWaveProxyRef InWaveProxy, con
 	DurationInSeconds = WaveProxy->GetDuration();
 	MaxLoopStartTimeInSeconds = FMath::Max(0, DurationInSeconds - MinLoopDurationInSeconds);
 
-	UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()),LogAudioTiming, Verbose,
-		TEXT("FSoundWaveProxyReader ctor: Name=%s,NumChannels=%d, Rate=%.2f, NumFrames=%d"), *InWaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
+	UE_CLOGF(Audio::MatchesLogFilter(WaveProxy->GetFName()),LogAudioTiming, Verbose,
+		"FSoundWaveProxyReader ctor: Name=%ls,NumChannels=%d, Rate=%.2f, NumFrames=%d", *InWaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
 
 	// Clamp times
 	Settings.StartTimeInSeconds = FMath::Clamp(Settings.StartTimeInSeconds, 0.f, DurationInSeconds);
@@ -81,7 +81,7 @@ FSoundWaveProxyReader::FSoundWaveProxyReader(FSoundWaveProxyRef InWaveProxy, con
 	bIsDecoderValid = InitializeDecoder(Settings.StartTimeInSeconds);
 	if (!bIsDecoderValid)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Failed to InitializeDecoder in FSoundWaveProxyReader(), Package: %s"), *WriteToString<64>(InWaveProxy->GetPackageName()));
+		UE_LOGF(LogAudio, Warning, "Failed to InitializeDecoder in FSoundWaveProxyReader(), Package: %ls", *WriteToString<64>(InWaveProxy->GetPackageName()));
 	}
 
 	// set the decoder to "Fail" if we're unable to create a decoder
@@ -97,19 +97,19 @@ TUniquePtr<FSoundWaveProxyReader> FSoundWaveProxyReader::Create(FSoundWaveProxyR
 {
 	if (InWaveProxy->GetSampleRate() <= 0.f)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyReader due to invalid sample rate (%f). Package: %s"), InWaveProxy->GetSampleRate(), *InWaveProxy->GetPackageName().ToString());
+		UE_LOGF(LogAudio, Warning, "Cannot create FSoundWaveProxyReader due to invalid sample rate (%f). Package: %ls", InWaveProxy->GetSampleRate(), *InWaveProxy->GetPackageName().ToString());
 		return TUniquePtr<FSoundWaveProxyReader>();
 	}
 
 	if (InWaveProxy->GetNumChannels() <= 0)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyReader due to invalid num channels (%d). Package: %s"), InWaveProxy->GetNumChannels(), *InWaveProxy->GetPackageName().ToString());
+		UE_LOGF(LogAudio, Warning, "Cannot create FSoundWaveProxyReader due to invalid num channels (%d). Package: %ls", InWaveProxy->GetNumChannels(), *InWaveProxy->GetPackageName().ToString());
 		return TUniquePtr<FSoundWaveProxyReader>();
 	}
 
 	if (InWaveProxy->GetNumFrames() <= 0)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Cannot create FSoundWaveProxyReader due to invalid num frames (%d). Package: %s"), InWaveProxy->GetNumFrames(), *InWaveProxy->GetPackageName().ToString());
+		UE_LOGF(LogAudio, Warning, "Cannot create FSoundWaveProxyReader due to invalid num frames (%d). Package: %ls", InWaveProxy->GetNumFrames(), *InWaveProxy->GetPackageName().ToString());
 		return TUniquePtr<FSoundWaveProxyReader>();
 	}
 
@@ -158,7 +158,7 @@ bool FSoundWaveProxyReader::SeekToTime(float InSeconds)
 	{
 		// set the current frame index, but indicate that we've still failed
 		CurrentFrameIndex = InFrameIndex;
-		UE_LOG(LogAudio, Verbose, TEXT("FSoundWaveProxyReader::SeekToTime, failed to seek due to the decoder being invalid!: %s"), *WaveProxy->GetFName().ToString());
+		UE_LOGF(LogAudio, Verbose, "FSoundWaveProxyReader::SeekToTime, failed to seek due to the decoder being invalid!: %ls", *WaveProxy->GetFName().ToString());
 		return false;
 	}
 	
@@ -168,8 +168,8 @@ bool FSoundWaveProxyReader::SeekToTime(float InSeconds)
 		return true;
 	}
 
-	UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
-		TEXT("FSoundWaveProxyReader SeekToTime: SeekTime=%.2f, Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+	UE_CLOGF(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
+		"FSoundWaveProxyReader SeekToTime: SeekTime=%.2f, Name=%ls, NumChannels=%d, Rate=%.2f, NumFrames=%d",
 		InSeconds, *WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
 	
 	if (WaveProxy->IsSeekable() && CompressedAudioInfo)
@@ -199,7 +199,7 @@ bool FSoundWaveProxyReader::SeekToFrame(uint32 InFrameNum)
 	{
 		// set the current frame index, but indicate that we've still failed
 		CurrentFrameIndex = InFrameNum;
-		UE_LOG(LogAudio, Verbose, TEXT("FSoundWaveProxyReader::SeekToTime, failed to seek due to the decoder being invalid!"));
+		UE_LOGF(LogAudio, Verbose, "FSoundWaveProxyReader::SeekToTime, failed to seek due to the decoder being invalid!");
 		return false;
 	}
 	
@@ -209,8 +209,8 @@ bool FSoundWaveProxyReader::SeekToFrame(uint32 InFrameNum)
 		return true;
 	}
 
-	UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
-		TEXT("FSoundWaveProxyReader SeekToFrame: SeekFrame=%u, Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+	UE_CLOGF(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
+		"FSoundWaveProxyReader SeekToFrame: SeekFrame=%u, Name=%ls, NumChannels=%d, Rate=%.2f, NumFrames=%d",
 		InFrameNum, *WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
 
 	if (WaveProxy->IsSeekable() && CompressedAudioInfo)
@@ -266,8 +266,8 @@ int32 FSoundWaveProxyReader::PopAudio(Audio::FAlignedFloatBuffer& OutBuffer)
 		NumSamplesUnset -= NumSamplesCopiedThisLoop;
 		OutBufferView = OutBufferView.Slice(NumSamplesCopiedThisLoop, NumSamplesUnset);
 
-		UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, VeryVerbose,
-				TEXT("FSoundWaveProxyReader PopAudio, NumSamplesCopiedThisLoop=%d, NumSamplesCopied=%d, NumSamplesUnset=%d, Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+		UE_CLOGF(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, VeryVerbose,
+				"FSoundWaveProxyReader PopAudio, NumSamplesCopiedThisLoop=%d, NumSamplesCopied=%d, NumSamplesUnset=%d, Name=%ls, NumChannels=%d, Rate=%.2f, NumFrames=%d",
 						NumSamplesCopiedThisLoop, NumSamplesCopied, NumSamplesUnset,  *WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave)
 		
 		if (Settings.bIsLooping)
@@ -278,8 +278,8 @@ int32 FSoundWaveProxyReader::PopAudio(Audio::FAlignedFloatBuffer& OutBuffer)
 			{
 				if ((!bDecoderCanDecodeMoreData) || (CurrentFrameIndex >= LoopEndFrameIndex))
 				{
-					UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
-								TEXT("FSoundWaveProxyReader PopAudio (looping-return to start) (((!bDecoderCanDecodeMoreData) || (CurrentFrameIndex >= LoopEndFrameIndex))), Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+					UE_CLOGF(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
+								"FSoundWaveProxyReader PopAudio (looping-return to start) (((!bDecoderCanDecodeMoreData) || (CurrentFrameIndex >= LoopEndFrameIndex))), Name=%ls, NumChannels=%d, Rate=%.2f, NumFrames=%d",
 									*WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave)
 					
 					SeekToTime(Settings.LoopStartTimeInSeconds);
@@ -300,8 +300,8 @@ int32 FSoundWaveProxyReader::PopAudio(Audio::FAlignedFloatBuffer& OutBuffer)
 
 		if (bCanProduceMoreAudio && DecoderOutput.Num() == 0)
 		{
-			UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()),LogAudioTiming, Verbose,
-				TEXT("FSoundWaveProxyReader PopAudio (break-loop, (bCanProduceMoreAudio && DecoderOutput.Num() == 0), Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+			UE_CLOGF(Audio::MatchesLogFilter(WaveProxy->GetFName()),LogAudioTiming, Verbose,
+				"FSoundWaveProxyReader PopAudio (break-loop, (bCanProduceMoreAudio && DecoderOutput.Num() == 0), Name=%ls, NumChannels=%d, Rate=%.2f, NumFrames=%d",
 					*WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
 			
 			// we can produce more audio, but we were unable to
@@ -311,8 +311,8 @@ int32 FSoundWaveProxyReader::PopAudio(Audio::FAlignedFloatBuffer& OutBuffer)
 		}
 	}
 
-	UE_CLOG(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
-		TEXT("FSoundWaveProxyReader PopAudio (loop-end), OutBufferView.Num()=%d, NumSamplesCopied=%d, Name=%s, NumChannels=%d, Rate=%.2f, NumFrames=%d"),
+	UE_CLOGF(Audio::MatchesLogFilter(WaveProxy->GetFName()), LogAudioTiming, Verbose,
+		"FSoundWaveProxyReader PopAudio (loop-end), OutBufferView.Num()=%d, NumSamplesCopied=%d, Name=%ls, NumChannels=%d, Rate=%.2f, NumFrames=%d",
 		OutBufferView.Num(), NumSamplesCopied,  *WaveProxy->GetFName().ToString(), NumChannels, SampleRate, NumFramesInWave);
 	
 	// Zero pad any unset samples. 
@@ -397,7 +397,7 @@ bool FSoundWaveProxyReader::InitializeDecoder(float InStartTimeInSeconds)
 
 	if (!ensure(InfoInstance.IsValid()))
 	{
-		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyReader::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to create info from factory for format: %s"), *WaveProxy->GetPackageName().ToString(), *Format.ToString());
+		UE_LOGF(LogAudio, Error, "FSoundWaveProxyReader::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %ls). Unable to create info from factory for format: %ls", *WaveProxy->GetPackageName().ToString(), *Format.ToString());
 		return false;
 	}
 
@@ -406,7 +406,7 @@ bool FSoundWaveProxyReader::InitializeDecoder(float InStartTimeInSeconds)
 	{
 		if (!InfoInstance->StreamCompressedInfo(WaveProxy, &Info))
 		{
-			UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyReader::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to stream compressed info for streaming wave"), *WaveProxy->GetPackageName().ToString());
+			UE_LOGF(LogAudio, Error, "FSoundWaveProxyReader::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %ls). Unable to stream compressed info for streaming wave", *WaveProxy->GetPackageName().ToString());
 			return false;
 		}
 	}
@@ -414,7 +414,7 @@ bool FSoundWaveProxyReader::InitializeDecoder(float InStartTimeInSeconds)
 	{
 		if (!InfoInstance->ReadCompressedInfo(WaveProxy->GetResourceData(), WaveProxy->GetResourceSize(), &Info))
 		{
-			UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyReader::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to read compressed info for non-streaming wave"), *WaveProxy->GetPackageName().ToString());
+			UE_LOGF(LogAudio, Error, "FSoundWaveProxyReader::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %ls). Unable to read compressed info for non-streaming wave", *WaveProxy->GetPackageName().ToString());
 			return false;
 		}
 	}
@@ -442,7 +442,7 @@ bool FSoundWaveProxyReader::InitializeDecoder(float InStartTimeInSeconds)
 		}
 		else
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Attempt to seek on non-seekable wave: (format:%s) for wave (package:%s) to time '%.6f'"),
+			UE_LOGF(LogAudio, Warning, "Attempt to seek on non-seekable wave: (format:%ls) for wave (package:%ls) to time '%.6f'",
 				*Format.ToString(),
 				*WaveProxy->GetPackageName().ToString(),
 				InStartTimeInSeconds);
@@ -466,7 +466,7 @@ bool FSoundWaveProxyReader::InitializeDecoder(float InStartTimeInSeconds)
 	{
 		if (!bFallbackSeekMethodWarningLogged)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Simulating seeking in wave which is not seekable (package:%s). For better performance, set wave to a seekable format"), *WaveProxy->GetPackageName().ToString());
+			UE_LOGF(LogAudio, Warning, "Simulating seeking in wave which is not seekable (package:%ls). For better performance, set wave to a seekable format", *WaveProxy->GetPackageName().ToString());
 			bFallbackSeekMethodWarningLogged = true;
 		}
 
@@ -476,7 +476,7 @@ bool FSoundWaveProxyReader::InitializeDecoder(float InStartTimeInSeconds)
 
 	if (!CompressedAudioInfo.IsValid())
 	{
-		UE_LOG(LogAudio, Error, TEXT("Failed to create decoder (format:%s) for wave (package:%s)"), *Format.ToString(), *WaveProxy->GetPackageName().ToString());
+		UE_LOGF(LogAudio, Error, "Failed to create decoder (format:%ls) for wave (package:%ls)", *Format.ToString(), *WaveProxy->GetPackageName().ToString());
 		DecodeResult = EDecodeResult::Fail;
 		return false;
 	}
@@ -501,7 +501,7 @@ int32 FSoundWaveProxyReader::DiscardSamples(int32 InNumSamplesToDiscard)
 
 		if (NumSamplesToDiscardThisLoop < 1)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Failed to decode samples (package: %s)"), *WaveProxy->GetPackageName().ToString());
+			UE_LOGF(LogAudio, Error, "Failed to decode samples (package: %ls)", *WaveProxy->GetPackageName().ToString());
 			break;
 		}
 
@@ -511,7 +511,7 @@ int32 FSoundWaveProxyReader::DiscardSamples(int32 InNumSamplesToDiscard)
 
 		if ((InNumSamplesToDiscard > 0) && (DecodeResult != EDecodeResult::MoreDataRemaining))
 		{
-			UE_LOG(LogAudio, Error, TEXT("Failed to simulate seek (seek to frame: %d, package: %s)"), CurrentFrameIndex, *WaveProxy->GetPackageName().ToString());
+			UE_LOGF(LogAudio, Error, "Failed to simulate seek (seek to frame: %d, package: %ls)", CurrentFrameIndex, *WaveProxy->GetPackageName().ToString());
 			break;
 		}
 	}

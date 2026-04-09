@@ -138,7 +138,7 @@ void PopulateTabSpawnerToolSection(TSharedPtr<FTabManager> TabManager, FToolMenu
 	}
 	else
 	{
-		UE_LOG(LogMainFrame, Warning, TEXT("PopulateTabSpawnerMenu failed to find entry for %s"), *(TabType.ToString()));
+		UE_LOGF(LogMainFrame, Warning, "PopulateTabSpawnerMenu failed to find entry for %ls", *(TabType.ToString()));
 	}
 }
 

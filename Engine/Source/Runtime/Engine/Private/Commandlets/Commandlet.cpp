@@ -71,7 +71,7 @@ bool UCommandlet::ApplyCommandLineSwitches( UObject* Object, const TArray<FStrin
 			// Apply the property
 			if (!FBlueprintEditorUtils::PropertyValueFromString(Property, Value, (uint8*)Object, nullptr))
 			{
-				UE_LOG(LogCommandlet, Error, TEXT("Cannot set value for '%s': '%s'"), *Key, *Value);
+				UE_LOGF(LogCommandlet, Error, "Cannot set value for '%ls': '%ls'", *Key, *Value);
 				return false;
 			}
 		}

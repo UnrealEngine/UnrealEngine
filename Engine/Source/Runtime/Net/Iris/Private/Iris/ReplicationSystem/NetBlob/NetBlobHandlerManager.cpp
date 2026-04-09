@@ -46,7 +46,7 @@ bool FNetBlobHandlerManager::RegisterHandler(UNetBlobHandler* Handler)
 		}
 	}
 
-	UE_LOG(LogIris, Warning, TEXT("Handler of class %s was not found in the NetBlobHandlerDefinitions"), ToCStr(Handler->GetClass()->GetName()));
+	UE_LOGF(LogIris, Warning, "Handler of class %ls was not found in the NetBlobHandlerDefinitions", ToCStr(Handler->GetClass()->GetName()));
 	return false;
 }
 
@@ -60,7 +60,7 @@ TRefCountPtr<FNetBlob> FNetBlobHandlerManager::CreateNetBlob(const FNetBlobCreat
 	UNetBlobHandler* Handler = Handlers[CreationInfo.Type].Get();
 	if (Handler == nullptr)
 	{
-		UE_LOG(LogIris, Warning, TEXT("No handler registered for NetBlob type %u"), CreationInfo.Type);
+		UE_LOGF(LogIris, Warning, "No handler registered for NetBlob type %u", CreationInfo.Type);
 		return nullptr;
 	}
 
@@ -89,7 +89,7 @@ void FNetBlobHandlerManager::OnNetBlobReceived(FNetSerializationContext& Context
 	UNetBlobHandler* Handler = Handlers[CreationInfo.Type].Get();
 	if (Handler == nullptr)
 	{
-		UE_LOG(LogIris, Warning, TEXT("No handler registered for NetBlob type %u"), CreationInfo.Type);
+		UE_LOGF(LogIris, Warning, "No handler registered for NetBlob type %u", CreationInfo.Type);
 		return; 
 	}
 

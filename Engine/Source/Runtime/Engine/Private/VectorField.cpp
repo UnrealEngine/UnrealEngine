@@ -123,7 +123,7 @@ UVectorField::UVectorField(const FObjectInitializer& ObjectInitializer)
  */
 void UVectorField::InitInstance(class FVectorFieldInstance* Instance, bool bPreviewInstance)
 {
-	UE_LOG(LogVectorField, Fatal,TEXT("%s must override InitInstance."), *(GetClass()->GetName()));
+	UE_LOGF(LogVectorField, Fatal,"%ls must override InitInstance.", *(GetClass()->GetName()));
 }
 
 /*------------------------------------------------------------------------------
@@ -359,7 +359,7 @@ void UVectorFieldStatic::UpdateCPUData(bool bDiscardData)
 		// Make sure the data is actually valid. 
 		if (!ensure(Ptr))
 		{
-			UE_LOG(LogVectorField, Error, TEXT("Vector field data is not loaded."));
+			UE_LOGF(LogVectorField, Error, "Vector field data is not loaded.");
 			return;
 		}
 
@@ -378,7 +378,7 @@ void UVectorFieldStatic::UpdateCPUData(bool bDiscardData)
 			//           flag is toggled when FBulkData::CanLoadFromDisk() also fail. This happens when the user tries to allow 
 			//           CPU access to a newly imported file that isn't reloaded. We still have our valid data, so we just issue a 
 			//           warning and move on. See FBulkData::GetCopy() for more details. 
-			UE_LOG(LogVectorField, Warning, TEXT("SourceData.GetCopy() is supposed to unload the data after copying, but it is still loaded."));
+			UE_LOGF(LogVectorField, Warning, "SourceData.GetCopy() is supposed to unload the data after copying, but it is still loaded.");
 		}
 
 		const size_t SampleCount = SizeX * SizeY * SizeZ;

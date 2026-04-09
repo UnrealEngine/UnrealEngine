@@ -175,7 +175,7 @@ namespace BuildPatchServices
 
 		if (bLog)
 		{
-			UE_LOG(LogDownloadConnectionCount, Verbose, TEXT("New Request Count = %d"), GetAllowance());
+			UE_LOGF(LogDownloadConnectionCount, Verbose, "New Request Count = %d", GetAllowance());
 		}
 
 		return GetAllowance();

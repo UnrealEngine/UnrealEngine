@@ -23,11 +23,11 @@ FSubmitToolUserPrefs::~FSubmitToolUserPrefs()
 			File->Close();
 			delete File;
 			File = nullptr;
-			UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Saved User Prefs to %s:\n%s"), *FilePath, *OutputText);
+			UE_LOGF(LogSubmitToolDebug, Verbose, "Saved User Prefs to %ls:\n%ls", *FilePath, *OutputText);
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Failed to create a file for User Prefs with path %s:"), *FilePath);
+			UE_LOGF(LogSubmitToolDebug, Verbose, "Failed to create a file for User Prefs with path %ls:", *FilePath);
 		}
 		Instance = nullptr;
 	}
@@ -52,26 +52,26 @@ TUniquePtr<FSubmitToolUserPrefs> FSubmitToolUserPrefs::Initialize(const FString&
 
 			if(!Errors.IsEmpty())
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Error loading User prefs file %s, using defaults"), *Errors);
+				UE_LOGF(LogSubmitTool, Error, "Error loading User prefs file %ls, using defaults", *Errors);
 			}
 			else
 			{
-				UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Loaded User Prefs from %s:\n%s"), *FilePath, *InText);
+				UE_LOGF(LogSubmitToolDebug, Verbose, "Loaded User Prefs from %ls:\n%ls", *FilePath, *InText);
 			}
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Failed to open file for reading User Prefs %s:"), *FilePath);
+			UE_LOGF(LogSubmitToolDebug, Verbose, "Failed to open file for reading User Prefs %ls:", *FilePath);
 		}
 
 		if(Instance != nullptr)
 		{
-			UE_LOG(LogSubmitTool, Warning, TEXT("UserPrefs have been reloaded"));
+			UE_LOGF(LogSubmitTool, Warning, "UserPrefs have been reloaded");
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("File %s does not exist, generating one."), *FilePath);
+		UE_LOGF(LogSubmitTool, Warning, "File %ls does not exist, generating one.", *FilePath);
 	}
 
 	Instance = NewPrefs.Get();

@@ -188,7 +188,7 @@ void ULevelSequencePlayer::UpdateMovieSceneInstance(FMovieSceneEvaluationRange I
 	if (!PreviousSnapshot.IsSet() || PreviousSnapshot.GetValue().CurrentShotName != NewSnapshot.CurrentShotName)
 	{
 		CSV_EVENT_GLOBAL(TEXT("%s"), *NewSnapshot.CurrentShotName);
-		//UE_LOG(LogMovieScene, Log, TEXT("Shot evaluated: '%s'"), *NewSnapshot.CurrentShotName);
+		//UE_LOGF(LogMovieScene, Log, "Shot evaluated: '%ls'", *NewSnapshot.CurrentShotName);
 	}
 
 	PreviousSnapshot = NewSnapshot;

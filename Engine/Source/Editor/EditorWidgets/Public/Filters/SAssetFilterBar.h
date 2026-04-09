@@ -288,7 +288,7 @@ public:
 
 		if(!FilterBarConfig)
 		{
-			UE_LOG(LogSlate, Error, TEXT("SFilterBar Requires that you specify a FilterBarIdentifier to save settings"));
+			UE_LOGF(LogSlate, Error, "SFilterBar Requires that you specify a FilterBarIdentifier to save settings");
 			return;
 		}
 
@@ -304,7 +304,7 @@ public:
 		
 		if(!FilterBarConfig)
 		{
-			UE_LOG(LogSlate, Error, TEXT("SFilterBar Requires that you specify a FilterBarIdentifier to load settings"));
+			UE_LOGF(LogSlate, Error, "SFilterBar Requires that you specify a FilterBarIdentifier to load settings");
 			return;
 		}
 

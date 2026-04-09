@@ -104,12 +104,12 @@ public:
 				if (NumMessages < 10)
 				{
 					NumMessages++;
-					UE_LOG(LogTemp, Log, TEXT("FMicrosoftReadRequest request was not aligned. This is expected with loose files, but not a pak file."));
+					UE_LOGF(LogTemp, Log, "FMicrosoftReadRequest request was not aligned. This is expected with loose files, but not a pak file.");
 				}
 				else if (NumMessages == 10)
 				{
 					NumMessages++;
-					UE_LOG(LogTemp, Log, TEXT("LAST NOTIFICATION THIS RUN: FMicrosoftReadRequest request was not aligned."));
+					UE_LOGF(LogTemp, Log, "LAST NOTIFICATION THIS RUN: FMicrosoftReadRequest request was not aligned.");
 				}
 				TempMemory = (uint8*)FMemory::Malloc(AlignedBytesToRead);
 				INC_MEMORY_STAT_BY(STAT_AsyncFileMemory, AlignedBytesToRead);
@@ -125,7 +125,7 @@ public:
 
 			if (Offset + BytesToRead > FileSize || AlignedOffset < 0 || AlignedBytesToRead < 1)
 			{
-				UE_LOG(LogTemp, Fatal, TEXT("FMicrosoftReadRequest bogus request Offset = %lld BytesToRead = %lld AlignedOffset = %lld AlignedBytesToRead = %lld FileSize = %lld File = %s"), Offset, BytesToRead, AlignedOffset, AlignedBytesToRead, FileSize, GetFileNameForErrorMessagesAndPanicRetry());
+				UE_LOGF(LogTemp, Fatal, "FMicrosoftReadRequest bogus request Offset = %lld BytesToRead = %lld AlignedOffset = %lld AlignedBytesToRead = %lld FileSize = %lld File = %ls", Offset, BytesToRead, AlignedOffset, AlignedBytesToRead, FileSize, GetFileNameForErrorMessagesAndPanicRetry());
 			}
 
 			{
@@ -141,7 +141,7 @@ public:
 				uint32 ErrorCode = GetLastError();
 				if (ErrorCode != ERROR_IO_PENDING)
 				{
-					UE_LOG(LogTemp, Fatal, TEXT("FMicrosoftReadRequest ReadFile Failed! Error code = %x"), ErrorCode);
+					UE_LOGF(LogTemp, Fatal, "FMicrosoftReadRequest ReadFile Failed! Error code = %x", ErrorCode);
 				}
 			}
 
@@ -192,7 +192,7 @@ public:
 
 		if (bFailed)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Bad read, retrying %s"), *FailedMessage);
+			UE_LOGF(LogTemp, Error, "Bad read, retrying %ls", *FailedMessage);
 
 			for (int32 Try = 0; bFailed && Try < 10; Try++)
 			{
@@ -220,7 +220,7 @@ public:
 					if (SetFilePointer(Handle, LI.LowPart, (PLONG)&LI.HighPart, FILE_BEGIN) == INVALID_SET_FILE_POINTER)
 					{
 						uint32 ErrorCode = GetLastError();
-						UE_LOG(LogTemp, Error, TEXT("Failed to seek for retry. %x"), ErrorCode );
+						UE_LOGF(LogTemp, Error, "Failed to seek for retry. %x", ErrorCode );
 					}
 					else if (ReadFile(Handle, TempMemory ? TempMemory : Memory, AlignedBytesToRead, (LPDWORD)&BytesRead, nullptr) &&
 						!(int64(BytesRead) < BytesToRead + (Offset - AlignedOffset)))
@@ -230,14 +230,14 @@ public:
 					else
 					{
 						uint32 ErrorCode = GetLastError();
-						UE_LOG(LogTemp, Error, TEXT("Failed to read for retry. %x"), ErrorCode );
+						UE_LOGF(LogTemp, Error, "Failed to read for retry. %x", ErrorCode );
 					}
 					CloseHandle(Handle);
 				}
 				else
 				{
 					uint32 ErrorCode = GetLastError();
-					UE_LOG(LogTemp, Error, TEXT("Failed to open handle for retry. %x"), ErrorCode );
+					UE_LOGF(LogTemp, Error, "Failed to open handle for retry. %x", ErrorCode );
 				}
 				if (bFailed && Try < 9)
 				{
@@ -247,7 +247,7 @@ public:
 		}
 		if (bFailed)
 		{
-			UE_LOG(LogTemp, Fatal, TEXT("Unable to recover from a bad read: %s"), *FailedMessage);
+			UE_LOGF(LogTemp, Fatal, "Unable to recover from a bad read: %ls", *FailedMessage);
 		}
 
 		FinalizeReadAndSetComplete();

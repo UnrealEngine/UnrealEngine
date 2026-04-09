@@ -136,7 +136,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 
 				if (StateStack.Num() == 0)
 				{
-					UE_LOG(LogSerialization, Verbose, TEXT("Malformed input: Found ArrayEnd without matching ArrayStart"));
+					UE_LOGF(LogSerialization, Verbose, "Malformed input: Found ArrayEnd without matching ArrayStart");
 
 					return false;
 				}
@@ -196,7 +196,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 					// error: array property not found
 					if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("The array property '%s' does not exist"), *PropertyName);
+						UE_LOGF(LogSerialization, Verbose, "The array property '%ls' does not exist", *PropertyName);
 					}
 
 					if (Policies.MissingFields == EStructDeserializerErrorPolicies::Error)
@@ -229,7 +229,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 
 					if (!Backend.ReadProperty(Property, CurrentState.Property, ElementPtr, CurrentState.ArrayIndex))
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("An item in Set '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+						UE_LOGF(LogSerialization, Verbose, "An item in Set '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 					}
 				}
 				// Otherwise we are dealing with dynamic or static array
@@ -255,14 +255,14 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 						// error: no meta data for array element
 						if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 						{
-							UE_LOG(LogSerialization, Verbose, TEXT("Failed to serialize array element %i"), CurrentState.ArrayIndex);
+							UE_LOGF(LogSerialization, Verbose, "Failed to serialize array element %i", CurrentState.ArrayIndex);
 						}
 
 						return false;
 					}
 					else if (!Backend.ReadProperty(Property, CurrentState.Property, CurrentState.Data, CurrentState.ArrayIndex))
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("The array element '%s[%i]' could not be read (%s)"), *PropertyName, CurrentState.ArrayIndex, *Backend.GetDebugString());
+						UE_LOGF(LogSerialization, Verbose, "The array element '%ls[%i]' could not be read (%ls)", *PropertyName, CurrentState.ArrayIndex, *Backend.GetDebugString());
 					}
 
 					++CurrentState.ArrayIndex;
@@ -281,7 +281,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 
 					if (!Backend.ReadProperty(Property, CurrentState.Property, PairPtr, CurrentState.ArrayIndex))
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("An item in map '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+						UE_LOGF(LogSerialization, Verbose, "An item in map '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 					}
 				}
 				else if ((CurrentState.Property != nullptr) && (CurrentState.Property->GetClass() == FOptionalProperty::StaticClass()))
@@ -292,7 +292,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 
 					if (!Backend.ReadProperty(Property, CurrentState.Property, ValueData, CurrentState.ArrayIndex))
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("An item in optional '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+						UE_LOGF(LogSerialization, Verbose, "An item in optional '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 					}
 				}
 				else
@@ -309,7 +309,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 
 						if (!Backend.ReadProperty(Property, CurrentState.Property, CurrentState.Data, CurrentState.ArrayIndex))
 						{
-							UE_LOG(LogSerialization, Verbose, TEXT("The property '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+							UE_LOGF(LogSerialization, Verbose, "The property '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 						}
 					}
 					else
@@ -317,7 +317,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 						// error: scalar property not found
 						if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 						{
-							UE_LOG(LogSerialization, Verbose, TEXT("The property '%s' does not exist"), *PropertyName);
+							UE_LOGF(LogSerialization, Verbose, "The property '%ls' does not exist", *PropertyName);
 						}
 
 						if (Policies.MissingFields == EStructDeserializerErrorPolicies::Error)
@@ -383,7 +383,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 					}
 					else
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("Found unnamed value outside of array or set."));
+						UE_LOGF(LogSerialization, Verbose, "Found unnamed value outside of array or set.");
 						return false;
 					}
 				}
@@ -417,7 +417,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 						// error: map or struct property not found
 						if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 						{
-							UE_LOG(LogSerialization, Verbose, TEXT("Map, Set, or struct property '%s' not found"), *PropertyName);
+							UE_LOGF(LogSerialization, Verbose, "Map, Set, or struct property '%ls' not found", *PropertyName);
 						}
 
 						if (Policies.MissingFields == EStructDeserializerErrorPolicies::Error)
@@ -467,7 +467,7 @@ bool FStructDeserializer::Deserialize( void* OutStruct, UStruct& TypeInfo, IStru
 
 					if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("Structured property '%s' not found"), *PropertyName);
+						UE_LOGF(LogSerialization, Verbose, "Structured property '%ls' not found", *PropertyName);
 					}
 
 					if (Policies.MissingFields == EStructDeserializerErrorPolicies::Error)
@@ -529,7 +529,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 				// error: array entry not found in static array
 				if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 				{
-					UE_LOG(LogSerialization, Verbose, TEXT("The static array '%s' of size %d only had %d entries"), *CurrentState.Property->GetFName().ToString(), CurrentState.Property->ArrayDim, CurrentState.ArrayIndex);
+					UE_LOGF(LogSerialization, Verbose, "The static array '%ls' of size %d only had %d entries", *CurrentState.Property->GetFName().ToString(), CurrentState.Property->ArrayDim, CurrentState.ArrayIndex);
 				}
 
 				if (Policies.MissingFields == EStructDeserializerErrorPolicies::Error)
@@ -540,7 +540,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 
 			if (StateStack.Num() == 0)
 			{
-				UE_LOG(LogSerialization, Verbose, TEXT("Malformed input: Found ArrayEnd without matching ArrayStart"));
+				UE_LOGF(LogSerialization, Verbose, "Malformed input: Found ArrayEnd without matching ArrayStart");
 
 				return false;
 			}
@@ -593,7 +593,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 				// error: array property not found
 				if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 				{
-					UE_LOG(LogSerialization, Verbose, TEXT("The property '%s' does not exist"), *PropertyName);
+					UE_LOGF(LogSerialization, Verbose, "The property '%ls' does not exist", *PropertyName);
 				}
 
 				if (Policies.MissingFields == EStructDeserializerErrorPolicies::Error)
@@ -627,7 +627,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 				constexpr int32 ReadIndex = 0; //Pointer is offset so reading index is 0
 				if (!Backend.ReadProperty(Property, CurrentState.Property, ElementPtr, ReadIndex))
 				{
-					UE_LOG(LogSerialization, Verbose, TEXT("An item in Set '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+					UE_LOGF(LogSerialization, Verbose, "An item in Set '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 				}
 				++CurrentState.ArrayIndex;
 			}
@@ -646,7 +646,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 				constexpr int32 ReadIndex = 0; //Pointer is offset so reading index is 0
 				if (!Backend.ReadProperty(Property, CurrentState.Property, PairPtr, ReadIndex))
 				{
-					UE_LOG(LogSerialization, Verbose, TEXT("An item in Set '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+					UE_LOGF(LogSerialization, Verbose, "An item in Set '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 				}
 				
 				++CurrentState.ArrayIndex;
@@ -659,7 +659,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 
 				if (!Backend.ReadProperty(Property, CurrentState.Property, ValueData, CurrentState.ArrayIndex))
 				{
-					UE_LOG(LogSerialization, Verbose, TEXT("An item in optional '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+					UE_LOGF(LogSerialization, Verbose, "An item in optional '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 				}
 			}
 			// Otherwise we are dealing with dynamic or static array
@@ -694,7 +694,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 					else
 					{
 						//Too many entries in static Array
-						UE_LOG(LogSerialization, Verbose, TEXT("Static array %s has dimension of %d and trying to read element %d"), *CurrentState.Property->GetFName().ToString(), CurrentState.Property->ArrayDim, CurrentState.ArrayIndex);
+						UE_LOGF(LogSerialization, Verbose, "Static array %ls has dimension of %d and trying to read element %d", *CurrentState.Property->GetFName().ToString(), CurrentState.Property->ArrayDim, CurrentState.ArrayIndex);
 						continue;
 					}
 				}
@@ -704,14 +704,14 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 					// error: no meta data for array element
 					if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("Failed to serialize array element %i"), CurrentState.ArrayIndex);
+						UE_LOGF(LogSerialization, Verbose, "Failed to serialize array element %i", CurrentState.ArrayIndex);
 					}
 
 					return false;
 				}
 				else if (!Backend.ReadProperty(Property, nullptr, DataAddress, CurrentArrayIndex))
 				{
-					UE_LOG(LogSerialization, Verbose, TEXT("The array element '%s[%i]' could not be read (%s)"), *PropertyName, CurrentState.ArrayIndex, *Backend.GetDebugString());
+					UE_LOGF(LogSerialization, Verbose, "The array element '%ls[%i]' could not be read (%ls)", *PropertyName, CurrentState.ArrayIndex, *Backend.GetDebugString());
 				}
 
 				++CurrentState.ArrayIndex;
@@ -744,7 +744,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 
 						if (!Backend.ReadProperty(Property, nullptr, CurrentState.Data, CurrentState.ArrayIndex))
 						{
-							UE_LOG(LogSerialization, Verbose, TEXT("The property '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+							UE_LOGF(LogSerialization, Verbose, "The property '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 						}
 
 						//An element of a set was written so rehash it
@@ -765,7 +765,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 
 						if (!Backend.ReadProperty(Property, nullptr, CurrentState.Data, CurrentState.ArrayIndex))
 						{
-							UE_LOG(LogSerialization, Verbose, TEXT("The property '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+							UE_LOGF(LogSerialization, Verbose, "The property '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 						}
 
 						//An element of a map was written so rehash it
@@ -798,7 +798,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 						else
 						{
 							// Not set
-							UE_LOG(LogSerialization, Verbose, TEXT("TOptional %s is not set and is trying to be read"), *OptionalProperty->GetFName().ToString());
+							UE_LOGF(LogSerialization, Verbose, "TOptional %ls is not set and is trying to be read", *OptionalProperty->GetFName().ToString());
 							Backend.SkipStructure();
 							continue;
 						}
@@ -806,7 +806,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 
 					if (!Backend.ReadProperty(Property, nullptr, CurrentState.Data, CurrentState.ArrayIndex))
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("The property '%s' could not be read (%s)"), *PropertyName, *Backend.GetDebugString());
+						UE_LOGF(LogSerialization, Verbose, "The property '%ls' could not be read (%ls)", *PropertyName, *Backend.GetDebugString());
 					}
 				}
 				else
@@ -814,7 +814,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 					// error: scalar property not found
 					if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("The property '%s' does not exist"), *PropertyName);
+						UE_LOGF(LogSerialization, Verbose, "The property '%ls' does not exist", *PropertyName);
 					}
 
 					if (Policies.MissingFields == EStructDeserializerErrorPolicies::Error)
@@ -920,7 +920,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 					else
 					{
 						//Too many entries in static Array
-						UE_LOG(LogSerialization, Verbose, TEXT("Static array %s has dimension of %d and trying to read element %d"), *CurrentState.Property->GetFName().ToString(), CurrentState.Property->ArrayDim, CurrentState.ArrayIndex);
+						UE_LOGF(LogSerialization, Verbose, "Static array %ls has dimension of %d and trying to read element %d", *CurrentState.Property->GetFName().ToString(), CurrentState.Property->ArrayDim, CurrentState.ArrayIndex);
 						Backend.SkipStructure();
 						continue;
 					}
@@ -943,7 +943,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 					// error: map or struct property not found
 					if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 					{
-						UE_LOG(LogSerialization, Verbose, TEXT("Map, Set, or struct property '%s' not found"), *PropertyName);
+						UE_LOGF(LogSerialization, Verbose, "Map, Set, or struct property '%ls' not found", *PropertyName);
 					}
 
 					if (Policies.MissingFields == EStructDeserializerErrorPolicies::Error)
@@ -1023,7 +1023,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 					else
 					{
 						//Index out of bound
-						UE_LOG(LogSerialization, Verbose, TEXT("Static array %s has dimension of %d and trying to read element %d"), *NewState.Property->GetFName().ToString(), NewState.Property->ArrayDim, CurrentState.ArrayIndex);
+						UE_LOGF(LogSerialization, Verbose, "Static array %ls has dimension of %d and trying to read element %d", *NewState.Property->GetFName().ToString(), NewState.Property->ArrayDim, CurrentState.ArrayIndex);
 						Backend.SkipStructure();
 						continue;
 					}
@@ -1052,7 +1052,7 @@ bool FStructDeserializer::DeserializeElement(void* OutAddress, UStruct& OwnerInf
 
 				if (Policies.MissingFields != EStructDeserializerErrorPolicies::Ignore)
 				{
-					UE_LOG(LogSerialization, Verbose, TEXT("Structured property '%s' not found"), *PropertyName);
+					UE_LOGF(LogSerialization, Verbose, "Structured property '%ls' not found", *PropertyName);
 				}
 
 				if (Policies.MissingFields == EStructDeserializerErrorPolicies::Error)

@@ -657,7 +657,7 @@ void FStreamingManager::UpdatePageConfiguration()
 	const uint32 StreamingPoolSizeInMB = GNaniteStreamingPoolSize;
 	if (StreamingPoolSizeInMB >= MaxPoolSizeInMB)
 	{
-		UE_LOG(LogNaniteStreaming, Fatal, TEXT("Streaming pool size (%dMB) must be smaller than the largest allocation supported by the graphics hardware (%dMB)"), StreamingPoolSizeInMB, MaxPoolSizeInMB);
+		UE_LOGF(LogNaniteStreaming, Fatal, "Streaming pool size (%dMB) must be smaller than the largest allocation supported by the graphics hardware (%dMB)", StreamingPoolSizeInMB, MaxPoolSizeInMB);
 	}
 
 	const uint32 OldMaxStreamingPages = MaxStreamingPages;
@@ -753,7 +753,7 @@ void FStreamingManager::Add( FResources* Resources )
 		Resources->RootPageIndex = ClusterPageData.Allocator.Allocate( Resources->NumRootPages );
 		if (GNaniteStreamingDynamicallyGrowAllocations == 0 && (uint32)ClusterPageData.Allocator.GetMaxSize() > NumInitialRootPages)
 		{
-			UE_LOG(LogNaniteStreaming, Fatal, TEXT("Out of root pages. Increase the initial root page allocation (r.Nanite.Streaming.NumInitialRootPages) or allow it to grow dynamically (r.Nanite.Streaming.DynamicallyGrowAllocations)."));
+			UE_LOGF(LogNaniteStreaming, Fatal, "Out of root pages. Increase the initial root page allocation (r.Nanite.Streaming.NumInitialRootPages) or allow it to grow dynamically (r.Nanite.Streaming.DynamicallyGrowAllocations).");
 		}
 		StatNumRootPages += Resources->NumRootPages;
 
@@ -769,7 +769,7 @@ void FStreamingManager::Add( FResources* Resources )
 			Resources->ImposterIndex = ImposterData.Allocator.Allocate(1);
 			if (GNaniteStreamingDynamicallyGrowAllocations == 0 && ImposterData.Allocator.GetMaxSize() > GNaniteStreamingNumInitialImposters)
 			{
-				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Out of imposters. Increase the initial imposter allocation (r.Nanite.Streaming.NumInitialImposters) or allow it to grow dynamically (r.Nanite.Streaming.DynamicallyGrowAllocations)."));
+				UE_LOGF(LogNaniteStreaming, Fatal, "Out of imposters. Increase the initial imposter allocation (r.Nanite.Streaming.NumInitialImposters) or allow it to grow dynamically (r.Nanite.Streaming.DynamicallyGrowAllocations).");
 			}
 			ImposterData.TotalUpload++;
 			INC_DWORD_STAT_BY( STAT_NaniteStreaming01_Imposters, 1 );
@@ -778,8 +778,8 @@ void FStreamingManager::Add( FResources* Resources )
 		if ((uint32)Resources->RootPageIndex >= MaxRootPages)
 		{
 			const uint32 MaxPagePoolSize = GetMaxPagePoolSizeInMB();
-			UE_LOG(LogNaniteStreaming, Fatal, TEXT(	"Cannot allocate more root pages %d/%d. Pool resource has grown to maximum size of %dMB.\n"
-													"%dMB is spent on streaming data, leaving %dMB for %d root pages."),
+			UE_LOGF(LogNaniteStreaming, Fatal, "Cannot allocate more root pages %d/%d. Pool resource has grown to maximum size of %dMB.\n"
+													"%dMB is spent on streaming data, leaving %dMB for %d root pages.",
 													MaxRootPages, MaxRootPages, MaxPagePoolSize, GNaniteStreamingPoolSize, MaxPagePoolSize - GNaniteStreamingPoolSize, MaxRootPages);
 		}
 		RootPageInfos.SetNum(ClusterPageData.Allocator.GetMaxSize());
@@ -1120,16 +1120,16 @@ static bool VerifyFixupChunk(const FFixupChunk& FixupChunk, const FResources& Re
 	{
 		if (bFatal)
 		{
-			UE_LOG(LogNaniteStreaming, Fatal,
-				TEXT("Encountered a corrupt fixup chunk for resource (%s). Magic: %4X. This should never happen."),
+			UE_LOGF(LogNaniteStreaming, Fatal,
+				"Encountered a corrupt fixup chunk for resource (%ls). Magic: %4X. This should never happen.",
 				GetNaniteResourceName(Resources),
 				FixupChunk.Header.Magic
 			);
 		}
 		else
 		{
-			UE_LOG(LogNaniteStreaming, Error,
-				TEXT("Encountered a corrupt fixup chunk for resource (%s). Magic: %4X. This should never happen."),
+			UE_LOGF(LogNaniteStreaming, Error,
+				"Encountered a corrupt fixup chunk for resource (%ls). Magic: %4X. This should never happen.",
 				GetNaniteResourceName(Resources),
 				FixupChunk.Header.Magic
 			);
@@ -1361,7 +1361,7 @@ void FStreamingManager::VerifyFixupState()
 						},
 						true);
 
-					UE_LOG(LogNaniteStreaming, Verbose, TEXT("FixupVerifyState failed for page GPUpage %u: Key: (%x, %u) Group: %u, Installed: %u, Satisfied: %u, PageDependencies: %s"),
+					UE_LOGF(LogNaniteStreaming, Verbose, "FixupVerifyState failed for page GPUpage %u: Key: (%x, %u) Group: %u, Installed: %u, Satisfied: %u, PageDependencies: %ls",
 														GPUPageIndex, ResidentPage.Key.RuntimeResourceID, ResidentPage.Key.PageIndex, i,
 														uint32(bInstalled), uint32(bSatisfied), *PageDependenciesStr);
 						
@@ -1497,7 +1497,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 	if (NumReadyOrSkippedPages == 0)
 		return;
 
-	UE_LOG(LogNaniteStreaming, Verbose, TEXT("InstallReadyPages: %u"), NumReadyOrSkippedPages);
+	UE_LOGF(LogNaniteStreaming, Verbose, "InstallReadyPages: %u", NumReadyOrSkippedPages);
 
 	const uint32 StartPendingPageIndex = ( NextPendingPageIndex + MaxPendingPages - NumPendingPages ) % MaxPendingPages;
 
@@ -1552,7 +1552,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			FPendingPage& PendingPage = PendingPages[PendingPageIndex];
 
 			FResidentPage& ResidentPage = ResidentPages[PendingPage.GPUPageIndex];
-			UE_LOG(LogNaniteStreaming, Verbose, TEXT("Install GPUPage: %u, InstallKey: (%x, %u), ResidentKey: (%x, %u)"),
+			UE_LOGF(LogNaniteStreaming, Verbose, "Install GPUPage: %u, InstallKey: (%x, %u), ResidentKey: (%x, %u)",
 												PendingPage.GPUPageIndex, PendingPage.InstallKey.RuntimeResourceID, PendingPage.InstallKey.PageIndex,
 												ResidentPage.Key.RuntimeResourceID, ResidentPage.Key.PageIndex);
 
@@ -1563,13 +1563,13 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			FRootPageInfo* RootPageInfo = GetRootPage(PendingPage.InstallKey.RuntimeResourceID);
 			if (!RootPageInfo)
 			{
-				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. Resource no longer exists."));
+				UE_LOGF(LogNaniteStreaming, Verbose, "Skip install. Resource no longer exists.");
 				continue;	// Resource no longer exists. Skip resource install.
 			}
 
 			if (RootPageInfo->bInvalidResource)
 			{
-				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. Resource is marked invalid."));
+				UE_LOGF(LogNaniteStreaming, Verbose, "Skip install. Resource is marked invalid.");
 				continue;
 			}
 
@@ -1613,7 +1613,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 
 			if (SrcPtr == nullptr || !VerifyFixupChunk(*(const FFixupChunk*)SrcPtr, Resources, false))
 			{
-				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip install. FixupChunk is invalid. Marking resource as invalid."));
+				UE_LOGF(LogNaniteStreaming, Verbose, "Skip install. FixupChunk is invalid. Marking resource as invalid.");
 				RootPageInfo->bInvalidResource = true;
 				continue;
 			}
@@ -1675,7 +1675,7 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			}
 			else
 			{
-				UE_LOG(LogNaniteStreaming, Verbose, TEXT("Skip upload."));
+				UE_LOGF(LogNaniteStreaming, Verbose, "Skip upload.");
 			}
 
 			// Apply fixups to install page
@@ -2116,7 +2116,7 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 					FResources* Resources = GetResources(PendingPage.InstallKey.RuntimeResourceID);
 					if (Resources)
 					{
-						UE_LOG(LogNaniteStreaming, Log, TEXT("Nanite DDC retry succeeded for '%s' (Page %d) after %d attempts."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex, PendingPage.RetryCount);
+						UE_LOGF(LogNaniteStreaming, Log, "Nanite DDC retry succeeded for '%ls' (Page %d) after %d attempts.", *Resources->ResourceName, PendingPage.InstallKey.PageIndex, PendingPage.RetryCount);
 					}
 				}
 			}
@@ -2135,12 +2135,12 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 					
 					if(PendingPage.RetryCount == 1)	// Only warn on first retry to prevent spam
 					{
-						UE_LOG(LogNaniteStreaming, Log, TEXT("Nanite DDC request failed for '%s' (Page %d)."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
+						UE_LOGF(LogNaniteStreaming, Log, "Nanite DDC request failed for '%ls' (Page %d).", *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
 					}
 					
 					if (GNaniteStreamingNumRetries < 0 || PendingPage.RetryCount <= (uint32)GNaniteStreamingNumRetries)
 					{
-						UE_LOG(LogNaniteStreaming, Log, TEXT("Retrying Nanite DDC request for '%s' (Page %d)."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
+						UE_LOGF(LogNaniteStreaming, Log, "Retrying Nanite DDC request for '%ls' (Page %d).", *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
 
 						const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
 						FCacheGetChunkRequest Request = BuildDDCRequest(*Resources, PageStreamingState, PendingPageIndex);
@@ -2149,7 +2149,7 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 					}
 					else
 					{
-						UE_LOG(LogNaniteStreaming, Warning, TEXT("Too many Nanite DDC retries for '%s' (Page %d). Giving up and marking resource invalid."), *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
+						UE_LOGF(LogNaniteStreaming, Warning, "Too many Nanite DDC retries for '%ls' (Page %d). Giving up and marking resource invalid.", *Resources->ResourceName, PendingPage.InstallKey.PageIndex);
 						RootPageInfos[Resources->RootPageIndex].bInvalidResource = true;
 						// Skip page. Just keep State as DDC_Failed as bInvalidResource overrides State.
 					}
@@ -2183,12 +2183,12 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 							PendingPage.RetryCount++;
 							if (PendingPage.RetryCount == 1)
 							{
-								UE_LOG(LogNaniteStreaming, Warning, TEXT("IO Request failed. RuntimeResourceID: %8X, Offset: %d, Size: %d."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+								UE_LOGF(LogNaniteStreaming, Warning, "IO Request failed. RuntimeResourceID: %8X, Offset: %d, Size: %d.", PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
 							}
 
 							if (GNaniteStreamingNumRetries < 0 || PendingPage.RetryCount <= (uint32)GNaniteStreamingNumRetries)
 							{
-								UE_LOG(LogNaniteStreaming, Log, TEXT("Retrying IO request RuntimeResourceID: %8X, Offset: %d, Size: %d."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+								UE_LOGF(LogNaniteStreaming, Log, "Retrying IO request RuntimeResourceID: %8X, Offset: %d, Size: %d.", PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
 
 								TRACE_IOSTORE_METADATA_SCOPE_TAG("NaniteReadyPages");
 								FBulkDataBatchRequest::FBatchBuilder Batch = FBulkDataBatchRequest::NewBatch(1);
@@ -2198,7 +2198,7 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 							}
 							else
 							{
-								UE_LOG(LogNaniteStreaming, Warning, TEXT("Too many Nanite IO request retries for RuntimeResourceID: %8X, Offset: %d, Size: %d. Giving up and marking resource invalid."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
+								UE_LOGF(LogNaniteStreaming, Warning, "Too many Nanite IO request retries for RuntimeResourceID: %8X, Offset: %d, Size: %d. Giving up and marking resource invalid.", PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
 								RootPageInfos[Resources->RootPageIndex].bInvalidResource = true;
 							}
 						}
@@ -2211,7 +2211,7 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 							if (Resources)
 							{
 								const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
-								UE_LOG(LogNaniteStreaming, Log, TEXT("Nanite IO request retry succeeded for RuntimeResourceID: %8X, Offset: %d, Size: %d after %d attempts."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, PendingPage.RetryCount);
+								UE_LOGF(LogNaniteStreaming, Log, "Nanite IO request retry succeeded for RuntimeResourceID: %8X, Offset: %d, Size: %d after %d attempts.", PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, PendingPage.RetryCount);
 							}
 						}
 					}
@@ -2433,7 +2433,7 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 		if ((GPURequest.RuntimeResourceID_Magic & 0x30) != 0x10 ||
 			(GPURequest.Priority_Magic & 0x30) != 0x20)
 		{
-			UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! The magic doesn't match. This likely indicates an issue with the GPU readback."));
+			UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! The magic doesn't match. This likely indicates an issue with the GPU readback.");
 		}
 
 		// Validate that requests are from the same frame
@@ -2441,7 +2441,7 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 		const uint32 FrameNibble1 = GPURequest.Priority_Magic & 0xF;
 		if (FrameNibble0 != FrameNibble1 || (PrevFrameNibble != ~0u && FrameNibble0 != PrevFrameNibble))
 		{
-			UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Single readback has data from multiple frames. Is there a race condition on the readback, a missing streaming update or is GPUScene being updated mid-frame?"));
+			UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! Single readback has data from multiple frames. Is there a race condition on the readback, a missing streaming update or is GPUScene being updated mid-frame?");
 		}
 		PrevFrameNibble = FrameNibble0;
 
@@ -2450,17 +2450,17 @@ void FStreamingManager::SanityCheckStreamingRequests(const FGPUStreamingRequest*
 		{
 			if (GPURequest.ResourcePageRangeKey.IsEmpty())
 			{
-				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Page lookup key is empty."));
+				UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! Page lookup key is empty.");
 			}
 
 			if (!GPURequest.ResourcePageRangeKey.HasStreamingPages())
 			{
-				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Request has no streaming pages."));
+				UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! Request has no streaming pages.");
 			}
 			
 			if (!Resources->IsValidPageRangeKey(GPURequest.ResourcePageRangeKey))
 			{
-				UE_LOG(LogNaniteStreaming, Fatal, TEXT("Validation of Nanite streaming request failed! Page lookup key is not valid."));
+				UE_LOGF(LogNaniteStreaming, Fatal, "Validation of Nanite streaming request failed! Page lookup key is not valid.");
 			}
 		}
 	}
@@ -2568,7 +2568,7 @@ void FStreamingManager::AddPendingGPURequests()
 			{
 				if (bVerify)
 				{
-					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid priority %u of request for resource (%8X, %s)."), Priority, RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources));
+					UE_LOGF(LogNaniteStreaming, Warning, "Invalid priority %u of request for resource (%8X, %ls).", Priority, RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources));
 				}
 				continue;
 			}
@@ -2591,7 +2591,7 @@ void FStreamingManager::AddPendingGPURequests()
 				}
 				else if (bVerify)
 				{
-					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page range request (%d-%d) for resource (%8X, %s) which has %d root pages and %d total pages."),
+					UE_LOGF(LogNaniteStreaming, Warning, "Invalid page range request (%d-%d) for resource (%8X, %ls) which has %d root pages and %d total pages.",
 						StartPage, EndPage - 1,
 						RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
 						RootPageInfo->NumRootPages, RootPageInfo->NumTotalPages);
@@ -2616,7 +2616,7 @@ void FStreamingManager::AddPendingGPURequests()
 							}
 							else if (bVerify)
 							{
-								UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page request (%d) for resource (%8X, %s) which has %d root pages and %d total pages."),
+								UE_LOGF(LogNaniteStreaming, Warning, "Invalid page request (%d) for resource (%8X, %ls) which has %d root pages and %d total pages.",
 									PageIndex,
 									RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
 									RootPageInfo->NumRootPages, RootPageInfo->NumTotalPages);
@@ -2626,7 +2626,7 @@ void FStreamingManager::AddPendingGPURequests()
 				}
 				else if(bVerify)
 				{
-					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page multi range request (%d-%d) for resource (%8X, %s) which has %d page range lookups."),
+					UE_LOGF(LogNaniteStreaming, Warning, "Invalid page multi range request (%d-%d) for resource (%8X, %ls) which has %d page range lookups.",
 						StartRange, EndRange - 1,
 						RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
 						Resources->PageRangeLookup.Num());
@@ -3012,7 +3012,7 @@ void FStreamingManager::AsyncUpdate()
 						if (!PendingPageStagingAllocator->TryAllocate(PageStreamingState.BulkSize, AllocatedOffset))
 						{
 							// Staging ring buffer full. Postpone any remaining pages to next frame.
-							// UE_LOG(LogNaniteStreaming, Verbose, TEXT("This should be a rare event."));
+							// UE_LOGF(LogNaniteStreaming, Verbose, "This should be a rare event.");
 							break;
 						}
 						TRACE_IOSTORE_METADATA_SCOPE_TAG("NaniteGPU");
@@ -3079,8 +3079,8 @@ void FStreamingManager::AsyncUpdate()
 			static bool bHasWarned = false;
 			if (!bHasWarned)
 			{
-				UE_LOG(LogNaniteStreaming, Warning, TEXT("PERFORMANCE WARNING: Nanite is issuing IO requests using the legacy IO path. Expect slower streaming and higher CPU overhead. "
-					"To avoid this penalty make sure iostore is enabled, it is supported by the platform, and that resources are built with -iostore."));
+				UE_LOGF(LogNaniteStreaming, Warning, "PERFORMANCE WARNING: Nanite is issuing IO requests using the legacy IO path. Expect slower streaming and higher CPU overhead. "
+					"To avoid this penalty make sure iostore is enabled, it is supported by the platform, and that resources are built with -iostore.");
 				bHasWarned = true;
 			}
 		}

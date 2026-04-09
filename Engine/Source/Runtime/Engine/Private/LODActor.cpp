@@ -164,11 +164,11 @@ static void ListUnbuiltHLODActors(const TArray<FString>& Args, UWorld* World)
 		{
 			++NumUnbuilt;
 			FString ActorPathName = Actor->GetPathName(World);
-			UE_LOG(LogHLOD, Warning, TEXT("HLOD %s is unbuilt (HLOD level %i)"), *ActorPathName, Actor->LODLevel);
+			UE_LOGF(LogHLOD, Warning, "HLOD %ls is unbuilt (HLOD level %i)", *ActorPathName, Actor->LODLevel);
 		}
 	}
 
-	UE_LOG(LogHLOD, Warning, TEXT("%d HLOD actor(s) were unbuilt"), NumUnbuilt);
+	UE_LOGF(LogHLOD, Warning, "%d HLOD actor(s) were unbuilt", NumUnbuilt);
 #endif	//  !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 }
 
@@ -1196,7 +1196,7 @@ static UMaterialInterface* GetImposterMaterial(const UStaticMeshComponent* InCom
 	}
 	else
 	{
-		UE_LOG(LogHLOD, Warning, TEXT("Imposter's static mesh %s has multiple mesh sections for its lowest LOD"), *StaticMesh->GetName());
+		UE_LOGF(LogHLOD, Warning, "Imposter's static mesh %ls has multiple mesh sections for its lowest LOD", *StaticMesh->GetName());
 	}
 
 	return ImposterMaterial;
@@ -1430,7 +1430,7 @@ void ALODActor::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	// check & warn if we need building
 	if(!IsBuilt(true))
 	{
-		UE_LOG(LogHLOD, Log, TEXT("HLOD actor %s in map %s is not built. Meshes may not match."), *GetName(), *GetOutermost()->GetName());
+		UE_LOGF(LogHLOD, Log, "HLOD actor %ls in map %ls is not built. Meshes may not match.", *GetName(), *GetOutermost()->GetName());
 	}
 }
 

@@ -2594,7 +2594,7 @@ namespace CrossCompiler
 				}
 			
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -2710,7 +2710,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -2797,7 +2797,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 
@@ -2899,7 +2899,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -2957,7 +2957,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -2998,7 +2998,7 @@ namespace CrossCompiler
 				}
 
 				//#todo-rco: Need a log here
-				//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+				//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 				return false;
 			}
 		}
@@ -3165,7 +3165,7 @@ namespace CrossCompiler
 			}
 
 			//#todo-rco: Need a log here
-			//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+			//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 			return false;
 		}
 
@@ -3248,7 +3248,7 @@ namespace CrossCompiler
 			}
 
 			//#todo-rco: Need a log here
-			//UE_LOG(ShaderCompilerCommon, Warning, TEXT("Invalid char '%c'"), *ShaderSource);
+			//UE_LOGF(ShaderCompilerCommon, Warning, "Invalid char '%c'", *ShaderSource);
 			return false;
 		}
 

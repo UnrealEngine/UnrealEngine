@@ -138,7 +138,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 	const FConfigSection* PreviousSettings = Context.GetPrevious().FindSection(TEXT_CookSettings);
 	if (PreviousSettings == nullptr)
 	{
-		UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because CookSettings file %s is invalid. Clearing previously cooked packages."),
+		UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because CookSettings file %ls is invalid. Clearing previously cooked packages.",
 			*TargetPlatform->PlatformName(), *Context.GetPreviousFileName());
 		Context.RequestFullRecook(true);
 		return;
@@ -160,7 +160,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		const FConfigValue* PreviousSetting = PreviousSettings->Find(CurrentSetting.Key);
 		if (!PreviousSetting || PreviousSetting->GetValue() != CurrentSetting.Value.GetValue())
 		{
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because %s has changed. Old: %s, New: %s. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because %ls has changed. Old: %ls, New: %ls. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), *CurrentSetting.Key.ToString(),
 				PreviousSetting ? *PreviousSetting->GetValue() : TEXT(""),
 				*CurrentSetting.Value.GetValue());
@@ -174,8 +174,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		bool bCookInProgress;
 		if (Context.GetPrevious().GetBool(TEXT_CookSettings, TEXT_CookInProgress, bCookInProgress) && bCookInProgress)
 		{
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because the previous cook crashed (or otherwise did not report completion).")
-				TEXT(" CookSettings file %s still has [%s]:%s=true. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because the previous cook crashed (or otherwise did not report completion)." " CookSettings file %ls still has [%ls]:%ls=true. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), *Context.GetPreviousFileName(), TEXT_CookSettings, TEXT_CookInProgress);
 			Context.RequestFullRecook(true);
 			return;
@@ -184,7 +183,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 
 	if (!COTFS.bLegacyIterativeIgnoreIni && COTFS.bLegacyBuildDependencies && COTFS.IniSettingsOutOfDate(TargetPlatform))
 	{
-		UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because ini settings have changed. Clearing previously cooked packages."),
+		UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because ini settings have changed. Clearing previously cooked packages.",
 			*TargetPlatform->PlatformName());
 		Context.RequestFullRecook(true);
 		return;
@@ -195,7 +194,7 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		const FConfigValue* CurrentHash = CurrentSettings->Find(ExecutableHashName);
 		if (!CurrentHash)
 		{
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because current executable hash is invalid. Invalid module=%s. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because current executable hash is invalid. Invalid module=%ls. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), *CurrentSettings->FindRef(ExecutableHashInvalidModuleName).GetValue());
 			Context.RequestFullRecook(true);
 			return;
@@ -204,14 +203,14 @@ void FGlobalCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsCo
 		if (!PreviousHash)
 		{
 			const FConfigValue* InvalidModuleName = PreviousSettings->Find(ExecutableHashInvalidModuleName);
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because old executable hash is invalid. Invalid module=%s. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because old executable hash is invalid. Invalid module=%ls. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), InvalidModuleName ? *InvalidModuleName->GetValue() : TEXT(""));
 			Context.RequestFullRecook(true);
 			return;
 		}
 		if (!CurrentHash->GetValue().Equals(*PreviousHash->GetValue(), ESearchCase::CaseSensitive))
 		{
-			UE_LOG(LogCook, Display, TEXT("Cook invalidated for platform %s because executable hash has changed. Old: %s, New: %s. Clearing previously cooked packages."),
+			UE_LOGF(LogCook, Display, "Cook invalidated for platform %ls because executable hash has changed. Old: %ls, New: %ls. Clearing previously cooked packages.",
 				*TargetPlatform->PlatformName(), *PreviousHash->GetValue(), *CurrentHash->GetValue());
 			Context.RequestFullRecook(true);
 			return;

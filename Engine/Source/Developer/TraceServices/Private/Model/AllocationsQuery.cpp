@@ -108,7 +108,7 @@ void FAllocationsQuery::Run()
 
 	AllocationsProvider.BeginRead();
 
-	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Processing %d live allocs..."), AllocationsProvider.GetNumLiveAllocs());
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] Processing %d live allocs...", AllocationsProvider.GetNumLiveAllocs());
 
 	FAllocationsImpl* LiveAllocsResult = new FAllocationsImpl();
 	QueryLiveAllocs(LiveAllocsResult->Items);
@@ -116,7 +116,7 @@ void FAllocationsQuery::Run()
 	const uint32 NumLiveAllocs = static_cast<uint32>(LiveAllocsResult->Items.Num());
 	if (NumLiveAllocs != 0)
 	{
-		UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Enqueue %u live allocs..."), NumLiveAllocs);
+		UE_LOGF(LogTraceServices, Log, "[MemAlloc] Enqueue %u live allocs...", NumLiveAllocs);
 		TotalAllocationCount += NumLiveAllocs;
 
 		Results.Enqueue(LiveAllocsResult);
@@ -126,7 +126,7 @@ void FAllocationsQuery::Run()
 		delete LiveAllocsResult;
 	}
 
-	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Detecting cells..."));
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] Detecting cells...");
 
 	TArray<HeapId> Heaps;
 	TArray<const FSbTreeCell*> Cells;
@@ -147,7 +147,7 @@ void FAllocationsQuery::Run()
 
 	CellCount += Cells.Num();
 
-	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] %d cells to process"), Cells.Num());
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] %d cells to process", Cells.Num());
 	uint32 CellIndex = 0;
 
 	for (const FSbTreeCell* Cell : Cells)
@@ -158,7 +158,7 @@ void FAllocationsQuery::Run()
 		}
 
 		++CellIndex;
-		UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Processing cell %u (%u allocs)..."), CellIndex, Cell->GetAllocCount());
+		UE_LOGF(LogTraceServices, Log, "[MemAlloc] Processing cell %u (%u allocs)...", CellIndex, Cell->GetAllocCount());
 
 		FAllocationsImpl* CellResult = new FAllocationsImpl();
 
@@ -167,7 +167,7 @@ void FAllocationsQuery::Run()
 		const uint32 NumAllocs = static_cast<uint32>(CellResult->Items.Num());
 		if (NumAllocs != 0)
 		{
-			UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Enqueue %u allocs..."), NumAllocs);
+			UE_LOGF(LogTraceServices, Log, "[MemAlloc] Enqueue %u allocs...", NumAllocs);
 			TotalAllocationCount += NumAllocs;
 
 			Results.Enqueue(CellResult);
@@ -184,7 +184,7 @@ void FAllocationsQuery::Run()
 
 	uint64 EndTime = FPlatformTime::Cycles64();
 	const double TotalTime = static_cast<double>(EndTime - StartTime) * FPlatformTime::GetSecondsPerCycle64();
-	UE_LOG(LogTraceServices, Log, TEXT("[MemAlloc] Allocations query completed in %.3fs (%u cells, %u allocations)"),
+	UE_LOGF(LogTraceServices, Log, "[MemAlloc] Allocations query completed in %.3fs (%u cells, %u allocations)",
 		TotalTime, CellCount, TotalAllocationCount);
 }
 

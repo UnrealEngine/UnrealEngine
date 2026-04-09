@@ -63,7 +63,7 @@ namespace CEF3Utils
 			int32 ErrorNum = FPlatformMisc::GetLastError();
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, ErrorNum);
-			UE_LOG(LogCEF3Utils, Error, TEXT("Failed to get CEF3 DLL handle for %s: %s (%d)"), *Path, ErrorMsg, ErrorNum);
+			UE_LOGF(LogCEF3Utils, Error, "Failed to get CEF3 DLL handle for %ls: %ls (%d)", *Path, ErrorMsg, ErrorNum);
 		}
 		return Handle;
 	}
@@ -108,7 +108,7 @@ namespace CEF3Utils
 			bLoaderInitialized = CEFLibraryLoader->LoadInMain(TCHAR_TO_ANSI(*FrameworkPath));
 			if (!bLoaderInitialized)
 			{
-				UE_LOG(LogCEF3Utils, Error, TEXT("Chromium loader initialization failed"));
+				UE_LOGF(LogCEF3Utils, Error, "Chromium loader initialization failed");
 			}
 		}
 		else
@@ -116,7 +116,7 @@ namespace CEF3Utils
 			bLoaderInitialized = CEFLibraryLoader->LoadInHelper(TCHAR_TO_ANSI(*FrameworkPath));
 			if (!bLoaderInitialized)
 			{
-				UE_LOG(LogCEF3Utils, Error, TEXT("Chromium helper loader initialization failed"));
+				UE_LOGF(LogCEF3Utils, Error, "Chromium helper loader initialization failed");
 			}
 		}
 		return bLoaderInitialized;
@@ -179,7 +179,7 @@ namespace CEF3Utils
 			// do not retry resulting in an error if log still in use
 			if (!FileManager.Move(*BackupFilename, *Cef3LogFile, false, false, false, true))
 			{
-				UE_LOG(LogCEF3Utils, Warning, TEXT("Failed to backup cef3.log"));
+				UE_LOGF(LogCEF3Utils, Warning, "Failed to backup cef3.log");
 			}
 		}
 	}

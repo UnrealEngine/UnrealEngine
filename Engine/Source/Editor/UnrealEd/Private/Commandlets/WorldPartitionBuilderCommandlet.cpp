@@ -55,7 +55,7 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 
 	if (Tokens.Num() != 1)
 	{
-		UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("Missing world name"));
+		UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Missing world name");
 		return 1;
 	}
 
@@ -64,7 +64,7 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 	{
 		if (!ISourceControlModule::Get().GetProvider().IsEnabled())
 		{
-			UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("-AutoSubmit requires that a valid revision control provider is enabled, exiting..."));
+			UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "-AutoSubmit requires that a valid revision control provider is enabled, exiting...");
 			return 0;
 		}
 
@@ -95,7 +95,7 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 		MapPackagesNames = GatherMapsFromCollection(*CollectionContainer, CollectionName, ShareType);
 		if (MapPackagesNames.IsEmpty())
 	    {
-		    UE_LOG(LogWorldPartitionBuilderCommandlet, Warning, TEXT("Found no maps to process in collection %s, exiting"), *Tokens[0]);
+		    UE_LOGF(LogWorldPartitionBuilderCommandlet, Warning, "Found no maps to process in collection %ls, exiting", *Tokens[0]);
 		    return 0;
 	    }
 	}
@@ -159,7 +159,7 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 
 	if (MapPackagesNames.IsEmpty())
 	{
-		UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("Missing world(s) as the first argument to the commandlet. Either supply the world name directly (WorldName or /Path/To/WorldName), or provide a collection name to have the builder operate on a set of maps."));
+		UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Missing world(s) as the first argument to the commandlet. Either supply the world name directly (WorldName or /Path/To/WorldName), or provide a collection name to have the builder operate on a set of maps.");
 		return 1;
 	}
 
@@ -167,7 +167,7 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 	FString BuilderClassName;
 	if (!FParse::Value(*Params, TEXT("Builder="), BuilderClassName, false))
 	{
-		UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("Invalid builder name."));
+		UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Invalid builder name.");
 		return 1;
 	}
 
@@ -175,7 +175,7 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 	TSubclassOf<UWorldPartitionBuilder> BuilderClass = FindFirstObject<UClass>(*BuilderClassName, EFindFirstObjectOptions::EnsureIfAmbiguous);
 	if (!BuilderClass)
 	{
-		UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("Unknown/invalid world partition builder class: %s."), *BuilderClassName);
+		UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Unknown/invalid world partition builder class: %ls.", *BuilderClassName);
 		return 1;
 	}	
 
@@ -187,24 +187,24 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 	{
 		if (PackageCount > 1)
 		{
-			UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("##################################################"));
-			UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("[%d / %d] Executing %s on map %s..."), ++PackageIndex, PackageCount, *BuilderClassName, *MapPackageName);
+			UE_LOGF(LogWorldPartitionBuilderCommandlet, Display, "##################################################");
+			UE_LOGF(LogWorldPartitionBuilderCommandlet, Display, "[%d / %d] Executing %ls on map %ls...", ++PackageIndex, PackageCount, *BuilderClassName, *MapPackageName);
 		}
 
 		if (!RunBuilder(BuilderClass, MapPackageName))
 		{
-			UE_LOG(LogWorldPartitionBuilderCommandlet, Warning, TEXT("Failed to execute %s on map %s."), *BuilderClassName, *MapPackageName);
+			UE_LOGF(LogWorldPartitionBuilderCommandlet, Warning, "Failed to execute %ls on map %ls.", *BuilderClassName, *MapPackageName);
 			Result = 1;
 		}
 
 		for (int32 AdditionalPackageIndex = 0; AdditionalPackageIndex < AdditionalWorldPackagesToProcess.Num(); AdditionalPackageIndex++)
 		{
 			const FString& AdditionalPackageName = AdditionalWorldPackagesToProcess[AdditionalPackageIndex];
-			UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("[%d.%d / %d] Executing %s on additional map %s..."), PackageIndex, AdditionalPackageIndex + 1, PackageCount, *BuilderClassName, *AdditionalPackageName);
+			UE_LOGF(LogWorldPartitionBuilderCommandlet, Display, "[%d.%d / %d] Executing %ls on additional map %ls...", PackageIndex, AdditionalPackageIndex + 1, PackageCount, *BuilderClassName, *AdditionalPackageName);
 
 			if (!RunBuilder(BuilderClass, AdditionalPackageName))
 			{
-				UE_LOG(LogWorldPartitionBuilderCommandlet, Warning, TEXT("Failed to execute %s on additional map %s."), *BuilderClassName, *AdditionalPackageName);
+				UE_LOGF(LogWorldPartitionBuilderCommandlet, Warning, "Failed to execute %ls on additional map %ls.", *BuilderClassName, *AdditionalPackageName);
 				Result = 1;
 			}
 		}
@@ -230,7 +230,7 @@ TArray<FString> UWorldPartitionBuilderCommandlet::GatherMapsFromCollection(IColl
 	TArray<FSoftObjectPath> AssetsPaths;
 	CollectionContainer.GetAssetsInCollection(CollectionName, ShareType, AssetsPaths, ECollectionRecursionFlags::SelfAndChildren);
 
-	UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("Processing collection %s (%d items)"), *CollectionName.ToString(), AssetsPaths.Num());
+	UE_LOGF(LogWorldPartitionBuilderCommandlet, Display, "Processing collection %ls (%d items)", *CollectionName.ToString(), AssetsPaths.Num());
 	for (FSoftObjectPath& AssetPath : AssetsPaths)
 	{
 		UAssetRegistryHelpers::FixupRedirectedAssetPath(AssetPath);
@@ -239,12 +239,12 @@ TArray<FString> UWorldPartitionBuilderCommandlet::GatherMapsFromCollection(IColl
 
 		if (FEditorFileUtils::IsMapPackageAsset(PackageName))
 		{
-			UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("* %s"), *PackageName);
+			UE_LOGF(LogWorldPartitionBuilderCommandlet, Display, "* %ls", *PackageName);
 			MapPackagesNames.Add(PackageName);
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionBuilderCommandlet, Log, TEXT("%s was not found or is not a map package"), *PackageName);
+			UE_LOGF(LogWorldPartitionBuilderCommandlet, Log, "%ls was not found or is not a map package", *PackageName);
 		}
 	}
 
@@ -258,7 +258,7 @@ bool UWorldPartitionBuilderCommandlet::RunBuilder(TSubclassOf<UWorldPartitionBui
 	FString WorldFilename;
 	if (!FPackageName::SearchForPackageOnDisk(InWorldPackageName, &WorldLongPackageName, &WorldFilename))
 	{
-		UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("Package '%s' not found"), *InWorldPackageName);
+		UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Package '%ls' not found", *InWorldPackageName);
 		return false;
 	}
 
@@ -266,7 +266,7 @@ bool UWorldPartitionBuilderCommandlet::RunBuilder(TSubclassOf<UWorldPartitionBui
 	UPackage* WorldPackage = LoadWorldPackageForEditor(WorldLongPackageName);
 	if (!WorldPackage)
 	{
-		UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("Couldn't load package %s."), *WorldLongPackageName);
+		UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Couldn't load package %ls.", *WorldLongPackageName);
 		return false;
 	}
 
@@ -274,7 +274,7 @@ bool UWorldPartitionBuilderCommandlet::RunBuilder(TSubclassOf<UWorldPartitionBui
 	UWorld* World = UWorld::FindWorldInPackage(WorldPackage);
 	if (!World)
 	{
-		UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("No world in specified package %s."), *WorldLongPackageName);
+		UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "No world in specified package %ls.", *WorldLongPackageName);
 		return false;
 	}
 
@@ -289,7 +289,7 @@ bool UWorldPartitionBuilderCommandlet::RunBuilder(TSubclassOf<UWorldPartitionBui
 	UWorldPartitionBuilder* Builder = NewObject<UWorldPartitionBuilder>(GetTransientPackage(), InBuilderClass);
 	if (!Builder)
 	{
-		UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("Failed to create builder."));
+		UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Failed to create builder.");
 		return false;
 	}
 
@@ -333,7 +333,7 @@ bool UWorldPartitionBuilderCommandlet::AutoSubmitModifiedFiles() const
 
 	if (bAutoSubmit)
 	{
-		UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("Submitting changes to revision control..."));
+		UE_LOGF(LogWorldPartitionBuilderCommandlet, Display, "Submitting changes to revision control...");
 
 		if (!AutoSubmitFiles.IsEmpty())
 		{
@@ -351,17 +351,17 @@ bool UWorldPartitionBuilderCommandlet::AutoSubmitModifiedFiles() const
 			CheckInOperation->SetDescription(ChangelistDescription);
 			if (ISourceControlModule::Get().GetProvider().Execute(CheckInOperation, AllModifiedFiles) != ECommandResult::Succeeded)
 			{
-				UE_LOG(LogWorldPartitionBuilderCommandlet, Error, TEXT("Failed to submit changes to revision control."));
+				UE_LOGF(LogWorldPartitionBuilderCommandlet, Error, "Failed to submit changes to revision control.");
 				bSucceeded = false;
 			}
 			else
 			{
-				UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("Submitted changes to revision control"));
+				UE_LOGF(LogWorldPartitionBuilderCommandlet, Display, "Submitted changes to revision control");
 			}
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionBuilderCommandlet, Display, TEXT("No files to submit!"));
+			UE_LOGF(LogWorldPartitionBuilderCommandlet, Display, "No files to submit!");
 		}
 	}
 

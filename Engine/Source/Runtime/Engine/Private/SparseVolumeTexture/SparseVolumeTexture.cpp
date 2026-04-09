@@ -187,7 +187,7 @@ bool FHeader::Validate(bool bPrintToLog)
 		{
 			if (bPrintToLog)
 			{
-				UE_LOG(LogSparseVolumeTexture, Warning, TEXT("'%s' is not a supported SparseVolumeTexture format!"), GPixelFormats[AttributesFormats[i]].Name);
+				UE_LOGF(LogSparseVolumeTexture, Warning, "'%ls' is not a supported SparseVolumeTexture format!", GPixelFormats[AttributesFormats[i]].Name);
 			}
 			return false;
 		}
@@ -197,7 +197,7 @@ bool FHeader::Validate(bool bPrintToLog)
 	{
 		if (bPrintToLog)
 		{
-			UE_LOG(LogSparseVolumeTexture, Warning, TEXT("SparseVolumeTexture page table texture dimensions exceed limit (%ix%ix%i): %ix%ix%i"),
+			UE_LOGF(LogSparseVolumeTexture, Warning, "SparseVolumeTexture page table texture dimensions exceed limit (%ix%ix%i): %ix%ix%i",
 				SVT::MaxVolumeTextureDim, SVT::MaxVolumeTextureDim, SVT::MaxVolumeTextureDim,
 				PageTableVolumeResolution.X, PageTableVolumeResolution.Y, PageTableVolumeResolution.Z);
 		}
@@ -209,7 +209,7 @@ bool FHeader::Validate(bool bPrintToLog)
 	{
 		if (bPrintToLog)
 		{
-			UE_LOG(LogSparseVolumeTexture, Warning, TEXT("SparseVolumeTexture page table texture memory size (%lld) exceeds the 2048MB GPU resource limit!"), (long long)PageTableSizeBytes);
+			UE_LOGF(LogSparseVolumeTexture, Warning, "SparseVolumeTexture page table texture memory size (%lld) exceeds the 2048MB GPU resource limit!", (long long)PageTableSizeBytes);
 		}
 		return false;
 	}
@@ -1215,7 +1215,7 @@ bool USparseVolumeTextureFrame::IsCachedCookedPlatformDataLoaded(const ITargetPl
 
 	if (bFailed)
 	{
-		UE_LOG(LogSparseVolumeTexture, Log, TEXT("Failed to recover SparseVolumeTexture streaming from DDC for '%s' Frame %i. Rebuilding and retrying."), *Owner->GetPathName(), FrameIndex);
+		UE_LOGF(LogSparseVolumeTexture, Log, "Failed to recover SparseVolumeTexture streaming from DDC for '%ls' Frame %i. Rebuilding and retrying.", *Owner->GetPathName(), FrameIndex);
 
 		Resources.Cache(this, SourceData, CastChecked<UStreamableSparseVolumeTexture>(Owner)->bLocalDDCOnly);
 		return false;
@@ -1280,7 +1280,7 @@ bool UStreamableSparseVolumeTexture::BeginInitialize(int32 NumExpectedFrames)
 #if WITH_EDITORONLY_DATA
 	if (InitState != EInitState_Uninitialized)
 	{
-		UE_LOG(LogSparseVolumeTexture, Error, TEXT("Tried to call UStreamableSparseVolumeTexture::BeginInitialize() while not in the Uninitialized init state."));
+		UE_LOGF(LogSparseVolumeTexture, Error, "Tried to call UStreamableSparseVolumeTexture::BeginInitialize() while not in the Uninitialized init state.");
 		return false;
 	}
 
@@ -1312,7 +1312,7 @@ bool UStreamableSparseVolumeTexture::AppendFrame(UE::SVT::FTextureData& Uncooked
 #if WITH_EDITORONLY_DATA
 	if (InitState != EInitState_Pending)
 	{
-		UE_LOG(LogSparseVolumeTexture, Error, TEXT("Tried to call UStreamableSparseVolumeTexture::AppendFrame() while not in the Pending init state."));
+		UE_LOGF(LogSparseVolumeTexture, Error, "Tried to call UStreamableSparseVolumeTexture::AppendFrame() while not in the Pending init state.");
 		return false;
 	}
 
@@ -1320,7 +1320,7 @@ bool UStreamableSparseVolumeTexture::AppendFrame(UE::SVT::FTextureData& Uncooked
 	// A mimimum of less than (0, 0, 0) is not permitted.
 	if (UncookedFrame.Header.VirtualVolumeAABBMin.X < 0 || UncookedFrame.Header.VirtualVolumeAABBMin.Y < 0 || UncookedFrame.Header.VirtualVolumeAABBMin.Z < 0)
 	{
-		UE_LOG(LogSparseVolumeTexture, Error, TEXT("Tried to add a frame to a SparseVolumeTexture with a VirtualVolumeAABBMin < 0 (%i, %i, %i)"),
+		UE_LOGF(LogSparseVolumeTexture, Error, "Tried to add a frame to a SparseVolumeTexture with a VirtualVolumeAABBMin < 0 (%i, %i, %i)",
 			VolumeBoundsMin.X, VolumeBoundsMin.Y, VolumeBoundsMin.Z);
 		return false;
 	}
@@ -1329,7 +1329,7 @@ bool UStreamableSparseVolumeTexture::AppendFrame(UE::SVT::FTextureData& Uncooked
 	{
 		if (!UE::SVT::IsSupportedFormat(UncookedFrame.Header.AttributesFormats[0]) || !UE::SVT::IsSupportedFormat(UncookedFrame.Header.AttributesFormats[1]))
 		{
-			UE_LOG(LogSparseVolumeTexture, Error, TEXT("Tried to add a frame with unsupported formats to a SparseVolumeTexture! Formats: (%i %i)"),
+			UE_LOGF(LogSparseVolumeTexture, Error, "Tried to add a frame with unsupported formats to a SparseVolumeTexture! Formats: (%i %i)",
 				(int)UncookedFrame.Header.AttributesFormats[0], (int)UncookedFrame.Header.AttributesFormats[1]);
 			return false;
 		}
@@ -1342,13 +1342,13 @@ bool UStreamableSparseVolumeTexture::AppendFrame(UE::SVT::FTextureData& Uncooked
 	{
 		if (UncookedFrame.Header.AttributesFormats[0] != FormatA || UncookedFrame.Header.AttributesFormats[1] != FormatB)
 		{
-			UE_LOG(LogSparseVolumeTexture, Error, TEXT("Tried to add a frame to a SparseVolumeTexture without matching formats! Expected: (%i, %i), Actual: (%i %i)"),
+			UE_LOGF(LogSparseVolumeTexture, Error, "Tried to add a frame to a SparseVolumeTexture without matching formats! Expected: (%i, %i), Actual: (%i %i)",
 				(int)FormatA.GetIntValue(), (int)FormatB.GetIntValue(), (int)UncookedFrame.Header.AttributesFormats[0], (int)UncookedFrame.Header.AttributesFormats[1]);
 			return false;
 		}
 		if (UncookedFrame.Header.FallbackValues[0] != FallbackValueA || UncookedFrame.Header.FallbackValues[1] != FallbackValueB)
 		{
-			UE_LOG(LogSparseVolumeTexture, Error, TEXT("Tried to add a frame to a SparseVolumeTexture without matching fallback/null tile values!"));
+			UE_LOGF(LogSparseVolumeTexture, Error, "Tried to add a frame to a SparseVolumeTexture without matching fallback/null tile values!");
 			return false;
 		}
 	}
@@ -1392,14 +1392,14 @@ bool UStreamableSparseVolumeTexture::EndInitialize()
 #if WITH_EDITORONLY_DATA
 	if (InitState != EInitState_Pending)
 	{
-		UE_LOG(LogSparseVolumeTexture, Error, TEXT("Tried to call UStreamableSparseVolumeTexture::EndInitialize() while not in the Pending init state."));
+		UE_LOGF(LogSparseVolumeTexture, Error, "Tried to call UStreamableSparseVolumeTexture::EndInitialize() while not in the Pending init state.");
 		return false;
 	}
 
 	// Ensure that at least one frame of data exists
 	if (Frames.IsEmpty())
 	{
-		UE_LOG(LogSparseVolumeTexture, Warning, TEXT("SVT has zero frames! Adding a dummy frame. SVT: %s"), *GetName());
+		UE_LOGF(LogSparseVolumeTexture, Warning, "SVT has zero frames! Adding a dummy frame. SVT: %ls", *GetName());
 		UE::SVT::FTextureData DummyFrame;
 		DummyFrame.CreateDefault();
 		AppendFrame(DummyFrame, FTransform::Identity);
@@ -1411,7 +1411,7 @@ bool UStreamableSparseVolumeTexture::EndInitialize()
 
 	if (VolumeBoundsMin.X > 0 || VolumeBoundsMin.Y > 0 || VolumeBoundsMin.Z > 0)
 	{
-		UE_LOG(LogSparseVolumeTexture, Warning, TEXT("Initialized a SparseVolumeTexture with a VirtualVolumeAABBMin > 0 (%i, %i, %i). This wastes memory"),
+		UE_LOGF(LogSparseVolumeTexture, Warning, "Initialized a SparseVolumeTexture with a VirtualVolumeAABBMin > 0 (%i, %i, %i). This wastes memory",
 			VolumeBoundsMin.X, VolumeBoundsMin.Y, VolumeBoundsMin.Z);
 	}
 
@@ -1438,7 +1438,7 @@ bool UStreamableSparseVolumeTexture::Initialize(const TArrayView<UE::SVT::FTextu
 {
 	if (InUncookedData.IsEmpty())
 	{
-		UE_LOG(LogSparseVolumeTexture, Error, TEXT("Tried to initialize a SparseVolumeTexture with no frames"));
+		UE_LOGF(LogSparseVolumeTexture, Error, "Tried to initialize a SparseVolumeTexture with no frames");
 		return false;
 	}
 
@@ -1718,7 +1718,7 @@ void UStreamableSparseVolumeTexture::RecacheFrames()
 
 	if (InitState != EInitState_Done)
 	{
-		UE_LOG(LogSparseVolumeTexture, Warning, TEXT("Tried to cache derived data of an uninitialized SVT: %s"), *GetName());
+		UE_LOGF(LogSparseVolumeTexture, Warning, "Tried to cache derived data of an uninitialized SVT: %ls", *GetName());
 		return;
 	}
 
@@ -1740,7 +1740,7 @@ void UStreamableSparseVolumeTexture::RecacheFrames()
 		if (!bCanceled && RecacheTask.ShouldCancel())
 		{
 			bCanceled = true;
-			UE_LOG(LogSparseVolumeTexture, Warning, TEXT("Canceled '%s' SparseVolumeTexture caching. All frames not yet cached will be empty!"), *GetName());
+			UE_LOGF(LogSparseVolumeTexture, Warning, "Canceled '%ls' SparseVolumeTexture caching. All frames not yet cached will be empty!", *GetName());
 		}
 		if (!bCanceled)
 		{
@@ -1798,7 +1798,7 @@ bool UStaticSparseVolumeTexture::AppendFrame(UE::SVT::FTextureData& UncookedFram
 {
 	if (!Frames.IsEmpty())
 	{
-		UE_LOG(LogSparseVolumeTexture, Error, TEXT("Tried to initialize a UStaticSparseVolumeTexture with more than 1 frame"));
+		UE_LOGF(LogSparseVolumeTexture, Error, "Tried to initialize a UStaticSparseVolumeTexture with more than 1 frame");
 		return false;
 	}
 	return Super::AppendFrame(UncookedFrame, InFrameTransform);

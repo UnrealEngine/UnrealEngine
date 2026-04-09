@@ -386,7 +386,7 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 #else
 					const bool bIsEnabled = true;
 #endif
-					UE_CLOG(bIsEnabled, LogRHI, Warning, TEXT("Found an unknown shader platform %s in a DataDriven ini file"), *SectionName.Mid(15));
+					UE_CLOGF(bIsEnabled, LogRHI, Warning, "Found an unknown shader platform %ls in a DataDriven ini file", *SectionName.Mid(15));
 					continue;
 				}
 

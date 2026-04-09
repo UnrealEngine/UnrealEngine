@@ -88,7 +88,7 @@ UVolumeTexture* UVolumeTexture::CreateTransient(int32 InSizeX, int32 InSizeY, in
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid parameters specified for UVolumeTexture::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UVolumeTexture::CreateTransient()");
 	}
 	return NewTexture;
 }
@@ -139,7 +139,7 @@ const FTexturePlatformData* UVolumeTexture::GetPlatformData() const
 	if (PrivatePlatformData && !PrivatePlatformData->IsAsyncWorkComplete())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UVolumeTexture::GetPlatformDataStall);
-		UE_LOG(LogTexture, Log, TEXT("Call to GetPlatformData() is forcing a wait on data that is not yet ready."));
+		UE_LOGF(LogTexture, Log, "Call to GetPlatformData() is forcing a wait on data that is not yet ready.");
 
 		FText Msg = FText::Format(LOCTEXT("WaitOnTextureCompilation", "Waiting on texture compilation {0} ..."), FText::FromString(GetName()));
 		FScopedSlowTask Progress(1.f, Msg, true);
@@ -249,7 +249,7 @@ ENGINE_API bool UVolumeTexture::UpdateSourceFromFunction(TFunction<void(int32, i
 #if WITH_EDITOR
 	if (SizeX <= 0 || SizeY <= 0 || SizeZ <= 0)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s UpdateSourceFromFunction size in x,y, and z must be greater than zero"), *GetFullName());
+		UE_LOGF(LogTexture, Warning, "%ls UpdateSourceFromFunction size in x,y, and z must be greater than zero", *GetFullName());
 		return false;
 	}
 	
@@ -546,15 +546,15 @@ FTextureResource* UVolumeTexture::CreateResource()
 	}
 	else if (GetNumMips() == 0)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s contains no miplevels! Please delete."), *GetFullName());
+		UE_LOGF(LogTexture, Warning, "%ls contains no miplevels! Please delete.", *GetFullName());
 	}
 	else if (!GSupportsTexture3D)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s cannot be created, rhi does not support 3d textures."), *GetFullName());
+		UE_LOGF(LogTexture, Warning, "%ls cannot be created, rhi does not support 3d textures.", *GetFullName());
 	}
 	else if (!bFormatIsSupported)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s cannot be created, rhi does not support format %s."), *GetFullName(), FormatInfo.Name);
+		UE_LOGF(LogTexture, Warning, "%ls cannot be created, rhi does not support format %ls.", *GetFullName(), FormatInfo.Name);
 	}
 	return nullptr;
 }

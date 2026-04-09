@@ -18,11 +18,11 @@ FActorLayerCollectionViewModel::FActorLayerCollectionViewModel( const TWeakObjec
 	// Sanity checks
 	if (!Editor.IsValid())
 	{
-		UE_LOG(LogActorLayerCollectionViewModel, Fatal, TEXT("This function requires Editor.IsValid() == true."));
+		UE_LOGF(LogActorLayerCollectionViewModel, Fatal, "This function requires Editor.IsValid() == true.");
 	}
 	else if (WorldLayers == nullptr)
 	{
-		UE_LOG(LogActorLayerCollectionViewModel, Fatal, TEXT("This function requires Editor->GetEditorSubsystem<ULayersSubsystem>() to be already loaded rather than being a nullptr."));
+		UE_LOGF(LogActorLayerCollectionViewModel, Fatal, "This function requires Editor->GetEditorSubsystem<ULayersSubsystem>() to be already loaded rather than being a nullptr.");
 	}
 }
 

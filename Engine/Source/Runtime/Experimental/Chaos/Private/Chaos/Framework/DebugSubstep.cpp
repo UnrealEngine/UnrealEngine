@@ -74,19 +74,19 @@ namespace Chaos
 	void FDebugSubstep::Enable(bool bEnable)
 	{
 		CommandQueue.Enqueue(bEnable ? ECommand::Enable: ECommand::Disable);
-		UE_LOG(LogChaosThread, Verbose, TEXT("[Game Thread] Enable=%s"), bEnable ? TEXT("True"): TEXT("False"));
+		UE_LOGF(LogChaosThread, Verbose, "[Game Thread] Enable=%ls", bEnable ? TEXT("True"): TEXT("False"));
 	}
 
 	void FDebugSubstep::ProgressToSubstep()
 	{
 		CommandQueue.Enqueue(ECommand::ProgressToSubstep);
-		UE_LOG(LogChaosThread, Verbose, TEXT("[Game Thread] Progress"));
+		UE_LOGF(LogChaosThread, Verbose, "[Game Thread] Progress");
 	}
 
 	void FDebugSubstep::ProgressToStep()
 	{
 		CommandQueue.Enqueue(ECommand::ProgressToStep);
-		UE_LOG(LogChaosThread, Verbose, TEXT("[Game Thread] Progress"));
+		UE_LOGF(LogChaosThread, Verbose, "[Game Thread] Progress");
 	}
 
 	bool FDebugSubstep::SyncAdvance(bool bIsSolverEnabled)
@@ -119,7 +119,7 @@ namespace Chaos
 				break;
 
 			default:
-				UE_LOG(LogChaosThread, Fatal, TEXT("Unknown debug step command."));
+				UE_LOGF(LogChaosThread, Fatal, "Unknown debug step command.");
 				break;
 			}
 		}
@@ -165,17 +165,17 @@ namespace Chaos
 				bWaitForStep = false;
 			}
 			checkf(ThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("Cannot add a substep outside of the solver thread (eg inside a parallel for)."));
-			UE_LOG(LogChaosThread, Log, TEXT("Reached %s '%s'"), bInStep ? TEXT("step"): TEXT("substep"), Label ? Label: TEXT(""));
-			UE_LOG(LogChaosThread, Verbose, TEXT("[Debug Thread] Triggering substep event"));
+			UE_LOGF(LogChaosThread, Log, "Reached %ls '%ls'", bInStep ? TEXT("step"): TEXT("substep"), Label ? Label: TEXT(""));
+			UE_LOGF(LogChaosThread, Verbose, "[Debug Thread] Triggering substep event");
 			SubstepEvent->Trigger();
-			UE_LOG(LogChaosThread, Verbose, TEXT("[Debug Thread] Waiting for progress event"));
+			UE_LOGF(LogChaosThread, Verbose, "[Debug Thread] Waiting for progress event");
 			ProgressEvent->Wait();
-			UE_LOG(LogChaosThread, Verbose, TEXT("[Debug Thread] Progress event received, wait ended"));
+			UE_LOGF(LogChaosThread, Verbose, "[Debug Thread] Progress event received, wait ended");
 		}
 		else if (bInStep)  // Trigger one last event at the step boundary when disabled
 		{
-			UE_LOG(LogChaosThread, Log, TEXT("Reached step '%s'"), Label ? Label: TEXT(""));
-			UE_LOG(LogChaosThread, Verbose, TEXT("[Debug Thread] Triggering substep event"));
+			UE_LOGF(LogChaosThread, Log, "Reached step '%ls'", Label ? Label: TEXT(""));
+			UE_LOGF(LogChaosThread, Verbose, "[Debug Thread] Triggering substep event");
 			SubstepEvent->Trigger();
 		}
 	}
@@ -186,8 +186,8 @@ namespace Chaos
 		check(!bIsEnabled);
 
 		bIsEnabled = true;
-		UE_LOG(LogChaosThread, Verbose, TEXT("[%s Thread] bIsEnabled changed (false->true)"), IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
-		UE_LOG(LogChaosThread, Log, TEXT("Chaos' debug substep mode is now engaged. Pausing solver thread at next step."));
+		UE_LOGF(LogChaosThread, Verbose, "[%ls Thread] bIsEnabled changed (false->true)", IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
+		UE_LOGF(LogChaosThread, Log, "Chaos' debug substep mode is now engaged. Pausing solver thread at next step.");
 		// Note: Once enabled the associated task must be created
 	}
 
@@ -197,18 +197,18 @@ namespace Chaos
 		check(bIsEnabled);
 
 		bIsEnabled = false;
-		UE_LOG(LogChaosThread, Verbose, TEXT("[%s Thread] bIsEnabled changed (true->false)"), IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
+		UE_LOGF(LogChaosThread, Verbose, "[%ls Thread] bIsEnabled changed (true->false)", IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
 
 		// Trigger progress, with bIsEnabled being false it should go straight to the end of the step
 		SubstepEvent->Reset();     // No race condition with the Add() between these two instructions
 		ProgressEvent->Trigger();  // since this code path is only to be entered while in ProgressEvent->Wait(); state.
 
 		// Wait for the final step event
-		UE_LOG(LogChaosThread, Verbose, TEXT("[%s Thread] Waiting for last step event"), IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
+		UE_LOGF(LogChaosThread, Verbose, "[%ls Thread] Waiting for last step event", IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
 		SubstepEvent->Wait();  // Last wait event will be triggered on debug thread exit
 
-		UE_LOG(LogChaosThread, Verbose, TEXT("[%s Thread] Substep event received, wait ended"), IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
-		UE_LOG(LogChaosThread, Log, TEXT("Chaos' debug substep mode is now disengaged. Resuming solver thread at next step."));
+		UE_LOGF(LogChaosThread, Verbose, "[%ls Thread] Substep event received, wait ended", IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
+		UE_LOGF(LogChaosThread, Log, "Chaos' debug substep mode is now disengaged. Resuming solver thread at next step.");
 		// Note: Once disabled the associated task must be deleted
 	}
 
@@ -217,7 +217,7 @@ namespace Chaos
 		check(IsInitialized());
 		check(bIsEnabled);
 
-		UE_LOG(LogChaosThread, Verbose, TEXT("[%s Thread] Triggering progress event"), IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
+		UE_LOGF(LogChaosThread, Verbose, "[%ls Thread] Triggering progress event", IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
 		bWaitForStep = bShouldStep;
 		do
 		{
@@ -226,9 +226,9 @@ namespace Chaos
 			ProgressEvent->Trigger();  // since this code path is only to be entered while in ProgressEvent->Wait(); state.
 
 			// Wait for next step/substep event
-			UE_LOG(LogChaosThread, Verbose, TEXT("[%s Thread] Waiting for substep event"), IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
+			UE_LOGF(LogChaosThread, Verbose, "[%ls Thread] Waiting for substep event", IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
 			SubstepEvent->Wait();
-			UE_LOG(LogChaosThread, Verbose, TEXT("[%s Thread] Substep event received, wait ended"), IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
+			UE_LOGF(LogChaosThread, Verbose, "[%ls Thread] Substep event received, wait ended", IsInGameThread() ? TEXT("Game") : TEXT("Physics"));
 		} while (bWaitForStep);
 	}
 }

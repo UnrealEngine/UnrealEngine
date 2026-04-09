@@ -163,7 +163,7 @@ void FVulkanTexture::InternalLockWrite(FVulkanContextCommon& Context, FVulkanTex
 
 void FVulkanTexture::ErrorInvalidViewType() const
 {
-	UE_LOG(LogVulkanRHI, Error, TEXT("Invalid ViewType %s"), VK_TYPE_TO_STRING(VkImageViewType, GetViewType()));
+	UE_LOGF(LogVulkanRHI, Error, "Invalid ViewType %ls", VK_TYPE_TO_STRING(VkImageViewType, GetViewType()));
 }
 
 
@@ -405,7 +405,7 @@ void FVulkanTexture::GenerateImageCreateInfo(
 	uint8 NumSamples = InDesc.NumSamples;
 	if (ImageCreateInfo.tiling == VK_IMAGE_TILING_LINEAR && NumSamples > 1)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Not allowed to create Linear textures with %d samples, reverting to 1 sample"), NumSamples);
+		UE_LOGF(LogVulkanRHI, Warning, "Not allowed to create Linear textures with %d samples, reverting to 1 sample", NumSamples);
 		NumSamples = 1;
 	}
 
@@ -1573,7 +1573,7 @@ FRHITextureInitializer FVulkanDynamicRHI::RHICreateTextureInitializer(FRHIComman
 
 FTextureRHIRef FVulkanDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX,uint32 SizeY,uint8 Format,uint32 NumMips,ETextureCreateFlags Flags, ERHIAccess InResourceState,void** InitialMipData,uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent)
 {
-	UE_LOG(LogVulkan, Fatal, TEXT("RHIAsyncCreateTexture2D is not supported"));
+	UE_LOGF(LogVulkan, Fatal, "RHIAsyncCreateTexture2D is not supported");
 	VULKAN_SIGNAL_UNIMPLEMENTED();
 	return FTextureRHIRef();
 }
@@ -2466,8 +2466,8 @@ void FVulkanTexture::Move(FVulkanDevice& InDevice, const FVulkanContextArray& Co
 	TotalSize += Size;
 	if (GVulkanLogDefrag)
 	{
-		UE_LOG(LogVulkanRHI, Display, TEXT("Moving Surface, %d <<-- %d    :::: %s\n"), NewAllocation.Offset, 42, *GetName().ToString());
-		UE_LOG(LogVulkanRHI, Display, TEXT("Moved %8.4fkb %8.4fkb   TB %p  :: IMG %p   %-40s\n"), Size / (1024.f), TotalSize / (1024.f), this, reinterpret_cast<const void*>(Image), *GetName().ToString());
+		UE_LOGF(LogVulkanRHI, Display, "Moving Surface, %d <<-- %d    :::: %ls\n", NewAllocation.Offset, 42, *GetName().ToString());
+		UE_LOGF(LogVulkanRHI, Display, "Moved %8.4fkb %8.4fkb   TB %p  :: IMG %p   %-40ls\n", Size / (1024.f), TotalSize / (1024.f), this, reinterpret_cast<const void*>(Image), *GetName().ToString());
 	}
 
 	const ETextureCreateFlags UEFlags = GetDesc().Flags;

@@ -215,7 +215,7 @@ void FPreLoadScreenManager::PlayPreLoadScreenAtIndex(int32 Index)
 				}
 				else
 				{
-					UE_LOG(LogPreLoadScreenManager, Fatal, TEXT("Attempting to play an Active PreLoadScreen type that hasn't been implemented inside of PreLoadScreenmanager!"));
+					UE_LOGF(LogPreLoadScreenManager, Fatal, "Attempting to play an Active PreLoadScreen type that hasn't been implemented inside of PreLoadScreenmanager!");
 				}
 			}
 			else
@@ -648,7 +648,7 @@ void FPreLoadScreenManager::PassPreLoadScreenWindowBackToGame() const
 		}
 		else
 		{
-			UE_LOG(LogPreLoadScreenManager, Warning, TEXT("FPreLoadScreenManager::PassLoadingScreenWindowBackToGame failed.  No Window"));
+			UE_LOGF(LogPreLoadScreenManager, Warning, "FPreLoadScreenManager::PassLoadingScreenWindowBackToGame failed.  No Window");
 		}
 	}
 }

@@ -268,14 +268,14 @@ public:
 	{
 		IFileManager& FileSystem = IFileManager::Get();
 
-		UE_LOG(LogSavePackage, Verbose, TEXT("Restoring package '%s'"), *PackagePath.GetDebugName());
+		UE_LOGF(LogSavePackage, Verbose, "Restoring package '%ls'", *PackagePath.GetDebugName());
 
 		// First we should delete any new file that has been saved for the package
 		for (const FString& Entry : NewFiles)
 		{
 			if (!FileSystem.Delete(*Entry))
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Failed to delete newly added file '%s' when trying to restore the package state and the package could be unstable, please revert in revision control!"), *Entry);
+				UE_LOGF(LogSavePackage, Error, "Failed to delete newly added file '%ls' when trying to restore the package state and the package could be unstable, please revert in revision control!", *Entry);
 			}
 		}
 
@@ -284,7 +284,7 @@ public:
 		{
 			if (!FileSystem.Move(*Entry.Key, *Entry.Value))
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Failed to restore package '%s', the file '%s' is in an incorrect state and the package could be unstable, please revert in revision control!"), *PackagePath.GetDebugName(), *Entry.Key);
+				UE_LOGF(LogSavePackage, Error, "Failed to restore package '%ls', the file '%ls' is in an incorrect state and the package could be unstable, please revert in revision control!", *PackagePath.GetDebugName(), *Entry.Key);
 			}
 		}
 	}
@@ -457,12 +457,12 @@ void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects, FSaveContext& Sav
 
 ESavePackageResult FinalizeTempOutputFiles(const FPackagePath& PackagePath, const FSavePackageOutputFileArray& OutputFiles, const FDateTime& FinalTimeStamp)
 {
-	UE_LOG(LogSavePackage, Log,  TEXT("Moving output files for package: %s"), *PackagePath.GetDebugName());
+	UE_LOGF(LogSavePackage, Log,  "Moving output files for package: %ls", *PackagePath.GetDebugName());
 
 	IFileManager& FileSystem = IFileManager::Get();
 	FPackageBackupUtility OriginalPackageState(PackagePath);
 
-	UE_LOG(LogSavePackage, Verbose, TEXT("Moving existing files to the temp directory"));
+	UE_LOGF(LogSavePackage, Verbose, "Moving existing files to the temp directory");
 
 	TArray<bool, TInlineAllocator<4>> CanFileBeMoved;
 	CanFileBeMoved.SetNum(OutputFiles.Num());
@@ -484,7 +484,7 @@ ESavePackageResult FinalizeTempOutputFiles(const FPackagePath& PackagePath, cons
 			FFileStatData FileStats = FileSystem.GetStatData(*File.TargetPath);
 			if (FileStats.bIsValid && FileStats.bIsReadOnly)
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Cannot remove '%s' as it is read only!"), *File.TargetPath);
+				UE_LOGF(LogSavePackage, Error, "Cannot remove '%ls' as it is read only!", *File.TargetPath);
 				return ESavePackageResult::Error;
 			}
 			CanFileBeMoved[Index] = FileStats.bIsValid;
@@ -512,7 +512,7 @@ ESavePackageResult FinalizeTempOutputFiles(const FPackagePath& PackagePath, cons
 			}
 			else
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("Failed to move '%s' to temp directory"), *File.TargetPath);
+				UE_LOGF(LogSavePackage, Warning, "Failed to move '%ls' to temp directory", *File.TargetPath);
 				OriginalPackageState.RestorePackage();
 
 				return ESavePackageResult::Error;
@@ -525,7 +525,7 @@ ESavePackageResult FinalizeTempOutputFiles(const FPackagePath& PackagePath, cons
 	{
 		if (!File.TempFilePath.IsEmpty()) // Only try to move output files that were saved to temp files
 		{
-			UE_LOG(LogSavePackage, Log, TEXT("Moving '%s' to '%s'"), *File.TempFilePath, *File.TargetPath);
+			UE_LOGF(LogSavePackage, Log, "Moving '%ls' to '%ls'", *File.TempFilePath, *File.TargetPath);
 
 			if (FileSystem.Move(*File.TargetPath, *File.TempFilePath))
 			{
@@ -533,7 +533,7 @@ ESavePackageResult FinalizeTempOutputFiles(const FPackagePath& PackagePath, cons
 			}
 			else
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("Failed to move '%s' from temp directory"), *File.TargetPath);
+				UE_LOGF(LogSavePackage, Warning, "Failed to move '%ls' from temp directory", *File.TargetPath);
 				OriginalPackageState.RestorePackage();
 
 				return ESavePackageResult::Error;
@@ -576,7 +576,7 @@ void WriteToFile(const FString& Filename, const uint8* InDataPtr, int64 InDataSi
 		}
 	}
 
-	UE_LOG(LogSavePackage, Fatal, TEXT("Could not write to %s!"), *Filename);
+	UE_LOGF(LogSavePackage, Fatal, "Could not write to %ls!", *Filename);
 }
 
 void AsyncWriteFile(FLargeMemoryPtr Data, const int64 DataSize, const TCHAR* Filename, EAsyncWriteOptions Options, TArrayView<const FFileRegion> InFileRegions)
@@ -685,13 +685,13 @@ void CallPreSave(UObject* Object, FObjectSaveContextData& ObjectSaveContext)
 	Object->PreSave(ObjectPreSaveContext);
 	if (!ObjectSaveContext.bBaseClassCalled)
 	{
-		UE_LOG(LogSavePackage, Warning, TEXT("Class %s did not call Super::PreSave"), *Object->GetClass()->GetName());
+		UE_LOGF(LogSavePackage, Warning, "Class %ls did not call Super::PreSave", *Object->GetClass()->GetName());
 	}
 	// When we deprecate PreSave, and need to take different actions based on the PreSave, remove this bAllowPreSave variable
 	constexpr bool bAllowPreSave = true;
 	if (!bAllowPreSave && ObjectSaveContext.NumRefPasses > 1)
 	{
-		UE_LOG(LogSavePackage, Warning, TEXT("Class %s overrides the deprecated PreSave function"), *Object->GetClass()->GetName());
+		UE_LOGF(LogSavePackage, Warning, "Class %ls overrides the deprecated PreSave function", *Object->GetClass()->GetName());
 	}
 }
 
@@ -850,8 +850,8 @@ void FObjectSavePackageSerializeContext::AddCookLoadDependency(UE::Cook::FCookDe
 {
 	if (!IsHarvestingCookDependencies())
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("AddCookLoadDependency called when !IsHarvestingCookDependencies(). This is invalid and will be ignored."));
+		UE_LOGF(LogSavePackage, Error,
+			"AddCookLoadDependency called when !IsHarvestingCookDependencies(). This is invalid and will be ignored.");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return;
 	}
@@ -861,8 +861,8 @@ void FObjectSavePackageSerializeContext::AddCookSaveDependency(UE::Cook::FCookDe
 {
 	if (!IsHarvestingCookDependencies())
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("AddCookSaveDependency called when !IsHarvestingCookDependencies(). This is invalid and will be ignored."));
+		UE_LOGF(LogSavePackage, Error,
+			"AddCookSaveDependency called when !IsHarvestingCookDependencies(). This is invalid and will be ignored.");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return;
 	}
@@ -872,8 +872,8 @@ void FObjectSavePackageSerializeContext::AddCookRuntimeDependency(FSoftObjectPat
 {
 	if (!IsHarvestingCookDependencies())
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("AddCookRuntimeDependency called when !IsHarvestingCookDependencies(). This is invalid and will be ignored."));
+		UE_LOGF(LogSavePackage, Error,
+			"AddCookRuntimeDependency called when !IsHarvestingCookDependencies(). This is invalid and will be ignored.");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return;
 	}
@@ -883,8 +883,8 @@ void FObjectSavePackageSerializeContext::HarvestCookRuntimeDependencies(UObject*
 {
 	if (GetPhase() != EObjectSaveContextPhase::Harvest)
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("HarvestCookRuntimeDependencies called when GetPhase() != EObjectSaveContextPhase::Harvest. This is invalid and will be ignored."));
+		UE_LOGF(LogSavePackage, Error,
+			"HarvestCookRuntimeDependencies called when GetPhase() != EObjectSaveContextPhase::Harvest. This is invalid and will be ignored.");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return;
 	}
@@ -901,8 +901,8 @@ void FObjectSavePackageSerializeContext::RegisterDeterminismHelper(
 {
 	if (GetPhase() != EObjectSaveContextPhase::Harvest)
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("RegisterDeterminismHelper called when GetPhase() != EObjectSaveContextPhase::Harvest. This is invalid and will be ignored."));
+		UE_LOGF(LogSavePackage, Error,
+			"RegisterDeterminismHelper called when GetPhase() != EObjectSaveContextPhase::Harvest. This is invalid and will be ignored.");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return;
 	}
@@ -916,8 +916,8 @@ void FObjectSavePackageSerializeContext::RequestPostSaveSerialization()
 {
 	if (GetPhase() != EObjectSaveContextPhase::Harvest || !IsCooking())
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("RequestPostSaveSerialization called when GetPhase() != EObjectSaveContextPhase::Harvest or !IsCooking(). This is invalid and will be ignored."));
+		UE_LOGF(LogSavePackage, Error,
+			"RequestPostSaveSerialization called when GetPhase() != EObjectSaveContextPhase::Harvest or !IsCooking(). This is invalid and will be ignored.");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Error);
 		return;
 	}
@@ -1245,8 +1245,8 @@ FCanSkipEditorReferencedPackagesWhenCooking::FCanSkipEditorReferencedPackagesWhe
 		GConfig->GetBool(TEXT("Core.System"), TEXT("CanSkipEditorReferencedPackagesWhenCooking"), bResult, GEngineIni);
 		if (bResult)
 		{
-			UE_LOG(LogSavePackage, Warning,
-				TEXT("Engine.ini:[Core.System]:CanSkipEditorReferencedPackagesWhenCooking is deprecated; it is replaced by Editor.ini:[CookSettings]:SkipOnlyEditorOnly. Remove this setting from your inis."));
+			UE_LOGF(LogSavePackage, Warning,
+				"Engine.ini:[Core.System]:CanSkipEditorReferencedPackagesWhenCooking is deprecated; it is replaced by Editor.ini:[CookSettings]:SkipOnlyEditorOnly. Remove this setting from your inis.");
 		}
 	}
 }
@@ -1464,7 +1464,7 @@ ESavePackageResult CreatePayloadSidecarFile(FLinkerSave& Linker, const FPackageP
 	FLargeMemoryWriter Ar(0, true /* bIsPersistent */);
 	if (!Builder.BuildAndAppendTrailer(nullptr, Ar))
 	{
-		UE_LOG(LogSavePackage, Error, TEXT("Failed to build sidecar package trailer for '%s'"), *PackagePath.GetDebugName());
+		UE_LOGF(LogSavePackage, Error, "Failed to build sidecar package trailer for '%ls'", *PackagePath.GetDebugName());
 		return ESavePackageResult::Error;
 	}
 
@@ -1491,7 +1491,7 @@ ESavePackageResult CreatePayloadSidecarFile(FLinkerSave& Linker, const FPackageP
 		FString TempFilePath = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), *BaseFilename.Left(32));
 			
 		SavePackageUtilities::WriteToFile(TempFilePath, Ar.GetData(), DataSize); // TODO: Check the error handling here!
-		UE_LOG(LogSavePackage, Verbose, TEXT("Saved '%s' as temp file '%s'"), *TargetFilePath, *TempFilePath);
+		UE_LOGF(LogSavePackage, Verbose, "Saved '%ls' as temp file '%ls'", *TargetFilePath, *TempFilePath);
 
 		AdditionalPackageFiles.Emplace(MoveTemp(TargetFilePath), MoveTemp(TempFilePath), DataSize);		
 	}

@@ -16,7 +16,7 @@ public:
 		CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(InitializeData);
 		if (InitResult != CURLE_OK)
 		{
-			UE_LOG(LogZenModule, Warning, TEXT("FZenModule could not initialize libcurl (result=%d)."), (int32)InitResult);
+			UE_LOGF(LogZenModule, Warning, "FZenModule could not initialize libcurl (result=%d).", (int32)InitResult);
 		}
 	}
 	virtual void ShutdownModule() override

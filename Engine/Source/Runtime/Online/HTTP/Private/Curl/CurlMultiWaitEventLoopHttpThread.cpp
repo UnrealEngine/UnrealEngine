@@ -28,7 +28,7 @@ bool FCurlMultiWaitIOManager::Init()
 {
 	if (!ensure(EventLoopNotifier.Init()))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Socket notifier init failed, multi-wait eventloop performance may degrade!"));
+		UE_LOGF(LogHttp, Warning, "Socket notifier init failed, multi-wait eventloop performance may degrade!");
 	}
 
 	check(Params.ProcessCurlRequests);
@@ -121,7 +121,7 @@ bool FCurlMultiWaitEventLoopHttpThread::StartThreadedRequest(FHttpRequestCommon*
 
 	if (!FEventLoopHttpThread::StartThreadedRequest(Request))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Could not set libcurl options for easy handle, processing HTTP request failed. Increase verbosity for additional information."));
+		UE_LOGF(LogHttp, Warning, "Could not set libcurl options for easy handle, processing HTTP request failed. Increase verbosity for additional information.");
 		return false;
 	}
 
@@ -130,7 +130,7 @@ bool FCurlMultiWaitEventLoopHttpThread::StartThreadedRequest(FHttpRequestCommon*
 
 	if (AddResult != CURLM_OK)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Failed to add easy handle %p to multi handle with code %d"), EasyHandle, (int)AddResult);
+		UE_LOGF(LogHttp, Warning, "Failed to add easy handle %p to multi handle with code %d", EasyHandle, (int)AddResult);
 		return false;
 	}
 
@@ -206,14 +206,14 @@ void FCurlMultiWaitEventLoopHttpThread::ProcessCurlRequests()
 				FCurlHttpRequest* CurlRequest = static_cast<FCurlHttpRequest*>(*Request);
 				CurlRequest->MarkAsCompleted(Message->data.result);
 
-				UE_LOG(LogHttp, Verbose, TEXT("Request %p (easy handle:%p) has completed (code:%d) and has been marked as such"), CurlRequest, CompletedHandle, (int32)Message->data.result);
+				UE_LOGF(LogHttp, Verbose, "Request %p (easy handle:%p) has completed (code:%d) and has been marked as such", CurlRequest, CompletedHandle, (int32)Message->data.result);
 
 				HandlesToRequests.Remove(CompletedHandle);
 				CompletedRequest = true;
 			}
 			else
 			{
-				UE_LOG(LogHttp, Warning, TEXT("Could not find mapping for completed request (easy handle: %p)"), CompletedHandle);
+				UE_LOGF(LogHttp, Warning, "Could not find mapping for completed request (easy handle: %p)", CompletedHandle);
 			}
 		}
 	}

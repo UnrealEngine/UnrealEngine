@@ -91,7 +91,7 @@ void FMLLevelSetNeuralInference::RunInference(TArray<float, TAlignedHeapAllocato
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("FMLLevelSetNeuralInference::RunInference() - ModelInstance us not valid"));
+		UE_LOGF(LogTemp, Error, "FMLLevelSetNeuralInference::RunInference() - ModelInstance us not valid");
 	}
 }
 

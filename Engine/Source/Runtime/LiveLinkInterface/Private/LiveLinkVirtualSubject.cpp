@@ -164,7 +164,7 @@ bool ULiveLinkVirtualSubject::ValidateTranslators()
 				check(Translator->GetFromRole() != nullptr);
 				if (!RoleClass->IsChildOf(Translator->GetFromRole()))
 				{
-					UE_LOG(LogLiveLinkVirtualSubject, Warning, TEXT("Role '%s' is not supported by translator '%s'"), *RoleClass->GetName(), *Translator->GetName());
+					UE_LOGF(LogLiveLinkVirtualSubject, Warning, "Role '%ls' is not supported by translator '%ls'", *RoleClass->GetName(), *Translator->GetName());
 					FrameTranslators[Index] = nullptr;
 					return false;
 				}

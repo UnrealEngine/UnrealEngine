@@ -39,8 +39,8 @@ void FPackageWriterRecords::WritePackageData(const IPackageWriter::FPackageInfo&
 	if (Record.Packages.FindByPredicate(
 		[&Info](const FWritePackage& Existing) { return Existing.Info.MultiOutputIndex == Info.MultiOutputIndex; }))
 	{
-		UE_LOG(LogPackageWriter, Error,
-			TEXT("PackageWriter->WritePackageData called more than once for package (Package: %s). Ignoring second value."),
+		UE_LOGF(LogPackageWriter, Error,
+			"PackageWriter->WritePackageData called more than once for package (Package: %ls). Ignoring second value.",
 			*Info.PackageName.ToString());
 		return;
 	}
@@ -65,7 +65,7 @@ void FPackageWriterRecords::WriteAdditionalFile(const IPackageWriter::FAdditiona
 	FIoChunkId ChunkId = CreateExternalFileChunkId(AdditionalFile.Info.Filename);
 	if (AdditionalFile.Info.ChunkId.IsValid() && AdditionalFile.Info.ChunkId != ChunkId)
 	{
-		UE_LOG(LogPackageWriter, Warning, TEXT("PackageWriter->WriteAdditionalFile called with an unexpected chunkid: Should match CreateExternalFileChunkId (Package: %s Filename: %s)"), *Info.PackageName.ToString(), *AdditionalFile.Info.Filename);
+		UE_LOGF(LogPackageWriter, Warning, "PackageWriter->WriteAdditionalFile called with an unexpected chunkid: Should match CreateExternalFileChunkId (Package: %ls Filename: %ls)", *Info.PackageName.ToString(), *AdditionalFile.Info.Filename);
 	}
 	else
 	{
@@ -86,8 +86,8 @@ void FPackageWriterRecords::WritePackageTrailer(const IPackageWriter::FPackageTr
 	FPackage& Record = FindRecordChecked(Info.PackageName);
 	if (Record.PackageTrailers.FindByPredicate([&Info](const FPackageTrailer& Existing) { return Existing.Info.MultiOutputIndex == Info.MultiOutputIndex; }))
 	{
-		UE_LOG(LogPackageWriter, Error,
-			TEXT("PackageWriter->WritePackageTrailer called more than once for package (Package: %s). Ignoring second value."),
+		UE_LOGF(LogPackageWriter, Error,
+			"PackageWriter->WritePackageTrailer called more than once for package (Package: %ls). Ignoring second value.",
 			*Info.PackageName.ToString());
 		return;
 	}

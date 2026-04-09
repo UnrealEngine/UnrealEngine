@@ -460,7 +460,7 @@ struct TAABBTreeLeafArray : public TBoundsWrapperHelper<TPayloadType, T, bComput
 			}
 			if (UNLIKELY(!ensure(Idx != Elems.Num() - 1))) // Make sure the payload was actually in here
 			{
-				UE_LOG(LogChaos, Warning, TEXT("AABBTree: Element not removed"));
+				UE_LOGF(LogChaos, Warning, "AABBTree: Element not removed");
 			}
 		}
 		bDirtyLeaf = true;
@@ -532,7 +532,7 @@ struct TAABBTreeLeafArray : public TBoundsWrapperHelper<TPayloadType, T, bComput
 		int32 ElemIndex = 0;
 		for (const auto& Elem : Elems)
 		{
-			UE_LOG(LogChaos, Log, TEXT("Elem[%d] with bounds = %f %f %f | %f %f %f"), ElemIndex, 
+			UE_LOGF(LogChaos, Log, "Elem[%d] with bounds = %f %f %f | %f %f %f", ElemIndex, 
 					Elem.Bounds.Min()[0], Elem.Bounds.Min()[1], Elem.Bounds.Min()[2], 
 					Elem.Bounds.Max()[0], Elem.Bounds.Max()[1], Elem.Bounds.Max()[2]);
 			++ElemIndex;
@@ -1348,7 +1348,7 @@ public:
 		}
 		if (UNLIKELY(!ensure(Nodes[AllocatedNodeIdx].bLeaf == false)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: Allocated internal node is a leaf"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: Allocated internal node is a leaf");
 		}
 		return AllocatedNodeIdx;
 	}
@@ -1395,7 +1395,7 @@ public:
 		Nodes[AllocatedNodeIdx].ParentNode = INDEX_NONE;
 		if (UNLIKELY(!ensure(Nodes[AllocatedNodeIdx].bLeaf == true)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: Allocated leaf node is not a leaf"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: Allocated leaf node is not a leaf");
 		}
 		
 		return NodeAndLeafIndices{ AllocatedNodeIdx , LeafIndex };
@@ -1407,7 +1407,7 @@ public:
 		FirstFreeInternalNode = NodeIdx;
 		if (UNLIKELY(!ensure(Nodes[NodeIdx].bLeaf == false)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: Deallocated Internal node is a leaf"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: Deallocated Internal node is a leaf");
 		}
 	}
 
@@ -1420,7 +1420,7 @@ public:
 		FirstFreeLeafNode = NodeIdx;
 		if (UNLIKELY(!ensure(Nodes[NodeIdx].bLeaf == true)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: Deallocated Leaf node is not a leaf"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: Deallocated Leaf node is not a leaf");
 		}
 	}
 
@@ -1438,7 +1438,7 @@ public:
 		{
 			if (UNLIKELY(!ensure(Nodes[ParentIdx].ChildrenNodes[1] == NodeIdx)))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("AABBTree: Child node not found"));
+				UE_LOGF(LogChaos, Warning, "AABBTree: Child node not found");
 			}
 			return 1;
 		}
@@ -1591,14 +1591,14 @@ public:
 
 			if (UNLIKELY(!ensure(BestGrandChildToSwap != NodeIdx)))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("AABBTree: 1: Rotate Node loop detected"));
+				UE_LOGF(LogChaos, Warning, "AABBTree: 1: Rotate Node loop detected");
 				return;
 			}
 
 			if (UNLIKELY(!ensure(BestAuntToSwap != MotherOfBestGrandChild)))
 			{
 				// This really should not happen, but was due to NaNs entering the bounds (FIXED)
-				UE_LOG(LogChaos, Warning, TEXT("AABBTree: 2: Rotate Node loop detected"));
+				UE_LOGF(LogChaos, Warning, "AABBTree: 2: Rotate Node loop detected");
 				return;
 			}
 
@@ -1664,7 +1664,7 @@ public:
 		FNode& NewParentNode = Nodes[NewParent];
 		if (UNLIKELY(!ensure(NewParent != OldParent)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: 1: Insert leaf loop detected"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: 1: Insert leaf loop detected");
 		}
 		NewParentNode.ParentNode = OldParent;
 		NewParentNode.ChildrenNodes[0] = BestSibling;
@@ -1688,12 +1688,12 @@ public:
 
 		if (UNLIKELY(!ensure(BestSibling != NewParent)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: 2: Insert leaf loop detected"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: 2: Insert leaf loop detected");
 		}
 		Nodes[BestSibling].ParentNode = NewParent;
 		if (UNLIKELY(!ensure(NewLeafIndices.NodeIdx != NewParent)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: 3: Insert leaf loop detected"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: 3: Insert leaf loop detected");
 		}
 		Nodes[NewLeafIndices.NodeIdx].ParentNode = NewParent;
 
@@ -1717,7 +1717,7 @@ public:
 		{
 			if (UNLIKELY(!ensure(CurrentNodeIdx != ParentNodeIdx)))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("AABBTree: 1: UpdateAncestorBounds loop detected"));
+				UE_LOGF(LogChaos, Warning, "AABBTree: 1: UpdateAncestorBounds loop detected");
 				check(false); // Crash here, this is not recoverable
 				return;
 			}
@@ -1742,7 +1742,7 @@ public:
 	{
 		if (UNLIKELY(!ensure(Nodes[LeafNodeIdx].bLeaf == true)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: RemoveLeafNode on node that is not a leaf"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: RemoveLeafNode on node that is not a leaf");
 		}
 
 
@@ -1783,7 +1783,7 @@ public:
 
 			if (UNLIKELY(!ensure(SiblingNodeIdx != GrandParentNodeIdx)))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("AABBTree: RemoveLeafNode loop detected"));
+				UE_LOGF(LogChaos, Warning, "AABBTree: RemoveLeafNode loop detected");
 			}
 
 			Nodes[SiblingNodeIdx].ParentNode = GrandParentNodeIdx;
@@ -1801,7 +1801,7 @@ public:
 	{
 		if (UNLIKELY(!ensure(bModifyingTreeMultiThreadingFastCheck == false)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: RemoveElement unsafe updated from multiple threads detected"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: RemoveElement unsafe updated from multiple threads detected");
 		}
 		bModifyingTreeMultiThreadingFastCheck = true;
 		if (ensure(bMutable))
@@ -1890,7 +1890,7 @@ public:
 	{
 		if (UNLIKELY(!ensure(bModifyingTreeMultiThreadingFastCheck == false)))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree: UpdateElement unsafe updated from multiple threads detected"));
+			UE_LOGF(LogChaos, Warning, "AABBTree: UpdateElement unsafe updated from multiple threads detected");
 		}
 		bModifyingTreeMultiThreadingFastCheck = true;
 #if !WITH_EDITOR
@@ -1924,7 +1924,7 @@ public:
 				}
 			}
 #endif
-			UE_LOG(LogChaos, Warning, TEXT("AABBTree encountered invalid bounds. Min: %s Max: %s Name: %s")
+			UE_LOGF(LogChaos, Warning, "AABBTree encountered invalid bounds. Min: %ls Max: %ls Name: %ls"
 				, *NewBounds.Min().ToString() , *NewBounds.Max().ToString()
 				, DebugName.IsValid() ? **DebugName : TEXT("<Unknown>"));
 		}
@@ -2117,7 +2117,7 @@ public:
 
 		if(!DirtyElementTree && !bDynamicTree && DirtyElements.Num() > MaxDirtyElements)
 		{
-			UE_LOG(LogChaos, Verbose, TEXT("Bounding volume exceeded maximum dirty elements (%d dirty of max %d) and is forcing a tree rebuild."), DirtyElements.Num(), MaxDirtyElements);
+			UE_LOGF(LogChaos, Verbose, "Bounding volume exceeded maximum dirty elements (%d dirty of max %d) and is forcing a tree rebuild.", DirtyElements.Num(), MaxDirtyElements);
 			ReoptimizeTree();
 		}
 		bModifyingTreeMultiThreadingFastCheck = false;
@@ -2681,17 +2681,17 @@ public:
 	/** Print the overlapping leaves data structure */
 	void PrintOverlappingLeaves()
 	{
-		UE_LOG(LogChaos, Log, TEXT("Num Leaves = %d"), Leaves.Num());
+		UE_LOGF(LogChaos, Log, "Num Leaves = %d", Leaves.Num());
 		for(int32 LeafIndex = 0, NumLeaves = Leaves.Num(); LeafIndex < NumLeaves; ++LeafIndex)
 		{
 			auto& Leaf = Leaves[LeafIndex];
-			UE_LOG(LogChaos, Log, TEXT("Overlapping Count[%d] = %d with bounds = %f %f %f | %f %f %f"), LeafIndex,
+			UE_LOGF(LogChaos, Log, "Overlapping Count[%d] = %d with bounds = %f %f %f | %f %f %f", LeafIndex,
 				OverlappingOffsets[LeafIndex+1] - OverlappingOffsets[LeafIndex], Leaf.GetBounds().Min()[0],
 				Leaf.GetBounds().Min()[1], Leaf.GetBounds().Min()[2], Leaf.GetBounds().Max()[0], Leaf.GetBounds().Max()[1], Leaf.GetBounds().Max()[2]);
 			
 			for(int32 OverlappingIndex = OverlappingOffsets[LeafIndex]; OverlappingIndex < OverlappingOffsets[LeafIndex+1]; ++OverlappingIndex)
 			{
-				UE_LOG(LogChaos, Log, TEXT("Overlapping Leaf[%d] = %d"), LeafIndex, OverlappingLeaves[OverlappingIndex]);
+				UE_LOGF(LogChaos, Log, "Overlapping Leaf[%d] = %d", LeafIndex, OverlappingLeaves[OverlappingIndex]);
 			}
 		}
 	}

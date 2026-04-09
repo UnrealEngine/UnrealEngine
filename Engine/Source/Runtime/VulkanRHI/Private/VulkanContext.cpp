@@ -53,12 +53,12 @@ void FVulkanContextCommon::EndPayload()
 				{
 					if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 					{
-						UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndDynamicRendering() for submission"));
+						UE_LOGF(LogVulkanRHI, Warning, "Forcing EndDynamicRendering() for submission");
 						CommandBuffer->EndDynamicRendering();
 					}
 					else
 					{
-						UE_LOG(LogVulkanRHI, Warning, TEXT("Forcing EndRenderPass() for submission"));
+						UE_LOGF(LogVulkanRHI, Warning, "Forcing EndRenderPass() for submission");
 						CommandBuffer->EndRenderPass();
 					}
 				}

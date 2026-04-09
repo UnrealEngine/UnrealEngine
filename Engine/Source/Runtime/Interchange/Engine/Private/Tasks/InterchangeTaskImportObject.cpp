@@ -128,7 +128,7 @@ namespace UE::Interchange::Private
 		{
 			if (bLogError)
 			{
-				UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot import %s asset at runtime. This is an editor-only feature."), *FactoryNode.GetTypeName());
+				UE_LOGF(LogInterchangeEngine, Error, "Cannot import %ls asset at runtime. This is an editor-only feature.", *FactoryNode.GetTypeName());
 			}
 			return false;
 		}
@@ -164,7 +164,7 @@ namespace UE::Interchange::Private
 		UInterchangeFactoryBase* Factory = AsyncHelper->GetCreatedFactory(FactoryNode->GetUniqueID());
 		if(!ensure(Factory))
 		{
-			UE_LOG(LogInterchangeEngine, Error, TEXT("The factory to import the factory node was not created. FactoryNode: class '%s' name '%s'."), *FactoryNode->GetObjectClass()->GetName(), *FactoryNode->GetDisplayLabel());
+			UE_LOGF(LogInterchangeEngine, Error, "The factory to import the factory node was not created. FactoryNode: class '%ls' name '%ls'.", *FactoryNode->GetObjectClass()->GetName(), *FactoryNode->GetDisplayLabel());
 			return ErrorImportAssetResult;
 		}
 

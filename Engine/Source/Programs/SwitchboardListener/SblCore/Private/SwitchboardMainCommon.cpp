@@ -81,7 +81,7 @@ FProcHandle CheckRedeploy(const FSwitchboardCommandLineOptions& Options)
 	const FProcHandle ExpectedParentProc = FPlatformProcess::OpenProcess(ExpectedParentPid);
 	if (!ExpectedParentProc.IsValid())
 	{
-		UE_LOG(LogSwitchboard, Error, TEXT("Couldn't get handle to redeploy parent process; you'll need to remove the old executable manually"));
+		UE_LOGF(LogSwitchboard, Error, "Couldn't get handle to redeploy parent process; you'll need to remove the old executable manually");
 		return FProcHandle();
 	}
 
@@ -100,7 +100,7 @@ FProcHandle CheckRedeploy(const FSwitchboardCommandLineOptions& Options)
 			}
 			else
 			{
-				UE_LOG(LogSwitchboard, Error, TEXT("Redeploy expected parent PID of %u, but found %u; you'll need to remove the old executable manually"),
+				UE_LOGF(LogSwitchboard, Error, "Redeploy expected parent PID of %u, but found %u; you'll need to remove the old executable manually",
 					ExpectedParentPid, CurrentProcInfo.GetParentPID());
 
 				return FProcHandle();
@@ -110,7 +110,7 @@ FProcHandle CheckRedeploy(const FSwitchboardCommandLineOptions& Options)
 
 	// Shouldn't be possible.
 	check(false);
-	UE_LOG(LogSwitchboard, Error, TEXT("Failed to enumerate our own PID!"));
+	UE_LOGF(LogSwitchboard, Error, "Failed to enumerate our own PID!");
 
 	return FProcHandle();
 }
@@ -134,7 +134,7 @@ bool HandleRedeploy(FProcHandle& RedeployParentProc, uint32 RedeployParentPid)
 
 	if (IpcSemaphore == nullptr)
 	{
-		UE_LOG(LogSwitchboard, Fatal, TEXT("Error opening redeploy IPC semaphore"));
+		UE_LOGF(LogSwitchboard, Fatal, "Error opening redeploy IPC semaphore");
 		return false;
 	}
 
@@ -143,7 +143,7 @@ bool HandleRedeploy(FProcHandle& RedeployParentProc, uint32 RedeployParentPid)
 
 	if (FPlatformProcess::IsProcRunning(RedeployParentProc))
 	{
-		UE_LOG(LogSwitchboard, Display, TEXT("Waiting for previous listener to shut down..."));
+		UE_LOGF(LogSwitchboard, Display, "Waiting for previous listener to shut down...");
 		int8 SecondsToWait = 5;
 		bool bStillRunning = true;
 		do
@@ -155,7 +155,7 @@ bool HandleRedeploy(FProcHandle& RedeployParentProc, uint32 RedeployParentPid)
 
 		if (bStillRunning)
 		{
-			UE_LOG(LogSwitchboard, Warning, TEXT("Forcibly terminating previous listener"));
+			UE_LOGF(LogSwitchboard, Warning, "Forcibly terminating previous listener");
 			if (RedeployParentProc.IsValid())
 			{
 				FPlatformProcess::TerminateProc(RedeployParentProc);
@@ -166,8 +166,8 @@ bool HandleRedeploy(FProcHandle& RedeployParentProc, uint32 RedeployParentPid)
 
 		if (bStillRunning)
 		{
-			UE_LOG(LogSwitchboard, Error,
-				TEXT("Unable to shut down previous listener at %s; you'll need to remove the old executable manually"),
+			UE_LOGF(LogSwitchboard, Error,
+				"Unable to shut down previous listener at %ls; you'll need to remove the old executable manually",
 				*OldLauncherPath);
 			return false;
 		}
@@ -176,8 +176,8 @@ bool HandleRedeploy(FProcHandle& RedeployParentProc, uint32 RedeployParentPid)
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	if (!PlatformFile.DeleteFile(*OldLauncherPath))
 	{
-		UE_LOG(LogSwitchboard, Error,
-			TEXT("Unable to remove previous listener at %s; you may need to remove the old executable manually"),
+		UE_LOGF(LogSwitchboard, Error,
+			"Unable to remove previous listener at %ls; you may need to remove the old executable manually",
 			*OldLauncherPath);
 		return false;
 	}
@@ -190,29 +190,29 @@ bool SwitchboardListenerMainInit(const FSwitchboardCommandLineOptions& InOptions
 {
 	const int32 InitResult = InitEngine();
 
-	UE_LOG(LogSwitchboard, Display, TEXT("SwitchboardListener %u.%u.%u"), SBLISTENER_VERSION_MAJOR, SBLISTENER_VERSION_MINOR, SBLISTENER_VERSION_PATCH);
+	UE_LOGF(LogSwitchboard, Display, "SwitchboardListener %u.%u.%u", SBLISTENER_VERSION_MAJOR, SBLISTENER_VERSION_MINOR, SBLISTENER_VERSION_PATCH);
 
 	if (InitResult != 0)
 	{
-		UE_LOG(LogSwitchboard, Fatal, TEXT("Could not initialize engine, Error code: %d"), InitResult);
+		UE_LOGF(LogSwitchboard, Fatal, "Could not initialize engine, Error code: %d", InitResult);
 		RequestEngineExit(TEXT("Engine init failure"));
 		return false;
 	}
 
-	UE_LOG(LogSwitchboard, Display, TEXT("Successfully initialized engine."));
+	UE_LOGF(LogSwitchboard, Display, "Successfully initialized engine.");
 
 	if (!InitSocketSystem())
 	{
-		UE_LOG(LogSwitchboard, Fatal, TEXT("Could not initialize socket system!"));
+		UE_LOGF(LogSwitchboard, Fatal, "Could not initialize socket system!");
 		RequestEngineExit(TEXT("Socket init failure"));
 		return false;
 	}
 
-	UE_LOG(LogSwitchboard, Display, TEXT("Successfully initialized socket system."));
+	UE_LOGF(LogSwitchboard, Display, "Successfully initialized socket system.");
 
 	if (!FMsQuicRuntimeModule::InitRuntime())
 	{
-		UE_LOG(LogSwitchboard, Fatal, TEXT("Could not initialize MsQuic runtime."));
+		UE_LOGF(LogSwitchboard, Fatal, "Could not initialize MsQuic runtime.");
 		RequestEngineExit(TEXT("MsQuic init failure"));
 		return false;
 	}
@@ -220,7 +220,7 @@ bool SwitchboardListenerMainInit(const FSwitchboardCommandLineOptions& InOptions
 	FProcHandle RedeployParentProc = CheckRedeploy(InOptions);
 	if (RedeployParentProc.IsValid())
 	{
-		UE_LOG(LogSwitchboard, Display, TEXT("Performing redeploy"));
+		UE_LOGF(LogSwitchboard, Display, "Performing redeploy");
 		HandleRedeploy(RedeployParentProc, InOptions.RedeployFromPid.GetValue());
 	}
 
@@ -231,7 +231,7 @@ bool SwitchboardListenerMainInit(const FSwitchboardCommandLineOptions& InOptions
 bool SwitchboardListenerMainShutdown()
 {
 	// Cleanup. See also: FEngineLoop::AppPreExit and FEngineLoop::AppExit
-	UE_LOG(LogExit, Log, TEXT("Preparing to exit."));
+	UE_LOGF(LogExit, Log, "Preparing to exit.");
 
 	FCoreDelegates::OnPreExit.Broadcast();
 	FCoreDelegates::OnExit.Broadcast();

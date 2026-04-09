@@ -315,7 +315,7 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 			// If critical, it must be implemented using the ForceFullyLoad logic.
 			if (StreamingRenderAsset.bUseUnkownRefHeuristic && StreamingRenderAsset.LastRenderTime < 90.0f && ((Settings.DropMips != 3 && Settings.DropMips != 4) || AssetType == EStreamableRenderAssetType::Texture))
 			{
-				if (bOutputToLog) UE_LOG(LogContentStreaming, Log,  TEXT("  UnkownRef"));
+				if (bOutputToLog) UE_LOGF(LogContentStreaming, Log,  "  UnkownRef");
 				MaxSize = FMath::Max(MaxSize, MaxAllowedSize); // affected by HiddenPrimitiveScale
 				if (StreamingRenderAsset.LastRenderTime < 5.0f)
 				{
@@ -330,14 +330,14 @@ void FAsyncRenderAssetStreamingData::UpdatePerfectWantedMips_Async(FStreamingRen
 				&& StreamingRenderAsset.LODGroup == TEXTUREGROUP_HierarchicalLOD
 				&& Settings.HLODStrategy == 2))
 		{
-			if (bOutputToLog) UE_LOG(LogContentStreaming, Log,  TEXT("  Forced FullyLoad"));
+			if (bOutputToLog) UE_LOGF(LogContentStreaming, Log,  "  Forced FullyLoad");
 			MaxSize = FLT_MAX; // Forced load ensure the texture gets fully loaded but after what is visible/required by the other logic.
 		}
 		else if (AssetType == EStreamableRenderAssetType::Texture
 			&& StreamingRenderAsset.LODGroup == TEXTUREGROUP_HierarchicalLOD
 			&& Settings.HLODStrategy == 1)
 		{
-			if (bOutputToLog) UE_LOG(LogContentStreaming, Log,  TEXT("  HLOD Strategy"));
+			if (bOutputToLog) UE_LOGF(LogContentStreaming, Log,  "  HLOD Strategy");
 
 			if (Settings.bUseNewMetrics)
 			{

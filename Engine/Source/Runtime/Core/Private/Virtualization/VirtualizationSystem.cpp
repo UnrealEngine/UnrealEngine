@@ -55,7 +55,7 @@ class FNullVirtualizationSystem : public IVirtualizationSystem
 public:
 	FNullVirtualizationSystem()
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("FNullVirtualizationSystem mounted, virtualization will be disabled"));
+		UE_LOGF(LogVirtualization, Display, "FNullVirtualizationSystem mounted, virtualization will be disabled");
 	}
 
 	virtual ~FNullVirtualizationSystem() = default;
@@ -88,7 +88,7 @@ public:
 	virtual bool PushData(TArrayView<FPushRequest> Requests, EStorageType StorageType) override
 	{
 #if UE_LOG_ON_NULLSYSTEM_USE
-		UE_LOG(LogVirtualization, UE_NULLSYSTEM_SEVERITY, TEXT("Cannot push payloads as the virtualization system is disabled"));
+		UE_LOGF(LogVirtualization, UE_NULLSYSTEM_SEVERITY, "Cannot push payloads as the virtualization system is disabled");
 #endif //UE_LOG_ON_NULLSYSTEM_USE
 
 		return false;
@@ -99,7 +99,7 @@ public:
 #if UE_LOG_ON_NULLSYSTEM_USE
 		for (const FPullRequest& Request : Requests)
 		{
-			UE_LOG(LogVirtualization, UE_NULLSYSTEM_SEVERITY, TEXT("Cannot pull payload '%s' as the virtualization system is disabled"), *LexToString(Request.GetIdentifier()));
+			UE_LOGF(LogVirtualization, UE_NULLSYSTEM_SEVERITY, "Cannot pull payload '%ls' as the virtualization system is disabled", *LexToString(Request.GetIdentifier()));
 		}
 #endif //UE_LOG_ON_NULLSYSTEM_USE
 
@@ -208,17 +208,17 @@ Private::IVirtualizationSystemFactory* FindFactory(FName SystemName)
 bool ShouldLazyInitializeSystem(const FConfigFile& ConfigFile)
 {
 #if UE_VIRTUALIZATION_SYSTEM_LAZY_INIT
-	UE_LOG(LogVirtualization, Display, TEXT("The virtualization system will lazy initialize due to code"));
+	UE_LOGF(LogVirtualization, Display, "The virtualization system will lazy initialize due to code");
 	return true;
 #else
 	if (IsCmdLineSet(TEXT("VALazyInit"), TEXT("VA-LazyInit")))
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("The virtualization system will lazy initialize due to the command line"));
+		UE_LOGF(LogVirtualization, Display, "The virtualization system will lazy initialize due to the command line");
 		return true;
 	}
 	else if (CVarLazyInitSystem.GetValueOnAnyThread())
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("The virtualization system will lazy initialize due to a cvar"));
+		UE_LOGF(LogVirtualization, Display, "The virtualization system will lazy initialize due to a cvar");
 		return true;
 	}
 	else
@@ -228,7 +228,7 @@ bool ShouldLazyInitializeSystem(const FConfigFile& ConfigFile)
 
 		if (bLazyInit)
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("The virtualization system will lazy initialize due to the  ini file option"));
+			UE_LOGF(LogVirtualization, Display, "The virtualization system will lazy initialize due to the  ini file option");
 			return true;
 		}
 		else
@@ -243,17 +243,17 @@ bool ShouldLazyInitializeSystem(const FConfigFile& ConfigFile)
 FName FindSystemToMount(const FConfigFile& ConfigFile)
 {
 #if UE_DISABLE_VIRTUALIZATION_SYSTEM
-	UE_LOG(LogVirtualization, Display, TEXT("The virtualization system has been disabled by code"));
+	UE_LOGF(LogVirtualization, Display, "The virtualization system has been disabled by code");
 	return FName();
 #else
 	if (IsCmdLineSet(TEXT("VADisable"), TEXT("VA-Disable")))
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("The virtualization system has been disabled by the command line"));
+		UE_LOGF(LogVirtualization, Display, "The virtualization system has been disabled by the command line");
 		return FName();
 	}
 	else if (CVarDisableSystem.GetValueOnAnyThread())
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("The virtualization system has been disabled by cvar"));
+		UE_LOGF(LogVirtualization, Display, "The virtualization system has been disabled by cvar");
 		return FName();
 	}
 	else
@@ -261,7 +261,7 @@ FName FindSystemToMount(const FConfigFile& ConfigFile)
 		FString SystemName;
 		if (ConfigFile.GetString(TEXT("Core.ContentVirtualization"), TEXT("SystemName"), SystemName))
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("VirtualizationSystem name found in ini file: %s"), *SystemName);
+			UE_LOGF(LogVirtualization, Display, "VirtualizationSystem name found in ini file: %ls", *SystemName);
 			return FName(SystemName);	
 		}
 		else
@@ -283,7 +283,7 @@ void Initialize(EInitializationFlags Flags)
 	}
 	else
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Unable to find a valid engine config file when trying to create the virtualization system"));
+		UE_LOGF(LogVirtualization, Error, "Unable to find a valid engine config file when trying to create the virtualization system");
 
 		FConfigFile EmptyConfigFile;
 		FInitParams InitParams(TEXT(""), EmptyConfigFile);
@@ -300,7 +300,7 @@ void Initialize(const FInitParams& InitParams, EInitializationFlags Flags)
 	{
 		if (ShouldLazyInitializeSystem(InitParams.ConfigFile))
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("The 'LazyInit' feature is deprecated as of UE 5.5, consider replacing with 'ini:Engine:[Core.VirtualizationModule]:LazyInitConnections=true'"));
+			UE_LOGF(LogVirtualization, Warning, "The 'LazyInit' feature is deprecated as of UE 5.5, consider replacing with 'ini:Engine:[Core.VirtualizationModule]:LazyInitConnections=true'");
 			return;
 		}
 	}
@@ -334,12 +334,12 @@ void Initialize(const FInitParams& InitParams, EInitializationFlags Flags)
 			}
 			else
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("Initialization of the virtualization system '%s' failed, falling back to the default implementation"), *SystemName.ToString());
+				UE_LOGF(LogVirtualization, Error, "Initialization of the virtualization system '%ls' failed, falling back to the default implementation", *SystemName.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Unable to find factory to create the virtualization system: %s"), *SystemName.ToString());
+			UE_LOGF(LogVirtualization, Error, "Unable to find factory to create the virtualization system: %ls", *SystemName.ToString());
 		}
 	}
 
@@ -365,7 +365,7 @@ bool ShouldInitializePreSlate()
 void Shutdown()
 {
 	GVirtualizationSystem.Reset();
-	UE_LOG(LogVirtualization, Verbose, TEXT("UE::Virtualization was shutdown"));
+	UE_LOGF(LogVirtualization, Verbose, "UE::Virtualization was shutdown");
 }
 
 FAnalyticsRecordEvent& GetAnalyticsRecordEvent()

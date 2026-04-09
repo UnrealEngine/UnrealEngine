@@ -212,7 +212,7 @@ void FSourceControlAssetDataCache::OnUpdateHistoryComplete(const TArray<FString>
 
 	if (InResult == ECommandResult::Failed)
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("UpdateHistory Failed."));
+		UE_LOGF(LogSourceControl, Warning, "UpdateHistory Failed.");
 		return;
 	}
 

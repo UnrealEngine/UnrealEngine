@@ -45,7 +45,7 @@ void UImageSequenceProtocol::OnLoadConfigImpl(FMovieSceneCaptureSettings& InSett
 		OutputFormat.Append(TEXT(".{frame}"));
 		InSettings.OutputFormat = OutputFormat;
 
-		UE_LOG(LogMovieSceneCapture, Display, TEXT("Automatically appended .{frame} to the format string as specified format string did not provide a way to differentiate between frames via {frame} or {shot_frame}!"));
+		UE_LOGF(LogMovieSceneCapture, Display, "Automatically appended .{frame} to the format string as specified format string did not provide a way to differentiate between frames via {frame} or {shot_frame}!");
 	}
 
 	Super::OnLoadConfigImpl(InSettings);
@@ -199,7 +199,7 @@ bool UImageSequenceProtocol_EXR::SetupImpl()
 			}
 			else
 			{
-				UE_LOG(LogMovieSceneCapture, Warning, TEXT("The value for the command -CaptureGamut is invalid, using default value instead!"))
+				UE_LOGF(LogMovieSceneCapture, Warning, "The value for the command -CaptureGamut is invalid, using default value instead!")
 			}
 		}
 	}

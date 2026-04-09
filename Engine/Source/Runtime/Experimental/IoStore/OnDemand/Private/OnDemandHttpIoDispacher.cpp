@@ -788,7 +788,7 @@ void DebugPrintRange(FHttpRequest* Requests, const UE::FIoHttpRange& TotalRange)
 	}
 
 	Sb << TEXT("-> ") << TEXT("[") << TotalRange.GetMin() << TEXT("-") << TotalRange.GetMax() << TEXT("]");
-	UE_LOG(LogHttpIoDispatcher, VeryVerbose, TEXT("Merging %d requests, %s, total size = %.2lf KiB"),
+	UE_LOGF(LogHttpIoDispatcher, VeryVerbose, "Merging %d requests, %ls, total size = %.2lf KiB",
 		Count, Sb.ToString(), double(TotalRange.GetSize()) / 1024.0);
 #endif
 }
@@ -1502,7 +1502,7 @@ uint32 FHttpDispatcher::Run()
 		bool bFirstAttempt = false;
 		if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bFirstAttempt); !CertStatus.IsOk())
 		{
-			UE_LOG(LogHttpIoDispatcher, Error, TEXT("Failed to load certificates, reason '%s'"), *CertStatus.ToString());
+			UE_LOGF(LogHttpIoDispatcher, Error, "Failed to load certificates, reason '%ls'", *CertStatus.ToString());
 		}
 	
 		for (;;)
@@ -1565,13 +1565,13 @@ uint32 FHttpDispatcher::Run()
 		const double StartTimeSeconds	= FPlatformTime::Seconds();
 		int32 Remaining					= InflightRequestCount.load(std::memory_order_seq_cst);
 
-		UE_CLOG(Remaining > 0, LogHttpIoDispatcher, Log, TEXT("Waiting on %d request(s) before shutting down..."), Remaining);
+		UE_CLOGF(Remaining > 0, LogHttpIoDispatcher, Log, "Waiting on %d request(s) before shutting down...", Remaining);
 
 		while (Remaining > 0)
 		{
 			if ((FPlatformTime::Seconds() - StartTimeSeconds) > WaitTimeoutSeconds)
 			{
-				UE_LOG(LogHttpIoDispatcher, Warning, TEXT("Shutting down with %d inflight request(s) after waiting %.2lf second(s)"), Remaining, WaitTimeoutSeconds);
+				UE_LOGF(LogHttpIoDispatcher, Warning, "Shutting down with %d inflight request(s) after waiting %.2lf second(s)", Remaining, WaitTimeoutSeconds);
 				break;
 			}
 
@@ -1670,14 +1670,14 @@ FIoStatus FHttpDispatcher::RegisterHostGroup(const FName& HostGroupName, TConstA
 
 	if (FIoStatus Status = NewGroup.Resolve(HostNames); !Status.IsOk())
 	{
-		UE_LOG(LogHttpIoDispatcher, Warning, TEXT("Failed to create host group '%s'"), *HostGroupName.ToString());
+		UE_LOGF(LogHttpIoDispatcher, Warning, "Failed to create host group '%ls'", *HostGroupName.ToString());
 		return Status;
 	}
 
-	UE_LOG(LogHttpIoDispatcher, Log, TEXT("Registered new host group '%s'"), *HostGroupName.ToString());
+	UE_LOGF(LogHttpIoDispatcher, Log, "Registered new host group '%ls'", *HostGroupName.ToString());
 	for (const FAnsiString& HostName : NewGroup.GetHostUrls())
 	{
-		UE_LOG(LogHttpIoDispatcher, Log, TEXT("\t* %s"), *FString(HostName));
+		UE_LOGF(LogHttpIoDispatcher, Log, "\t* %ls", *FString(HostName));
 	}
 
 	if (HostGroupRegisterd.IsBound())
@@ -1789,7 +1789,7 @@ void FHttpDispatcher::CancelRequest(FIoHttpRequest Handle)
 	}
 	Request->Flags.Add(EHttpRequestFlags::CancelRequested);
 
-	//UE_LOG(LogHttpIoDispatcher, Verbose, TEXT("Cancelling request, SeqNo=%u"), Request->SeqNo);
+	//UE_LOGF(LogHttpIoDispatcher, Verbose, "Cancelling request, SeqNo=%u", Request->SeqNo);
 
 	if (EnumHasAnyFlags(CurrentFlags, EHttpRequestFlags::CacheInflight))
 	{
@@ -1820,7 +1820,7 @@ void FHttpDispatcher::UpdateRequestPriority(FIoHttpRequest Handle, int32 NewPrio
 		return;
 	}
 
-	UE_LOG(LogHttpIoDispatcher, Verbose, TEXT("Updating request priority, SeqNo=%u, Priority=%d, NewPriority=%d"),
+	UE_LOGF(LogHttpIoDispatcher, Verbose, "Updating request priority, SeqNo=%u, Priority=%d, NewPriority=%d",
 		Request->SeqNo, Request->Options.GetPriority(), NewPriority);
 	HttpQueue.Reprioritize(Request, NewPriority);
 }
@@ -1866,7 +1866,7 @@ bool FHttpDispatcher::TryCreateHttpClient()
 {
 	// Make sure that 'ias.HttpConnectionCount' is within a range that the client will accept
 	const int32 MaxNumberOfConnections = FMath::Clamp(GIasHttpConnectionCount, 1, (int32)MAX_uint16);
-	UE_CLOG(MaxNumberOfConnections != GIasHttpConnectionCount, LogHttpIoDispatcher, Error, TEXT("ias.HttpConnectionCount (%d) outside of valid range 1-%d"), GIasHttpConnectionCount, MAX_uint16);
+	UE_CLOGF(MaxNumberOfConnections != GIasHttpConnectionCount, LogHttpIoDispatcher, Error, "ias.HttpConnectionCount (%d) outside of valid range 1-%d", GIasHttpConnectionCount, MAX_uint16);
 
 	HttpClient = FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
 		{

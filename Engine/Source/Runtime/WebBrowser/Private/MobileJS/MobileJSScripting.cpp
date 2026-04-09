@@ -355,7 +355,7 @@ bool FMobileJSScripting::OnJsMessageReceived(const FString& Command, const TArra
 	} 
 	else 
 	{
-		UE_LOG(LogMobileJSScripting, Error, TEXT("Unknown JS message received: %s"), *Command);
+		UE_LOGF(LogMobileJSScripting, Error, "Unknown JS message received: %ls", *Command);
 	}
 
 	return Result;
@@ -471,7 +471,7 @@ void FMobileJSScripting::InvokeJSFunctionRaw(FGuid FunctionId, const FString& Ra
 void FMobileJSScripting::InvokeJSErrorResult(FGuid FunctionId, const FString& Error)
 {
 	FWebJSParam Args[1] = {FWebJSParam(Error)};
-	UE_LOG(LogMobileJSScripting, Error, TEXT("JS Error %s"), *Error);
+	UE_LOGF(LogMobileJSScripting, Error, "JS Error %ls", *Error);
 	InvokeJSFunction(FunctionId, 1, Args, true);
 }
 
@@ -479,7 +479,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 {
 	if (MessageArgs.Num() != 4)
 	{
-		UE_LOG(LogMobileJSScripting, Error, TEXT("insufficent num of args expected 4 got %d"), MessageArgs.Num());
+		UE_LOGF(LogMobileJSScripting, Error, "insufficent num of args expected 4 got %d", MessageArgs.Num());
 		return false;
 	}
 
@@ -487,7 +487,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 	if (!FGuid::Parse(MessageArgs[0], ObjectKey))
 	{
 		// Invalid GUID
-		UE_LOG(LogMobileJSScripting, Error, TEXT("JS GUID %s was invalid"), *MessageArgs[0]);
+		UE_LOGF(LogMobileJSScripting, Error, "JS GUID %ls was invalid", *MessageArgs[0]);
 		return false;
 	}
 	// Get the promise callback and use that to report any results from executing this function.
@@ -495,7 +495,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 	if (!FGuid::Parse(MessageArgs[1], ResultCallbackId))
 	{
 		// Invalid GUID
-		UE_LOG(LogMobileJSScripting, Error, TEXT("JS GUID %s was invalid"), *MessageArgs[1]);
+		UE_LOGF(LogMobileJSScripting, Error, "JS GUID %ls was invalid", *MessageArgs[1]);
 		return false;
 	}
 

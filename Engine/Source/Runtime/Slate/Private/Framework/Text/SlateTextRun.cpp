@@ -103,7 +103,7 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 	static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.LogPaintedText"));
 	if (CVar->GetBool())
 	{
-		UE_LOG(LogSlate, Log, TEXT("FSlateTextRun: '%s'."), **Text);
+		UE_LOGF(LogSlate, Log, "FSlateTextRun: '%ls'.", **Text);
 	}
 #endif
 	const ESlateDrawEffect DrawEffects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;

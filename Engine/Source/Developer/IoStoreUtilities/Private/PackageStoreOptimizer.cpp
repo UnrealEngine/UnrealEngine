@@ -204,7 +204,7 @@ FPackageStoreOptimizer::FCookedHeaderData FPackageStoreOptimizer::LoadCookedHead
 
 			if (!NameMap.IsValidIndex(NameIndex))
 			{
-				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Bad name index %i/%i"), NameIndex, NameMap.Num());
+				UE_LOGF(LogPackageStoreOptimizer, Fatal, "Bad name index %i/%i", NameIndex, NameMap.Num());
 			}
 
 			const FName& MappedName = NameMap[NameIndex];
@@ -491,7 +491,7 @@ void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeade
 			FPackageObjectIndex ScriptObjectIndex = FPackageObjectIndex::FromScriptPath(UnresolvedImport.FullName);
 			if (!ScriptObjectsMap.Contains(ScriptObjectIndex))
 			{
-				UE_LOG(LogPackageStoreOptimizer, Warning, TEXT("Package '%s' is referencing missing script import '%s'"), *Package->Name.ToString(), *UnresolvedImport.FullName);
+				UE_LOGF(LogPackageStoreOptimizer, Warning, "Package '%ls' is referencing missing script import '%ls'", *Package->Name.ToString(), *UnresolvedImport.FullName);
 			}
 			Package->Imports[ImportIndex] = ScriptObjectIndex;
 			bImportFromPackage = false;
@@ -544,7 +544,7 @@ void FPackageStoreOptimizer::ProcessImports(const FCookedHeaderData& CookedHeade
 				FUtf8StringView VersePathUtf8 = CellImport.VersePath;
 #endif
 				FString VersePath = FString(VersePathUtf8);
-				UE_LOG(LogPackageStoreOptimizer, Warning, TEXT("Package '%s' is referencing missing script import '%s'"), *Package->Name.ToString(), *VersePath);
+				UE_LOGF(LogPackageStoreOptimizer, Warning, "Package '%ls' is referencing missing script import '%ls'", *Package->Name.ToString(), *VersePath);
 			}
 			Package->CellImports[CellImportIndex] = ScriptCellIndex;
 		}
@@ -670,7 +670,7 @@ void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeade
 			const FPackageStorePackage::FUnresolvedExport* FindCollidingExport = SeenPublicExportHashes.FindRef(Export.PublicExportHash);
 			if (FindCollidingExport)
 			{
-				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Export hash collision in package \"%s\": \"%s\" and \"%s"), *PackageNameStr, PackageRelativeName.GetData(), *FindCollidingExport->FullPath);
+				UE_LOGF(LogPackageStoreOptimizer, Fatal, "Export hash collision in package \"%ls\": \"%ls\" and \"%ls", *PackageNameStr, PackageRelativeName.GetData(), *FindCollidingExport->FullPath);
 			}
 			SeenPublicExportHashes.Add(Export.PublicExportHash, &UnresolvedExport);
 		}
@@ -713,7 +713,7 @@ void FPackageStoreOptimizer::ProcessExports(const FCookedHeaderData& CookedHeade
 			Export.PublicExportHash = GetCellExportHash(CellExport.VersePath);
 			if (const FPackageStorePackage::FUnresolvedExport* FindCollidingExport = SeenPublicExportHashes.FindRef(Export.PublicExportHash))
 			{
-				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Export hash collision in package \"%s\": \"%s\" and \"%s\""), *PackageNameStr, *UnresolvedExport.FullName, *FindCollidingExport->FullName);
+				UE_LOGF(LogPackageStoreOptimizer, Fatal, "Export hash collision in package \"%ls\": \"%ls\" and \"%ls\"", *PackageNameStr, *UnresolvedExport.FullName, *FindCollidingExport->FullName);
 			}
 			SeenPublicExportHashes.Add(Export.PublicExportHash, &UnresolvedExport);
 		}
@@ -1239,7 +1239,7 @@ void FPackageStoreOptimizer::FindScriptObjectsRecursive(
 {
 	if (!Object->HasAllFlags(RF_Public))
 	{
-		UE_LOG(LogPackageStoreOptimizer, Verbose, TEXT("Skipping script object: %s (!RF_Public)"), *Object->GetFullName());
+		UE_LOGF(LogPackageStoreOptimizer, Verbose, "Skipping script object: %ls (!RF_Public)", *Object->GetFullName());
 		return;
 	}
 
@@ -1272,7 +1272,7 @@ void FPackageStoreOptimizer::FindScriptObjectsRecursive(
 	FScriptObjectData* ScriptImport = OutScriptObjectsMap.Find(GlobalImportIndex);
 	if (ScriptImport)
 	{
-		UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Import name hash collision \"%s\" and \"%s"), *TempFullName, *ScriptImport->FullName);
+		UE_LOGF(LogPackageStoreOptimizer, Fatal, "Import name hash collision \"%ls\" and \"%ls", *TempFullName, *ScriptImport->FullName);
 	}
 
 	FPackageObjectIndex CDOClassIndex = OuterCDOClassIndex;
@@ -1322,7 +1322,7 @@ void FPackageStoreOptimizer::FindScriptObjects()
 			FScriptCellData* ScriptImport = ScriptCellsMap.Find(GlobalImportIndex);
 			if (ScriptImport)
 			{
-				UE_LOG(LogPackageStoreOptimizer, Fatal, TEXT("Import name hash collision \"%s\" and \"%s\""), *VersePath.AsString(), *FString(ScriptImport->VersePath));
+				UE_LOGF(LogPackageStoreOptimizer, Fatal, "Import name hash collision \"%ls\" and \"%ls\"", *VersePath.AsString(), *FString(ScriptImport->VersePath));
 			}
 
 			ScriptImport = &ScriptCellsMap.Add(GlobalImportIndex);
@@ -1477,7 +1477,7 @@ FPackageStoreEntryResource FPackageStoreOptimizer::CreatePackageStoreEntry(const
 		{
 			if (!FPackageName::IsValidLongPackageName(SoftRef))
 			{
-				UE_LOG(LogPackageStoreOptimizer, Display, TEXT("Skipping invalid soft package reference name '%s'"), *SoftRefName.ToString());
+				UE_LOGF(LogPackageStoreOptimizer, Display, "Skipping invalid soft package reference name '%ls'", *SoftRefName.ToString());
 				continue;
 			}
 

@@ -1204,7 +1204,7 @@ void FGeometryCollection::Serialize(Chaos::FChaosArchive& Ar)
 		// Version 5 introduced accurate SimulationType tagging
 		if (Version < 5)
 		{
-			UE_LOG(FGeometryCollectionLogging, Log, TEXT("GeometryCollection has inaccurate simulation type tags. Updating tags based on transform topology."));
+			UE_LOGF(FGeometryCollectionLogging, Log, "GeometryCollection has inaccurate simulation type tags. Updating tags based on transform topology.");
 			const TManagedArray<bool>* SimulatableParticles = FindAttribute<bool>(FGeometryCollection::SimulatableParticlesAttribute, FTransformCollection::TransformGroup);
 			TArray<bool> RigidChildren; RigidChildren.Init(false,NumElements(FTransformCollection::TransformGroup));
 			const TArray<int32> RecursiveOrder = GeometryCollectionAlgo::ComputeRecursiveOrder(*this);
@@ -1286,7 +1286,7 @@ void FGeometryCollection::Serialize(Chaos::FChaosArchive& Ar)
 			if (!HasAttribute("UVs", FGeometryCollection::VerticesGroup))
 			{
 				// Note: As UVs is an external attribute that is always added by Construct, this should never be encountered
-				UE_LOG(FGeometryCollectionLogging, Log, TEXT("GeometryCollection updated to multiple UV sets."));
+				UE_LOGF(FGeometryCollectionLogging, Log, "GeometryCollection updated to multiple UV sets.");
 				AddAttribute<TArray<FVector2f>>("UVs", FGeometryCollection::VerticesGroup);
 			}
 
@@ -1377,13 +1377,13 @@ void FGeometryCollection::Serialize(Chaos::FChaosArchive& Ar)
 			}
 			if (InvalidGeometry.Num() > 0)
 			{
-				UE_LOG(FGeometryCollectionLogging, Log, TEXT("Removing %d invalid, fully-invisible geometries from geometry collection."), InvalidGeometry.Num());
+				UE_LOGF(FGeometryCollectionLogging, Log, "Removing %d invalid, fully-invisible geometries from geometry collection.", InvalidGeometry.Num());
 				InvalidGeometry.Sort();
 				RemoveElements(GeometryGroup, InvalidGeometry);
 			}
 			if (InvalidTransforms.Num() > 0)
 			{
-				UE_LOG(FGeometryCollectionLogging, Log, TEXT("Removing %d invalid, empty transforms from geometry collection."), InvalidTransforms.Num());
+				UE_LOGF(FGeometryCollectionLogging, Log, "Removing %d invalid, empty transforms from geometry collection.", InvalidTransforms.Num());
 				InvalidTransforms.Sort();
 				RemoveElements(TransformGroup, InvalidTransforms);
 			}

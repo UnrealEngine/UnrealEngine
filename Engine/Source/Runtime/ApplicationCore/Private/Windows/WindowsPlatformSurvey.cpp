@@ -158,7 +158,7 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 	else
 	{
 		uint32 ErrorCode = FPlatformMisc::GetLastError();
-		UE_LOG(LogWindows, Warning, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get Unreal Engine root-folder drive size from Win32") );
+		UE_LOGF(LogWindows, Warning, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get Unreal Engine root-folder drive size from Win32" );
 		OutResults.ErrorCount++;
 		WriteFStringToResults(OutResults.LastSurveyError, TEXT("GetDiskFreeSpaceEx() failed"));
 		WriteFStringToResults(OutResults.LastSurveyErrorDetail, FString::Printf(TEXT("ErrorCode: 0x%0x"), ErrorCode));
@@ -179,7 +179,7 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 	if (LangReturn == 0 || CountryReturn == 0)
 	{
 		uint32 ErrorCode = FPlatformMisc::GetLastError();
-		UE_LOG(LogWindows, Warning, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get locale info from Win32") );
+		UE_LOGF(LogWindows, Warning, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get locale info from Win32" );
 		OutResults.ErrorCount++;
 		WriteFStringToResults(OutResults.LastSurveyError, TEXT("GetLocaleInfo() failed"));
 		WriteFStringToResults(OutResults.LastSurveyErrorDetail, FString::Printf(TEXT("ErrorCode: 0x%0x"), ErrorCode));
@@ -201,7 +201,7 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 
 	if (FAILED(COMResult))
 	{
-		UE_LOG(LogWindows, Warning, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get query interface from WinSAT API") );
+		UE_LOGF(LogWindows, Warning, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get query interface from WinSAT API" );
 		OutResults.ErrorCount++;
 		WriteFStringToResults(OutResults.LastSurveyError, TEXT("CoCreateInstance() failed to get WinSAT"));
 		WriteFStringToResults(OutResults.LastSurveyErrorDetail, FString::Printf(TEXT("HRESULT: 0x%0x"), (uint32)COMResult));
@@ -214,7 +214,7 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 		COMResult = Assessment->get_Info(&WinSATResults);
 		if (FAILED(COMResult))
 		{
-			UE_LOG(LogWindows, Error, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get assessment results from WinSAT API") );
+			UE_LOGF(LogWindows, Error, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get assessment results from WinSAT API" );
 			OutResults.ErrorCount++;
 			WriteFStringToResults(OutResults.LastSurveyError, TEXT("get_Info() failed to get WinSAT assessment results"));
 			WriteFStringToResults(OutResults.LastSurveyErrorDetail, FString::Printf(TEXT("HRESULT: 0x%0x"), (uint32)COMResult));
@@ -227,7 +227,7 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 			COMResult = WinSATResults->get_AssessmentState(&WinSATState);
 			if (FAILED(COMResult))
 			{
-				UE_LOG(LogWindows, Error, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get assessment state from WinSAT API") );
+				UE_LOGF(LogWindows, Error, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get assessment state from WinSAT API" );
 				OutResults.ErrorCount++;
 				WriteFStringToResults(OutResults.LastSurveyError, TEXT("get_AssessmentState() failed to get WinSAT assessment state"));
 				WriteFStringToResults(OutResults.LastSurveyErrorDetail, FString::Printf(TEXT("HRESULT: 0x%0x"), (uint32)COMResult));
@@ -243,7 +243,7 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 					break;
 
 				case WINSAT_ASSESSMENT_STATE_INCOHERENT_WITH_HARDWARE:
-					UE_LOG(LogWindows, Log, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() WinSAT assessment state is out-of-date. Unable to examine some hardware metrics. Run the Windows Experience Index Assessment.") );
+					UE_LOGF(LogWindows, Log, "FWindowsPlatformSurvey::TickSurveyHardware() WinSAT assessment state is out-of-date. Unable to examine some hardware metrics. Run the Windows Experience Index Assessment." );
 					OutResults.ErrorCount++;
 					WriteFStringToResults(OutResults.LastSurveyError, TEXT("WinSAT assessment out-of-date. Using old results."));
 					WriteFStringToResults(OutResults.LastSurveyErrorDetail, TEXT(""));
@@ -251,14 +251,14 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 					break;
 
 				case WINSAT_ASSESSMENT_STATE_NOT_AVAILABLE:
-					UE_LOG(LogWindows, Log, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() WinSAT assessment unavailable. Unable to examine some hardware metrics. Run the Windows Experience Index Assessment.") );
+					UE_LOGF(LogWindows, Log, "FWindowsPlatformSurvey::TickSurveyHardware() WinSAT assessment unavailable. Unable to examine some hardware metrics. Run the Windows Experience Index Assessment." );
 					OutResults.ErrorCount++;
 					WriteFStringToResults(OutResults.LastSurveyError, TEXT("WinSAT assessment unavailable. User hasn't run Windows Experience Index Assessment."));
 					WriteFStringToResults(OutResults.LastSurveyErrorDetail, TEXT(""));
 					break;
 
 				default:
-					UE_LOG(LogWindows, Warning, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() WinSAT assessment data was invalid.") );
+					UE_LOGF(LogWindows, Warning, "FWindowsPlatformSurvey::TickSurveyHardware() WinSAT assessment data was invalid." );
 					OutResults.ErrorCount++;
 					WriteFStringToResults(OutResults.LastSurveyError, TEXT("WinSAT assessment state unknown"));
 					WriteFStringToResults(OutResults.LastSurveyErrorDetail, FString::Printf(TEXT("WinSATState: %d"), (int32)WinSATState));
@@ -269,24 +269,24 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 				{
 					if (!GetSubComponentIndex(WinSATResults, OutResults, WINSAT_ASSESSMENT_MEMORY, OutResults.RAMPerformanceIndex))
 					{
-						UE_LOG(LogWindows, Error, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get MEMORY score from WinSAT API.") );
+						UE_LOGF(LogWindows, Error, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get MEMORY score from WinSAT API." );
 					}
 
 					if (!GetSubComponentIndex(WinSATResults, OutResults, WINSAT_ASSESSMENT_CPU, OutResults.CPUPerformanceIndex))
 					{
-						UE_LOG(LogWindows, Error, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get CPU score from WinSAT API.") );
+						UE_LOGF(LogWindows, Error, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get CPU score from WinSAT API." );
 					}
 
 					float GPU3DScoreIndex = 0.0f;
 					if (!GetSubComponentIndex(WinSATResults, OutResults, WINSAT_ASSESSMENT_D3D, GPU3DScoreIndex))
 					{
-						UE_LOG(LogWindows, Error, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get D3D score from WinSAT API.") );
+						UE_LOGF(LogWindows, Error, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get D3D score from WinSAT API." );
 					}
 
 					float GPUDesktopScoreIndex = 0.0f;
 					if (!GetSubComponentIndex(WinSATResults, OutResults, WINSAT_ASSESSMENT_D3D, GPUDesktopScoreIndex))
 					{
-						UE_LOG(LogWindows, Error, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get GRAPHICS score from WinSAT API.") );
+						UE_LOGF(LogWindows, Error, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get GRAPHICS score from WinSAT API." );
 					}
 
 					OutResults.GPUPerformanceIndex = 0.5f * (GPU3DScoreIndex + GPUDesktopScoreIndex);
@@ -314,7 +314,7 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 	}
 	else
 	{
-		UE_LOG(LogWindows, Warning, TEXT("FWindowsPlatformSurvey::TickSurveyHardware() failed to get system power capabilities. Assuming desktop PC.") );
+		UE_LOGF(LogWindows, Warning, "FWindowsPlatformSurvey::TickSurveyHardware() failed to get system power capabilities. Assuming desktop PC." );
 		OutResults.ErrorCount++;
 		WriteFStringToResults(OutResults.LastSurveyError, TEXT("CallNtPowerInformation() failed to get system power capabilities"));
 		WriteFStringToResults(OutResults.LastSurveyErrorDetail, FString::Printf(TEXT("NTSTATUS: 0x%0x"), (uint32)NTStatus));
@@ -336,7 +336,7 @@ bool FWindowsPlatformSurvey::GetSubComponentIndex( IProvideWinSATResultsInfo* Wi
 	HRESULT COMResult = WinSATResults->GetAssessmentInfo((WINSAT_ASSESSMENT_TYPE)SubComponent, &AssessmentInfo);
 	if (FAILED(COMResult))
 	{
-		UE_LOG(LogWindows, Log, TEXT("FWindowsPlatformSurvey::GetSubComponentIndex() failed to get assessment info for a sub-component from WinSAT API.") );
+		UE_LOGF(LogWindows, Log, "FWindowsPlatformSurvey::GetSubComponentIndex() failed to get assessment info for a sub-component from WinSAT API." );
 		OutSurveyResults.ErrorCount++;
 		WriteFStringToResults(OutSurveyResults.LastPerformanceIndexError, FString::Printf(TEXT("GetAssessmentInfo() failed to get WinSAT assessment for sub-component %d"), SubComponent));
 		WriteFStringToResults(OutSurveyResults.LastPerformanceIndexErrorDetail, FString::Printf(TEXT("HRESULT: 0x%0x"), (uint32)COMResult));
@@ -347,7 +347,7 @@ bool FWindowsPlatformSurvey::GetSubComponentIndex( IProvideWinSATResultsInfo* Wi
 		COMResult = AssessmentInfo->get_Score(&OutSubComponentIndex);
 		if (FAILED(COMResult))
 		{
-			UE_LOG(LogWindows, Log, TEXT("FWindowsPlatformSurvey::GetSubComponentIndex() failed to get sub-component score from WinSAT API.") );
+			UE_LOGF(LogWindows, Log, "FWindowsPlatformSurvey::GetSubComponentIndex() failed to get sub-component score from WinSAT API." );
 			OutSurveyResults.ErrorCount++;
 			WriteFStringToResults(OutSurveyResults.LastPerformanceIndexError, FString::Printf(TEXT("get_Score() failed to get WinSAT WIE score for sub-component %d"), SubComponent));
 			WriteFStringToResults(OutSurveyResults.LastPerformanceIndexErrorDetail, FString::Printf(TEXT("HRESULT: 0x%0x"), (uint32)COMResult));
@@ -396,7 +396,7 @@ void GetOSVersionLabels(const SYSTEM_INFO& SystemInfo, FHardwareSurveyResults& O
 #pragma warning(pop)
 #endif
 
-		UE_LOG( LogWindows, Warning, TEXT( "FWindowsPlatformSurvey::GetOSVersionLabel() unknown Windows version info from GetVersionEx()" ) );
+		UE_LOGF( LogWindows, Warning, "FWindowsPlatformSurvey::GetOSVersionLabel() unknown Windows version info from GetVersionEx()" );
 		OutResults.ErrorCount++;
 		WriteFStringToResults( OutResults.LastSurveyError, TEXT( "GetVersionEx() returned unknown version" ) );
 		WriteFStringToResults( OutResults.LastSurveyErrorDetail, FString::Printf( TEXT( "dwMajorVersion: %u  dwMinorVersion: %u" ), (uint32)OsVersionInfo.dwMajorVersion, (uint32)OsVersionInfo.dwMinorVersion ) );
@@ -405,7 +405,7 @@ void GetOSVersionLabels(const SYSTEM_INFO& SystemInfo, FHardwareSurveyResults& O
 	if( ErrorCode & FWindowsOSVersionHelper::ERROR_GETVERSIONEX_FAILED )
 	{
 		const uint32 LastError = FPlatformMisc::GetLastError();
-		UE_LOG( LogWindows, Warning, TEXT( "FWindowsPlatformSurvey::GetOSVersionLabel() failed to get Windows version info from GetVersionEx()" ) );
+		UE_LOGF( LogWindows, Warning, "FWindowsPlatformSurvey::GetOSVersionLabel() failed to get Windows version info from GetVersionEx()" );
 		OutResults.ErrorCount++;
 		WriteFStringToResults( OutResults.LastSurveyError, TEXT( "GetVersionEx() failed" ) );
 		WriteFStringToResults( OutResults.LastSurveyErrorDetail, FString::Printf( TEXT( "ErrorCode: 0x%0x" ), LastError ) );

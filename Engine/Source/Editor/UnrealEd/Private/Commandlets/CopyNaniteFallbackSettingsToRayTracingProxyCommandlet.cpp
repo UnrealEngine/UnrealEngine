@@ -26,22 +26,22 @@ int32 UCopyNaniteFallbackSettingsToRayTracingProxyCommandlet::Main(const FString
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, TEXT("CopyNaniteFallbackSettingsToRayTracingProxy"));
-		UE_LOG(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, TEXT("This commandlet will copy non default Nanite Fallback Settings to the Ray Tracing Proxy Settings."));
+		UE_LOGF(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, "CopyNaniteFallbackSettingsToRayTracingProxy");
+		UE_LOGF(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, "This commandlet will copy non default Nanite Fallback Settings to the Ray Tracing Proxy Settings.");
 		return 0;
 	}
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 
-	UE_LOG(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, TEXT("Searching for static meshes within the project..."));
+	UE_LOGF(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, "Searching for static meshes within the project...");
 
 	AssetRegistry.SearchAllAssets(true);
 
 	TArray<FAssetData> StaticMeshAssets;
 	AssetRegistry.GetAssetsByClass(UStaticMesh::StaticClass()->GetClassPathName(), StaticMeshAssets, true);
 
-	UE_LOG(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, TEXT("Found %d static meshes"), StaticMeshAssets.Num());
+	UE_LOGF(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, "Found %d static meshes", StaticMeshAssets.Num());
 
 	int32 Count = 0;
 
@@ -69,7 +69,7 @@ int32 UCopyNaniteFallbackSettingsToRayTracingProxyCommandlet::Main(const FString
 	UEditorLoadingAndSavingUtils::SaveDirtyPackages(/*bSaveMaps=*/false, /*bSaveAssets=*/true);
 	CollectGarbage(RF_NoFlags, true);
 
-	UE_LOG(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, TEXT("Done"));
+	UE_LOGF(LogCopyNaniteFallbackSettingsToRayTracingProxy, Display, "Done");
 
 	return 0;
 }

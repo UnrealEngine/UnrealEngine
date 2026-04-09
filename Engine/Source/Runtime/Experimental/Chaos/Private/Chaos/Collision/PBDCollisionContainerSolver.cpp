@@ -501,7 +501,7 @@ namespace Chaos
 			if ((ManifoldPointLimit >= 0) && (MaxCollisionSolverManifoldPoints + MaxManifoldPoints > ManifoldPointLimit))
 			{
 				// At this point something is assumed to have gone wrong, so this is an error condition.
-				UE_LOG(LogChaos, Error, TEXT("FPBDCollisionContainerSolver: exceeded solver manifold point limit %d at constraint %d of %d. This and remaining constraints will not be solved"), ManifoldPointLimit, ConstraintIndex, CollisionConstraints.Num());
+				UE_LOGF(LogChaos, Error, "FPBDCollisionContainerSolver: exceeded solver manifold point limit %d at constraint %d of %d. This and remaining constraints will not be solved", ManifoldPointLimit, ConstraintIndex, CollisionConstraints.Num());
 				NumCollisionSolvers = ConstraintIndex;
 				break;
 			}
@@ -526,7 +526,7 @@ namespace Chaos
 		// Out of memory?
 		if (Scratch.BufferSize() == 0)
 		{
-			UE_LOG(LogChaos, Error, TEXT("FPBDCollisionContainerSolver: failed to allocate scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost."), ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
+			UE_LOGF(LogChaos, Error, "FPBDCollisionContainerSolver: failed to allocate scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost.", ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
 			MaxCollisionSolverManifoldPoints = 0;
 			NumCollisionSolvers = 0;
 			return;
@@ -539,8 +539,8 @@ namespace Chaos
 		// We should never see these errors if the size calculations are correct, but being extra careful...
 		if ((CollisionSolvers == nullptr) || (CollisionSolverManifoldPoints == nullptr))
 		{
-			UE_CLOG((CollisionSolvers == nullptr), LogChaos, Error, TEXT("FPBDCollisionContainerSolver: failed to allocate CollisionSolvers in scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost."), ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
-			UE_CLOG((CollisionSolverManifoldPoints == nullptr), LogChaos, Error, TEXT("FPBDCollisionContainerSolver: failed to allocate CollisionSolverManifoldPoints in scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost."), ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
+			UE_CLOGF((CollisionSolvers == nullptr), LogChaos, Error, "FPBDCollisionContainerSolver: failed to allocate CollisionSolvers in scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost.", ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
+			UE_CLOGF((CollisionSolverManifoldPoints == nullptr), LogChaos, Error, "FPBDCollisionContainerSolver: failed to allocate CollisionSolverManifoldPoints in scratch buffer of size %lld bytes. NumCollisions=%d, NumManifoldPoints=%d. Collisions will be lost.", ScratchBufferSize, NumCollisionSolvers, MaxCollisionSolverManifoldPoints);
 			MaxCollisionSolverManifoldPoints = 0;
 			NumCollisionSolvers = 0;
 			CollisionSolvers = nullptr;

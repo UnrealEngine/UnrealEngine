@@ -314,7 +314,7 @@ void FDebugCanvasDrawer::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 			}
 			else
 			{
-				UE_LOG(LogProfilingDebugging, Warning, TEXT("No layer resource or HMD swapchain available for stereo debug layer"));
+				UE_LOGF(LogProfilingDebugging, Warning, "No layer resource or HMD swapchain available for stereo debug layer");
 			}
 		}
 

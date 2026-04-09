@@ -232,7 +232,7 @@ RtAudio :: RtAudio( RtAudio::Api api )
 
     // No compiled support for specified API value.  Issue a debug
     // warning and continue as if no API was specified.
-    UE_LOG(LogAudioCaptureCore, Warning, TEXT("RtAudio has no compiled support for specified API argument."));
+    UE_LOGF(LogAudioCaptureCore, Warning, "RtAudio has no compiled support for specified API argument.");
   }
 
   // Iterate through the compiled APIs and return as soon as we find
@@ -250,7 +250,7 @@ RtAudio :: RtAudio( RtAudio::Api api )
   // definition __RTAUDIO_DUMMY__ is automatically defined if no
   // API-specific definitions are passed to the compiler. But just in
   // case something weird happens, we'll log an error.
-  UE_LOG(LogAudioCaptureCore, Error, TEXT("RtAudio has no compiled API support found."));
+  UE_LOGF(LogAudioCaptureCore, Error, "RtAudio has no compiled API support found.");
 }
 
 RtAudio :: ~RtAudio()

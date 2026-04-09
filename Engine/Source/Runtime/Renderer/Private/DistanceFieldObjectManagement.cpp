@@ -307,8 +307,8 @@ void LogDistanceFieldUpdate(FPrimitiveSceneInfo const* PrimitiveSceneInfo, float
 	if (GGlobalDistanceFieldDebugLogModifiedPrimitives == 1
 		|| (GGlobalDistanceFieldDebugLogModifiedPrimitives == 2 && !PrimitiveSceneInfo->Proxy->IsOftenMoving()))
 	{
-		UE_LOG(LogDistanceField, Log,
-			TEXT("Global Distance Field %s primitive %s %s %s bounding radius %.1f"),
+		UE_LOGF(LogDistanceField, Log,
+			"Global Distance Field %ls primitive %ls %ls %ls bounding radius %.1f",
 			PrimitiveSceneInfo->Proxy->IsOftenMoving() ? TEXT("Movable") : TEXT("CACHED"),
 			(bIsAddOperation ? TEXT("add") : TEXT("update")),
 			*PrimitiveSceneInfo->Proxy->GetOwnerName().ToString(),
@@ -397,7 +397,7 @@ void ProcessPrimitiveUpdate(
 				if (bInstanceCountOverflow && bWarnOnce)
 				{
 					bWarnOnce = false;
-					UE_LOG(LogDistanceField, Warning, TEXT("Max instance count in Distance Field Scene reached. New instances might not be represented."));
+					UE_LOGF(LogDistanceField, Warning, "Max instance count in Distance Field Scene reached. New instances might not be represented.");
 				}
 
 				const FMatrix LocalToWorld = InstanceLocalToWorldTransforms[TransformIndex];
@@ -481,7 +481,7 @@ void ProcessPrimitiveUpdate(
 		}
 		else
 		{
-			UE_LOG(LogDistanceField,Verbose,TEXT("Primitive %s %s excluded due to huge bounding radius %f"), *Proxy->GetOwnerName().ToString(), *Proxy->GetResourceName().ToString(), BoundingRadius);
+			UE_LOGF(LogDistanceField,Verbose,"Primitive %ls %ls excluded due to huge bounding radius %f", *Proxy->GetOwnerName().ToString(), *Proxy->GetResourceName().ToString(), BoundingRadius);
 		}
 	}
 }

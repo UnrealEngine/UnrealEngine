@@ -715,7 +715,7 @@ namespace CollisionResponseConsoleCommands
 		for (TSharedPtr<FName> NamePtr : ProfileNameList)
 		{
 			const FName TemplateName = *NamePtr;
-			UE_LOG(LogCollisionCommands, Log, TEXT("%2d: %s"), Index++, *TemplateName.ToString());
+			UE_LOGF(LogCollisionCommands, Log, "%2d: %ls", Index++, *TemplateName.ToString());
 		}
 	}
 
@@ -728,7 +728,7 @@ namespace CollisionResponseConsoleCommands
 			{
 				const FString ChannelShortName = ChannelEnum->GetNameStringByValue(ChannelValue);
 				const FString ChannelDisplayName = GetDisplayNameText(ChannelEnum, ChannelValue, ChannelShortName);
-				UE_LOG(LogCollisionCommands, Log, TEXT("%2d: %s (%s)"), ChannelValue, *ChannelShortName, *ChannelDisplayName);
+				UE_LOGF(LogCollisionCommands, Log, "%2d: %ls (%ls)", ChannelValue, *ChannelShortName, *ChannelDisplayName);
 			}
 		}
 	}
@@ -958,7 +958,7 @@ namespace CollisionResponseConsoleCommands
 		}
 		else
 		{
-			UE_LOG(LogCollisionCommands, Warning, TEXT("Could not find collision profile '%s'. Use 'Collision.ListProfiles' to see a full list of available profiles."), *ProfileToCheck.ToString());
+			UE_LOGF(LogCollisionCommands, Warning, "Could not find collision profile '%ls'. Use 'Collision.ListProfiles' to see a full list of available profiles.", *ProfileToCheck.ToString());
 			return;
 		}
 
@@ -1001,10 +1001,10 @@ namespace CollisionResponseConsoleCommands
 			{
 				Output = FString::Printf(TEXT("  #, %-*s, %-*s, %-*s, Path"), MaxNameWidth, TEXT("Component"), MaxChannelWidth, TEXT("ObjectType"), MaxProfileWidth, TEXT("Profile"));
 			}
-			UE_LOG(LogCollisionCommands, Log, TEXT("%s"), *Output);
+			UE_LOGF(LogCollisionCommands, Log, "%ls", *Output);
 			const int32 TotalLen = Output.Len() + 16;
 			const FString LineMarker = FillString(TCHAR('-'), TotalLen);
-			UE_LOG(LogCollisionCommands, Log, TEXT("%s"), *LineMarker);
+			UE_LOGF(LogCollisionCommands, Log, "%ls", *LineMarker);
 
 			// Data
 			int32 Index=0;
@@ -1018,22 +1018,22 @@ namespace CollisionResponseConsoleCommands
 					const FString PathName = FormatObjectName(Comp);
 					if (RequiredResponse == ECollisionResponse::ECR_Overlap)
 					{
-						UE_LOG(LogCollisionCommands, Log, TEXT("%3d, %-14s, %-*s, %-*s, %-*s, %s"),
+						UE_LOGF(LogCollisionCommands, Log, "%3d, %-14ls, %-*ls, %-*ls, %-*ls, %ls",
 							   Index, Comp->GetGenerateOverlapEvents() ? TEXT("true"):TEXT("false"), MaxNameWidth, *PathName, MaxChannelWidth, *ChannelDisplayName, MaxProfileWidth, *OtherProfileName, Outer->GetOuter() ? *GetPathNameSafe(Outer->GetOuter()) : *GetPathNameSafe(Outer));
 					}
 					else
 					{
-						UE_LOG(LogCollisionCommands, Log, TEXT("%3d, %-*s, %-*s, %-*s, %s"),
+						UE_LOGF(LogCollisionCommands, Log, "%3d, %-*ls, %-*ls, %-*ls, %ls",
 							   Index, MaxNameWidth, *PathName, MaxChannelWidth, *ChannelDisplayName, MaxProfileWidth, *OtherProfileName, Outer->GetOuter() ? *GetPathNameSafe(Outer->GetOuter()) : *GetPathNameSafe(Outer));
 					}
 					Index++;
 				}
 			}
-			UE_LOG(LogCollisionCommands, Log, TEXT("%s"), *LineMarker);
+			UE_LOGF(LogCollisionCommands, Log, "%ls", *LineMarker);
 		}
 		// Summary
 		check(RequiredResponse < ECollisionResponse::ECR_MAX);
-		UE_LOG(LogCollisionCommands, Log, TEXT("Found %d components with '%s' response to profile '%s'."), Results.Num(), *ResponseStrings[(int32)RequiredResponse], *ProfileToCheck.ToString());
+		UE_LOGF(LogCollisionCommands, Log, "Found %d components with '%ls' response to profile '%ls'.", Results.Num(), *ResponseStrings[(int32)RequiredResponse], *ProfileToCheck.ToString());
 	}
 
 	//////////////////////////////////////////////////////////////////////////
@@ -1042,9 +1042,9 @@ namespace CollisionResponseConsoleCommands
 	{
 		if (Args.Num() < 2)
 		{
-			UE_LOG(LogCollisionCommands, Warning, TEXT("Usage: 'Collision.ListComponentsWithResponseToProfile <Response> <Profile>'."));
-			UE_LOG(LogCollisionCommands, Warning, TEXT("  Response: %s"), *GetCommaSeparatedList(ResponseStrings));
-			UE_LOG(LogCollisionCommands, Warning, TEXT("  Profile:  Collision profile name or index. Use 'Collision.ListProfiles' to see a full list."));
+			UE_LOGF(LogCollisionCommands, Warning, "Usage: 'Collision.ListComponentsWithResponseToProfile <Response> <Profile>'.");
+			UE_LOGF(LogCollisionCommands, Warning, "  Response: %ls", *GetCommaSeparatedList(ResponseStrings));
+			UE_LOGF(LogCollisionCommands, Warning, "  Profile:  Collision profile name or index. Use 'Collision.ListProfiles' to see a full list.");
 			return;
 		}
 
@@ -1053,7 +1053,7 @@ namespace CollisionResponseConsoleCommands
 		ECollisionResponse RequiredResponse = StringToCollisionResponse(ResponseString);
 		if (RequiredResponse == ECollisionResponse::ECR_MAX)
 		{
-			UE_LOG(LogCollisionCommands, Warning, TEXT("Unknown response '%s'. Must be one of %s."), *ResponseString, *GetCommaSeparatedList(ResponseStrings));
+			UE_LOGF(LogCollisionCommands, Warning, "Unknown response '%ls'. Must be one of %ls.", *ResponseString, *GetCommaSeparatedList(ResponseStrings));
 			return;
 		}
 
@@ -1062,7 +1062,7 @@ namespace CollisionResponseConsoleCommands
 		const FName ProfileToCheck = StringToCollisionProfile(ProfileNameString);
 		if (ProfileToCheck == NAME_None)
 		{
-			UE_LOG(LogCollisionCommands, Warning, TEXT("Could not find collision profile '%s'. Use 'Collision.ListProfiles' to see a full list of available profiles."), *ProfileToCheck.ToString());
+			UE_LOGF(LogCollisionCommands, Warning, "Could not find collision profile '%ls'. Use 'Collision.ListProfiles' to see a full list of available profiles.", *ProfileToCheck.ToString());
 			return;
 		}
 
@@ -1098,7 +1098,7 @@ namespace CollisionResponseConsoleCommands
 			Results.Sort(FNameLexicalLess());
 			for (FName& ResultName : Results)
 			{
-				UE_LOG(LogCollisionCommands, Log, TEXT("%s"), *ResultName.ToString());
+				UE_LOGF(LogCollisionCommands, Log, "%ls", *ResultName.ToString());
 			}
 		}
 		// Display Summary
@@ -1106,8 +1106,8 @@ namespace CollisionResponseConsoleCommands
 		const UEnum *ChannelEnum = StaticEnum<ECollisionChannel>();
 		const FString ChannelName = (ChannelEnum ? ChannelEnum->GetNameStringByValue(TestChannel) : TEXT("<unknown>"));
 		const FString ChannelDisplayName = GetDisplayNameText(ChannelEnum, TestChannel, ChannelName);
-		UE_LOG(LogCollisionCommands, Log, TEXT("----------------------------------------------------------------------"));
-		UE_LOG(LogCollisionCommands, Log, TEXT("Found %d profiles with '%s' response to channel '%s' ('%s')"), Results.Num(), *ResponseStrings[(int32)RequiredResponse], *ChannelName, *ChannelDisplayName);
+		UE_LOGF(LogCollisionCommands, Log, "----------------------------------------------------------------------");
+		UE_LOGF(LogCollisionCommands, Log, "Found %d profiles with '%ls' response to channel '%ls' ('%ls')", Results.Num(), *ResponseStrings[(int32)RequiredResponse], *ChannelName, *ChannelDisplayName);
 	}
 
 	//////////////////////////////////////////////////////////////////////////
@@ -1116,9 +1116,9 @@ namespace CollisionResponseConsoleCommands
 	{
 		if (Args.Num() < 2)
 		{
-			UE_LOG(LogCollisionCommands, Warning, TEXT("Usage: 'Collision.ListProfilesWithResponseToChannel <Response> <Channel>'."));
-			UE_LOG(LogCollisionCommands, Warning, TEXT("  Response: %s"), *GetCommaSeparatedList(ResponseStrings));
-			UE_LOG(LogCollisionCommands, Warning, TEXT("  Profile:  Collision channel name or index. Use 'Collision.ListChannels' to see a full list."));
+			UE_LOGF(LogCollisionCommands, Warning, "Usage: 'Collision.ListProfilesWithResponseToChannel <Response> <Channel>'.");
+			UE_LOGF(LogCollisionCommands, Warning, "  Response: %ls", *GetCommaSeparatedList(ResponseStrings));
+			UE_LOGF(LogCollisionCommands, Warning, "  Profile:  Collision channel name or index. Use 'Collision.ListChannels' to see a full list.");
 			return;
 		}
 
@@ -1127,7 +1127,7 @@ namespace CollisionResponseConsoleCommands
 		const ECollisionResponse RequiredResponse = StringToCollisionResponse(ResponseString);
 		if (RequiredResponse == ECollisionResponse::ECR_MAX)
 		{
-			UE_LOG(LogCollisionCommands, Warning, TEXT("Unknown response '%s'. Must be one of %s."), *ResponseString, *GetCommaSeparatedList(ResponseStrings));
+			UE_LOGF(LogCollisionCommands, Warning, "Unknown response '%ls'. Must be one of %ls.", *ResponseString, *GetCommaSeparatedList(ResponseStrings));
 			return;
 		}
 
@@ -1136,7 +1136,7 @@ namespace CollisionResponseConsoleCommands
 		const ECollisionChannel Channel = StringToCollisionChannel(ChannelNameString);
 		if (Channel == ECollisionChannel::ECC_MAX)
 		{
-			UE_LOG(LogCollisionCommands, Warning, TEXT("Unknown channel '%s. Use 'Collision.ListChannels' to see a full list.'"), *ChannelNameString);
+			UE_LOGF(LogCollisionCommands, Warning, "Unknown channel '%ls. Use 'Collision.ListChannels' to see a full list.'", *ChannelNameString);
 			return;
 		}
 
@@ -1251,10 +1251,10 @@ namespace CollisionResponseConsoleCommands
 
 			// Display Column headings
 			const FString Output = FString::Printf(TEXT("  #, %-*s, %-*s, %-*s, Path"), MaxNameWidth, TEXT("Component"), MaxComplexityWidth, *ComplexityHeading, MaxAssetNameWidth, TEXT("Asset"));
-			UE_LOG(LogCollisionCommands, Log, TEXT("%s"), *Output);
+			UE_LOGF(LogCollisionCommands, Log, "%ls", *Output);
 			const int32 TotalLen = Output.Len() + 16;
 			const FString LineMarker = FillString(TCHAR('-'), TotalLen);
-			UE_LOG(LogCollisionCommands, Log, TEXT("%s"), *LineMarker);
+			UE_LOGF(LogCollisionCommands, Log, "%ls", *LineMarker);
 
 			// Display Data
 			int32 Index=0;
@@ -1269,15 +1269,15 @@ namespace CollisionResponseConsoleCommands
 					const FString& ComplexityDisplayName = MapEnumToDisplayName<ECollisionTraceFlag>(ComplexityEnum, BodyFlag, EnumToDisplayNameMap);
 					const FString& AssetName = ComponentAssetNameMap.FindRef(Comp);
 
-					UE_LOG(LogCollisionCommands, Log, TEXT("%3d, %-*s, %-*s, %-*s, %s"),
+					UE_LOGF(LogCollisionCommands, Log, "%3d, %-*ls, %-*ls, %-*ls, %ls",
 						   Index, MaxNameWidth, *PathName, MaxComplexityWidth, *ComplexityDisplayName, MaxAssetNameWidth, *AssetName, Outer->GetOuter() ? *GetPathNameSafe(Outer->GetOuter()) : *GetPathNameSafe(Outer));
 					Index++;
 				}
 			}
-			UE_LOG(LogCollisionCommands, Log, TEXT("%s"), *LineMarker);
+			UE_LOGF(LogCollisionCommands, Log, "%ls", *LineMarker);
 		}
 		// Display Summary
-		UE_LOG(LogCollisionCommands, Log, TEXT("Found %d components with '%s' collision complexity."), Results.Num(), *ComplexityStrings[int32(Complexity)]);
+		UE_LOGF(LogCollisionCommands, Log, "Found %d components with '%ls' collision complexity.", Results.Num(), *ComplexityStrings[int32(Complexity)]);
 	}
 
 
@@ -1288,8 +1288,8 @@ namespace CollisionResponseConsoleCommands
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogCollisionCommands, Warning, TEXT("Usage: 'Collision.ListObjectsWithCollisionComplexity <Complexity>'."));
-			UE_LOG(LogCollisionCommands, Warning, TEXT("  Complexity: %s"), *GetCommaSeparatedList(ComplexityStrings));
+			UE_LOGF(LogCollisionCommands, Warning, "Usage: 'Collision.ListObjectsWithCollisionComplexity <Complexity>'.");
+			UE_LOGF(LogCollisionCommands, Warning, "  Complexity: %ls", *GetCommaSeparatedList(ComplexityStrings));
 			return;
 		}
 
@@ -1298,7 +1298,7 @@ namespace CollisionResponseConsoleCommands
 		const ECollisionTraceFlag Complexity = StringToCollisionComplexity(ComplexityString);
 		if (Complexity == CTF_MAX)
 		{
-			UE_LOG(LogCollisionCommands, Warning, TEXT("Unknown complexity '%s'. Must be one of %s."), *ComplexityString, *GetCommaSeparatedList(ComplexityStrings));
+			UE_LOGF(LogCollisionCommands, Warning, "Unknown complexity '%ls'. Must be one of %ls.", *ComplexityString, *GetCommaSeparatedList(ComplexityStrings));
 			return;
 		}
 

@@ -30,15 +30,15 @@ int32 UDebugShaderCompileJobCommandlet::Main(const FString& Params)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogDebugShaderCompileJobCommandlet, Display, TEXT("DebugShaderCompileJob FILE*"));
-		UE_LOG(LogDebugShaderCompileJobCommandlet, Display, TEXT("This commandlet loads the specified shader compile jobs that were serialized and uploaded as a cook artifact and then breaks the debugger."));
+		UE_LOGF(LogDebugShaderCompileJobCommandlet, Display, "DebugShaderCompileJob FILE*");
+		UE_LOGF(LogDebugShaderCompileJobCommandlet, Display, "This commandlet loads the specified shader compile jobs that were serialized and uploaded as a cook artifact and then breaks the debugger.");
 		return 0;
 	}
 
 	// Validate input parameters
 	if (Tokens.IsEmpty())
 	{
-		UE_LOG(LogDebugShaderCompileJobCommandlet, Error, TEXT("Missing input filenames"));
+		UE_LOGF(LogDebugShaderCompileJobCommandlet, Error, "Missing input filenames");
 		return 1;
 	}
 
@@ -57,13 +57,13 @@ int32 UDebugShaderCompileJobCommandlet::Main(const FString& Params)
 			{
 				if (CurrentTime > StartTime + kMaxWaitTime)
 				{
-					UE_LOG(LogDebugShaderCompileJobCommandlet, Error, TEXT("No debugger attached after %.2fs => Exiting now"), CurrentTime - StartTime);
+					UE_LOGF(LogDebugShaderCompileJobCommandlet, Error, "No debugger attached after %.2fs => Exiting now", CurrentTime - StartTime);
 					return 1;
 				}
 				else
 				{
 					LastWaitTime = CurrentTime;
-					UE_LOG(LogDebugShaderCompileJobCommandlet, Display, TEXT("Wait for debugger to attach ..."));
+					UE_LOGF(LogDebugShaderCompileJobCommandlet, Display, "Wait for debugger to attach ...");
 				}
 			}
 			return 0;
@@ -83,11 +83,11 @@ int32 UDebugShaderCompileJobCommandlet::Main(const FString& Params)
 		}
 		else
 		{
-			UE_LOG(LogDebugShaderCompileJobCommandlet, Warning, TEXT("Failed to load input file: %s"), *InputFilename);
+			UE_LOGF(LogDebugShaderCompileJobCommandlet, Warning, "Failed to load input file: %ls", *InputFilename);
 		}
 	}
 
-	UE_LOG(LogDebugShaderCompileJobCommandlet, Display, TEXT("End debugging shader compile job"));
+	UE_LOGF(LogDebugShaderCompileJobCommandlet, Display, "End debugging shader compile job");
 
 	return 0;
 }

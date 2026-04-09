@@ -80,7 +80,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 	FS3ClientCredentials Credentials;
 	if (DownloadParams.CredentialsFile.IsEmpty() == false)
 	{
-		UE_LOG(LogIas, Display, TEXT("Loading credentials file '%s'"), *DownloadParams.CredentialsFile);
+		UE_LOGF(LogIas, Display, "Loading credentials file '%ls'", *DownloadParams.CredentialsFile);
 		FS3CredentialsProfileStore CredentialsStore = FS3CredentialsProfileStore::FromFile(DownloadParams.CredentialsFile);
 		if (CredentialsStore.TryGetCredentials(DownloadParams.CredentialsFileKeyName, Credentials) == false)
 		{
@@ -88,7 +88,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 		}
 		else
 		{
-			UE_LOG(LogIas, Display, TEXT("Found credentials for '%s'"), *DownloadParams.CredentialsFileKeyName);
+			UE_LOGF(LogIas, Display, "Found credentials for '%ls'", *DownloadParams.CredentialsFileKeyName);
 		}
 	}
 	else
@@ -98,7 +98,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 
 	FS3Client Client(Config, Credentials);
 
-	UE_LOG(LogIas, Display, TEXT("Fetching TOC '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, *TocPath);
+	UE_LOGF(LogIas, Display, "Fetching TOC '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, *TocPath);
 	FS3GetObjectResponse TocResponse = Client.GetObject(FS3GetObjectRequest
 	{
 		DownloadParams.Bucket,
@@ -138,7 +138,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 		}
 		FileTocKey << ContainerEntry.UTocHash << TEXT(".utoc");
 
-		UE_LOG(LogIas, Display, TEXT("Fetching '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, FileTocKey.ToString());
+		UE_LOGF(LogIas, Display, "Fetching '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, FileTocKey.ToString());
 		FS3GetObjectResponse Response = Client.GetObject(FS3GetObjectRequest
 		{
 			DownloadParams.Bucket,
@@ -157,7 +157,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 
 		if (TUniquePtr<FArchive> TocFile(IFileManager::Get().CreateFileWriter(*UTocPath)); TocFile.IsValid())
 		{
-			UE_LOG(LogIas, Display, TEXT("Writing '%s'"), *UTocPath);
+			UE_LOGF(LogIas, Display, "Writing '%ls'", *UTocPath);
 			TocFile->Serialize((void*)Response.GetBody().GetData(), Response.GetBody().GetSize());
 		}
 		else
@@ -224,7 +224,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 				<< TEXT("/") << HashString
 				<< TEXT(".iochunk");
 
-			UE_LOG(LogIas, Display, TEXT("Fetching '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, ChunkKey.ToString());
+			UE_LOGF(LogIas, Display, "Fetching '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *DownloadParams.Bucket, ChunkKey.ToString());
 			FS3GetObjectResponse ChunkResponse = Client.GetObject(FS3GetObjectRequest
 			{
 				DownloadParams.Bucket,
@@ -247,7 +247,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 				CasFile->Serialize(PaddingBuffer.GetData(), Padding);
 			}
 
-			UE_LOG(LogIas, Display, TEXT("Serializing chunk %d/%d '%s' -> '%s' (%llu B)"),
+			UE_LOGF(LogIas, Display, "Serializing chunk %d/%d '%ls' -> '%ls' (%llu B)",
 				Idx + 1, TocEntryCount, *HashString, *LexToString(ChunkId), ChunkResponse.GetBody().GetSize());
 
 			check(CasFile->Tell() == FirstBlock.GetOffset());
@@ -260,17 +260,17 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 	{
 		const double Duration = FPlatformTime::Seconds() - StartTime;
 
-		UE_LOG(LogIas, Display, TEXT(""));
-		UE_LOG(LogIas, Display, TEXT("---------------------------------------- Download Summary --------------------------------------"));
-		UE_LOG(LogIas, Display, TEXT("%-40s: %s"), TEXT("Service URL"), *DownloadParams.ServiceUrl);
-		UE_LOG(LogIas, Display, TEXT("%-40s: %s"), TEXT("Bucket"), *DownloadParams.Bucket);
-		UE_LOG(LogIas, Display, TEXT("%-40s: %s"), TEXT("TOC"), *TocPath);
-		UE_LOG(LogIas, Display, TEXT("%-40s: %.2lf second(s)"), TEXT("Duration"), Duration);
-		UE_LOG(LogIas, Display, TEXT(""));
+		UE_LOGF(LogIas, Display, "");
+		UE_LOGF(LogIas, Display, "---------------------------------------- Download Summary --------------------------------------");
+		UE_LOGF(LogIas, Display, "%-40ls: %ls", TEXT("Service URL"), *DownloadParams.ServiceUrl);
+		UE_LOGF(LogIas, Display, "%-40ls: %ls", TEXT("Bucket"), *DownloadParams.Bucket);
+		UE_LOGF(LogIas, Display, "%-40ls: %ls", TEXT("TOC"), *TocPath);
+		UE_LOGF(LogIas, Display, "%-40ls: %.2lf second(s)", TEXT("Duration"), Duration);
+		UE_LOGF(LogIas, Display, "");
 
-		UE_LOG(LogIas, Display, TEXT("%-30s %10s %15s %15s %15s %25s"),
+		UE_LOGF(LogIas, Display, "%-30ls %10ls %15ls %15ls %15ls %25ls",
 			TEXT("Container"), TEXT("Flags"), TEXT("TOC Size (KB)"), TEXT("TOC Entries"), TEXT("Size (MB)"), TEXT("Compressed (MB)"));
-		UE_LOG(LogIas, Display, TEXT("-------------------------------------------------------------------------------------------------------------------------"));
+		UE_LOGF(LogIas, Display, "-------------------------------------------------------------------------------------------------------------------------");
 		
 		FContainerStats TotalStats;
 		for (const TTuple<FString, FContainerStats>& Kv : ContainerSummary)
@@ -296,7 +296,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 				EnumHasAnyFlags(Stats.ContainerFlags, EIoContainerFlags::Indexed) ? TEXT("I") : TEXT("-"),
 				EnumHasAnyFlags(Stats.ContainerFlags, EIoContainerFlags::OnDemand) ? TEXT("O") : TEXT("-"));
 
-			UE_LOG(LogIas, Display, TEXT("%-30s %10s %15.2lf %15llu %15.2lf %25s"),
+			UE_LOGF(LogIas, Display, "%-30ls %10ls %15.2lf %15llu %15.2lf %25ls",
 				*ContainerName,
 				*ContainerSettings,
 				(double)Stats.TocRawSize / 1024.0,
@@ -309,8 +309,8 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 			TotalStats.RawSize += Stats.RawSize;
 			TotalStats.CompressedSize += Stats.CompressedSize;
 		}
-		UE_LOG(LogIas, Display, TEXT("-------------------------------------------------------------------------------------------------------------------------"));
-		UE_LOG(LogIas, Display, TEXT("%-30s %10s %15.2lf %15llu %15.2lf %25.2lf "),
+		UE_LOGF(LogIas, Display, "-------------------------------------------------------------------------------------------------------------------------");
+		UE_LOGF(LogIas, Display, "%-30ls %10ls %15.2lf %15llu %15.2lf %25.2lf ",
 			TEXT("Total"),
 			TEXT(""),
 			(double)TotalStats.TocRawSize / 1024.0,
@@ -318,9 +318,9 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 			(double)TotalStats.RawSize / 1024.0 / 1024.0,
 			(double)TotalStats.CompressedSize / 1024.0 / 1024.0);
 
-		UE_LOG(LogIas, Display, TEXT(""));
-		UE_LOG(LogIas, Display, TEXT("** Flags: (C)ompressed / (E)ncrypted / (S)igned) / (I)ndexed) / (O)nDemand **"));
-		UE_LOG(LogIas, Display, TEXT(""));
+		UE_LOGF(LogIas, Display, "");
+		UE_LOGF(LogIas, Display, "** Flags: (C)ompressed / (E)ncrypted / (S)igned) / (I)ndexed) / (O)nDemand **");
+		UE_LOGF(LogIas, Display, "");
 	}
 
 	return FIoStatus::Ok;

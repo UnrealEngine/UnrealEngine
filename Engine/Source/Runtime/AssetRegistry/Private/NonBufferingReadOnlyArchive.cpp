@@ -72,7 +72,7 @@ void FNonBufferingReadOnlyArchive::OpenFileLowLevel(const TCHAR* InFilename)
 	}
 	else
 	{
-		UE_CLOG(!IsSilent(), LogAssetRegistry, Warning, TEXT("OpenFile failed: File:%s, Error:%s"),
+		UE_CLOGF(!IsSilent(), LogAssetRegistry, Warning, "OpenFile failed: File:%ls, Error:%ls",
 			InFilename, *FileResult.StealError().GetMessage());
 	}
 }
@@ -142,8 +142,8 @@ bool FNonBufferingReadOnlyArchive::InternalPrecache(int64 PrecacheOffset, int64 
 	BufferBase = AlignDown(Pos, BufferReadAlignment);
 	if (BufferBase + ReadCount < Pos)
 	{
-		UE_CLOG(!IsSilent(), LogAssetRegistry, Warning, 
-			TEXT("Buffer is not large enough to satisfy the requested read. BufferBase=%lld BufferSize=%lld BufferReadAlignment=%lld ReadCount=%lld Pos=%lld"), BufferBase, BufferSize, BufferReadAlignment, ReadCount, Pos);
+		UE_CLOGF(!IsSilent(), LogAssetRegistry, Warning, 
+			"Buffer is not large enough to satisfy the requested read. BufferBase=%lld BufferSize=%lld BufferReadAlignment=%lld ReadCount=%lld Pos=%lld", BufferBase, BufferSize, BufferReadAlignment, ReadCount, Pos);
 		return false;
 	}
 
@@ -155,7 +155,7 @@ bool FNonBufferingReadOnlyArchive::InternalPrecache(int64 PrecacheOffset, int64 
 	{
 		uint32 LastError = FPlatformMisc::GetLastError();
 		TCHAR ErrorBuffer[1024];
-		UE_CLOG(!IsSilent(), LogAssetRegistry, Warning, TEXT("ReadFile failed: Count=%lld Pos=%lld Size=%lld BufferBase=%lld ReadCount=%lld BufferReadAlignment=%lld LastError=%u: %s"),
+		UE_CLOGF(!IsSilent(), LogAssetRegistry, Warning, "ReadFile failed: Count=%lld Pos=%lld Size=%lld BufferBase=%lld ReadCount=%lld BufferReadAlignment=%lld LastError=%u: %ls",
 			Count, Pos, Size, BufferBase, ReadCount, BufferReadAlignment, LastError, FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, LastError));
 
 		return BufferBase + Count >= Pos;
@@ -188,7 +188,7 @@ void FNonBufferingReadOnlyArchive::Serialize(void* V, int64 Length)
 			if (!InternalPrecache(Pos, MAX_int32))
 			{
 				SetError();
-				UE_CLOG(!IsSilent(), LogAssetRegistry, Warning, TEXT("ReadFile failed during precaching for file %s"), *Filename);
+				UE_CLOGF(!IsSilent(), LogAssetRegistry, Warning, "ReadFile failed during precaching for file %ls", *Filename);
 				return;
 			}
 			bReadUncached = false;
@@ -196,7 +196,7 @@ void FNonBufferingReadOnlyArchive::Serialize(void* V, int64 Length)
 			if (Copy <= 0)
 			{
 				SetError();
-				UE_CLOG(!IsSilent(), LogAssetRegistry, Error, TEXT("ReadFile beyond EOF %lld+%lld/%lld for file %s"),
+				UE_CLOGF(!IsSilent(), LogAssetRegistry, Error, "ReadFile beyond EOF %lld+%lld/%lld for file %ls",
 					Pos, Length, Size, *Filename);
 			}
 			if (IsError())

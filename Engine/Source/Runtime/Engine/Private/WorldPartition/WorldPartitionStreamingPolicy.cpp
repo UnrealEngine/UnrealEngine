@@ -523,7 +523,7 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 			{
 				if (ServerClientsVisibleLevelNames.Contains(Level->GetPackage()->GetFName()))
 				{
-					UE_CLOG(OutTargetState.bUpdateServerEpoch, LogWorldPartition, Verbose, TEXT("Server epoch update delayed by client visibility"));
+					UE_CLOGF(OutTargetState.bUpdateServerEpoch, LogWorldPartition, Verbose, "Server epoch update delayed by client visibility");
 					OutTargetState.bUpdateServerEpoch = false;
 					return true;
 				}
@@ -641,12 +641,12 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 	UE_SUPPRESS(LogWorldPartition, Verbose,
 	if ((InParams.bIsStreamingInEnabled && (OutTargetState.ToActivateCells.Num() > 0 || OutTargetState.ToLoadCells.Num() > 0)) || OutTargetState.ToUnloadCells.Num() > 0)
 	{
-		UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy: CellsToActivate(%d), CellsToLoad(%d), CellsToUnload(%d)"), OutTargetState.ToActivateCells.Num(), OutTargetState.ToLoadCells.Num(), OutTargetState.ToUnloadCells.Num());
+		UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy: CellsToActivate(%d), CellsToLoad(%d), CellsToUnload(%d)", OutTargetState.ToActivateCells.Num(), OutTargetState.ToLoadCells.Num(), OutTargetState.ToUnloadCells.Num());
 		for (int i = 0; i < InParams.CurrentState.StreamingSources.Num(); ++i)
 		{
 			FVector ViewLocation = InParams.WorldPartitionInstanceTransform.TransformPosition(InParams.CurrentState.StreamingSources[i].Location);
 			FRotator ViewRotation = InParams.WorldPartitionInstanceTransform.TransformRotation(InParams.CurrentState.StreamingSources[i].Rotation.Quaternion()).Rotator();
-			UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy: Sources[%d] = %s,%s"), i, *ViewLocation.ToString(), *ViewRotation.ToString());
+			UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy: Sources[%d] = %ls,%ls", i, *ViewLocation.ToString(), *ViewRotation.ToString());
 		}
 	});
 
@@ -715,7 +715,7 @@ void UWorldPartitionStreamingPolicy::PostUpdateStreamingStateInternal_GameThread
 		{
 			ServerStreamingStateEpoch = WorldPartition->GetStreamingStateEpoch();
 			ServerStreamingEnabledEpoch = ComputeServerStreamingEnabledEpoch();
-			UE_LOG(LogWorldPartition, Verbose, TEXT("Server epoch updated"));
+			UE_LOGF(LogWorldPartition, Verbose, "Server epoch updated");
 		}
 		else
 		{
@@ -851,7 +851,7 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingPerformance(EWorldPartitionS
 	{
 		if (CurrentStreamingPerformance != NewStreamingPerformance)
 		{
-			UE_LOG(LogWorldPartition, Log, TEXT("Streaming performance changed: %s -> %s"),
+			UE_LOGF(LogWorldPartition, Log, "Streaming performance changed: %ls -> %ls",
 				*StaticEnum<EWorldPartitionStreamingPerformance>()->GetDisplayNameTextByValue((int64)CurrentStreamingPerformance).ToString(),
 				*StaticEnum<EWorldPartitionStreamingPerformance>()->GetDisplayNameTextByValue((int64)NewStreamingPerformance).ToString());
 
@@ -972,7 +972,7 @@ void UWorldPartitionStreamingPolicy::SetCellStateToLoaded(const UWorldPartitionR
 
 	if (bLoadCell)
 	{
-		UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy::SetCellStateToLoaded %s"), *InCell->GetName());
+		UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy::SetCellStateToLoaded %ls", *InCell->GetName());
 		CurrentState.LoadedCells.Add(InCell);
 		++ProcessedToLoadCells;
 	}
@@ -1004,7 +1004,7 @@ void UWorldPartitionStreamingPolicy::SetCellStateToActivated(const UWorldPartiti
 
 	if (bActivateCell)
 	{
-		UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy::SetCellStateToActivated %s"), *InCell->GetName());
+		UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy::SetCellStateToActivated %ls", *InCell->GetName());
 		CurrentState.ActivatedCells.Add(InCell);
 		InCell->Activate();
 		++ProcessedToActivateCells;
@@ -1019,7 +1019,7 @@ void UWorldPartitionStreamingPolicy::SetCellsStateToUnloaded(const TArray<TObjec
 	{
 		if (Cell->CanUnload())
 		{
-			UE_LOG(LogWorldPartition, Verbose, TEXT("UWorldPartitionStreamingPolicy::UnloadCells %s"), *Cell->GetName());
+			UE_LOGF(LogWorldPartition, Verbose, "UWorldPartitionStreamingPolicy::UnloadCells %ls", *Cell->GetName());
 			Cell->Unload();
 			CurrentState.ActivatedCells.Remove(Cell);
 			CurrentState.LoadedCells.Remove(Cell);

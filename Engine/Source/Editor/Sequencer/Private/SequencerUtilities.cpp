@@ -1246,7 +1246,7 @@ TArray<FMovieSceneSpawnable*> FSequencerUtilities::ConvertToSpawnable(TSharedRef
 	{
 		FMovieScenePossessable* Possessable = MovieScene->FindPossessable(PossessableGuid);
 
-		UE_LOG(LogSequencer, Error, TEXT("Failed to convert %s to spawnable because there are no objects bound to it"), Possessable ? *Possessable->GetName() : TEXT(""));
+		UE_LOGF(LogSequencer, Error, "Failed to convert %ls to spawnable because there are no objects bound to it", Possessable ? *Possessable->GetName() : TEXT(""));
 	}
 	else if (FoundObjects.Num() > 1)
 	{
@@ -1746,7 +1746,7 @@ void ExportObjectsToText(const TArray<UObject*>& ObjectsToExport, FString& Expor
 			UObject* ThisOuter = ObjectToExport->GetOuter();
 			if (LastOuter != nullptr && ThisOuter != LastOuter)
 			{
-				UE_LOG(LogSequencer, Error, TEXT("Cannot copy objects from different outers. Only copying from %s"), *LastOuter->GetName());
+				UE_LOGF(LogSequencer, Error, "Cannot copy objects from different outers. Only copying from %ls", *LastOuter->GetName());
 				continue;
 			}
 			LastOuter = ThisOuter;
@@ -2380,7 +2380,7 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 				if (Section->OverlapsWithSections(Track->GetAllSections()))
 				{
 					Track->RemoveSection(*Section);
-					UE_LOG(LogSequencer, Error, TEXT("Could not paste section because it overlaps with existing sections and this track type does not allow overlaps"));
+					UE_LOGF(LogSequencer, Error, "Could not paste section because it overlaps with existing sections and this track type does not allow overlaps");
 					continue;
 				}
 			}
@@ -2403,7 +2403,7 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 	{
 		if (!SectionIndicesImported.Contains(SectionIndex))
 		{
-			UE_LOG(LogSequencer, Error, TEXT("Could not paste section of type %s"), *ImportedSections[SectionIndex]->GetClass()->GetName());
+			UE_LOGF(LogSequencer, Error, "Could not paste section of type %ls", *ImportedSections[SectionIndex]->GetClass()->GetName());
 		}
 	}
 
@@ -4489,20 +4489,20 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 	UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 	if (!FocusedMovieScene)
 	{
-		UE_LOG(LogSequencer, Warning, TEXT("Bake Transform failed."));
+		UE_LOGF(LogSequencer, Warning, "Bake Transform failed.");
 		return false;
 	}
 
 	if (FocusedMovieScene->IsReadOnly())
 	{
-		UE_LOG(LogSequencer, Warning, TEXT("Bake Transform failed."));
+		UE_LOGF(LogSequencer, Warning, "Bake Transform failed.");
 		FSequencerUtilities::ShowReadOnlyError();
 		return false;
 	}
 
 	if (ObjectBindings.Num() == 0)
 	{
-		UE_LOG(LogSequencer, Warning, TEXT("Bake Transform failed."));
+		UE_LOGF(LogSequencer, Warning, "Bake Transform failed.");
 		return false;
 	}
 

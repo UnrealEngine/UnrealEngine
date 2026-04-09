@@ -67,7 +67,7 @@ bool FCurlSocketEventLoopHttpThread::StartThreadedRequest(FHttpRequestCommon* Re
 
 	if (!FEventLoopHttpThread::StartThreadedRequest(Request))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Could not set libcurl options for easy handle, processing HTTP request failed. Increase verbosity for additional information."));
+		UE_LOGF(LogHttp, Warning, "Could not set libcurl options for easy handle, processing HTTP request failed. Increase verbosity for additional information.");
 		return false;
 	}
 
@@ -76,7 +76,7 @@ bool FCurlSocketEventLoopHttpThread::StartThreadedRequest(FHttpRequestCommon* Re
 
 	if (AddResult != CURLM_OK)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Failed to add easy handle %p to multi handle with code %d"), EasyHandle, (int)AddResult);
+		UE_LOGF(LogHttp, Warning, "Failed to add easy handle %p to multi handle with code %d", EasyHandle, (int)AddResult);
 		return false;
 	}
 
@@ -147,7 +147,7 @@ int FCurlSocketEventLoopHttpThread::HandleCurlSocketCallback(CURL* CurlE, curl_s
 
 	FCurlSocketData* CurlSocketData = reinterpret_cast<FCurlSocketData*>(SocketData);
 
-	UE_LOG(LogHttp, VeryVerbose, TEXT("[FCurlSocketEventLoopHttpThread::HandleCurlSocketCallback] Socket: %p, EventFlags: 0x%08X, SocketData: %p"), reinterpret_cast<void*>(Socket), EventFlags, SocketData);
+	UE_LOGF(LogHttp, VeryVerbose, "[FCurlSocketEventLoopHttpThread::HandleCurlSocketCallback] Socket: %p, EventFlags: 0x%08X, SocketData: %p", reinterpret_cast<void*>(Socket), EventFlags, SocketData);
 
 	switch (EventFlags)
 	{
@@ -203,14 +203,14 @@ int FCurlSocketEventLoopHttpThread::CurlTimerCallback(CURLM* CurlM, long Timeout
 int FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback(CURLM* CurlM, long TimeoutMS)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlSocketEventLoopHttpThread_HandleCurlTimerCallback);
-	UE_LOG(LogHttp, VeryVerbose, TEXT("[FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback] Timeout: %d"), TimeoutMS);
+	UE_LOGF(LogHttp, VeryVerbose, "[FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback] Timeout: %d", TimeoutMS);
 
 	// Start by canceling any previous timer.
 	EventLoop->ClearTimer(RequestTimeoutTimer);
 
 	if (TimeoutMS >= 0)
 	{
-		UE_LOG(LogHttp, VeryVerbose, TEXT("[FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback] Set timer for: %d ms"), TimeoutMS);
+		UE_LOGF(LogHttp, VeryVerbose, "[FCurlSocketEventLoopHttpThread::HandleCurlTimerCallback] Set timer for: %d ms", TimeoutMS);
 
 		RequestTimeoutTimer = EventLoop->SetTimer([this]()
 		{
@@ -226,7 +226,7 @@ void FCurlSocketEventLoopHttpThread::ProcessCurlSocketActions(curl_socket_t Sock
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlSocketEventLoopHttpThread_ProcessCurlSocketActions);
 
-	UE_LOG(LogHttp, VeryVerbose, TEXT("[FCurlSocketEventLoopHttpThread::ProcessCurlSocketActions] Socket: %p CurlEvents: 0x%08X"), reinterpret_cast<void*>(Socket), EventFlags);
+	UE_LOGF(LogHttp, VeryVerbose, "[FCurlSocketEventLoopHttpThread::ProcessCurlSocketActions] Socket: %p CurlEvents: 0x%08X", reinterpret_cast<void*>(Socket), EventFlags);
 
 	int running_handles;
 	curl_multi_socket_action(FCurlHttpManager::GMultiHandle, Socket, EventFlags, &running_handles);
@@ -237,7 +237,7 @@ void FCurlSocketEventLoopHttpThread::ProcessCurlSocketEvent(curl_socket_t Socket
 {
 	if (Status != UE::EventLoop::ESocketIoRequestStatus::Ok)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Socket event request failed. Socket %p, Status: %s"), reinterpret_cast<void*>(Socket), *LexToString(Status));
+		UE_LOGF(LogHttp, Warning, "Socket event request failed. Socket %p, Status: %ls", reinterpret_cast<void*>(Socket), *LexToString(Status));
 		ProcessCurlSocketActions(CURL_SOCKET_TIMEOUT, 0);
 	}
 	else
@@ -273,14 +273,14 @@ void FCurlSocketEventLoopHttpThread::ProcessCurlRequests()
 				FCurlHttpRequest* CurlRequest = static_cast<FCurlHttpRequest*>(*Request);
 				CurlRequest->MarkAsCompleted(Message->data.result);
 
-				UE_LOG(LogHttp, Verbose, TEXT("Request %p (easy handle:%p) has completed (code:%d) and has been marked as such"), CurlRequest, CompletedHandle, (int32)Message->data.result);
+				UE_LOGF(LogHttp, Verbose, "Request %p (easy handle:%p) has completed (code:%d) and has been marked as such", CurlRequest, CompletedHandle, (int32)Message->data.result);
 
 				HandlesToRequests.Remove(CompletedHandle);
 				CompletedRequest = true;
 			}
 			else
 			{
-				UE_LOG(LogHttp, Warning, TEXT("Could not find mapping for completed request (easy handle: %p)"), CompletedHandle);
+				UE_LOGF(LogHttp, Warning, "Could not find mapping for completed request (easy handle: %p)", CompletedHandle);
 			}
 		}
 	}

@@ -344,7 +344,7 @@ FAsyncDirectoryReader::EProgressResult FAsyncDirectoryReader::Tick(const FTimeLi
 
 	bIsComplete = true;
 
-	UE_LOG(LogFileCache, Log, TEXT("Scanning file cache for directory '%s' took %.2fs"), *RootPath, GetAge());
+	UE_LOGF(LogFileCache, Log, "Scanning file cache for directory '%ls' took %.2fs", *RootPath, GetAge());
 	return EProgressResult::Finished;
 }
 
@@ -446,7 +446,7 @@ FFileCache::FFileCache(const FFileCacheConfig& InConfig)
 		auto Callback = IDirectoryWatcher::FDirectoryChanged::CreateRaw(this, &FFileCache::OnDirectoryChanged);
 		if (!DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(Config.Directory, Callback, WatcherDelegate))
 		{
-			UE_LOG(LogFileCache, Display, TEXT("Failed registering directory watcher for folder '%s'"), *Config.Directory);
+			UE_LOGF(LogFileCache, Display, "Failed registering directory watcher for folder '%ls'", *Config.Directory);
 		}
 	}
 }
@@ -1031,7 +1031,7 @@ void FFileCache::Tick()
 
 			if (AsyncFileHasher->IsComplete())
 			{
-				UE_LOG(LogFileCache, Log, TEXT("Retrieving MD5 hashes for directory '%s' took %.2fs"), *Config.Directory, AsyncFileHasher->GetAge());
+				UE_LOGF(LogFileCache, Log, "Retrieving MD5 hashes for directory '%ls' took %.2fs", *Config.Directory, AsyncFileHasher->GetAge());
 				AsyncFileHasher = nullptr;
 			}
 		}

@@ -225,7 +225,7 @@ void FAnalyticsProviderETEventCache::AddToCache(FString EventName, const TArray<
 	const int32 EventSizeEstimate = EventCacheStatic::ComputeEventSize(EventName, Attributes, CachedDefaultAttributeUTF8Stream.Num());
 	if (CachedEventUTF8Stream.Num() + (EventSizeEstimate * 11 / 10) > MaximumPayloadSize)
 	{
-		UE_LOG(LogAnalytics, VeryVerbose, TEXT("AddToCache for event (%s) may overflow MaximumPayloadSize (%d). Payload is currently (%d) bytes, and event will use an estimated (%d) bytes. Queuing up existing payload for flush before adding this event."), *EventName, MaximumPayloadSize, CachedEventUTF8Stream.Num(), EventSizeEstimate);
+		UE_LOGF(LogAnalytics, VeryVerbose, "AddToCache for event (%ls) may overflow MaximumPayloadSize (%d). Payload is currently (%d) bytes, and event will use an estimated (%d) bytes. Queuing up existing payload for flush before adding this event.", *EventName, MaximumPayloadSize, CachedEventUTF8Stream.Num(), EventSizeEstimate);
 		QueueFlush();
 	}
 
@@ -402,13 +402,13 @@ void FAnalyticsProviderETEventCache::QueueFlush()
 	if (bPlayloadTooLarge)
 	{
 		
-		UE_LOG(LogAnalytics, Warning, TEXT("EventCache payload exceeded the maximum allowed size (%.3f KB > %.3f KB), containing %d events. Listing events in the payload for investigation:"),
+		UE_LOGF(LogAnalytics, Warning, "EventCache payload exceeded the maximum allowed size (%.3f KB > %.3f KB), containing %d events. Listing events in the payload for investigation:",
 			(float)CachedEventUTF8Stream.Num() / 1024.f,
 			((float)MaximumPayloadSize * EventCacheStatic::PayloadPercentageOfMaxForWarning) / 1024.f,
 			CachedEventEntries.Num());
 		for (const FAnalyticsEventEntry& Entry : CachedEventEntries)
 		{
-			UE_LOG(LogAnalytics, Warning, TEXT("    %s,%d"), *Entry.EventName, Entry.EventSizeChars);
+			UE_LOGF(LogAnalytics, Warning, "    %ls,%d", *Entry.EventName, Entry.EventSizeChars);
 		}
 	}
 	// If the event took too long to flush, this may cause it to come up during profiling sessions. But generally, the problem is not with the telemetry code,
@@ -417,12 +417,12 @@ void FAnalyticsProviderETEventCache::QueueFlush()
 	// break the build if they detect warnings or errors.
 	else if (bTookTooLongToFlush)
 	{
-		UE_LOG(LogAnalytics, Display, TEXT("EventCache took too long to flush (%.3f ms > %.3f ms). Payload size: %.3f KB, %d events. Listing events in the payload for investigation:"),
+		UE_LOGF(LogAnalytics, Display, "EventCache took too long to flush (%.3f ms > %.3f ms). Payload size: %.3f KB, %d events. Listing events in the payload for investigation:",
 			(EndTime - StartTime) * 1000, EventCacheStatic::PayloadFlushTimeSecForWarning * 1000,
 			(float)CachedEventUTF8Stream.Num() / 1024.f, CachedEventEntries.Num());
 		for (const FAnalyticsEventEntry& Entry : CachedEventEntries)
 		{
-			UE_LOG(LogAnalytics, Display, TEXT("    %s,%d"), *Entry.EventName, Entry.EventSizeChars);
+			UE_LOGF(LogAnalytics, Display, "    %ls,%d", *Entry.EventName, Entry.EventSizeChars);
 		}
 	}
 

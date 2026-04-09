@@ -41,13 +41,13 @@ namespace Audio
 
 			if (RenderStreamDevices.IsEmpty() || !RenderStreamDevices[DeviceIndex].IsValid())
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("FWasapiAggregateDeviceMgr::InitializeHardware failed to create RenderStreamDevice: %d"), DeviceIndex);
+				UE_LOGF(LogAudioMixer, Error, "FWasapiAggregateDeviceMgr::InitializeHardware failed to create RenderStreamDevice: %d", DeviceIndex);
 				return false;
 			}
 
 			if (!RenderStreamDevices[DeviceIndex]->InitializeHardware(InParams[DeviceIndex]))
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("FWasapiAggregateDeviceMgr::InitializeHardware InitializeHardware failed for RenderStreamDevice: %d"), DeviceIndex);
+				UE_LOGF(LogAudioMixer, Error, "FWasapiAggregateDeviceMgr::InitializeHardware InitializeHardware failed for RenderStreamDevice: %d", DeviceIndex);
 				return false;
 			}
 		}
@@ -109,7 +109,7 @@ namespace Audio
 		const uint32 NumRenderDevices = RenderStreamDevices.Num();
 		if (NumRenderDevices == 0)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("FWasapiAggregateDeviceMgr::OpenAudioStream no render devices found"));
+			UE_LOGF(LogAudioMixer, Error, "FWasapiAggregateDeviceMgr::OpenAudioStream no render devices found");
 			return false;
 		}
 
@@ -117,13 +117,13 @@ namespace Audio
 
 		if (!RenderDeviceThread.IsValid())
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Unable to create RenderDeviceThread"));
+			UE_LOGF(LogAudioMixer, Error, "Unable to create RenderDeviceThread");
 			return false;
 		}
 
 		if (EventHandles.Num() != NumRenderDevices)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("OpenAudioStream error creating EventHandles"));
+			UE_LOGF(LogAudioMixer, Error, "OpenAudioStream error creating EventHandles");
 			return false;
 		}
 		
@@ -131,7 +131,7 @@ namespace Audio
 		{
 			if (!RenderStreamDevices[Index]->OpenAudioStream(InParams[Index], EventHandles[Index]))
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("OpenAudioStream failed to open main audio device"));
+				UE_LOGF(LogAudioMixer, Error, "OpenAudioStream failed to open main audio device");
 				return false;
 			}
 		}
@@ -165,7 +165,7 @@ namespace Audio
 	{
 		if (RenderStreamDevices.IsEmpty())
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("FWasapiAggregateDeviceMgr::StartAudioStream no devices available to start"));
+			UE_LOGF(LogAudioMixer, Error, "FWasapiAggregateDeviceMgr::StartAudioStream no devices available to start");
 			return false;
 		}
 
@@ -175,7 +175,7 @@ namespace Audio
 			{
 				if (!Device->StartAudioStream())
 				{
-					UE_LOG(LogAudioMixer, Error, TEXT("FWasapiAggregateDeviceMgr::StartAudioStream unable to start render device"));
+					UE_LOGF(LogAudioMixer, Error, "FWasapiAggregateDeviceMgr::StartAudioStream unable to start render device");
 					return false;
 				}
 			}
@@ -183,7 +183,7 @@ namespace Audio
 
 		if (!RenderDeviceThread->Start())
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("FWasapiAggregateDeviceMgr::StartAudioStream failed to start device thread"));
+			UE_LOGF(LogAudioMixer, Error, "FWasapiAggregateDeviceMgr::StartAudioStream failed to start device thread");
 			return false;
 		}
 

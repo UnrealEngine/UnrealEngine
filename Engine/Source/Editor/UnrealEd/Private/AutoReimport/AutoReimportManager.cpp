@@ -1014,7 +1014,7 @@ void FAutoReimportManager::SetUpDirectoryMonitors()
 		{
 			if (FinalArray[Index].SourceDirectory.StartsWith(FinalArray[OtherIndex].SourceDirectory))
 			{
-				UE_LOG(LogAutoReimportManager, Warning, TEXT("Unable to watch directory %s as it will conflict with another watching %s."), *FinalArray[Index].SourceDirectory, *FinalArray[OtherIndex].SourceDirectory);
+				UE_LOGF(LogAutoReimportManager, Warning, "Unable to watch directory %ls as it will conflict with another watching %ls.", *FinalArray[Index].SourceDirectory, *FinalArray[OtherIndex].SourceDirectory);
 				goto next;
 			}
 		}

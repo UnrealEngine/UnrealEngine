@@ -101,7 +101,7 @@ void PropagateVertexPaintToAsset(USkeletalMesh* SkeletalMesh, int32 LODIndex)
 		{
 			bAllVertexFound = false;
 			FString SkeletalMeshName(SkeletalMesh->GetName());
-			UE_LOG(LogMeshPaintSkeletalMeshAdapter, Warning, TEXT("Some vertex color data could not be applied to the %s SkeletalMesh asset."), *SkeletalMeshName);
+			UE_LOGF(LogMeshPaintSkeletalMeshAdapter, Warning, "Some vertex color data could not be applied to the %ls SkeletalMesh asset.", *SkeletalMeshName);
 		}
 	}
 	

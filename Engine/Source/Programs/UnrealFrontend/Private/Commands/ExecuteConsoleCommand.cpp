@@ -18,19 +18,19 @@ void FExecuteConsoleCommand::Run(const FString& Params)
 	FGuid TargetInstanceId;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("-InstanceId="), TargetInstanceIdStr) || TargetInstanceIdStr.IsEmpty())
 	{
-		UE_LOG(LogUFECommands, Warning, TEXT("InstanceId was not set. Please use '-InstanceId=' in your command line. Tip: -InstanceId= can also be passed to any unreal application to override it's instance id."));
+		UE_LOGF(LogUFECommands, Warning, "InstanceId was not set. Please use '-InstanceId=' in your command line. Tip: -InstanceId= can also be passed to any unreal application to override it's instance id.");
 		return;
 	}
 	if (!FGuid::Parse(TargetInstanceIdStr, TargetInstanceId))
 	{
-		UE_LOG(LogUFECommands, Warning, TEXT("Unable to parse InstanceId FGuid."));
+		UE_LOGF(LogUFECommands, Warning, "Unable to parse InstanceId FGuid.");
 		return;
 	}
 
 	FString TargetCommand;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("-Command="), TargetCommand) || TargetCommand.IsEmpty())
 	{
-		UE_LOG(LogUFECommands, Warning, TEXT("Command was not found. Please use '-Command=' in your command line."));
+		UE_LOGF(LogUFECommands, Warning, "Command was not found. Please use '-Command=' in your command line.");
 		return;
 	}
 
@@ -64,7 +64,7 @@ void FExecuteConsoleCommand::Run(const FString& Params)
 				const FString InstanceIdStr = InstanceId.ToString(EGuidFormats::DigitsWithHyphensLower);
 				if (!DiscoveredInstanceIds.Contains(InstanceId))
 				{
-					UE_LOG(LogUFECommands, Display, TEXT("Discovered InstanceId:%s InstanceName:%s Owner:%s SessionId:%s"),
+					UE_LOGF(LogUFECommands, Display, "Discovered InstanceId:%ls InstanceName:%ls Owner:%ls SessionId:%ls",
 						*InstanceIdStr,
 						*Instance->GetInstanceName(),
 						*Session->GetSessionOwner(),
@@ -83,11 +83,11 @@ void FExecuteConsoleCommand::Run(const FString& Params)
 					if (Instance->IsAuthorized())
 					{
 						Instance->ExecuteCommand(TargetCommand);
-						UE_LOG(LogUFECommands, Warning, TEXT("Executed '%s' on InstanceId:%s"), *TargetCommand, *InstanceIdStr);
+						UE_LOGF(LogUFECommands, Warning, "Executed '%ls' on InstanceId:%ls", *TargetCommand, *InstanceIdStr);
 					}
 					else
 					{
-						UE_LOG(LogUFECommands, Warning, TEXT("Not authorized to interact with InstanceId:%s"), *InstanceIdStr);
+						UE_LOGF(LogUFECommands, Warning, "Not authorized to interact with InstanceId:%ls", *InstanceIdStr);
 					}
 
 					bTargetCommandExecuted = true;

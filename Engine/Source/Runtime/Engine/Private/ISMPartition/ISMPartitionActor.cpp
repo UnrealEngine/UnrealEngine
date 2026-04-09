@@ -56,7 +56,7 @@ static FAutoConsoleCommand DumpISMPartitionActors(
 						ComponentCount++;
 					}
 				}
-				UE_LOG(LogISMPartition, Log, TEXT("ISM Component Count: %d Instance Count: %d"), ComponentCount, TotalCount);
+				UE_LOGF(LogISMPartition, Log, "ISM Component Count: %d Instance Count: %d", ComponentCount, TotalCount);
 			}
 		}
 	})
@@ -65,18 +65,18 @@ static FAutoConsoleCommand DumpISMPartitionActors(
 
 void AISMPartitionActor::OutputStats() const
 {
-	UE_LOG(LogISMPartition, Log, TEXT("ISM Partition: %s (%s)"), *GetActorLabel(), *GetPathName());
+	UE_LOGF(LogISMPartition, Log, "ISM Partition: %ls (%ls)", *GetActorLabel(), *GetPathName());
 	int32 TotalCount = 0;
 	for (int32 DescriptorIndex = 0; DescriptorIndex < Descriptors.Num(); ++DescriptorIndex)
 	{
 		int32 Count = DescriptorComponents[DescriptorIndex].Instances.Num();
 		if (Count > 0)
 		{
-			UE_LOG(LogISMPartition, Log, TEXT("StaticMesh: %s Instance Count: %d"), *Descriptors[DescriptorIndex].StaticMesh->GetPathName(), Count);
+			UE_LOGF(LogISMPartition, Log, "StaticMesh: %ls Instance Count: %d", *Descriptors[DescriptorIndex].StaticMesh->GetPathName(), Count);
 		}
 		TotalCount += Count;
 	}
-	UE_LOG(LogISMPartition, Log, TEXT("Total Instance Count: %d"), TotalCount);
+	UE_LOGF(LogISMPartition, Log, "Total Instance Count: %d", TotalCount);
 }
 
 void AISMPartitionActor::PreEditUndo()

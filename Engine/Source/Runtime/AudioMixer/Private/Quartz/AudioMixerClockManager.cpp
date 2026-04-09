@@ -66,7 +66,7 @@ namespace Audio
 		{
 			if (bOverrideTickRateIfClockExists && !Clock->DoesMatchSettings(NewSettings))
 			{
-				UE_LOG(LogAudioQuartz, Display, TEXT("Overriding Tick Rate on Clock: %s"), *Clock->GetName().ToString());
+				UE_LOGF(LogAudioQuartz, Display, "Overriding Tick Rate on Clock: %ls", *Clock->GetName().ToString());
 				Clock->ChangeTimeSignature(NewSettings.TimeSignature);
 			}
 
@@ -87,7 +87,7 @@ namespace Audio
 			return FQuartzClockProxy(ClockPtr);
 		}
 
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Could not find Clock: %s (returning empty handle)"), *ClockPtr->GetName().ToString());
+		UE_LOGF(LogAudioQuartz, Warning, "Could not find Clock: %ls (returning empty handle)", *ClockPtr->GetName().ToString());
 		return {};
 	}
 
@@ -180,7 +180,7 @@ namespace Audio
 		{
 			if (ActiveClocks[i]->GetName() == InName)
 			{
-				UE_LOG(LogAudioQuartz, Verbose, TEXT("Removing Clock: %s"), *InName.ToString());
+				UE_LOGF(LogAudioQuartz, Verbose, "Removing Clock: %ls", *InName.ToString());
 				ActiveClocks.RemoveAtSwap(i);
 			}
 		}

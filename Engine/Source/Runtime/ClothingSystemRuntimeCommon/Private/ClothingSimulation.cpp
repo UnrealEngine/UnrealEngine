@@ -216,9 +216,9 @@ void FClothingSimulationCommon::FillContextAndPrepareTick(const USkeletalMeshCom
 	if (!IsValid(InComponent))
 	{
 		const AActor* const CompOwner = InComponent->GetOwner();
-		UE_LOG(LogSkeletalMesh, Warning, 
-			TEXT("Attempting to fill a clothing simulation context for a PendingKill skeletal mesh component (Comp: %s, Actor: %s). "
-				"Pending kill skeletal mesh components should be unregistered before marked pending kill."), 
+		UE_LOGF(LogSkeletalMesh, Warning, 
+			"Attempting to fill a clothing simulation context for a PendingKill skeletal mesh component (Comp: %ls, Actor: %ls). "
+				"Pending kill skeletal mesh components should be unregistered before marked pending kill.", 
 			*InComponent->GetName(), CompOwner ? *CompOwner->GetName() : TEXT("None"));
 
 		// Make sure we clear this out to skip any attempted simulations
@@ -229,7 +229,7 @@ void FClothingSimulationCommon::FillContextAndPrepareTick(const USkeletalMeshCom
 	{
 		const AActor* const CompOwner = InComponent->GetOwner();
 		const USkinnedMeshComponent* const Leader = InComponent->LeaderPoseComponent.Get();
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Attempting to fill a clothing simulation context for a skeletal mesh component that has zero bones (Comp: %s, Leader: %s, Actor: %s)."), *InComponent->GetName(), Leader ? *Leader->GetName() : TEXT("None"), CompOwner ? *CompOwner->GetName() : TEXT("None"));
+		UE_LOGF(LogSkeletalMesh, Warning, "Attempting to fill a clothing simulation context for a skeletal mesh component that has zero bones (Comp: %ls, Leader: %ls, Actor: %ls).", *InComponent->GetName(), Leader ? *Leader->GetName() : TEXT("None"), CompOwner ? *CompOwner->GetName() : TEXT("None"));
 
 		// Make sure we clear this out to skip any attempted simulations
 		Context->BoneTransforms.Reset();

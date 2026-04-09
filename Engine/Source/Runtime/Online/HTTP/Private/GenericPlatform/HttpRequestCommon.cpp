@@ -79,7 +79,7 @@ void FHttpRequestCommon::SetHeader(const FString& HeaderName, const FString& Hea
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FHttpRequestCommon::SetHeader() - attempted to set header on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetHeader() - attempted to set header on a request that is inflight");
 		return;
 	}
 
@@ -123,39 +123,39 @@ bool FHttpRequestCommon::PreCheck() const
 	// Disabled http request processing
 	if (!FHttpModule::Get().IsHttpEnabled())
 	{
-		UE_LOG(LogHttp, Verbose, TEXT("Http disabled. Skipping request. url=%s"), *GetURL());
+		UE_LOGF(LogHttp, Verbose, "Http disabled. Skipping request. url=%ls", *GetURL());
 		return false;
 	}
 
 	// Prevent overlapped requests using the same instance
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. Still processing last request."));
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. Still processing last request.");
 		return false;
 	}
 
 	// Nothing to do without a valid URL
 	if (GetURL().IsEmpty())
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. No URL was specified."));
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. No URL was specified.");
 		return false;
 	}
 
 	if (GetVerb().IsEmpty())
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. No Verb was specified."));
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. No Verb was specified.");
 		return false;
 	}
 
 	if (!FHttpModule::Get().GetHttpManager().IsDomainAllowed(GetURL()))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. URL '%s' is not using an allowed domain."), *GetURL());
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. URL '%ls' is not using an allowed domain.", *GetURL());
 		return false;
 	}
 
 	if (bTimedOut)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("ProcessRequest failed. Request with URL '%s' already timed out."), *GetURL());
+		UE_LOGF(LogHttp, Warning, "ProcessRequest failed. Request with URL '%ls' already timed out.", *GetURL());
 		return false;
 	}
 
@@ -243,7 +243,7 @@ bool FHttpRequestCommon::PreProcess()
 
 	StartTotalTimeoutTimer();
 
-	UE_LOG(LogHttp, Verbose, TEXT("%p: Verb='%s' URL='%s'"), this, *GetVerb(), *GetURL());
+	UE_LOGF(LogHttp, Verbose, "%p: Verb='%ls' URL='%ls'", this, *GetVerb(), *GetURL());
 
 	return true;
 }
@@ -389,7 +389,7 @@ void FHttpRequestCommon::SetStatus(EHttpRequestStatus::Type InCompletionStatus)
 
 void FHttpRequestCommon::SetFailureReason(EHttpFailureReason InFailureReason)
 {
-	UE_CLOG(FailureReason != EHttpFailureReason::None, LogHttp, Warning, TEXT("FailureReason had been set to %s, now setting to %s"), LexToString(FailureReason), LexToString(InFailureReason));
+	UE_CLOGF(FailureReason != EHttpFailureReason::None, LogHttp, Warning, "FailureReason had been set to %ls, now setting to %ls", LexToString(FailureReason), LexToString(InFailureReason));
 	FailureReason = InFailureReason;
 
 	if (ResponseCommon)
@@ -447,7 +447,7 @@ void FHttpRequestCommon::CancelRequest()
 
 	StopPassingReceivedData();
 
-	UE_LOG(LogHttp, Verbose, TEXT("HTTP request canceled. URL=%s"), *GetURL());
+	UE_LOGF(LogHttp, Verbose, "HTTP request canceled. URL=%ls", *GetURL());
 
 	FHttpModule::Get().GetHttpManager().AddHttpThreadTask([StrongThis = StaticCastSharedRef<FHttpRequestCommon>(AsShared())]()
 	{
@@ -494,7 +494,7 @@ void FHttpRequestCommon::StartActivityTimeoutTimerBy(double DelayToTrigger)
 {
 	if (ActivityTimeoutHttpTaskTimerHandle != nullptr)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Request %p already started activity timeout timer"), this);
+		UE_LOGF(LogHttp, Warning, "Request %p already started activity timeout timer", this);
 		return;
 	}
 
@@ -515,14 +515,14 @@ void FHttpRequestCommon::OnActivityTimeoutTimerTaskTrigger()
 
 	if (EHttpRequestStatus::IsFinished(GetStatus()))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Request %p had finished when activity timeout timer trigger at [%s]"), this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")));
+		UE_LOGF(LogHttp, Warning, "Request %p had finished when activity timeout timer trigger at [%ls]", this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")));
 		return;
 	}
 
 	if (FPlatformTime::Seconds() < ActivityTimeoutAt)
 	{
 		// Check back later
-		UE_LOG(LogHttp, VeryVerbose, TEXT("Request %p check response timeout at [%s], will check again in %.5f seconds"), this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), ActivityTimeoutAt - FPlatformTime::Seconds());
+		UE_LOGF(LogHttp, VeryVerbose, "Request %p check response timeout at [%ls], will check again in %.5f seconds", this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), ActivityTimeoutAt - FPlatformTime::Seconds());
 		StartActivityTimeoutTimerBy(ActivityTimeoutAt - FPlatformTime::Seconds());
 		return;
 	}
@@ -530,7 +530,7 @@ void FHttpRequestCommon::OnActivityTimeoutTimerTaskTrigger()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpRequestCommon_AbortRequest);
 	bActivityTimedOut = true;
 	AbortRequest();
-	UE_LOG(LogHttp, Log, TEXT("Request [%s] timed out at [%s] because of no responding for %0.2f seconds"), *GetURL(), *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), GetActivityTimeoutOrDefault());
+	UE_LOGF(LogHttp, Log, "Request [%ls] timed out at [%ls] because of no responding for %0.2f seconds", *GetURL(), *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), GetActivityTimeoutOrDefault());
 }
 
 void FHttpRequestCommon::ResetActivityTimeoutTimer(FStringView Reason)
@@ -548,7 +548,7 @@ void FHttpRequestCommon::ResetActivityTimeoutTimer(FStringView Reason)
 	}
 
 	ActivityTimeoutAt = FPlatformTime::Seconds() + GetActivityTimeoutOrDefault();
-	UE_LOG(LogHttp, VeryVerbose, TEXT("Request [%p] reset response timeout timer at %s: %s"), this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), Reason.GetData());
+	UE_LOGF(LogHttp, VeryVerbose, "Request [%p] reset response timeout timer at %ls: %ls", this, *FDateTime::Now().ToString(TEXT("%H:%M:%S:%s")), Reason.GetData());
 }
 
 void FHttpRequestCommon::StopActivityTimeoutTimer()
@@ -621,7 +621,7 @@ void FHttpRequestCommon::OnTotalTimeoutTimerTaskTrigger()
 	StopActivityTimeoutTimer();
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpRequestCommon_AbortRequest);
-	UE_LOG(LogHttp, Warning, TEXT("HTTP request timed out after %0.2f seconds URL=%s"), GetTimeoutOrDefault(), *GetURL());
+	UE_LOGF(LogHttp, Warning, "HTTP request timed out after %0.2f seconds URL=%ls", GetTimeoutOrDefault(), *GetURL());
 
 	AbortRequest();
 }
@@ -731,7 +731,7 @@ void FHttpRequestCommon::SetURL(const FString& InURL)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FHttpRequestCommon::SetURL() - attempted to set url on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetURL() - attempted to set url on a request that is inflight");
 		return;
 	}
 
@@ -782,11 +782,11 @@ float FHttpRequestCommon::GetActivityTimeoutOrDefault() const
 
 bool FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl(const FString& Filename)
 {
-	UE_LOG(LogHttp, Verbose, TEXT("FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl() - %s"), *Filename);
+	UE_LOGF(LogHttp, Verbose, "FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl() - %ls", *Filename);
 
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FHttpRequestCommon::SetContentAsStreamedFileDefaultImpl() - attempted to set content on a request that is inflight");
 		return false;
 	}
 
@@ -808,7 +808,7 @@ bool FHttpRequestCommon::OpenRequestPayloadDefaultImpl()
 
 	if ((GetVerb().IsEmpty() || GetVerb().Equals(TEXT("GET"), ESearchCase::IgnoreCase)) && RequestPayload->GetContentLength() > 0)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("An HTTP Get request cannot contain a payload."));
+		UE_LOGF(LogHttp, Warning, "An HTTP Get request cannot contain a payload.");
 		return false;
 	}
 

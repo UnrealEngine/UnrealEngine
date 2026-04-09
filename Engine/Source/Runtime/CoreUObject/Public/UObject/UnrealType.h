@@ -7477,7 +7477,7 @@ T* FindFieldChecked( const UStruct* Scope, FName FieldName )
 			}
 		}
 	
-		UE_LOG( LogType, Fatal, TEXT("Failed to find %s %s in %s"), *T::StaticClass()->GetName(), *FieldName.ToString(), *InitialScope->GetFullName() );
+		UE_LOGF( LogType, Fatal, "Failed to find %ls %ls in %ls", *T::StaticClass()->GetName(), *FieldName.ToString(), *InitialScope->GetFullName() );
 	}
 
 	return NULL;

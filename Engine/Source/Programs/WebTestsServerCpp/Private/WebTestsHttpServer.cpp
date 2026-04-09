@@ -61,7 +61,7 @@ static FString VerbToString(EHttpServerRequestVerbs Verb)
 
 static void LogRequest(const FHttpServerRequest& Request, int32 ResponseCode)
 {
-	UE_LOG(LogHttpServer, Display, TEXT("%s %s => %d"),
+	UE_LOGF(LogHttpServer, Display, "%ls %ls => %d",
 		*VerbToString(Request.Verb),
 		*Request.FullPath.GetPath(),
 		ResponseCode);
@@ -171,7 +171,7 @@ public:
 
 	virtual uint32 Run() override
 	{
-		UE_LOG(LogHttpServer, Display, TEXT("streaming_download: %d chunks x %d bytes, latency %ds each"), Chunks, ChunkSize, LatencySecs);
+		UE_LOGF(LogHttpServer, Display, "streaming_download: %d chunks x %d bytes, latency %ds each", Chunks, ChunkSize, LatencySecs);
 
 		TArray<uint8> ChunkData;
 		ChunkData.SetNumUninitialized(ChunkSize);
@@ -239,7 +239,7 @@ static bool HandleStreamingDownload(const FHttpServerRequest& Request, const FHt
 static bool HandleStreamingUploadPost(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 {
 	LogRequest(Request, 200);
-	UE_LOG(LogHttpServer, Display, TEXT("  body: %d bytes"), Request.Body.Num());
+	UE_LOGF(LogHttpServer, Display, "  body: %d bytes", Request.Body.Num());
 	OnComplete(JsonResponse(TEXT("{}")));
 	return true;
 }
@@ -248,7 +248,7 @@ static bool HandleStreamingUploadPost(const FHttpServerRequest& Request, const F
 static bool HandleStreamingUploadPut(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 {
 	LogRequest(Request, 200);
-	UE_LOG(LogHttpServer, Display, TEXT("  body: %d bytes"), Request.Body.Num());
+	UE_LOGF(LogHttpServer, Display, "  body: %d bytes", Request.Body.Num());
 	OnComplete(JsonResponse(TEXT("{}")));
 	return true;
 }
@@ -284,7 +284,7 @@ public:
 
 	virtual uint32 Run() override
 	{
-		UE_LOG(LogHttpServer, Display, TEXT("mock_latency: sleeping %ds"), Seconds);
+		UE_LOGF(LogHttpServer, Display, "mock_latency: sleeping %ds", Seconds);
 		FPlatformProcess::SleepNoStats((float)Seconds);
 		EnqueueDeferredResponse(MoveTemp(OnComplete), JsonResponse(TEXT("{}")));
 		return 0;
@@ -345,7 +345,7 @@ void StartHttpServer(uint32 Port)
 	TSharedPtr<IHttpRouter> Router = FHttpServerModule::Get().GetHttpRouter(Port, /*bFailOnBindFailure=*/true);
 	if (!Router.IsValid())
 	{
-		UE_LOG(LogHttpServer, Error, TEXT("Failed to bind HTTP router on port %d"), Port);
+		UE_LOGF(LogHttpServer, Error, "Failed to bind HTTP router on port %d", Port);
 		return;
 	}
 
@@ -391,5 +391,5 @@ void StartHttpServer(uint32 Port)
 		FHttpRequestHandler::CreateStatic(&HandlePostEchoBody));
 
 	FHttpServerModule::Get().StartAllListeners();
-	UE_LOG(LogHttpServer, Display, TEXT("HTTP server listening on http://0.0.0.0:%d/"), Port);
+	UE_LOGF(LogHttpServer, Display, "HTTP server listening on http://0.0.0.0:%d/", Port);
 }

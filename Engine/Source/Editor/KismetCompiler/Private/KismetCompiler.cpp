@@ -178,7 +178,7 @@ namespace UE::KismetCompiler::Private
 
 			if (!bMatchingPinFound)
 			{
-				UE_LOG(LogK2Compiler, Warning, TEXT("User pin '%s' ('%s') was not found in the pins list!"),
+				UE_LOGF(LogK2Compiler, Warning, "User pin '%ls' ('%ls') was not found in the pins list!",
 					*UserPinName.ToString(),
 					*Node->GetFullName());
 			}
@@ -209,7 +209,7 @@ namespace UE::KismetCompiler::Private
 
 				if (MapProperty->KeyProp->IsA<FFloatProperty>() || MapProperty->ValueProp->IsA<FFloatProperty>())
 				{
-					UE_LOG(LogK2Compiler, Warning, TEXT("A map with float entries was found in '%s'. Delegate signature may be inaccurate."),
+					UE_LOGF(LogK2Compiler, Warning, "A map with float entries was found in '%ls'. Delegate signature may be inaccurate.",
 						*Node->GetFullName());
 				}
 
@@ -262,7 +262,7 @@ namespace UE::KismetCompiler::Private
 						}
 						else
 						{
-							UE_LOG(LogK2Compiler, Warning, TEXT("Expected a 'real' type for user pin '%s' ('%s'), but found type '%s' instead!"),
+							UE_LOGF(LogK2Compiler, Warning, "Expected a 'real' type for user pin '%ls' ('%ls'), but found type '%ls' instead!",
 								*UserPin->PinName.ToString(),
 								*Node->GetFullName(),
 								*UserPin->PinType.PinCategory.ToString());
@@ -292,7 +292,7 @@ namespace UE::KismetCompiler::Private
 							}
 							else
 							{
-								UE_LOG(LogK2Compiler, Warning, TEXT("Expected a 'real' type for pin '%s' ('%s'), but found type '%s' instead!"),
+								UE_LOGF(LogK2Compiler, Warning, "Expected a 'real' type for pin '%ls' ('%ls'), but found type '%ls' instead!",
 									*Pin->PinName.ToString(),
 									*Node->GetFullName(),
 									*Pin->PinType.PinCategory.ToString());
@@ -300,7 +300,7 @@ namespace UE::KismetCompiler::Private
 						}
 						else
 						{
-							UE_LOG(LogK2Compiler, Warning, TEXT("PinCursor ('%s') has an invalid index: %d!"),
+							UE_LOGF(LogK2Compiler, Warning, "PinCursor ('%ls') has an invalid index: %d!",
 								*Node->GetFullName(),
 								PinCursor);
 						}
@@ -414,7 +414,7 @@ namespace UE::KismetCompiler::Private
 					}
 					else
 					{
-						UE_LOG(LogK2Compiler, Warning, TEXT("Unable to determine delegate signature for node '%s'!"),
+						UE_LOGF(LogK2Compiler, Warning, "Unable to determine delegate signature for node '%ls'!",
 							*DelegateNode->GetFullName());
 					}
 				}
@@ -465,7 +465,7 @@ namespace UE::KismetCompiler::Private
 					}
 					else
 					{
-						UE_LOG(LogK2Compiler, Warning, TEXT("Unable to determine delegate signature for node '%s'!"),
+						UE_LOGF(LogK2Compiler, Warning, "Unable to determine delegate signature for node '%ls'!",
 							*DelegateNode->GetFullName());
 					}
 				}
@@ -1035,7 +1035,7 @@ void FKismetCompilerContext::ValidateVariableNames()
 				FFieldVariant ExistingField = FindUFieldOrFProperty(ParentClass, *VarNameStr);
 				if (ExistingField)
 				{
-					UE_LOG(LogK2Compiler, Warning, TEXT("ValidateVariableNames name %s (used in %s) is already taken by %s")
+					UE_LOGF(LogK2Compiler, Warning, "ValidateVariableNames name %ls (used in %ls) is already taken by %ls"
 						, *VarNameStr, *Blueprint->GetPathName(), *ExistingField.GetPathName());
 
 					// If type is equivalent, we'll remove the blueprint variable and use the native variable wherever it's referenced
@@ -2781,7 +2781,7 @@ void FKismetCompilerContext::CompileFunction(FKismetFunctionContext& Context)
 			}
 			else
 			{
-				UE_LOG(LogK2Compiler, Verbose, TEXT("Skipping implicit cast check for pin '%s' in function '%s'. Owning node '%s' is not in the execution list."),
+				UE_LOGF(LogK2Compiler, Verbose, "Skipping implicit cast check for pin '%ls' in function '%ls'. Owning node '%ls' is not in the execution list.",
 					*It.Key->PinName.ToString(),
 					*Context.Function->GetName(),
 					*It.Key->GetOwningNode()->GetName());
@@ -2790,12 +2790,12 @@ void FKismetCompilerContext::CompileFunction(FKismetFunctionContext& Context)
 
 		if (UnhandledPins.Num() > 0)
 		{
-			UE_LOG(LogK2Compiler, Warning, TEXT("Unhandled implicit casts found during compilation of function '%s'!"),
+			UE_LOGF(LogK2Compiler, Warning, "Unhandled implicit casts found during compilation of function '%ls'!",
 				*Context.Function->GetFullName());
 
 			for (UEdGraphPin* Pin : UnhandledPins)
 			{
-				UE_LOG(LogK2Compiler, Warning, TEXT("\tPin '%s' was not handled by node '%s'!"),
+				UE_LOGF(LogK2Compiler, Warning, "\tPin '%ls' was not handled by node '%ls'!",
 					*Pin->PinName.ToString(),
 					*Pin->GetOwningNode()->GetName());
 			}
@@ -4900,10 +4900,10 @@ void FKismetCompilerContext::CompileClassLayout(EInternalCompilerFlags InternalF
 	// Function list creation should process captured variables. Something went wrong if we missed any.
 	if (!ConvertibleDelegates.IsEmpty())
 	{
-		UE_LOG(LogK2Compiler, Warning, TEXT("%d convertible delegates were not processed during class layout compilation. Listing delegates in log below."), ConvertibleDelegates.Num());
+		UE_LOGF(LogK2Compiler, Warning, "%d convertible delegates were not processed during class layout compilation. Listing delegates in log below.", ConvertibleDelegates.Num());
 		for (auto DelegateIt = ConvertibleDelegates.CreateConstIterator(); DelegateIt; ++DelegateIt)
 		{
-			UE_LOG(LogK2Compiler, Display, TEXT("  Node:%s Function:%s Variable:%s"), *GetPathNameSafe(DelegateIt.Key()), *DelegateIt.Value().ProxyFunctionName.ToString(), *DelegateIt.Value().CapturedVariableName.ToString());
+			UE_LOGF(LogK2Compiler, Display, "  Node:%ls Function:%ls Variable:%ls", *GetPathNameSafe(DelegateIt.Key()), *DelegateIt.Value().ProxyFunctionName.ToString(), *DelegateIt.Value().CapturedVariableName.ToString());
 		}
 	}
 
@@ -5167,7 +5167,7 @@ void FKismetCompilerContext::CompileFunctions(EInternalCompilerFlags InternalFla
 				FKismetFunctionContext& Function = FunctionList[i];
 				if (Function.IsValid())
 				{
-					UE_LOG(LogK2Compiler, Log, TEXT("\n\n[function %s]:\n"), *(Function.Function->GetName()));
+					UE_LOGF(LogK2Compiler, Log, "\n\n[function %ls]:\n", *(Function.Function->GetName()));
 					Disasm.DisassembleStructure(Function.Function);
 				}
 			}
@@ -5176,21 +5176,21 @@ void FKismetCompilerContext::CompileFunctions(EInternalCompilerFlags InternalFla
 		static const FBoolConfigValueHelper DisplayLayout(TEXT("Kismet"), TEXT("bDisplaysLayout"), GEngineIni);
 		if (!Blueprint->bIsRegeneratingOnLoad && bIsFullCompile && DisplayLayout && NewClass && !IsRunningCommandlet())
 		{
-			UE_LOG(LogK2Compiler, Log, TEXT("\n\nLAYOUT CLASS %s:"), *GetNameSafe(NewClass));
+			UE_LOGF(LogK2Compiler, Log, "\n\nLAYOUT CLASS %ls:", *GetNameSafe(NewClass));
 
 			for (FProperty* Prop : TFieldRange<FProperty>(NewClass, EFieldIteratorFlags::ExcludeSuper))
 			{
-				UE_LOG(LogK2Compiler, Log, TEXT("%5d:\t%-64s\t%s"), Prop->GetOffset_ForGC(), *GetNameSafe(Prop), *Prop->GetCPPType());
+				UE_LOGF(LogK2Compiler, Log, "%5d:\t%-64ls\t%ls", Prop->GetOffset_ForGC(), *GetNameSafe(Prop), *Prop->GetCPPType());
 			}
 
 			for (UFunction* LocFunction : TFieldRange<UFunction>(NewClass, EFieldIteratorFlags::ExcludeSuper))
 			{
-				UE_LOG(LogK2Compiler, Log, TEXT("\n\nLAYOUT FUNCTION %s:"), *GetNameSafe(LocFunction));
+				UE_LOGF(LogK2Compiler, Log, "\n\nLAYOUT FUNCTION %ls:", *GetNameSafe(LocFunction));
 				for (FProperty* Prop : TFieldRange<FProperty>(LocFunction))
 				{
 					const bool bOutParam = Prop && (0 != (Prop->PropertyFlags & CPF_OutParm));
 					const bool bInParam = Prop && !bOutParam && (0 != (Prop->PropertyFlags & CPF_Parm));
-					UE_LOG(LogK2Compiler, Log, TEXT("%5d:\t%-64s\t%s %s%s")
+					UE_LOGF(LogK2Compiler, Log, "%5d:\t%-64ls\t%ls %ls%ls"
 						, Prop->GetOffset_ForGC(), *GetNameSafe(Prop), *Prop->GetCPPType()
 						, bInParam ? TEXT("Input") : TEXT("")
 						, bOutParam ? TEXT("Output") : TEXT(""));
@@ -5606,7 +5606,7 @@ void FKismetCompilerContext::SetCanEverTick() const
 	{
 		const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-		UE_LOG(LogK2Compiler, Verbose, TEXT("Overridden flag for class '%s': CanEverTick %s "), *NewClass->GetName(),
+		UE_LOGF(LogK2Compiler, Verbose, "Overridden flag for class '%ls': CanEverTick %ls ", *NewClass->GetName(),
 			TickFunction->bCanEverTick ? *(CoreTexts.True.ToString()) : *(CoreTexts.False.ToString()) );
 	}
 }

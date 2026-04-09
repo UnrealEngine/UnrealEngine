@@ -67,7 +67,7 @@ void UCompositeDataTable::UpdateCachedRowMap(bool bWarnOnInvalidChildren)
 			else
 #endif
 			{
-				UE_LOG(LogDataTable, Warning, TEXT("%s"), *ErrorMsg.ToString());
+				UE_LOGF(LogDataTable, Warning, "%ls", *ErrorMsg.ToString());
 			}
 		}
 		bLeaveEmpty = true;
@@ -103,7 +103,7 @@ void UCompositeDataTable::UpdateCachedRowMap(bool bWarnOnInvalidChildren)
 					bParentsHaveDifferentRowStruct = true;
 					FString CompositeRowStructName = RowStruct ? RowStruct->GetName() : "Missing row struct";
 					FString ParentRowStructName = ParentTable->RowStruct ? ParentTable->RowStruct->GetName() : "Missing row struct";
-					UE_LOG(LogDataTable, Error, TEXT("Composite tables must have the same row struct as their parent tables. Composite Table: %s, Composite Row Struct: %s, Parent Table: %s, Parent Row Struct: %s."), *GetName(), *CompositeRowStructName, *ParentTable->GetName(), *ParentRowStructName);
+					UE_LOGF(LogDataTable, Error, "Composite tables must have the same row struct as their parent tables. Composite Table: %ls, Composite Row Struct: %ls, Parent Table: %ls, Parent Row Struct: %ls.", *GetName(), *CompositeRowStructName, *ParentTable->GetName(), *ParentRowStructName);
 				}
 				continue;
 			}
@@ -132,7 +132,7 @@ void UCompositeDataTable::UpdateCachedRowMap(bool bWarnOnInvalidChildren)
 			else
 #endif
 			{
-				UE_LOG(LogDataTable, Warning, TEXT("%s"), *ErrorMsg.ToString());
+				UE_LOGF(LogDataTable, Warning, "%ls", *ErrorMsg.ToString());
 			}
 		}
 	}

@@ -321,7 +321,7 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 					//objects only on a per-object basis
 					else if( ObjectName != NAME_None )
 					{
-						UE_LOG(LogLinker, Warning, TEXT("Generic Object redirects are not supported with ActiveClassRedirects and never worked, move to new CoreRedirects system"));
+						UE_LOGF(LogLinker, Warning, "Generic Object redirects are not supported with ActiveClassRedirects and never worked, move to new CoreRedirects system");
 					}
 					//full redirect
 					else
@@ -426,7 +426,7 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 					}
 					else if (FParse::Value(*ConfigValue, TEXT("OldEnumSubstring="), OldEnumSubstring))
 					{
-						UE_LOG(LogLinker, Warning, TEXT("OldEnumSubstring no longer supported! Replace with multiple entries or use the better syntax in the CoreRedirects section "));
+						UE_LOGF(LogLinker, Warning, "OldEnumSubstring no longer supported! Replace with multiple entries or use the better syntax in the CoreRedirects section ");
 					}
 				}
 			}
@@ -436,7 +436,7 @@ void FLinkerLoad::CreateActiveRedirectsMap(const FString& GEngineIniName)
 	}
 	else
 	{
-		UE_LOG(LogLinker, Warning, TEXT(" **** ACTIVE CLASS REDIRECTS UNABLE TO INITIALIZE! (mActiveClassRedirects) **** "));
+		UE_LOGF(LogLinker, Warning, " **** ACTIVE CLASS REDIRECTS UNABLE TO INITIALIZE! (mActiveClassRedirects) **** ");
 	}
 }
 
@@ -1228,7 +1228,7 @@ FLinkerLoad::~FLinkerLoad()
 	FLinkerManager::Get().RemoveLiveLinker(this);
 #endif
 
-	UE_CLOG(!FUObjectThreadContext::Get().IsDeletingLinkers, LogLinker, Fatal, TEXT("Linkers can only be deleted by FLinkerManager."));
+	UE_CLOGF(!FUObjectThreadContext::Get().IsDeletingLinkers, LogLinker, Fatal, "Linkers can only be deleted by FLinkerManager.");
 
 	// Detaches linker.
 	Detach();
@@ -1441,7 +1441,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::CreateLoader(
 
 		//if( FLinkerLoad::FindExistingLinkerForPackage(LinkerRoot) )
 		//{
-		//	UE_LOG(LogLinker, Warning, TEXT("Linker for '%s' already exists"), *LinkerRoot->GetName() );
+		//	UE_LOGF(LogLinker, Warning, "Linker for '%ls' already exists", *LinkerRoot->GetName() );
 		//	return LINKER_Failed;
 		//}
 
@@ -2201,11 +2201,11 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupImportMap()
 						if (Import->ObjectName != NAME_None)
 						{
 							FString Now = GetImportFullName(i);
-							UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupImportMap() - Renamed object from %s   to   %s"), *Was, *Now);
+							UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupImportMap() - Renamed object from %ls   to   %ls", *Was, *Now);
 						}
 						else
 						{
-							UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupImportMap() - Removed object %s"), *Was);
+							UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupImportMap() - Removed object %ls", *Was);
 						}
 					}
 				}
@@ -2271,7 +2271,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupImportMap()
 						// Change object name
 						Import->ObjectName = NewObjectName.ObjectName;
 
-						UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupImportMap() - Pkg<%s> - Renamed Object %s -> %s"), *LinkerRoot->GetName(), *OldObjectName.ToString(), *NewObjectName.ToString());
+						UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupImportMap() - Pkg<%ls> - Renamed Object %ls -> %ls", *LinkerRoot->GetName(), *OldObjectName.ToString(), *NewObjectName.ToString());
 					}
 				}
 
@@ -2304,7 +2304,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupImportMap()
 						Import->ObjectName = FName(*NewDefaultObjectName);
 					}
 
-					UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupImportMap() - Pkg<%s> - Renamed Class %s -> %s"), *LinkerRoot->GetName(), *OldClassName.ToString(), *NewClassName.ToString());
+					UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupImportMap() - Pkg<%ls> - Renamed Class %ls -> %ls", *LinkerRoot->GetName(), *OldClassName.ToString(), *NewClassName.ToString());
 				}
 			}
 
@@ -2406,7 +2406,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::PopulateInstancingContext()
 						const bool bAdded = AddInstancedMapping(InstancedOuterNameStr, Import.GetPackageName());
 						if (bAdded)
 						{
-							UE_LOG(LogLinker, Warning, TEXT("Mapping for '%s' with external package '%s' not provided while outer '%s' is instanced.")
+							UE_LOGF(LogLinker, Warning, "Mapping for '%ls' with external package '%ls' not provided while outer '%ls' is instanced."
 								, *GetImportPathName(ImportIndex), *Import.GetPackageName().ToString(), *InstancedOuterNameStr);
 						}
 					}
@@ -2436,7 +2436,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::RelocateReferences()
 		// Do not consider a package relocated if it's being loaded for Diff
 		if (bRelocated && (LoadFlags & LOAD_ForDiff) == 0)
 		{
-			UE_LOG(LogPackageRelocation, Verbose, TEXT("Loading relocated package (%s). The package was saved as (%s)."), *PackageNameToLoad, *Summary.PackageName);
+			UE_LOGF(LogPackageRelocation, Verbose, "Loading relocated package (%ls). The package was saved as (%ls).", *PackageNameToLoad, *Summary.PackageName);
 			UE::Package::Relocation::Private::ApplyRelocationToObjectImportMap(RelocationArgs, ImportMap);
 			UE::Package::Relocation::Private::ApplyRelocationToSoftObjectArray(RelocationArgs, SoftObjectPathList);
 
@@ -2598,7 +2598,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeMetaData()
 					const FString Value = PairIt.Value();
 					PairIt.RemoveCurrent();
 					CurrentMap.Add(NewKey, Value);
-					UE_LOG(LogLinker, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on object '%s'."), *OldKey.ToString(), *NewKey.ToString(), *ObjectMetaData.Key.ToString());
+					UE_LOGF(LogLinker, Verbose, "Remapping old metadata key '%ls' to new key '%ls' on object '%ls'.", *OldKey.ToString(), *NewKey.ToString(), *ObjectMetaData.Key.ToString());
 				}
 			}
 
@@ -2622,7 +2622,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeMetaData()
 			{
 				const FString Value = RootMetaData.Value;
 				RootMetaData = TPair<FName, FString>(NewKey, Value);
-				UE_LOG(LogLinker, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on root."), *OldKey.ToString(), *NewKey.ToString());
+				UE_LOGF(LogLinker, Verbose, "Remapping old metadata key '%ls' to new key '%ls' on root.", *OldKey.ToString(), *NewKey.ToString());
 			}
 
 			PackageMetaData.RootMetaDataMap.Add(RootMetaData.Key, RootMetaData.Value);
@@ -3489,7 +3489,7 @@ void FLinkerLoad::GatherExportDependencies(int32 ExportIndex, TSet<FDependencyRe
 	// get the list of imports the export needs
 	TArray<FPackageIndex>& ExportDependencies = DependsMap[ExportIndex];
 
-//UE_LOG(LogLinker, Warning, TEXT("Gathering dependencies for %s"), *GetExportFullName(ExportIndex));
+//UE_LOGF(LogLinker, Warning, "Gathering dependencies for %ls", *GetExportFullName(ExportIndex));
 
 	for (int32 DependIndex = 0; DependIndex < ExportDependencies.Num(); DependIndex++)
 	{
@@ -3544,7 +3544,7 @@ void FLinkerLoad::GatherImportDependencies(int32 ImportIndex, TSet<FDependencyRe
 	{
 		return;
 	}
-	//	UE_LOG(LogLinker, Warning, TEXT("  Dependency import %s [%x, %d]"), *GetImportFullName(ImportIndex), Import.SourceLinker, Import.SourceIndex);
+	//	UE_LOGF(LogLinker, Warning, "  Dependency import %ls [%x, %d]", *GetImportFullName(ImportIndex), Import.SourceLinker, Import.SourceIndex);
 
 	// if the object already exists, we don't need this import
 	if (Import.XObject)
@@ -3861,7 +3861,7 @@ void StaticFindAllImportObjects(TArray<FObjectImport>& InOutImportMap, FPackageI
 
 	UPackage* Package = Cast<UPackage>(InOutImportMap[InPackageImport.ToImport()].XObject);
 	check(Package && Package->HasAnyPackageFlags(PKG_Cooked));
-	UE_LOG(LogLinker, Verbose, TEXT("Finding all imports for cooked package import '%s' ('%d')"), *Package->GetFullName(), InPackageImport.ToImport());
+	UE_LOGF(LogLinker, Verbose, "Finding all imports for cooked package import '%ls' ('%d')", *Package->GetFullName(), InPackageImport.ToImport());
 
 	auto FindInners = [&InOutImportMap](FPackageIndex InOuter, FPackageIndexArray& OutInners) -> void
 	{
@@ -4076,7 +4076,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 
 		if (!IsPackageReferenceAllowed(Package))
 		{
-			UE_LOG(LogLinker, Warning, TEXT("VerifyImport: illegal reference to private package for import object '%s'"), *GetImportFullName(ImportIndex));
+			UE_LOGF(LogLinker, Warning, "VerifyImport: illegal reference to private package for import object '%ls'", *GetImportFullName(ImportIndex));
 			return nullptr;
 		}
 
@@ -5474,7 +5474,7 @@ void FLinkerLoad::Preload( UObject* Object )
 					if (AsyncLoader)
 					{
 						bool bReady = AsyncLoader->PrecacheWithTimeLimit(Export.SerialOffset, Export.SerialSize, bUseTimeLimit, bUseFullTimeLimit, TickStartTime, TimeLimit);
-						UE_CLOG(!(bReady || !bUseTimeLimit || !FPlatformProperties::RequiresCookedData()), LogLinker, Warning, TEXT("Hitch on async loading of %s; this export was not properly precached."), *Object->GetFullName());
+						UE_CLOGF(!(bReady || !bUseTimeLimit || !FPlatformProperties::RequiresCookedData()), LogLinker, Warning, "Hitch on async loading of %ls; this export was not properly precached.", *Object->GetFullName());
 					}
 					else
 					{
@@ -5890,7 +5890,7 @@ UObject* FLinkerLoad::CreateExport( int32 Index )
 
 				FString OuterName = Export.OuterIndex.IsNull() ? LinkerRoot->GetFullName() : GetFullImpExpName(Export.OuterIndex);
 				FString ClassName = GetClassName(Export.ThisIndex).ToString();
-				UE_CLOG(Export.ObjectFlags & EObjectFlags::RF_Public, LogLinker, Warning, TEXT("Unable to load %s with outer %s because its class (%s) does not exist"), *Export.ObjectName.ToString(), *OuterName, *ClassName);
+				UE_CLOGF(Export.ObjectFlags & EObjectFlags::RF_Public, LogLinker, Warning, "Unable to load %ls with outer %ls because its class (%ls) does not exist", *Export.ObjectName.ToString(), *OuterName, *ClassName);
 				return nullptr;
 			}
 		}
@@ -6607,7 +6607,7 @@ UObject* FLinkerLoad::CreateImport( int32 Index )
 		if (Import.XObject == nullptr)
 		{
 			const FString OuterName = Import.OuterIndex.IsNull() ? LinkerRoot->GetFullName() : GetFullImpExpName(Import.OuterIndex);
-			UE_LOG(LogLinker, Verbose, TEXT("Failed to resolve import '%d' named '%s' in '%s'"), Index, *Import.ObjectName.ToString(), *OuterName);
+			UE_LOGF(LogLinker, Verbose, "Failed to resolve import '%d' named '%ls' in '%ls'", Index, *Import.ObjectName.ToString(), *OuterName);
 		}
 		else if (ImportsToVerifyOnCreate.Contains(Index))
 		{
@@ -6675,7 +6675,7 @@ UObject* FLinkerLoad::IndexToObject( FPackageIndex Index )
 			}
 		#else
 			{
-				UE_CLOG( !ExportMap.IsValidIndex( Index.ToExport() ), LogLinker, Fatal, TEXT("Invalid export object index=%d while reading %s. File is most likely corrupted. Please verify your installation."), Index.ToExport(), *GetDebugName() );
+				UE_CLOGF( !ExportMap.IsValidIndex( Index.ToExport() ), LogLinker, Fatal, "Invalid export object index=%d while reading %ls. File is most likely corrupted. Please verify your installation.", Index.ToExport(), *GetDebugName() );
 			}
 		#endif
 
@@ -6710,7 +6710,7 @@ UObject* FLinkerLoad::IndexToObject( FPackageIndex Index )
 			}
 		#else
 			{
-				UE_CLOG( !ImportMap.IsValidIndex( Index.ToImport() ), LogLinker, Fatal, TEXT("Invalid import object index=%d while reading %s. File is most likely corrupted. Please verify your installation."), Index.ToImport(), *GetDebugName() );
+				UE_CLOGF( !ImportMap.IsValidIndex( Index.ToImport() ), LogLinker, Fatal, "Invalid import object index=%d while reading %ls. File is most likely corrupted. Please verify your installation.", Index.ToImport(), *GetDebugName() );
 			}
 		#endif
 
@@ -6738,11 +6738,11 @@ void FLinkerLoad::DetachExport( int32 i )
 		if (ActualLinker != this)
 		{
 			UObject* Object = Export.Object;
-			UE_LOG(LogLinker, Log, TEXT("Object            : %s"), *Object->GetFullName());
-			//UE_LOG(LogLinker, Log, TEXT("Object Linker     : %s"), *Object->GetLinker()->GetFullName() );
-			UE_LOG(LogLinker, Log, TEXT("Linker LinkerRoot : %s"), Object->GetLinker() ? *Object->GetLinker()->LinkerRoot->GetFullName() : TEXT("None"));
-			//UE_LOG(LogLinker, Log, TEXT("Detach Linker     : %s"), *GetFullName() );
-			UE_LOG(LogLinker, Log, TEXT("Detach LinkerRoot : %s"), *LinkerRoot->GetFullName());
+			UE_LOGF(LogLinker, Log, "Object            : %ls", *Object->GetFullName());
+			//UE_LOGF(LogLinker, Log, "Object Linker     : %ls", *Object->GetLinker()->GetFullName() );
+			UE_LOGF(LogLinker, Log, "Linker LinkerRoot : %ls", Object->GetLinker() ? *Object->GetLinker()->LinkerRoot->GetFullName() : TEXT("None"));
+			//UE_LOGF(LogLinker, Log, "Detach Linker     : %ls", *GetFullName() );
+			UE_LOGF(LogLinker, Log, "Detach LinkerRoot : %ls", *LinkerRoot->GetFullName());
 			UE_ASSET_LOG(LogLinker, Fatal, PackagePath, TEXT("Linker object %s %s mislinked!"), *GetExportClassName(i).ToString(), *Export.ObjectName.ToString());
 		}
 	}
@@ -6858,7 +6858,7 @@ void FLinkerLoad::Detach()
 		LinkerRoot = nullptr;
 	}
 
-	UE_CLOG(AsyncRoot != nullptr, LogStreaming, Error, TEXT("AsyncRoot still associated with Linker"));
+	UE_CLOGF(AsyncRoot != nullptr, LogStreaming, Error, "AsyncRoot still associated with Linker");
 }
 
 #if WITH_EDITOR
@@ -6948,13 +6948,13 @@ FArchive& FLinkerLoad::operator<<( UObject*& Object )
 				// This is needed because the pointer's type is checked only at compile time, which may not match the property
 				// bag placeholder object's type at runtime, and so we can't allow it to be dereferenced as the wrong base type.
 				// Note: These currently won't be discovered for replacement at reinstancing time, so it will remain set to NULL.
-				UE_LOG(LogLinker, Warning, TEXT("Serializing reference to \"%s\" as NULL to ensure type safety."), *Object->GetPathName());
+				UE_LOGF(LogLinker, Warning, "Serializing reference to \"%ls\" as NULL to ensure type safety.", *Object->GetPathName());
 				Object = nullptr;
 			}
 		}
 		else
 		{
-			UE_LOG(LogLinker, Log, TEXT("Serializing reference to \"%s\" as NULL because it has a placeholder type, and reference loading is currently disabled."), *Object->GetPathName());
+			UE_LOGF(LogLinker, Log, "Serializing reference to \"%ls\" as NULL because it has a placeholder type, and reference loading is currently disabled.", *Object->GetPathName());
 			Object = nullptr;
 		}
 	}
@@ -6992,14 +6992,14 @@ FArchive& FLinkerLoad::operator<<(FObjectPtr& ObjectPtr)
 #else
 					// If type safety features are disabled, serialize it as an unsafe reference to a placeholder-typed object.
 					// Note: Similar to hard references above, this means we won't find it for replacement at reinstancing time.
-					UE_LOG(LogLinker, Warning, TEXT("Serializing reference to \"%s\" as NULL to ensure type safety. This will lead to data loss if the referencing object is saved."), *ResolvedObject->GetPathName());
+					UE_LOGF(LogLinker, Warning, "Serializing reference to \"%ls\" as NULL to ensure type safety. This will lead to data loss if the referencing object is saved.", *ResolvedObject->GetPathName());
 					ResolvedObject = nullptr;
 #endif
 				}
 			}
 			else
 			{
-				UE_LOG(LogLinker, Log, TEXT("Serializing reference to \"%s\" as NULL because it has a placeholder type, and reference loading is currently disabled."), *ResolvedObject->GetPathName());
+				UE_LOGF(LogLinker, Log, "Serializing reference to \"%ls\" as NULL because it has a placeholder type, and reference loading is currently disabled.", *ResolvedObject->GetPathName());
 				ResolvedObject = nullptr;
 			}
 		}
@@ -7452,7 +7452,7 @@ FString FLinkerLoad::FindNewPathNameForClass(const FString& OldClassNameOrPathNa
 		}
 		else
 		{
-			UE_LOG(LogLinker, Fatal, TEXT("No classes that match \"%s\" class name found when looking for redirected class"), *NewClassPathName);
+			UE_LOGF(LogLinker, Fatal, "No classes that match \"%ls\" class name found when looking for redirected class", *NewClassPathName);
 		}
 	}
 	return NewClassPathName;
@@ -7717,12 +7717,12 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 					if (Export.ObjectName != NAME_None)
 					{
 						FString Now = GetExportFullName(ExportMapIdx);
-						UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupExportMap() - Renamed object from %s   to   %s"), *Was, *Now);
+						UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupExportMap() - Renamed object from %ls   to   %ls", *Was, *Now);
 					}
 					else
 					{
 						Export.bExportLoadFailed = true;
-						UE_LOG(LogLinker, Verbose, TEXT("FLinkerLoad::FixupExportMap() - Removed object %s"), *Was);
+						UE_LOGF(LogLinker, Verbose, "FLinkerLoad::FixupExportMap() - Removed object %ls", *Was);
 					}
 				}
 			}
@@ -7735,7 +7735,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 				bool bClassInstanceDeleted = FCoreRedirects::IsKnownMissing(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, OldClassName);
 				if (bClassInstanceDeleted)
 				{
-					UE_LOG(LogLinker, Log, TEXT("FLinkerLoad::FixupExportMap() - Pkg<%s> [Obj<%s> Cls<%s> ClsPkg<%s>] -> removed"), *LinkerRoot->GetName(),
+					UE_LOGF(LogLinker, Log, "FLinkerLoad::FixupExportMap() - Pkg<%ls> [Obj<%ls> Cls<%ls> ClsPkg<%ls>] -> removed", *LinkerRoot->GetName(),
 						*Export.ObjectName.ToString(), *NameClass.ToString(), *NamePackage.ToString());
 
 					Export.ClassIndex = FPackageIndex();
@@ -7757,13 +7757,13 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FixupExportMap()
 #if WITH_EDITOR
 						Export.OldClassName = NameClass;
 #endif
-						UE_LOG(LogLinker, Log, TEXT("FLinkerLoad::FixupExportMap() - Pkg<%s> [Obj<%s> Cls<%s> ClsPkg<%s>] -> [Obj<%s> Cls<%s> ClsPkg<%s>]"), *LinkerRoot->GetName(),
+						UE_LOGF(LogLinker, Log, "FLinkerLoad::FixupExportMap() - Pkg<%ls> [Obj<%ls> Cls<%ls> ClsPkg<%ls>] -> [Obj<%ls> Cls<%ls> ClsPkg<%ls>]", *LinkerRoot->GetName(),
 							*Export.ObjectName.ToString(), *NameClass.ToString(), *NamePackage.ToString(),
 							*Export.ObjectName.ToString(), *NewClassInstanceName.ObjectName.ToString(), *NewClassInstanceName.PackageName.ToString());
 					}
 					else
 					{
-						UE_LOG(LogLinker, Log, TEXT("FLinkerLoad::FixupExportMap() - object redirection failed at %s"), *Export.ObjectName.ToString());
+						UE_LOGF(LogLinker, Log, "FLinkerLoad::FixupExportMap() - object redirection failed at %ls", *Export.ObjectName.ToString());
 					}
 				}
 			}
@@ -7950,7 +7950,7 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 				}
 				else
 				{
-					UE_LOG(LogSerialization, Warning, TEXT("Memory map bulk data '%s' FAILED"), *PackagePath.GetDebugName());
+					UE_LOGF(LogSerialization, Warning, "Memory map bulk data '%ls' FAILED", *PackagePath.GetDebugName());
 					BulkData.ForceBulkDataResident();
 				}
 			}

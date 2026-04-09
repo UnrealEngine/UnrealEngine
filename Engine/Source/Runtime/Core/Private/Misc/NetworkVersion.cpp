@@ -106,7 +106,7 @@ void FNetworkVersion::SetProjectVersion(const TCHAR* InVersion)
 		ProjectVersion = InVersion;
 		bHasCachedNetworkChecksum = false;
 
-		UE_LOG(LogNetVersion, Log, TEXT("Set ProjectVersion to %s. Version Checksum will be recalculated on next use."), *ProjectVersion);
+		UE_LOGF(LogNetVersion, Log, "Set ProjectVersion to %ls. Version Checksum will be recalculated on next use.", *ProjectVersion);
 	}	
 }
 
@@ -117,7 +117,7 @@ void FNetworkVersion::SetGameNetworkProtocolVersion(const uint32 InGameNetworkPr
 	NetworkCustomVersions.SetVersion(FGameNetworkCustomVersion::Guid, InGameNetworkProtocolVersion, TEXT("GameNetworkVersion"));
 	bHasCachedNetworkChecksum = false;
 
-	UE_LOG(LogNetVersion, Log, TEXT("Set GameNetworkProtocolVersion to %ud. Version Checksum will be recalculated on next use."), InGameNetworkProtocolVersion);
+	UE_LOGF(LogNetVersion, Log, "Set GameNetworkProtocolVersion to %ud. Version Checksum will be recalculated on next use.", InGameNetworkProtocolVersion);
 }
 
 void FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(const uint32 InGameCompatibleNetworkProtocolVersion)
@@ -129,7 +129,7 @@ void FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(const uint32 InGam
 	bHasCachedNetworkChecksum = false;
 	bHasCachedReplayChecksum = false;
 
-	UE_LOG(LogNetVersion, Log, TEXT("Set GameCompatibleNetworkProtocolVersion to %ud. Version Checksum will be recalculated on next use."), InGameCompatibleNetworkProtocolVersion);
+	UE_LOGF(LogNetVersion, Log, "Set GameCompatibleNetworkProtocolVersion to %ud. Version Checksum will be recalculated on next use.", InGameCompatibleNetworkProtocolVersion);
 }
 
 uint32 FNetworkVersion::GetNetworkCompatibleChangelist()
@@ -165,7 +165,7 @@ uint32 FNetworkVersion::GetReplayCompatibleChangelist()
 	{
 		const uint32 Changelist = GetReplayCompatibleChangeListOverride.Execute();
 
-		UE_LOG(LogNetVersion, Log, TEXT("Replay changelist override: %d"), Changelist);
+		UE_LOGF(LogNetVersion, Log, "Replay changelist override: %d", Changelist);
 		return Changelist;
 	}
 
@@ -200,7 +200,7 @@ void FNetworkVersion::RegisterNetworkCustomVersion(const FGuid& VersionGuid, int
 	{
 		if (ExistingVersion->Version != Version)
 		{
-			UE_LOG(LogNetVersion, Warning, TEXT("RegisterNetworkCustomVersion: Overwriting previous version %d with %d for %s"), ExistingVersion->Version, Version, *FriendlyName.ToString());
+			UE_LOGF(LogNetVersion, Warning, "RegisterNetworkCustomVersion: Overwriting previous version %d with %d for %ls", ExistingVersion->Version, Version, *FriendlyName.ToString());
 		}
 	}
 
@@ -210,7 +210,7 @@ void FNetworkVersion::RegisterNetworkCustomVersion(const FGuid& VersionGuid, int
 	{
 		if (ExistingVersion->Version != CompatibleVersion)
 		{
-			UE_LOG(LogNetVersion, Warning, TEXT("RegisterNetworkCustomVersion: Overwriting previous compatible version %d with %d for %s"), ExistingVersion->Version, CompatibleVersion, *FriendlyName.ToString());
+			UE_LOGF(LogNetVersion, Warning, "RegisterNetworkCustomVersion: Overwriting previous compatible version %d with %d for %ls", ExistingVersion->Version, CompatibleVersion, *FriendlyName.ToString());
 		}
 	}
 
@@ -231,7 +231,7 @@ uint32 FNetworkVersion::GetLocalNetworkVersion( bool AllowOverrideDelegate /*=tr
 	{
 		CachedNetworkChecksum = GetLocalNetworkVersionOverride.Execute();
 
-		UE_LOG( LogNetVersion, Log, TEXT( "Checksum from delegate: %u" ), CachedNetworkChecksum );
+		UE_LOGF( LogNetVersion, Log, "Checksum from delegate: %u", CachedNetworkChecksum );
 
 		bHasCachedNetworkChecksum = true;
 
@@ -253,7 +253,7 @@ uint32 FNetworkVersion::GetLocalNetworkVersion( bool AllowOverrideDelegate /*=tr
 
 	CachedNetworkChecksum = FCrc::StrCrc32(*VersionString.ToLower());
 
-	UE_LOG(LogNetVersion, Log, TEXT("%s (Checksum: %u)"), *VersionString, CachedNetworkChecksum);
+	UE_LOGF(LogNetVersion, Log, "%ls (Checksum: %u)", *VersionString, CachedNetworkChecksum);
 
 	bHasCachedNetworkChecksum = true;
 

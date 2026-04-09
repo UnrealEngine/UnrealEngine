@@ -3768,7 +3768,7 @@ void FPhysicsAssetEditor::OnAssetSelectedFromStaticMeshAssetPicker( const FAsset
 		}
 		else
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("Failed to import body from static mesh %s. Mesh probably has no collision setup."), *AssetData.AssetName.ToString());
+			UE_LOGF(LogPhysics, Warning, "Failed to import body from static mesh %ls. Mesh probably has no collision setup.", *AssetData.AssetName.ToString());
 		}
 	}
 }
@@ -4093,7 +4093,7 @@ bool FPhysicsAssetEditor::LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLev
 							const int32 ParentBoneIndex = EditorSkelMesh->GetRefSkeleton().FindBoneIndex(ParentBoneName);
 							if (ParentBoneIndex == INDEX_NONE)
 							{
-								UE_LOG(LogChaos, Error, TEXT("(Parent) Bone Index index with name %s is not found for the MLLevelSet."), *ParentBoneName.ToString());
+								UE_LOGF(LogChaos, Error, "(Parent) Bone Index index with name %ls is not found for the MLLevelSet.", *ParentBoneName.ToString());
 								bCanLoadRow = false;
 								FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". ParentBoneIndex is not found.");
 								ErrorMessages.Add(ErrorMessage);
@@ -4112,7 +4112,7 @@ bool FPhysicsAssetEditor::LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLev
 
 								if (ParentBodyIndex == INDEX_NONE)
 								{
-									UE_LOG(LogChaos, Error, TEXT("Controlling Body with index %d is not found or cannot be created for MLLevelSet."), ParentBodyIndex);
+									UE_LOGF(LogChaos, Error, "Controlling Body with index %d is not found or cannot be created for MLLevelSet.", ParentBodyIndex);
 									bCanLoadRow = false;
 									FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". Controlling Body is not found or cannot be created for MLLevelSet.");
 									ErrorMessages.Add(ErrorMessage);
@@ -4120,7 +4120,7 @@ bool FPhysicsAssetEditor::LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLev
 								else
 								{
 									const FReferenceSkeleton& RefSkeleton = EditorSkelMesh->GetRefSkeleton();
-									UE_LOG(LogChaos, Display, TEXT("MLLevelSet is imported and attached to ParentBone =%s with index %d"), *ParentBoneName.ToString(), ParentBoneIndex);
+									UE_LOGF(LogChaos, Display, "MLLevelSet is imported and attached to ParentBone =%ls with index %d", *ParentBoneName.ToString(), ParentBoneIndex);
 									UBodySetup* DestBody = GetSharedData()->PhysicsAsset->SkeletalBodySetups[ParentBodyIndex];
 									DestBody->Modify(); 
 									FKMLLevelSetElem MLLevelsetElem;

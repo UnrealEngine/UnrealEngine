@@ -179,8 +179,7 @@ bool FNetFaultState::HasHitAnyQuota(FHasHitAnyQuotaParms Parms) const
 			{
 				const double HighestFaultPercentage = (FullPacketCount > 0 ? (double)HighestFaultCount / (double)FullPacketCount : 0.0) * 100.0;
 
-				UE_LOG(LogNetCore, Log, TEXT("FNetFaultState::HasHitAnyQuota: bReturnVal: %i, bEscalateQuota: %i, FullPacketCount: %i, ")
-						TEXT("HighestFaultCount: %i, QuotaFaultsPerPeriod: %i, QuotaFaultPercentPerPeriod: %i, HighestFaultPercentage: %f"),
+				UE_LOGF(LogNetCore, Log, "FNetFaultState::HasHitAnyQuota: bReturnVal: %i, bEscalateQuota: %i, FullPacketCount: %i, " "HighestFaultCount: %i, QuotaFaultsPerPeriod: %i, QuotaFaultPercentPerPeriod: %i, HighestFaultPercentage: %f",
 						(int32)bReturnVal, (int32)bEscalateQuota, FullPacketCount, HighestFaultCount, QuotaFaultsPerPeriod,
 						QuotaFaultPercentPerPeriod, HighestFaultPercentage);
 			}

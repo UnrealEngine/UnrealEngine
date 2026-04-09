@@ -596,7 +596,7 @@ void FD3D12DescriptorCache::SetConstantBufferViews(EShaderFrequency ShaderStage,
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("SetComputeRootDescriptorTable call exceed max 64 slots: %d "), RDTIndex);
+			UE_LOGF(LogD3D12RHI, Error, "SetComputeRootDescriptorTable call exceed max 64 slots: %d ", RDTIndex);
 		}
 	}
 	else
@@ -610,7 +610,7 @@ void FD3D12DescriptorCache::SetConstantBufferViews(EShaderFrequency ShaderStage,
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("SetGraphicsRootDescriptorTable call exceed max 64 slots: %d "), RDTIndex);
+			UE_LOGF(LogD3D12RHI, Error, "SetGraphicsRootDescriptorTable call exceed max 64 slots: %d ", RDTIndex);
 		}
 	}
 
@@ -709,7 +709,7 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 			// The shader should never be null if we got here, but check anyway because we don't want to crash while crashing.
 			if (Shader == nullptr)
 			{
-				UE_LOG(LogD3D12RHI, Fatal, TEXT("Missing uniform buffer at slot %u, stage %s and no shader is bound."), SlotIndex, GetShaderFrequencyString(ShaderStage));
+				UE_LOGF(LogD3D12RHI, Fatal, "Missing uniform buffer at slot %u, stage %ls and no shader is bound.", SlotIndex, GetShaderFrequencyString(ShaderStage));
 				// The above call terminates the process, but static analysis tools don't know that so let's make this easy for them.
 				return;
 			}
@@ -729,7 +729,7 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 					ShaderHashList = GetPipelineShaderHashList(StateCache->GetGraphicsPipelineState());
 				}
 
-				UE_LOG(LogD3D12RHI, Fatal, TEXT("Missing uniform buffer at slot %u, stage %s. Please check the high level drawing code. Hashes: %s."), SlotIndex, GetShaderFrequencyString(ShaderStage), *ShaderHashList);
+				UE_LOGF(LogD3D12RHI, Fatal, "Missing uniform buffer at slot %u, stage %ls. Please check the high level drawing code. Hashes: %ls.", SlotIndex, GetShaderFrequencyString(ShaderStage), *ShaderHashList);
 				return;
 			}
 		}
@@ -747,7 +747,7 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("%s call exceed max 64 slots: %d "), (ShaderStage == SF_Compute) ? TEXT("SetComputeRootConstantBufferView") : TEXT("SetGraphicsRootConstantBufferView"), BaseIndex + SlotIndex);
+			UE_LOGF(LogD3D12RHI, Error, "%ls call exceed max 64 slots: %d ", (ShaderStage == SF_Compute) ? TEXT("SetComputeRootConstantBufferView") : TEXT("SetGraphicsRootConstantBufferView"), BaseIndex + SlotIndex);
 		}
 
 		// Update residency is the slot is used.
@@ -770,7 +770,7 @@ bool FD3D12DescriptorCache::SwitchToContextLocalViewHeap()
 
 	if (LocalViewHeap == nullptr)
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("This should only happen in the Editor where it doesn't matter as much. If it happens in game you should increase the device global heap size!"));
+		UE_LOGF(LogD3D12RHI, Log, "This should only happen in the Editor where it doesn't matter as much. If it happens in game you should increase the device global heap size!");
 		
 		// Allocate the heap lazily
 		LocalViewHeap = new FD3D12LocalOnlineHeap(*this, Context);
@@ -1051,7 +1051,7 @@ bool FD3D12GlobalOnlineSamplerHeap::RollOver()
 {
 	// No rollover supported
 	check(false);
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("Global Descriptor heaps can't roll over!"));
+	UE_LOGF(LogD3D12RHI, Fatal, "Global Descriptor heaps can't roll over!");
 	return false;
 }
 
@@ -1164,7 +1164,7 @@ bool FD3D12SubAllocatedOnlineHeap::AllocateBlock()
 	{
 		// Notify parent that we have run out of sub allocations
 		// This should *never* happen but we will handle it and revert to local heaps to be safe
-		UE_LOG(LogD3D12RHI, Warning, TEXT("Descriptor cache ran out of sub allocated descriptor blocks! Moving to Context local View heap strategy"));
+		UE_LOGF(LogD3D12RHI, Warning, "Descriptor cache ran out of sub allocated descriptor blocks! Moving to Context local View heap strategy");
 		DescriptorCache.SwitchToContextLocalViewHeap();
 	}
 
@@ -1237,7 +1237,7 @@ bool FD3D12LocalOnlineHeap::RollOver()
 	}
 	else
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("OnlineHeap RollOver Detected. Increase the heap size to prevent creation of additional heaps"));
+		UE_LOGF(LogD3D12RHI, Log, "OnlineHeap RollOver Detected. Increase the heap size to prevent creation of additional heaps");
 
 		//LLM_SCOPE(ELLMTag::DescriptorCache);
 

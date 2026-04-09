@@ -87,7 +87,7 @@ void UCompositeCurveTable::UpdateCachedRowMap(bool bWarnOnInvalidChildren)
 			else
 #endif
 			{
-				UE_LOG(LogCurveTable, Warning, TEXT("%s"), *ErrorMsg.ToString());
+				UE_LOGF(LogCurveTable, Warning, "%ls", *ErrorMsg.ToString());
 			}
 		}
 		bLeaveEmpty = true;

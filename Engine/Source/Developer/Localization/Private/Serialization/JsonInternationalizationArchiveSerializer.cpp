@@ -33,14 +33,14 @@ bool FJsonInternationalizationArchiveSerializer::DeserializeArchiveFromString(co
 
 	if (Document.HasError())
 	{
-		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to parse archive. %s."), *Document.GetError().CreateMessage(InStr));
+		UE_LOGF(LogInternationalizationArchiveSerializer, Error, "Failed to parse archive. %ls.", *Document.GetError().CreateMessage(InStr));
 		return false;
 	}
 
 	TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(Document.GetValue());
 	if (!RootObject.IsSet())
 	{
-		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to parse archive. No root object."));
+		UE_LOGF(LogInternationalizationArchiveSerializer, Error, "Failed to parse archive. No root object.");
 		return false;
 	}
 
@@ -54,7 +54,7 @@ bool FJsonInternationalizationArchiveSerializer::DeserializeArchiveFromFile(cons
 	FString FileContents;
 	if (!FFileHelper::LoadFileToString(FileContents, *InJsonFile))
 	{
-		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to load archive '%s'."), *InJsonFile);
+		UE_LOGF(LogInternationalizationArchiveSerializer, Error, "Failed to load archive '%ls'.", *InJsonFile);
 		return false;
 	}
 
@@ -66,14 +66,14 @@ bool FJsonInternationalizationArchiveSerializer::DeserializeArchiveFromFile(cons
 	{
 		// Have to load the file again as the JSON contents was rewritten by the insitu parse
 		ensure(FFileHelper::LoadFileToString(FileContents, *InJsonFile));
-		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to parse archive '%s'. %s."), *InJsonFile, *Document.GetError().CreateMessage(FileContents));
+		UE_LOGF(LogInternationalizationArchiveSerializer, Error, "Failed to parse archive '%ls'. %ls.", *InJsonFile, *Document.GetError().CreateMessage(FileContents));
 		return false;
 	}
 
 	TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(Document.GetValue());
 	if (!RootObject.IsSet())
 	{
-		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to parse archive '%s'. No root object."), *InJsonFile);
+		UE_LOGF(LogInternationalizationArchiveSerializer, Error, "Failed to parse archive '%ls'. No root object.", *InJsonFile);
 		return false;
 	}
 
@@ -100,7 +100,7 @@ bool FJsonInternationalizationArchiveSerializer::SerializeArchiveToFile(TSharedR
 	FString JsonString;
 	if (!SerializeArchiveToString(InArchive, JsonString))
 	{
-		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to serialize archive '%s'."), *InJsonFile);
+		UE_LOGF(LogInternationalizationArchiveSerializer, Error, "Failed to serialize archive '%ls'.", *InJsonFile);
 		return false;
 	}
 
@@ -108,7 +108,7 @@ bool FJsonInternationalizationArchiveSerializer::SerializeArchiveToFile(TSharedR
 	// TODO: Switch to UTF-8 by default, unless the file on-disk is already UTF-16
 	if (!FFileHelper::SaveStringToFile(JsonString, *InJsonFile, FFileHelper::EEncodingOptions::ForceUnicode))
 	{
-		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to save archive '%s'."), *InJsonFile);
+		UE_LOGF(LogInternationalizationArchiveSerializer, Error, "Failed to save archive '%ls'.", *InJsonFile);
 		return false;
 	}
 
@@ -186,7 +186,7 @@ bool FJsonInternationalizationArchiveSerializer::JsonObjToArchive(UE::Json::FCon
 	}
 	else
 	{
-		UE_LOG(LogInternationalizationArchiveSerializer, Warning, TEXT("Encountered an object with a missing namespace while converting to Internationalization archive."));
+		UE_LOGF(LogInternationalizationArchiveSerializer, Warning, "Encountered an object with a missing namespace while converting to Internationalization archive.");
 		return false;
 	}
 
@@ -317,7 +317,7 @@ bool FJsonInternationalizationArchiveSerializer::JsonObjToArchive(UE::Json::FCon
 				const bool bAddSuccessful = InArchive->AddEntry(AccumulatedNamespace, Key, Source, Translation, KeyMetadataNode, bIsOptional);
 				if (!bAddSuccessful)
 				{
-					UE_LOG(LogInternationalizationArchiveSerializer, Warning, TEXT("Could not add JSON entry to the Internationalization archive: Namespace:%s Key:%s DefaultText:%s"), *AccumulatedNamespace, *Key.GetString(), *SourceText);
+					UE_LOGF(LogInternationalizationArchiveSerializer, Warning, "Could not add JSON entry to the Internationalization archive: Namespace:%ls Key:%ls DefaultText:%ls", *AccumulatedNamespace, *Key.GetString(), *SourceText);
 				}
 			}
 		}

@@ -786,7 +786,7 @@ void FSlateApplication::OverridePlatformApplication(TSharedPtr<class GenericAppl
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("OverridePlatformApplication: Cannot override cursor with invalid value"));
+		UE_LOGF(LogSlate, Warning, "OverridePlatformApplication: Cannot override cursor with invalid value");
 	}
 }
 
@@ -1112,7 +1112,7 @@ void FSlateApplication::UsePlatformCursorForCursorUser(bool bUsePlatformCursor)
 			{
 				PlatformMouseMovementEvents = 0;
 				SlateUser->OverrideCursor(bUsePlatformCursor ? PlatformApplication->Cursor : MakeShared<FFauxSlateCursor>());
-				UE_LOG(LogSlate, Log, TEXT("User[%d] UsePlatformCursorForCursorUser(%s)"), SlateUser->GetUserIndex(), bUsePlatformCursor ? TEXT("true") : TEXT("false"));
+				UE_LOGF(LogSlate, Log, "User[%d] UsePlatformCursorForCursorUser(%ls)", SlateUser->GetUserIndex(), bUsePlatformCursor ? TEXT("true") : TEXT("false"));
 			}
 		}
 	}
@@ -2114,7 +2114,7 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 
 	if( GIsRunningUnattendedScript && !bSlowTaskWindow )
 	{
-		UE_LOG(LogSlate, Warning, TEXT("A modal window tried to take control while running in unattended script mode. The window was canceled."));
+		UE_LOGF(LogSlate, Warning, "A modal window tried to take control while running in unattended script mode. The window was canceled.");
 		if (FPlatformMisc::IsDebuggerPresent())
 		{
 			UE_DEBUG_BREAK();
@@ -2167,7 +2167,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Modal Window fail to open as a native child. The path to the parent widget (%s) could not be found"), *InParentWidget->ToString());
+			UE_LOGF(LogSlate, Warning, "Modal Window fail to open as a native child. The path to the parent widget (%ls) could not be found", *InParentWidget->ToString());
 			AddWindow( InSlateWindow, bShowWindow );
 		}
 	}
@@ -2320,7 +2320,7 @@ TSharedPtr<IMenu> FSlateApplication::PushMenu(const TSharedRef<SWidget>& InParen
 		return MenuStack.Push(WidgetPath, InContent, SummonLocation, TransitionEffect, bFocusImmediately, SummonLocationSize, Method, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex);
 	}
 
-	UE_LOG(LogSlate, Warning, TEXT("Menu could not be pushed.  A path to the parent widget(%s) could not be found"), *InParentWidget->ToString());
+	UE_LOGF(LogSlate, Warning, "Menu could not be pushed.  A path to the parent widget(%ls) could not be found", *InParentWidget->ToString());
 	return TSharedPtr<IMenu>();
 }
 
@@ -2409,7 +2409,7 @@ void FSlateApplication::RequestDestroyWindow( TSharedRef<SWindow> InWindowToDest
 
 	// Logging to track down window shutdown issues with movie loading threads. Too spammy in editor builds with all the windows
 #if !WITH_EDITOR
-	UE_LOG(LogSlate, Log, TEXT("Request Window '%s' being destroyed"), *InWindowToDestroy->GetTitle().ToString() );
+	UE_LOGF(LogSlate, Log, "Request Window '%ls' being destroyed", *InWindowToDestroy->GetTitle().ToString() );
 #endif
 	struct local
 	{
@@ -2686,15 +2686,15 @@ void FSlateApplication::TryDumpNavigationConfig(TSharedPtr<FNavigationConfig> In
 {
 	if (GSlateTraceNavigationConfig && InNavigationConfig)
 	{
-		UE_LOG(LogSlate, Log, TEXT("Navigation Config Change:\n%s"), *InNavigationConfig->ToString());
+		UE_LOGF(LogSlate, Log, "Navigation Config Change:\n%ls", *InNavigationConfig->ToString());
 
 		const uint32 DumpCallstackSize = 65535;
 		ANSICHAR DumpCallstack[DumpCallstackSize] = { 0 };
 		FString ScriptStack = FFrame::GetScriptCallstack(true /* bReturnEmpty */);
 		FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 0);
-		UE_LOG(LogSlate, Log, TEXT("--- Navigation Config Changing Callstack ---"));
-		UE_LOG(LogSlate, Log, TEXT("Script Stack:\n%s"), *ScriptStack);
-		UE_LOG(LogSlate, Log, TEXT("Callstack:\n%s"), ANSI_TO_TCHAR(DumpCallstack));
+		UE_LOGF(LogSlate, Log, "--- Navigation Config Changing Callstack ---");
+		UE_LOGF(LogSlate, Log, "Script Stack:\n%ls", *ScriptStack);
+		UE_LOGF(LogSlate, Log, "Callstack:\n%ls", ANSI_TO_TCHAR(DumpCallstack));
 	}
 }
 #endif // WITH_SLATE_DEBUGGING
@@ -2969,7 +2969,7 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 #if WITH_SLATE_DEBUGGING
 			FSlateDebugging::BroadcastWarning(NSLOCTEXT("SlateDebugging", "SetUserFocusInvalidWindowFailed", "Ignoring SetUserFocus because it's not an active modal Window"), Window);
 #endif
-			UE_LOG(LogSlate, Warning, TEXT("Ignoring SetUserFocus because it's not an active modal Window (user %i not set to %s."), User.GetUserIndex(), *InFocusPath.GetLastWidget()->ToString());
+			UE_LOGF(LogSlate, Warning, "Ignoring SetUserFocus because it's not an active modal Window (user %i not set to %ls.", User.GetUserIndex(), *InFocusPath.GetLastWidget()->ToString());
 			return false;
 		}
 	}
@@ -2987,7 +2987,7 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 
 	if (InFocusPath.IsValid())
 	{
-		//UE_LOG(LogSlate, Warning, TEXT("Focus for user %i seeking focus path:\n%s"), InUserIndex, *InFocusPath.ToString());
+		//UE_LOGF(LogSlate, Warning, "Focus for user %i seeking focus path:\n%ls", InUserIndex, *InFocusPath.ToString());
 
 		for (int32 WidgetIndex = InFocusPath.Widgets.Num() - 1; WidgetIndex >= 0; --WidgetIndex)
 		{
@@ -2999,7 +2999,7 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 				// Is we aren't changing focus then simply return
 				if (WidgetToFocus.Widget == OldFocusedWidget)
 				{
-					//UE_LOG(LogSlate, Warning, TEXT("--Focus Has Not Changed--"));
+					//UE_LOGF(LogSlate, Warning, "--Focus Has Not Changed--");
 					return false;
 				}
 				NewFocusedWidget = WidgetToFocus.Widget;
@@ -3061,7 +3061,7 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 		}
 	}
 
-	//UE_LOG(LogSlate, Warning, TEXT("Focus for user %i set to %s."), User.GetUserIndex(), NewFocusedWidget.IsValid() ? *NewFocusedWidget->ToString() : TEXT("Invalid"));
+	//UE_LOGF(LogSlate, Warning, "Focus for user %i set to %ls.", User.GetUserIndex(), NewFocusedWidget.IsValid() ? *NewFocusedWidget->ToString() : TEXT("Invalid"));
 
 	// Figure out if we should show focus for this focus entry
 	bool ShowFocus = false;
@@ -3805,7 +3805,7 @@ void FSlateApplication::EnterDebuggingMode()
 			Info.ExpireDuration = 15.f;
 			Self->DebuggingModeNotificationMessage = FSlateNotificationManager::Get().AddNotification(Info);
 		}
-		UE_LOG(LogSlate, Warning, TEXT("Enter Debugging Mode failed."));
+		UE_LOGF(LogSlate, Warning, "Enter Debugging Mode failed.");
 
 		static volatile bool bDoDebugBreak = true;
 		if (bDoDebugBreak)
@@ -3890,7 +3890,7 @@ void FSlateApplication::EnterDebuggingMode()
 		}
 		else
 		{
-			UE_LOG(LogSlate, Warning, TEXT("EnterDebuggingMode without blocking the window Paint. That may start a new Paint on the same Window while the previous Paint is not completed."));
+			UE_LOGF(LogSlate, Warning, "EnterDebuggingMode without blocking the window Paint. That may start a new Paint on the same Window while the previous Paint is not completed.");
 		}
 	}
 	TGuardValue TmpContext(CurrentDebugContextWidget, TWeakPtr<SWidget>());
@@ -4452,7 +4452,7 @@ TSharedPtr<FSlateUser> FSlateApplication::GetUser(FPlatformUserId PlatformUser)
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("SlateApplication::GetUser called with an invalid platform user! Defaulting to 0"));
+		UE_LOGF(LogSlate, Warning, "SlateApplication::GetUser called with an invalid platform user! Defaulting to 0");
 	}
 	return Users.IsValidIndex(InternalId) ? Users[InternalId] : nullptr;
 }
@@ -4574,7 +4574,7 @@ TSharedRef<FSlateUser> FSlateApplication::RegisterNewUser(FPlatformUserId Platfo
 		SetUserFocus(NewUser->GetUserIndex(), LastAllUsersFocusWidget.Pin(), LastAllUsersFocusCause);
 	}
 
-	UE_LOG(LogSlate, Log, TEXT("Slate User Registered.  User Index %d, Is Virtual User: %d"), UserIndex, bIsVirtual);
+	UE_LOGF(LogSlate, Log, "Slate User Registered.  User Index %d, Is Virtual User: %d", UserIndex, bIsVirtual);
 	UserRegisteredEvent.Broadcast(UserIndex);
 
 	return NewUser;
@@ -4584,7 +4584,7 @@ void FSlateApplication::UnregisterUser(int32 UserIndex)
 {
 	if ( UserIndex < Users.Num() )
 	{
-		UE_LOG(LogSlate, Log, TEXT("Slate User Unregistered.  User Index %d"), UserIndex);
+		UE_LOGF(LogSlate, Log, "Slate User Unregistered.  User Index %d", UserIndex);
 
 		ClearUserFocus(UserIndex, EFocusCause::SetDirectly);
 		Users[UserIndex].Reset();
@@ -6441,7 +6441,7 @@ EUINavigation FSlateApplication::NavigateFromWidget(const uint32 InUserIndex, TS
 
 	if (!NavigationSourcePath.IsValid())
 	{
-		UE_LOG(LogSlate, Log, TEXT("Failed to navigate from widget %s. No widget currently in Focus"), *(InNavigationSource->ToString()));
+		UE_LOGF(LogSlate, Log, "Failed to navigate from widget %ls. No widget currently in Focus", *(InNavigationSource->ToString()));
 		return EUINavigation::Invalid;
 	}
 
@@ -6461,7 +6461,7 @@ EUINavigation FSlateApplication::NavigateFromWidget(const uint32 InUserIndex, TS
 		}
 	}
 
-	UE_LOG(LogSlate, Log, TEXT("Failed to navigate from widget %s. No neighboring widgets could be reached."), *(InNavigationSource->ToString()));
+	UE_LOGF(LogSlate, Log, "Failed to navigate from widget %ls. No neighboring widgets could be reached.", *(InNavigationSource->ToString()));
 	return EUINavigation::Invalid;
 }
 
@@ -6504,7 +6504,7 @@ FSlateApplication::FNavigationResult FSlateApplication::CalculateDestinationWidg
 				Reason = TEXT("Widget does not support keyboard focus");
 			}
 
-			UE_LOG(LogSlate, VeryVerbose, TEXT("Could not Explicitly navigate to widget '%s' because '%s'"), *FReflectionMetaData::GetWidgetDebugInfo(FocusRecipient), Reason);
+			UE_LOGF(LogSlate, VeryVerbose, "Could not Explicitly navigate to widget '%ls' because '%ls'", *FReflectionMetaData::GetWidgetDebugInfo(FocusRecipient), Reason);
 		}
 #endif
 	}
@@ -6743,7 +6743,7 @@ bool FSlateApplication::OnTouchStarted( const TSharedPtr< FGenericWindow >& Plat
 	{
 #if WITH_SLATE_DEBUGGING
 		// Only log when the touch starts, we don't want to spam the logs.
-		UE_LOG(LogSlate, Warning, TEXT("Maximum Touch Index Exceeded, %d, the maximum index allowed is %d"), TouchIndex, (((int32)ETouchIndex::CursorPointerIndex) - 1));
+		UE_LOGF(LogSlate, Warning, "Maximum Touch Index Exceeded, %d, the maximum index allowed is %d", TouchIndex, (((int32)ETouchIndex::CursorPointerIndex) - 1));
 #endif
 		return false;
 	}
@@ -7101,7 +7101,7 @@ bool FSlateApplication::OnWindowActivationChanged( const TSharedRef< FGenericWin
 
 bool FSlateApplication::ProcessWindowActivatedEvent( const FWindowActivateEvent& ActivateEvent )
 {
-	//UE_LOG(LogSlate, Warning, TEXT("Window being %s: %p"), ActivateEvent.GetActivationType() == FWindowActivateEvent::EA_Deactivate ? TEXT("Deactivated") : TEXT("Activated"), &(ActivateEvent.GetAffectedWindow().Get()));
+	//UE_LOGF(LogSlate, Warning, "Window being %ls: %p", ActivateEvent.GetActivationType() == FWindowActivateEvent::EA_Deactivate ? TEXT("Deactivated") : TEXT("Activated"), &(ActivateEvent.GetAffectedWindow().Get()));
 
 	TSharedPtr<SWindow> ActiveModalWindow = GetActiveModalWindow();
 
@@ -7959,7 +7959,7 @@ bool VerifyParentChildrenRelationship_Recursive(SWidget* Parent, TMap<const SWid
 				if (AllWidgets.Find(&ChildWidget))
 				{
 					bResult = false;
-					UE_LOG(LogSlate, Warning, TEXT("The widget '%s' is owned by more than one parent. 1:'%s' 2:'%s'.")
+					UE_LOGF(LogSlate, Warning, "The widget '%ls' is owned by more than one parent. 1:'%ls' 2:'%ls'."
 						, *FReflectionMetaData::GetWidgetDebugInfo(ChildWidget)
 						, *FReflectionMetaData::GetWidgetDebugInfo(AllWidgets[&ChildWidget])
 						, *FReflectionMetaData::GetWidgetDebugInfo(Parent));
@@ -7972,7 +7972,7 @@ bool VerifyParentChildrenRelationship_Recursive(SWidget* Parent, TMap<const SWid
 				if (ChildWidget.GetParentWidget().Get() != Parent)
 				{
 					bResult = false;
-					UE_LOG(LogSlate, Warning, TEXT("The widget '%s' has the wrong parent."), *FReflectionMetaData::GetWidgetDebugInfo(ChildWidget));
+					UE_LOGF(LogSlate, Warning, "The widget '%ls' has the wrong parent.", *FReflectionMetaData::GetWidgetDebugInfo(ChildWidget));
 				}
 
 				bResult = bResult && VerifyParentChildrenRelationship_Recursive(&ChildWidget, AllWidgets);
@@ -8030,7 +8030,7 @@ bool VerifyWidgetLayerId_Recursive(SWidget& Widget, bool bInsideInvalidationRoot
 							if (!ParentWidget->GetProxyHandle().HasAnyInvalidationReason(ParentWidget, EInvalidateWidgetReason::Paint))
 							{
 								bResult = false;
-								UE_LOG(LogSlate, Warning, TEXT("The widget '%s' LayerId is invalid. Parent: [%d,%d] Child: [%d,%d].")
+								UE_LOGF(LogSlate, Warning, "The widget '%ls' LayerId is invalid. Parent: [%d,%d] Child: [%d,%d]."
 									, *FReflectionMetaData::GetWidgetDebugInfo(ChildWidget)
 									, InLayerId
 									, OutLayerId

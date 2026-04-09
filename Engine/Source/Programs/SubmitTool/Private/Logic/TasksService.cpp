@@ -36,11 +36,11 @@ void FTasksService::InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& In
 	{
 		if(!Task->Activate())
 		{
-			UE_LOG(LogSubmitToolDebug, Error, TEXT("[%s] has errors and is in an invalid state."), *Task->GetValidatorNameId().ToString());
+			UE_LOGF(LogSubmitToolDebug, Error, "[%ls] has errors and is in an invalid state.", *Task->GetValidatorNameId().ToString());
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Task '%s' is active."), *Task->GetValidatorNameId().ToString());
+			UE_LOGF(LogSubmitToolDebug, Log, "Task '%ls' is active.", *Task->GetValidatorNameId().ToString());
 		}
 
 		// Create completed handle and register it with ValidationService
@@ -149,7 +149,7 @@ bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, 
 				}
 				else
 				{
-					UE_LOG(LogSubmitTool, Error, TEXT("Task %s had a dependency on %s which doesn't exist."), *InTask->GetValidatorNameId().ToString(), *DependencyId.ToString());
+					UE_LOGF(LogSubmitTool, Error, "Task %ls had a dependency on %ls which doesn't exist.", *InTask->GetValidatorNameId().ToString(), *DependencyId.ToString());
 				}
 			}
 		}
@@ -159,7 +159,7 @@ bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, 
 	}
 	else
 	{
-		UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Already succeeded in a previous Task and is still valid"), *InTask->GetValidatorName());
+		UE_LOGF(LogValidatorsResult, Log, "[%ls] Already succeeded in a previous Task and is still valid", *InTask->GetValidatorName());
 		return false;
 	}
 }
@@ -190,8 +190,8 @@ void FTasksService::PrintErrorSummary()
 		{
 			if (!bHeaderPrinted)
 			{
-				UE_LOG(LogValidators, Error, TEXT("========================[Summary #%d]========================"), Execution);
-				UE_LOG(LogValidatorsResult, Error, TEXT("========================[Summary #%d]========================"), Execution);
+				UE_LOGF(LogValidators, Error, "========================[Summary #%d]========================", Execution);
+				UE_LOGF(LogValidatorsResult, Error, "========================[Summary #%d]========================", Execution);
 				bHeaderPrinted = true;
 			}
 			TaskPair.Value->PrintErrorSummary();
@@ -200,8 +200,8 @@ void FTasksService::PrintErrorSummary()
 
 	if (bHeaderPrinted)
 	{
-		UE_LOG(LogValidators, Error, TEXT("================================================================"));
-		UE_LOG(LogValidatorsResult, Error, TEXT("================================================================"));
+		UE_LOGF(LogValidators, Error, "================================================================");
+		UE_LOGF(LogValidatorsResult, Error, "================================================================");
 	}
 }
 
@@ -348,7 +348,7 @@ bool FTasksService::Tick(float InDeltaTime)
 				if (!Tasks.Contains(DependencyId))
 				{
 					bDependenciesSatisfied = true;
-					UE_LOG(LogValidators, Warning, TEXT("%s has a dependency on an invalid Task %s, continuing execution."), *Task->GetValidatorName(), *DependencyId.ToString());
+					UE_LOGF(LogValidators, Warning, "%ls has a dependency on an invalid Task %ls, continuing execution.", *Task->GetValidatorName(), *DependencyId.ToString());
 					break;
 				}
 
@@ -358,8 +358,8 @@ bool FTasksService::Tick(float InDeltaTime)
 				{
 					if(!DependencyTask->GetIsRunningOrQueued())
 					{
-						UE_LOG(LogValidatorsResult, Log, TEXT("%s was waiting for dependency %s but its state is %s, %s won't run"), *Task->GetValidatorName(), *DependencyTask->GetValidatorName(), *DependencyTask->GetStatusText(), *Task->GetValidatorName());
-						UE_LOG(LogValidators, Log, TEXT("%s was waiting for dependency %s but its state is %s, %s won't run"), *Task->GetValidatorName(), *DependencyTask->GetValidatorName(), *DependencyTask->GetStatusText(), *Task->GetValidatorName());
+						UE_LOGF(LogValidatorsResult, Log, "%ls was waiting for dependency %ls but its state is %ls, %ls won't run", *Task->GetValidatorName(), *DependencyTask->GetValidatorName(), *DependencyTask->GetStatusText(), *Task->GetValidatorName());
+						UE_LOGF(LogValidators, Log, "%ls was waiting for dependency %ls but its state is %ls, %ls won't run", *Task->GetValidatorName(), *DependencyTask->GetValidatorName(), *DependencyTask->GetStatusText(), *Task->GetValidatorName());
 						Task->Invalidate(true);
 					}					
 
@@ -383,7 +383,7 @@ bool FTasksService::Tick(float InDeltaTime)
 					CurrentGroupsInExecution.Add(Group);
 				}
 
-				UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Running Task"), *Task->GetValidatorName());
+				UE_LOGF(LogValidatorsResult, Log, "[%ls] Running Task", *Task->GetValidatorName());
 				Task->StartValidation();
 				bTasksStarted = true;
 			}
@@ -414,7 +414,7 @@ bool FTasksService::Tick(float InDeltaTime)
 	if(bLastTasksRunState != bCurrentCLValidState)
 	{
 		bLastTasksRunState = bCurrentCLValidState;
-		UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Tasks Run state updated: %s"), bLastTasksRunState ? TEXT("Valid") : TEXT("Invalid"));
+		UE_LOGF(LogSubmitToolDebug, Verbose, "Tasks Run state updated: %ls", bLastTasksRunState ? TEXT("Valid") : TEXT("Invalid"));
 		OnTasksRunResultUpdated.Broadcast(bLastTasksRunState);
 	}
 
@@ -453,7 +453,7 @@ bool FTasksService::Tick(float InDeltaTime)
 			++Execution;
 			FTelemetryService::Get()->CustomEvent(TelemetryBaseId + TEXT(".FullRun"), ValidationRunResults);
 
-			UE_LOG(LogSubmitToolDebug, Verbose, TEXT("Task queue finished"));
+			UE_LOGF(LogSubmitToolDebug, Verbose, "Task queue finished");
 			OnTasksQueueFinished.Broadcast(bCurrentCLValidState);
 		}
 	}

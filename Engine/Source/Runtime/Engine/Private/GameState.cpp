@@ -28,7 +28,7 @@ void AGameState::ReceivedGameModeClass()
 
 	if (!GameModeClass->IsChildOf<AGameMode>())
 	{
-		UE_LOG(LogGameState, Error, TEXT("Mixing AGameState with AGameModeBase is not compatible. Change AGameModeBase subclass (%s) to derive from AGameMode, or make both derive from Base"), *GameModeClass->GetName());
+		UE_LOGF(LogGameState, Error, "Mixing AGameState with AGameModeBase is not compatible. Change AGameModeBase subclass (%ls) to derive from AGameMode, or make both derive from Base", *GameModeClass->GetName());
 	}
 }
 
@@ -129,7 +129,7 @@ void AGameState::SetMatchState(FName NewState)
 {
 	if (GetLocalRole() == ROLE_Authority)
 	{
-		UE_LOG(LogGameState, Log, TEXT("Match State Changed from %s to %s"), *MatchState.ToString(), *NewState.ToString());
+		UE_LOGF(LogGameState, Log, "Match State Changed from %ls to %ls", *MatchState.ToString(), *NewState.ToString());
 
 		MatchState = NewState;
 

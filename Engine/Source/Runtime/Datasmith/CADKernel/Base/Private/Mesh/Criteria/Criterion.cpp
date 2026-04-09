@@ -89,7 +89,7 @@ TSharedPtr<FCriterion> FCriterion::CreateCriterion(ECriterion Type, double Value
 	case ECriterion::CADCurvature:
 		return FEntity::MakeShared<FCurvatureCriterion>();
 	default:
-		UE_LOG(LogCADKernelBase, Warning, TEXT("CALL of \"FCriterion::CreateCriterion\" NOT EXPECTED"));
+		UE_LOGF(LogCADKernelBase, Warning, "CALL of \"FCriterion::CreateCriterion\" NOT EXPECTED");
 		return TSharedPtr<FCriterion>();
 	}
 }
@@ -107,7 +107,7 @@ double FCriterion::DefaultValue(ECriterion Type)
 	case ECriterion::Angle:
 		return FAngleCriterion::DefaultValue();
 	default:
-		UE_LOG(LogCADKernelBase, Warning, TEXT("CALL of \"FCriterion::DefaultValue\" NOT EXPECTED"));
+		UE_LOGF(LogCADKernelBase, Warning, "CALL of \"FCriterion::DefaultValue\" NOT EXPECTED");
 		return 0.0;
 	}
 }

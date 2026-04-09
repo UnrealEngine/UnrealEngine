@@ -46,7 +46,7 @@ void FDataflowSelection::AsArrayValidated(TArray<int32>& OutSelectionArr, const 
 	else
 	{
 		int32 NumEl = InCollection.NumElements(GroupName);
-		UE_LOG(LogChaosDataflow, Warning, TEXT("Selection had mismatched element count vs array: %d vs %d"), Num(), NumEl);
+		UE_LOGF(LogChaosDataflow, Warning, "Selection had mismatched element count vs array: %d vs %d", Num(), NumEl);
 		int32 ValidNum = FMath::Min(NumEl, Num());
 		for (int32 Idx = 0; Idx < ValidNum; ++Idx)
 		{
@@ -120,7 +120,7 @@ bool FDataflowSelection::SetFromArray(const TArray<int32>& SelectionArr)
 	}
 	if (!bSuccess)
 	{
-		UE_LOG(LogChaosDataflow, Warning, TEXT("FDataflowSelection::SetFromArray failed to set invalid indices."));
+		UE_LOGF(LogChaosDataflow, Warning, "FDataflowSelection::SetFromArray failed to set invalid indices.");
 	}
 	return bSuccess;
 }

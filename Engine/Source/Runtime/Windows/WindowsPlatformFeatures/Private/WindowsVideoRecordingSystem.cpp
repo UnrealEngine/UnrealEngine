@@ -158,7 +158,7 @@ private:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FWindowsVideoRecordingSystem::FWindowsVideoRecordingSystem()
 {
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls", __FUNCTIONW__);
 
 	EnableRecording(true);
 }
@@ -167,7 +167,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FWindowsVideoRecordingSystem::~FWindowsVideoRecordingSystem()
 {
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls", __FUNCTIONW__);
 
 	EnableRecording(false);
 }
@@ -180,11 +180,11 @@ void FWindowsVideoRecordingSystem::EnableRecording(bool bEnableRecording)
 
 	if (!FApp::CanEverRender())
 	{
-		UE_LOG(WindowsVideoRecordingSystem, Warning, TEXT("Can't enable recording because this App can't render."));
+		UE_LOGF(WindowsVideoRecordingSystem, Warning, "Can't enable recording because this App can't render.");
 		return;
 	}
 
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls", __FUNCTIONW__);
 	if (bEnableRecording && !Recorder)
 	{
 		Recorder.Reset(new FHighlightRecorder());
@@ -212,7 +212,7 @@ void FWindowsVideoRecordingSystem::EnableRecording(bool bEnableRecording)
 
 bool FWindowsVideoRecordingSystem::IsEnabled() const
 {
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls", __FUNCTIONW__);
 	return Recorder.Get()==nullptr ? false : true;
 }
 
@@ -233,17 +233,17 @@ bool FWindowsVideoRecordingSystem::NewRecording(const TCHAR* DestinationFileName
 	SCOPE_CYCLE_COUNTER(STAT_VideoRecordingSystem_NewRecording);
 	CSV_SCOPED_TIMING_STAT(WindowsVideoRecordingSystem, NewRecording);
 
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls", __FUNCTIONW__);
 
 	if (!IsEnabled())
 	{
-		UE_LOG(WindowsVideoRecordingSystem, Warning, TEXT("%s : can't open a new recording. Recording is disabled"), __FUNCTIONW__);
+		UE_LOGF(WindowsVideoRecordingSystem, Warning, "%ls : can't open a new recording. Recording is disabled", __FUNCTIONW__);
 		return false;
 	}
 
 	if (RecordState != EVideoRecordingState::None)
 	{
-		UE_LOG(WindowsVideoRecordingSystem, Warning, TEXT("FWindowsVideoRecordingSystem::NewRecording: can't open a new recording, one is already in progress."));
+		UE_LOGF(WindowsVideoRecordingSystem, Warning, "FWindowsVideoRecordingSystem::NewRecording: can't open a new recording, one is already in progress.");
 		return false;
 	}
 
@@ -287,15 +287,15 @@ void FWindowsVideoRecordingSystem::StartRecording()
 	SCOPE_CYCLE_COUNTER(STAT_VideoRecordingSystem_StartRecording);
 	CSV_SCOPED_TIMING_STAT(WindowsVideoRecordingSystem, StartRecording);
 
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls", __FUNCTIONW__);
 
 	if (RecordState != EVideoRecordingState::Paused)
 	{
-		UE_LOG(WindowsVideoRecordingSystem, Warning, TEXT("%s: can't start recording, invalid state"), __FUNCTIONW__);
+		UE_LOGF(WindowsVideoRecordingSystem, Warning, "%ls: can't start recording, invalid state", __FUNCTIONW__);
 		return;
 	}
 
-	UE_LOG(WindowsVideoRecordingSystem, Log, TEXT("%s: starting a recording"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Log, "%ls: starting a recording", __FUNCTIONW__);
 
 	if (Recorder->GetState() == FHighlightRecorder::EState::Stopped)
 	{
@@ -316,15 +316,15 @@ void FWindowsVideoRecordingSystem::PauseRecording()
 	SCOPE_CYCLE_COUNTER(STAT_VideoRecordingSystem_PauseRecording);
 	CSV_SCOPED_TIMING_STAT(WindowsVideoRecordingSystem, PauseRecording);
 
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls", __FUNCTIONW__);
 
 	if (RecordState != EVideoRecordingState::Recording)
 	{
-		UE_LOG(WindowsVideoRecordingSystem, Warning, TEXT("%s: can't pause recording, invalid state."), __FUNCTIONW__);
+		UE_LOGF(WindowsVideoRecordingSystem, Warning, "%ls: can't pause recording, invalid state.", __FUNCTIONW__);
 		return;
 	}
 
-	UE_LOG(WindowsVideoRecordingSystem, Log, TEXT("%s: pausing a recording"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Log, "%ls: pausing a recording", __FUNCTIONW__);
 
 	CyclesBeforePausing += FPlatformTime::Cycles64() - CurrentStartRecordingCycles;
 
@@ -347,7 +347,7 @@ uint64 FWindowsVideoRecordingSystem::GetMaximumRecordingSeconds() const
 float FWindowsVideoRecordingSystem::GetCurrentRecordingSeconds() const
 {
 	float Ret = float((FPlatformTime::Cycles64() - CurrentStartRecordingCycles + CyclesBeforePausing) * FPlatformTime::GetSecondsPerCycle());
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s: reporting %f"), __FUNCTIONW__, Ret);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls: reporting %f", __FUNCTIONW__, Ret);
 	return Ret;
 }
 
@@ -357,11 +357,11 @@ void FWindowsVideoRecordingSystem::FinalizeRecording(const bool bSaveRecording, 
 	SCOPE_CYCLE_COUNTER(STAT_VideoRecordingSystem_FinalizeRecording);
 	CSV_SCOPED_TIMING_STAT(WindowsVideoRecordingSystem, FinalizeRecording);
 
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls", __FUNCTIONW__);
 
 	if (RecordState == EVideoRecordingState::None)
 	{
-		UE_LOG(WindowsVideoRecordingSystem, Warning, TEXT("%s: can't finalize recording, invalid state."), __FUNCTIONW__);
+		UE_LOGF(WindowsVideoRecordingSystem, Warning, "%ls: can't finalize recording, invalid state.", __FUNCTIONW__);
 		return;
 	}
 
@@ -378,7 +378,7 @@ void FWindowsVideoRecordingSystem::FinalizeRecording(const bool bSaveRecording, 
 
 		if (!bRet)
 		{
-			UE_LOG(WindowsVideoRecordingSystem, Warning, TEXT("%s: can't finalize recording."), __FUNCTIONW__);
+			UE_LOGF(WindowsVideoRecordingSystem, Warning, "%ls: can't finalize recording.", __FUNCTIONW__);
 			return;
 		}
 
@@ -394,7 +394,7 @@ void FWindowsVideoRecordingSystem::FinalizeRecording(const bool bSaveRecording, 
 
 void FWindowsVideoRecordingSystem::FinalizeCallbackOnGameThread(bool bSaved, bool bAutoContinue, FString Path, bool bBroadcast)
 {
-	UE_LOG(WindowsVideoRecordingSystem, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(WindowsVideoRecordingSystem, Verbose, "%ls", __FUNCTIONW__);
 	RecordState = EVideoRecordingState::None;
 
 	if (bAutoContinue)

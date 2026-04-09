@@ -90,12 +90,12 @@ void ConstructUClassNoInitHelper(
 			}
 			else
 			{
-				UE_LOG(LogClass, Log, TEXT("Could not find existing class %s in package %s for reload, assuming new or modified class"), Name, PackageName);
+				UE_LOGF(LogClass, Log, "Could not find existing class %ls in package %ls for reload, assuming new or modified class", Name, PackageName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogClass, Log, TEXT("Could not find existing package %s for reload of class %s, assuming a new package."), PackageName, Name);
+			UE_LOGF(LogClass, Log, "Could not find existing package %ls for reload of class %ls, assuming a new package.", PackageName, Name);
 		}
 	}
 #endif

@@ -330,11 +330,11 @@ void CORE_API RequestEngineExit(const TCHAR* ReasonString)
 	FGenericCrashContext::SetEngineExit(true);
 
 #if UE_SET_REQUEST_EXIT_ON_TICK_ONLY
-	UE_LOG(LogCore, Log, TEXT("Engine exit requested (reason: %s%s)"), ReasonString, GShouldRequestExit ? TEXT("; note: exit was already requested") : TEXT(""));
+	UE_LOGF(LogCore, Log, "Engine exit requested (reason: %ls%ls)", ReasonString, GShouldRequestExit ? TEXT("; note: exit was already requested") : TEXT(""));
 	GShouldRequestExit = true;
 #else
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_LOG(LogCore, Log, TEXT("Engine exit requested (reason: %s%s)"), ReasonString, GIsRequestingExit ? TEXT("; note: exit was already requested") : TEXT(""));
+	UE_LOGF(LogCore, Log, "Engine exit requested (reason: %ls%ls)", ReasonString, GIsRequestingExit ? TEXT("; note: exit was already requested") : TEXT(""));
 	GIsRequestingExit = true;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // UE_SET_REQUEST_EXIT_ON_TICK_ONLY
@@ -491,7 +491,7 @@ void CORE_API SetEmitDrawEvents(bool EmitDrawEvents)
 void ToggleGDebugPUCrashedFlag(const TArray<FString>& Args)
 {
 	GIsGPUCrashed = !GIsGPUCrashed;
-	UE_LOG(LogCore, Log, TEXT("Gpu crashed flag forcibly set to: %i"), GIsGPUCrashed ? 1 : 0);
+	UE_LOGF(LogCore, Log, "Gpu crashed flag forcibly set to: %i", GIsGPUCrashed ? 1 : 0);
 }
 
 static struct FBootTimingStart
@@ -586,7 +586,7 @@ static void DumpBootTimingString(const TCHAR* Message)
 {
 	if (0)
 	{
-		UE_LOG(LogCore, Display, TEXT("%s"), Message);
+		UE_LOGF(LogCore, Display, "%ls", Message);
 	}
 	else
 	{
@@ -1032,7 +1032,7 @@ bool IsThisNotNull(const void* This, const ANSICHAR* Function)
 		return true;
 	}
 
-	UE_LOG(LogCore, Warning, TEXT("'%hs' was called with a null 'this' pointer - this is no longer supported."), Function);
+	UE_LOGF(LogCore, Warning, "'%s' was called with a null 'this' pointer - this is no longer supported.", Function);
 	return false;
 }
 

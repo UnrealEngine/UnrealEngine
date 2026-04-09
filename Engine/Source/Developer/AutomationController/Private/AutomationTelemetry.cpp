@@ -155,12 +155,12 @@ void FAutomationTelemetry::HandleAddTelemetry(const FAutomationWorkerTelemetryDa
 		Initialize();
 	}
 
-	UE_LOG(LogAutomationTelemetry, Verbose, TEXT("Received request for %s"), *Data.TestName);
+	UE_LOGF(LogAutomationTelemetry, Verbose, "Received request for %ls", *Data.TestName);
 
 	FString StorageFilePath = GetStorageFilePath(Data.Storage);
 	if (!InitiateStorage(StorageFilePath))
 	{
-		UE_LOG(LogAutomationTelemetry, Error, TEXT("Could not create Telemetry file '%s'"), *StorageFilePath);
+		UE_LOGF(LogAutomationTelemetry, Error, "Could not create Telemetry file '%ls'", *StorageFilePath);
 		return;
 	}
 
@@ -180,6 +180,6 @@ void FAutomationTelemetry::HandleAddTelemetry(const FAutomationWorkerTelemetryDa
 
 	if (!FFileHelper::SaveStringToFile(*Row, *StorageFilePath, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_Append))
 	{
-		UE_LOG(LogAutomationTelemetry, Error, TEXT("Could not write in Telemetry file '%s'"), *StorageFilePath);
+		UE_LOGF(LogAutomationTelemetry, Error, "Could not write in Telemetry file '%ls'", *StorageFilePath);
 	}
 }

@@ -44,7 +44,7 @@ void* FAndroidPlatformProcess::GetDllHandle(const TCHAR* Filename)
 	}
 	if (!Handle)
 	{
-		UE_LOG(LogAndroid, Warning, TEXT("dlopen failed: %s"), ANSI_TO_TCHAR(dlerror()));
+		UE_LOGF(LogAndroid, Warning, "dlopen failed: %ls", ANSI_TO_TCHAR(dlerror()));
 	}
 	return Handle;
 }
@@ -110,7 +110,7 @@ const TCHAR* FAndroidPlatformProcess::ExecutableName(bool bRemoveExtension)
 	extern FString GAndroidProjectName;
 	return *GAndroidProjectName;
 #else
-	UE_LOG(LogAndroid, Fatal, TEXT("A sub-platform that doesn't use USE_ANDROID_FILE must implement PlatformProcess::ExecutableName"));
+	UE_LOGF(LogAndroid, Fatal, "A sub-platform that doesn't use USE_ANDROID_FILE must implement PlatformProcess::ExecutableName");
 	return TEXT("");
 #endif
 }
@@ -218,7 +218,7 @@ static void ApplyDefaultThreadAffinity(IConsoleVariable* Var)
 			uint64 Aff = FParse::HexNumber(*Args[Index + 1]);
 			if (!Aff)
 			{
-				UE_LOG(LogAndroid, Display, TEXT("Parsed 0 for affinity, using 0xFFFFFFFFFFFFFFFF instead"));
+				UE_LOGF(LogAndroid, Display, "Parsed 0 for affinity, using 0xFFFFFFFFFFFFFFFF instead");
 				Aff = 0xFFFFFFFFFFFFFFFF;
 			}
 
@@ -327,7 +327,7 @@ void FRunnableThreadAndroid::SetThreadPriority(pthread_t InThread, EThreadPriori
 	if (InitialPolicy != NewPolicy && (sched_setscheduler(InThread, NewPolicy, &Sched)!=0) && bCanLog)
 	{
 		bErrorEncountered = true;
-		UE_LOG(LogHAL, Error, TEXT("Failed to set %s thread scheduler, tid %d from %d to %d (errno %d)"), *GetThreadName(), ThreadID, InitialPolicy, NewPolicy, errno);
+		UE_LOGF(LogHAL, Error, "Failed to set %ls thread scheduler, tid %d from %d to %d (errno %d)", *GetThreadName(), ThreadID, InitialPolicy, NewPolicy, errno);
 	}
 
 	int InitialNice = getpriority(PRIO_PROCESS, ThreadID);
@@ -335,7 +335,7 @@ void FRunnableThreadAndroid::SetThreadPriority(pthread_t InThread, EThreadPriori
 	if (InitialNice != NewNice && (setpriority(PRIO_PROCESS, ThreadID, NewNice) != 0) && bCanLog)
 	{
 		bErrorEncountered = true;
-		UE_LOG(LogHAL, Error, TEXT("Failed to set %s thread priority, tid %d from %d to %d (errno %d)"), *GetThreadName(), ThreadID, InitialNice, NewNice, errno);
+		UE_LOGF(LogHAL, Error, "Failed to set %ls thread priority, tid %d from %d to %d (errno %d)", *GetThreadName(), ThreadID, InitialNice, NewNice, errno);
 	}
 
 	if (bCanLog && bErrorEncountered)

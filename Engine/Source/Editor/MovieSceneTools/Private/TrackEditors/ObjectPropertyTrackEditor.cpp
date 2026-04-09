@@ -49,7 +49,7 @@ void FObjectPropertyTrackEditor::GenerateKeysFromPropertyChanged(const FProperty
 	const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(PropertyChangedParams.PropertyPath.GetLeafMostProperty().Property.Get());
 	if (!ObjectProperty)
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("FObjectPropertyTrackEditor::GenerateKeysFromPropertyChanged called with non-object property type"));
+		UE_LOGF(LogMovieScene, Warning, "FObjectPropertyTrackEditor::GenerateKeysFromPropertyChanged called with non-object property type");
 		return;
 	}
 

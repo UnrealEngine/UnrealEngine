@@ -33,7 +33,7 @@ bool UCookGlobalShadersDeviceHelperStaged::CopyFilesToDevice(class ITargetDevice
 		FString RemoteFile = FPaths::Combine(StagedBuildPath, FileToCopy.Value);
 		bSuccess &= PlatformFile.CopyFile(*RemoteFile, *LocalFile);
 
-		UE_LOG(LogCookGlobalShaders, Warning, TEXT("%s -> %s"), *LocalFile, *RemoteFile);
+		UE_LOGF(LogCookGlobalShaders, Warning, "%ls -> %ls", *LocalFile, *RemoteFile);
 	}
 	return bSuccess;
 }
@@ -41,7 +41,7 @@ bool UCookGlobalShadersDeviceHelperStaged::CopyFilesToDevice(class ITargetDevice
 void UCookGlobalShadersCommandlet::CookGlobalShaders() const
 {
 	// Cook shaders
-	UE_LOG(LogCookGlobalShaders, Log, TEXT("Cooking Global Shaders..."));
+	UE_LOGF(LogCookGlobalShaders, Log, "Cooking Global Shaders...");
 	FString OutputDir = FPaths::ProjectSavedDir() / TEXT("CookGlobalShaders") / PlatformName;
 	TArray<uint8> OutGlobalShaderMap;
 	FShaderRecompileData Arguments(PlatformName, SP_NumPlatforms, ODSCRecompileCommand::Global, nullptr, nullptr, &OutGlobalShaderMap);
@@ -61,7 +61,7 @@ void UCookGlobalShadersCommandlet::CookGlobalShaders() const
 	if (DeviceHelper != nullptr)
 	{
 		// Execute Copy
-		UE_LOG(LogCookGlobalShaders, Display, TEXT("Copying Cooked Files..."));
+		UE_LOGF(LogCookGlobalShaders, Display, "Copying Cooked Files...");
 		bCopySucceeded = DeviceHelper->CopyFilesToDevice(TargetDevice.Get(), FilesToCopy);
 	}
 	// if no helper, but we want to deploy, use the TargetPlatform
@@ -78,11 +78,11 @@ void UCookGlobalShadersCommandlet::CookGlobalShaders() const
 
 			if (bThisCopySucceeded)
 			{
-				UE_LOG(LogCookGlobalShaders, Display, TEXT("Deployement of %s to devkit %s succeeded"), *It.Key, *TargetDevice->GetName());
+				UE_LOGF(LogCookGlobalShaders, Display, "Deployement of %ls to devkit %ls succeeded", *It.Key, *TargetDevice->GetName());
 			}
 			else
 			{
-				UE_LOG(LogCookGlobalShaders, Error, TEXT("Deployement of %s to devkit %s failed"), *It.Key, *TargetDevice->GetName());
+				UE_LOGF(LogCookGlobalShaders, Error, "Deployement of %ls to devkit %ls failed", *It.Key, *TargetDevice->GetName());
 				bCopySucceeded = false;
 			}
 		}
@@ -91,7 +91,7 @@ void UCookGlobalShadersCommandlet::CookGlobalShaders() const
 	// Execute Reload
 	if (bExecuteReload && bCopySucceeded && TargetDevice.IsValid())
 	{
-		UE_LOG(LogCookGlobalShaders, Display, TEXT("Sending ReloadGlobalShaders command to devkit %s"), *TargetDevice->GetName());
+		UE_LOGF(LogCookGlobalShaders, Display, "Sending ReloadGlobalShaders command to devkit %ls", *TargetDevice->GetName());
 		TargetDevice->ReloadGlobalShadersMap(OutputDir / TEXT("Engine"));
 	}
 	
@@ -108,7 +108,7 @@ void UCookGlobalShadersCommandlet::HandleDirectoryChanged(const TArray<FFileChan
 		if (It.Filename.EndsWith(TEXT(".usf")) || It.Filename.EndsWith(TEXT(".ush")) || It.Filename.EndsWith(TEXT(".h")))
 		{
 			bHasAnyShaderFileChanges = true;
-			UE_LOG(LogCookGlobalShaders, Display, TEXT("Detected change on %s"), *It.Filename);
+			UE_LOGF(LogCookGlobalShaders, Display, "Detected change on %ls", *It.Filename);
 		}
 	}
 
@@ -116,7 +116,7 @@ void UCookGlobalShadersCommandlet::HandleDirectoryChanged(const TArray<FFileChan
 	{
 		CookGlobalShaders();
 
-		UE_LOG(LogCookGlobalShaders, Display, TEXT("Ready for new shader file changes"));
+		UE_LOGF(LogCookGlobalShaders, Display, "Ready for new shader file changes");
 	}
 }
 
@@ -133,7 +133,7 @@ void UCookGlobalShadersCommandlet::CookGlobalShadersOnDirectoriesChanges()
 	// Handle if we are watching a directory for changes.
 	TMap<FString, FDelegateHandle> DirectoryWatcherHandles;
 	{
-		UE_LOG(LogCookGlobalShaders, Display, TEXT("Register directory watchers"));
+		UE_LOGF(LogCookGlobalShaders, Display, "Register directory watchers");
 
 		const TMap<FString, FString>& ShaderSourceDirectoryMappings = AllShaderSourceDirectoryMappings();
 
@@ -157,11 +157,11 @@ void UCookGlobalShadersCommandlet::CookGlobalShadersOnDirectoriesChanges()
 
 			if (DirectoryWatcherHandle.IsValid())
 			{
-				UE_LOG(LogCookGlobalShaders, Display, TEXT("Watching %s -> %s"), *It.Key, *DirectoryToWatch);
+				UE_LOGF(LogCookGlobalShaders, Display, "Watching %ls -> %ls", *It.Key, *DirectoryToWatch);
 			}
 			else
 			{
-				UE_LOG(LogCookGlobalShaders, Error, TEXT("Failed to set up directory watcher %s -> %s"), *It.Key, *DirectoryToWatch);
+				UE_LOGF(LogCookGlobalShaders, Error, "Failed to set up directory watcher %ls -> %ls", *It.Key, *DirectoryToWatch);
 			}
 		}
 	}
@@ -175,7 +175,7 @@ void UCookGlobalShadersCommandlet::CookGlobalShadersOnDirectoriesChanges()
 	FEvent* ComWrapperShutdownEvent = FPlatformProcess::GetSynchEventFromPool(true);
 #endif
 
-	UE_LOG(LogCookGlobalShaders, Display, TEXT("Ready for new shader file changes"));
+	UE_LOGF(LogCookGlobalShaders, Display, "Ready for new shader file changes");
 
 	while (GIsRunning && !IsEngineExitRequested())
 	{
@@ -206,7 +206,7 @@ void UCookGlobalShadersCommandlet::CookGlobalShadersOnDirectoriesChanges()
 	
 	// Unregisters all directories.
 	{
-		UE_LOG(LogCookGlobalShaders, Display, TEXT("Unregister directory watchers"));
+		UE_LOGF(LogCookGlobalShaders, Display, "Unregister directory watchers");
 
 		for (const auto& It : DirectoryWatcherHandles)
 		{
@@ -228,16 +228,16 @@ int32 UCookGlobalShadersCommandlet::Main(const FString& Params)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogCookGlobalShaders, Display, TEXT("CookGlobalShaders"));
-		UE_LOG(LogCookGlobalShaders, Display, TEXT("This commandlet will allow you to generate the global shaders file which can be used to override what is used in a cooked build by deploying the loose file."));
-		UE_LOG(LogCookGlobalShaders, Display, TEXT("Options:"));
-		UE_LOG(LogCookGlobalShaders, Display, TEXT(" Required: -platform=<platform>             (Which platform you want to cook for, i.e. windows)"));
-		UE_LOG(LogCookGlobalShaders, Display, TEXT(" Optional: -device=<name>                   (Set which device to use, when enabled the reload command will be sent to the device once the shaders are cooked)"));
-		UE_LOG(LogCookGlobalShaders, Display, TEXT(" Optional: -deploy=<optional deploy folder> (Must be used with -device and will deploy the shader file onto the device rather than in the staged builds folder)"));
-		UE_LOG(LogCookGlobalShaders, Display, TEXT(" Optional: -stage=<optional path>           (Moved the shader file into the staged builds folder, destination can be overriden)"));
-		UE_LOG(LogCookGlobalShaders, Display, TEXT(" Optional: -reload                          (Execute a shader reload on the device, only works if the device is valid or a default one was found)"));
-		UE_LOG(LogCookGlobalShaders, Display, TEXT(" Optional: -live                            (Keep commandlet open and automatically recompile shader map when shader file changes happen)"));
-		UE_LOG(LogCookGlobalShaders, Display, TEXT(" Optional: -shaderpdb=<path>                (Sets the shader pdb root)"));
+		UE_LOGF(LogCookGlobalShaders, Display, "CookGlobalShaders");
+		UE_LOGF(LogCookGlobalShaders, Display, "This commandlet will allow you to generate the global shaders file which can be used to override what is used in a cooked build by deploying the loose file.");
+		UE_LOGF(LogCookGlobalShaders, Display, "Options:");
+		UE_LOGF(LogCookGlobalShaders, Display, " Required: -platform=<platform>             (Which platform you want to cook for, i.e. windows)");
+		UE_LOGF(LogCookGlobalShaders, Display, " Optional: -device=<name>                   (Set which device to use, when enabled the reload command will be sent to the device once the shaders are cooked)");
+		UE_LOGF(LogCookGlobalShaders, Display, " Optional: -deploy=<optional deploy folder> (Must be used with -device and will deploy the shader file onto the device rather than in the staged builds folder)");
+		UE_LOGF(LogCookGlobalShaders, Display, " Optional: -stage=<optional path>           (Moved the shader file into the staged builds folder, destination can be overriden)");
+		UE_LOGF(LogCookGlobalShaders, Display, " Optional: -reload                          (Execute a shader reload on the device, only works if the device is valid or a default one was found)");
+		UE_LOGF(LogCookGlobalShaders, Display, " Optional: -live                            (Keep commandlet open and automatically recompile shader map when shader file changes happen)");
+		UE_LOGF(LogCookGlobalShaders, Display, " Optional: -shaderpdb=<path>                (Sets the shader pdb root)");
 		return 0;
 	}
 
@@ -256,10 +256,10 @@ int32 UCookGlobalShadersCommandlet::Main(const FString& Params)
 
 		if (!ParamVals.Contains(TEXT("platform")))
 		{
-			UE_LOG(LogCookGlobalShaders, Warning, TEXT("You must include a target platform with -platform=xxx"));
+			UE_LOGF(LogCookGlobalShaders, Warning, "You must include a target platform with -platform=xxx");
 			for (ITargetPlatform* TP : TPM.GetTargetPlatforms())
 			{
-				UE_LOG(LogCookGlobalShaders, Display, TEXT("   %s"), *TP->PlatformName());
+				UE_LOGF(LogCookGlobalShaders, Display, "   %ls", *TP->PlatformName());
 			}
 			return 1;
 		}
@@ -268,10 +268,10 @@ int32 UCookGlobalShadersCommandlet::Main(const FString& Params)
 		TargetPlatform = TPM.FindTargetPlatform(PlatformName);
 		if (TargetPlatform == nullptr)
 		{
-			UE_LOG(LogCookGlobalShaders, Warning, TEXT("Target platform '%s' was not found"), *PlatformName);
+			UE_LOGF(LogCookGlobalShaders, Warning, "Target platform '%ls' was not found", *PlatformName);
 			for (ITargetPlatform* TP : TPM.GetTargetPlatforms())
 			{
-				UE_LOG(LogCookGlobalShaders, Display, TEXT("   %s"), *TP->PlatformName());
+				UE_LOGF(LogCookGlobalShaders, Display, "   %ls", *TP->PlatformName());
 			}
 			return 1;
 		}
@@ -295,11 +295,11 @@ int32 UCookGlobalShadersCommandlet::Main(const FString& Params)
 
 		if ( !TargetDevice.IsValid() )
 		{
-			UE_LOG(LogCookGlobalShaders, Warning, TEXT("Failed to find target device '%s', reload / deploy will not be valid"), *TargetDeviceName);
+			UE_LOGF(LogCookGlobalShaders, Warning, "Failed to find target device '%ls', reload / deploy will not be valid", *TargetDeviceName);
 
 			for (int i = 0; i < TargetDevices.Num(); ++i)
 			{
-				UE_LOG(LogCookGlobalShaders, Warning, TEXT("	%s"), *TargetDevices[i]->GetName());
+				UE_LOGF(LogCookGlobalShaders, Warning, "	%ls", *TargetDevices[i]->GetName());
 			}
 		}
 	}
@@ -310,7 +310,7 @@ int32 UCookGlobalShadersCommandlet::Main(const FString& Params)
 
 	if (!TargetDevice.IsValid() && (bDeployToDevice || bExecuteReload) )
 	{
-		UE_LOG(LogCookGlobalShaders, Warning, TEXT("No device found to use for reload / deploy"));
+		UE_LOGF(LogCookGlobalShaders, Warning, "No device found to use for reload / deploy");
 	}
 
 	// Find DeviceHelper class to use
@@ -332,7 +332,7 @@ int32 UCookGlobalShadersCommandlet::Main(const FString& Params)
 
 		if (DeviceHelper == nullptr)
 		{
-			UE_LOG(LogCookGlobalShaders, Warning, TEXT("Failed to find Device Specific Implementation for '%s' global shaders will not be deployed to the device!"), *PlatformName);
+			UE_LOGF(LogCookGlobalShaders, Warning, "Failed to find Device Specific Implementation for '%ls' global shaders will not be deployed to the device!", *PlatformName);
 		}
 	}
 	else if ( bCopyToStaged )
@@ -366,7 +366,7 @@ int32 UCookGlobalShadersCommandlet::Main(const FString& Params)
 
 	GShaderCompilingManager->PrintStats();
 
-	UE_LOG(LogCookGlobalShaders, Log, TEXT("Complete"));
+	UE_LOGF(LogCookGlobalShaders, Log, "Complete");
 
 	DeviceHelper = nullptr;
 

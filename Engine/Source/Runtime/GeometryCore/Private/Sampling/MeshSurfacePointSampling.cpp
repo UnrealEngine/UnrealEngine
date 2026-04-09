@@ -300,7 +300,7 @@ void ConstructDenseUniformMeshPointSampling(
 	DensePerTriangleSampling.InitializeForTriangleSet<MeshType>(SampleMesh, TriInfoCache, DenseSampleArea, RandomSeed, 
 		NonUniformConfig, DensePointSetOut, SamplingMethodVersion);
 
-	//UE_LOG(LogTemp, Warning, TEXT("TotalArea %f  SampleArea %f EstSamples %d  DenseSamples %d   DenseArea %f  NumDensePoints %d"),
+	//UE_LOGF(LogTemp, Warning, "TotalArea %f  SampleArea %f EstSamples %d  DenseSamples %d   DenseArea %f  NumDensePoints %d",
 	//	TriInfo.TotalArea, DiscArea, (int)ApproxNumUniformSamples, (int)EstNumDenseSamples, DenseSampleArea, NumDensePoints);
 
 	// make sure we have bounds initialized

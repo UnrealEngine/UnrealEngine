@@ -86,7 +86,7 @@ bool FSocketSubsystemMac::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAd
 {
 	ifaddrs* Interfaces = NULL;
 	int InterfaceQueryRet = getifaddrs(&Interfaces);
-	UE_LOG(LogSockets, Verbose, TEXT("Querying net interfaces returned: %d"), InterfaceQueryRet);
+	UE_LOGF(LogSockets, Verbose, "Querying net interfaces returned: %d", InterfaceQueryRet);
 	const bool bDisableIPv6 = CVarDisableIPv6.GetValueOnAnyThread() == 1;
 	if (InterfaceQueryRet == 0)
 	{
@@ -111,7 +111,7 @@ bool FSocketSubsystemMac::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAd
 
 				NewAddress->SetScopeId(AddressInterface);
 				OutAddresses.Add(NewAddress);
-				UE_LOG(LogSockets, Verbose, TEXT("Added address %s on interface %d"), *(NewAddress->ToString(false)), AddressInterface);
+				UE_LOGF(LogSockets, Verbose, "Added address %ls on interface %d", *(NewAddress->ToString(false)), AddressInterface);
 			}
 		}
 
@@ -119,7 +119,7 @@ bool FSocketSubsystemMac::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAd
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("getifaddrs returned result %d"), InterfaceQueryRet);
+		UE_LOGF(LogSockets, Warning, "getifaddrs returned result %d", InterfaceQueryRet);
 		return false;
 	}
 

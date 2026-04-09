@@ -37,7 +37,7 @@ void FAppleCookieManager::DeleteCookies(const FString& URL, const FString& Cooki
 {
 #if !PLATFORM_TVOS
 	FString CapturedURL = URL;
-	UE_LOG(LogTemp, Warning, TEXT("Deleting cookies for %s"), *URL);
+	UE_LOGF(LogTemp, Warning, "Deleting cookies for %ls", *URL);
 	
 	dispatch_async(dispatch_get_main_queue(), ^
 	{

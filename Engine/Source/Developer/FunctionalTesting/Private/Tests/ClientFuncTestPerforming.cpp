@@ -149,7 +149,7 @@ public:
 		//	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
 		//  ADD_LATENT_AUTOMATION_COMMAND(FExitGameCommand);
 
-		UE_LOG(LogFunctionalTest, Error, TEXT("Failed to start the %s map (possibly due to BP compilation issues)"), *MapPackageName);
+		UE_LOGF(LogFunctionalTest, Error, "Failed to start the %ls map (possibly due to BP compilation issues)", *MapPackageName);
 		return false;
 	}
 
@@ -236,7 +236,7 @@ bool FClientFunctionalTestingMapsEditor::RunTest(const FString& Parameters)
 				const bool bCanProceed = AutomationOpenMap(MapPackageName);
 				if(!bCanProceed)
 				{
-					UE_LOG(LogFunctionalTest, Error, TEXT("Failed to start the %s map (possibly due to BP compilation issues)"), *MapPackageName);
+					UE_LOGF(LogFunctionalTest, Error, "Failed to start the %ls map (possibly due to BP compilation issues)", *MapPackageName);
 				}
 			}
 			return true;

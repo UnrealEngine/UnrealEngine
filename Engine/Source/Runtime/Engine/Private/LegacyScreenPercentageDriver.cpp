@@ -80,12 +80,12 @@ void OnScreenPercentageChange(IConsoleVariable* Var)
 
 		if (DynResInfo.Status == EDynamicResolutionStatus::Enabled)
 		{
-			UE_LOG(LogEngine, Display, TEXT("r.ScreenPercentage=%f is ignored because overriden by dynamic resolution settings (r.DynamicRes.OperationMode)."), SP);
+			UE_LOGF(LogEngine, Display, "r.ScreenPercentage=%f is ignored because overriden by dynamic resolution settings (r.DynamicRes.OperationMode).", SP);
 			return;
 		}
 		else if (DynResInfo.Status == EDynamicResolutionStatus::DebugForceEnabled)
 		{
-			UE_LOG(LogEngine, Display, TEXT("r.ScreenPercentage=%f is ignored because overriden by dynamic resolution settings (r.DynamicRes.TestScreenPercentage)."), SP);
+			UE_LOGF(LogEngine, Display, "r.ScreenPercentage=%f is ignored because overriden by dynamic resolution settings (r.DynamicRes.TestScreenPercentage).", SP);
 			return;
 		}
 	}
@@ -380,7 +380,7 @@ float FStaticResolutionFractionHeuristic::ResolveResolutionFraction() const
 			bSuccess = bSuccess && GConfig->GetFloat(TEXT("Rendering.AutoScreenPercentage"), TEXT("MaxRenderingResolution"), AutoMaxRenderingResolution, GEngineIni);
 			if (!bSuccess)
 			{
-				UE_LOG(LogEngine, Fatal, TEXT("Failed to load Rendering.AutoScreenPercentage ini section."));
+				UE_LOGF(LogEngine, Fatal, "Failed to load Rendering.AutoScreenPercentage ini section.");
 			}
 			bInitPixelCount = true;
 		}

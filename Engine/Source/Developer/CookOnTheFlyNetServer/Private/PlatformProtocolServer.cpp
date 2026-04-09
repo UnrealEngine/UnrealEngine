@@ -114,14 +114,14 @@ FCookOnTheFlyServerPlatformProtocol::FCookOnTheFlyServerPlatformProtocol(const T
 
 bool FCookOnTheFlyServerPlatformProtocol::Start()
 {
-	UE_LOG(LogCookOnTheFlyNetworkServer, Display, TEXT("Unreal Network File Server (custom protocol) starting up..."));
+	UE_LOGF(LogCookOnTheFlyNetworkServer, Display, "Unreal Network File Server (custom protocol) starting up...");
 
 	// Check the list of platforms once on start (any missing platforms will be ignored later on to avoid spamming the log).
 	for (ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
 		if (!TargetPlatform->SupportsFeature(ETargetPlatformFeatures::DirectDataExchange))
 		{
-			UE_LOG(LogCookOnTheFlyNetworkServer, Error, TEXT("Platform '%s' does not support direct communication with targets (it will be ignored)."), *TargetPlatform->PlatformName());
+			UE_LOGF(LogCookOnTheFlyNetworkServer, Error, "Platform '%ls' does not support direct communication with targets (it will be ignored).", *TargetPlatform->PlatformName());
 		}
 	}
 
@@ -226,7 +226,7 @@ void FCookOnTheFlyServerPlatformProtocol::RemoveClosedConnections()
 
 		if (!Connection->IsRunning())
 		{
-			UE_LOG(LogCookOnTheFlyNetworkServer, Display, TEXT("Client %s disconnected."), *Connection->GetName());
+			UE_LOGF(LogCookOnTheFlyNetworkServer, Display, "Client %ls disconnected.", *Connection->GetName());
 			Connections.RemoveAtSwap(ConnectionIndex);
 			delete Connection;
 		}
@@ -283,7 +283,7 @@ void FCookOnTheFlyServerPlatformProtocol::AddConnectionsForNewDevices(ITargetPla
 							if (Connection->Initialize())
 							{
 								Connections.Add(Connection);
-								UE_LOG(LogCookOnTheFlyNetworkServer, Display, TEXT("Client %s connected."), *Connection->GetName());
+								UE_LOGF(LogCookOnTheFlyNetworkServer, Display, "Client %ls connected.", *Connection->GetName());
 							}
 							else
 							{
