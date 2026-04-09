@@ -813,24 +813,31 @@ void ConditionalFlushAsyncLoadingForLinkers(TConstArrayView<FLinkerLoad*> InLink
 	// Flushing the new requests will also flush any other pending async requests for the same linkers.
 	if (InLinkers.Num() > 0 && IsAsyncLoading())
 	{
-		UE_LOG(LogLinker, Log, TEXT("Conditionally flushing loading for linker(s) (%s)"), *GetPathNameSafe(InLinkers[0]->LinkerRoot));
-
 		TArray<int32, TInlineAllocator<4>> RequestIds;
 		for (FLinkerLoad* Linker : InLinkers)
 		{
-			int32 Request = INDEX_NONE;
-			if (!Linker->GetInstancingContext().IsInstanced())
+			if (Linker->AsyncRoot != nullptr)
 			{
-				Request = LoadPackageAsync(Linker->GetPackagePath(), FLoadPackageAsyncOptionalParams{ .PackagePriority = MAX_int32 });
+				int32 Request = INDEX_NONE;
+				if (!Linker->GetInstancingContext().IsInstanced())
+				{
+					Request = LoadPackageAsync(Linker->GetPackagePath(), FLoadPackageAsyncOptionalParams{ .PackagePriority = MAX_int32 });
+				}
+				else
+				{
+					FName RemappedPackageName = Linker->GetInstancingContext().RemapPackage(Linker->GetPackagePath().GetPackageFName());
+					Request = LoadPackageAsync(Linker->GetPackagePath(), FLoadPackageAsyncOptionalParams{ .CustomPackageName = RemappedPackageName, .PackagePriority = MAX_int32, .InstancingContext = &Linker->GetInstancingContext() });
+				}
+				RequestIds.Add(Request);
 			}
-			else
-			{
-				FName RemappedPackageName = Linker->GetInstancingContext().RemapPackage(Linker->GetPackagePath().GetPackageFName());
-				Request = LoadPackageAsync(Linker->GetPackagePath(), FLoadPackageAsyncOptionalParams{ .CustomPackageName = RemappedPackageName, .PackagePriority = MAX_int32, .InstancingContext = &Linker->GetInstancingContext() });
-			}
-			RequestIds.Add(Request);
 		}
-		FlushAsyncLoading(RequestIds);
+
+		if (RequestIds.Num())
+		{
+			UE_LOG(LogLinker, Log, TEXT("Conditionally flushing loading for linker(s) (%s)"), *GetPathNameSafe(InLinkers[0]->LinkerRoot));
+
+			FlushAsyncLoading(RequestIds);
+		}
 	}
 }
 
