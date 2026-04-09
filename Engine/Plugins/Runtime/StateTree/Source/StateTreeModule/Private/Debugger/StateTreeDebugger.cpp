@@ -1162,7 +1162,9 @@ void ReadTrace(
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 		bValidLastReadFrame = FrameProvider.GetFrameFromTime(TraceFrameType_Game, OutLastTraceReadTime, LastReadFrame);
 	}
-	if (OutLastTraceReadTime == 0 || (bValidLastReadFrame && Frame.Index > LastReadFrame.Index))
+
+	// Last time is invalid (first time processing the frame, or the buffer was cleared), and it's a different frame (scrubbing forward).
+	if (!bValidLastReadFrame || Frame.Index > LastReadFrame.Index)
 	{
 		if (const IStateTreeTraceProvider* Provider = Session.ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 		{
