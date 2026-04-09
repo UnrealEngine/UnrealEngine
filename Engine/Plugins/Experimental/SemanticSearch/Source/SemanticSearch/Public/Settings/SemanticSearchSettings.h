@@ -60,5 +60,5 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "Search",
 		meta = (ClampMin = "0.1", ClampMax = "3.0",
 			ToolTip = "Maximum L2 distance for a result to be considered a semantic match. Lower values are stricter. Results must pass this threshold OR have a BM25 keyword match to appear."))
-	float VectorDistanceCutoff = 1.25f;
+	float VectorDistanceCutoff = 1.2f;
 };
