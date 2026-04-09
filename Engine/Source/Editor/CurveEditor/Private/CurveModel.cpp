@@ -20,6 +20,8 @@ void FCurveModel::PutKeys(
 	TConstArrayView<FKeyHandle> InKeys, TConstArrayView<FKeyPosition> InKeyPositions, TConstArrayView<FKeyAttributes> InAttributes
 	)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCurveModel::PutKeys)
+	
 	const int32 Num = InKeys.Num();
 	if (ensure(InKeyPositions.Num() == Num && InAttributes.Num() == Num))
 	{
