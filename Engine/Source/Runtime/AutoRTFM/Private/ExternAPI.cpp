@@ -55,7 +55,6 @@ void DefaultLog(const char* File, int Line, [[maybe_unused]] void* ProgramCounte
 		case autortfm_log_fatal:
 			fprintf(stderr, "AutoRTFM %s:%d [FATAL]: %s", File, Line, Buffer);
 			__builtin_trap();
-			break;
 	}
 }
 

@@ -806,21 +806,16 @@ const TCHAR* LexToString(ETDRLevel TDRLevel)
 	{
 	case ETDRLevel::Disabled:
 		return TEXT("Disabled");
-		break;
 	case ETDRLevel::BugCheck:
 		return TEXT("BugCheck");
-		break;
 	case ETDRLevel::RecoverVGA:
 		return TEXT("RecoverVGA");
-		break;
 	case ETDRLevel::Recover:
 		return TEXT("Recover");
-		break;
 	case ETDRLevel::Invalid:
 		[[fallthrough]];
 	default:
 		return TEXT("Invalid");
-		break;
 	}
 }
 
@@ -1836,7 +1831,6 @@ private:
 						SetDialogTextInClipboard(HandleWnd);
 						break;
 					}
-					break;
 					default:
 						return false;
 				}
@@ -1854,7 +1848,6 @@ private:
 					return false;
 				}
 			}
-			break;
 			case WM_PAINT:
 			{
 				PAINTSTRUCT Paint;

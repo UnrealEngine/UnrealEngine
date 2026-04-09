@@ -1101,7 +1101,6 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 		FailedLoginAttempts++;
 		return false;
 	}
-	return false;
 }
 
 void

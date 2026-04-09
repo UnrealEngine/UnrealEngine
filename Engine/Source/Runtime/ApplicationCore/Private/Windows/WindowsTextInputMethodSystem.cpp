@@ -990,7 +990,6 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 		}
-		break;
 	case WM_IME_SETCONTEXT:
 		{
 			if(ActiveContext.IsValid())
@@ -1006,17 +1005,14 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 		}
-		break;
 	case WM_IME_NOTIFY:
 		{
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 		}
-		break;
 	case WM_IME_REQUEST:
 		{
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 		}
-		break;
 	case WM_IME_STARTCOMPOSITION:
 		{
 			if(ActiveContext.IsValid())
@@ -1028,7 +1024,6 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 		}
-		break;
 	case WM_IME_COMPOSITION:
 		{
 			if(ActiveContext.IsValid())
@@ -1147,7 +1142,6 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 		}
-		break;
 	case WM_IME_ENDCOMPOSITION:
 		{
 			// On composition end, notify context of the end.
@@ -1160,21 +1154,18 @@ int32 FWindowsTextInputMethodSystem::ProcessMessage(HWND hwnd, uint32 msg, WPARA
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 		}
-		break;
 	case WM_IME_CHAR:
 		{
 			// Suppress sending a WM_CHAR for this WM_IME_CHAR - the composition windows messages will have handled this.
 			UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Ignoring WM_IME_CHAR message."));
 			return 0;
 		}
-		break;
 	default:
 		{
 			UE_LOG(LogWindowsTextInputMethodSystem, Warning, TEXT("Unexpected windows message received for processing."));
 
 			return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 		}
-		break;
 	}
 }
 

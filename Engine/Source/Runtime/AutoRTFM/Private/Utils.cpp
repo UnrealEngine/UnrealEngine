@@ -84,7 +84,6 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int
 			}
 			// The `autortfm_log_fatal` lines above probably triggered a crash already, but if we made it this far, force the crash.
 			__builtin_trap();
-			break;
 
 		case ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort:
 			if (ForTheRuntime::GetEnsureOnInternalAbort())

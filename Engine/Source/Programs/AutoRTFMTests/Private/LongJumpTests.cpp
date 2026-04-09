@@ -44,7 +44,9 @@ TEST_CASE("LongJump")
 		/* Try */ [&]
 		{
 			LongJump.Throw();
+			PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 			bPostThrow = true;
+			PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 		},
 		/* Catch */ [&]
 		{

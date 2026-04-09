@@ -2334,7 +2334,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				if (!bConsumeAltSpace && (HIWORD(lParam) & 0x2000) != 0 && wParam == VK_SPACE)
 				{
 					// Do not handle Alt+Space so that it passes through and opens the window system menu
-					break;
 				}
 				else
 				{
@@ -2390,7 +2389,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				// Handled
 				return 0;
 			}
-			break;
 
 		case WM_POINTERDOWN:
 		case WM_POINTERUPDATE:
@@ -2618,7 +2616,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 						return 0;
 					}
-					return 0;
 				}
 			}
 			break;
@@ -2647,7 +2644,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 				return 0;
 			}
-			break;
 
 		case WM_SIZING:
 			{
@@ -2825,7 +2821,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 				return 0;
 			}
-			break;
 
 		case WM_NCHITTEST:
 			{
@@ -2892,7 +2887,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
 				return 0;
 			}
-			break;
 
 		case WM_SETTINGCHANGE:
 			{
@@ -2924,7 +2918,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				// Return non-zero to indicate that we'll handle the erasing ourselves
 				return 1;
 			}
-			break;
 
 		case WM_NCACTIVATE:
 			{
@@ -2959,14 +2952,12 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 #endif
 				return 0;
 			}
-			break;
 
 		case WM_CLOSE:
 			{
 				DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
 				return 0;
 			}
-			break;
 
 		case WM_ENDSESSION:
 			{
@@ -2978,7 +2969,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				}
 				return IntCastChecked<int32>(DefWindowProc(hwnd, msg, wParam, lParam));
 			}
-			break;
 
 		case WM_SYSCOMMAND:
 			{
@@ -3017,7 +3007,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 						}
 						return 1;
 					}
-					break;
 				default:
 					if( !( MessageHandler->ShouldProcessUserInputMessages( CurrentNativeEventWindow ) && IsInputMessage( msg ) ) )
 					{
@@ -3058,7 +3047,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				MinMaxInfo->ptMaxTrackSize.y = FMath::RoundToInt( SizeLimits.GetMaxHeight().Get((float)MinMaxInfo->ptMaxTrackSize.y) * DPIScaleFactor ) + BorderHeight;
 				return 0;
 			}
-			break;
 			
 		case WM_NCLBUTTONDOWN:
 		case WM_NCRBUTTONDOWN:
@@ -3120,7 +3108,6 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				// Slate wants all keys and messages.
 				return DLGC_WANTALLKEYS;
 			}
-			break;
 		
 		case WM_CREATE:
 			return 0;
@@ -3233,7 +3220,6 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				}
 				return 0;
 			}
-			break;
 			// Character
 		case WM_CHAR:
 			{
@@ -3250,7 +3236,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Note: always return 0 to handle the message.  Win32 beeps if WM_CHAR is not handled...
 				return 0;
 			}
-			break;
 
 
 			// Key down
@@ -3512,7 +3497,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				return 0;
 			}
-			break;
 
 		// Mouse Movement
 		case WM_INPUT:
@@ -3532,7 +3516,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				return 0;
 			}
-			break;
 
 		// Mouse Movement
 		case WM_NCMOUSEMOVE:
@@ -3549,7 +3532,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				return Result ? 0 : 1;
 			}
-			break;
 			// Mouse Wheel
 		case WM_MOUSEWHEEL:
 			{
@@ -3568,7 +3550,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const BOOL Result = MessageHandler->OnMouseWheel( static_cast<float>( WheelDelta ) * SpinFactor, CursorPos );
 				return Result ? 0 : 1;
 			}
-			break;
 
 			// Mouse Cursor
 		case WM_SETCURSOR:
@@ -3588,7 +3569,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				return  MessageHandler->OnCursorSet() ? 1 : 0;
 			}
-			break;
 
 		case WM_TOUCH:
 			{
@@ -3727,7 +3707,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			
 				return 0;
 			}
-			break;
 
 
 		case WM_POINTERUPDATE:
@@ -3793,7 +3772,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				return 0;
 			}
-			break;
 
 		case WM_POINTERUP:
 			{
@@ -3844,7 +3822,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				return 0;
 			}
-			break;
 
 			// Window focus and activation
 		case WM_MOUSEACTIVATE:
@@ -3855,7 +3832,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				bForceActivateByMouse = !(LOWORD(lParam) & HTCLIENT);
 				return 0;
 			}
-			break;
 
 			// Window focus and activation
 		case WM_ACTIVATE:
@@ -3887,7 +3863,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				return 1;
 			}
-			break;
 
 		case WM_ACTIVATEAPP:
 			UpdateAllModifierKeyStates();
@@ -3937,7 +3912,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				return 0;
 			}
-			break;
 
 		case WM_SHOWWINDOW:
 			{
