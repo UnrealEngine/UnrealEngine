@@ -20,6 +20,7 @@ class UDataflowEditor;
 namespace UE::Dataflow
 {
 	class IDataflowConstructionViewMode;
+	class FContext;
 }
 enum class EToolShutdownType : uint8;
 
@@ -196,6 +197,7 @@ private:
 
 	bool CanUseTools() const;
 	bool CanSelectedNodeLaunchTool() const;
+	bool IsSelectedNodeUpToDate(UE::Dataflow::FContext& Context) const;
 	TSharedPtr<const FUICommandInfo> GetSelectedNodeToolCommand() const;
 	bool IsDataflowEditable() const;
 
