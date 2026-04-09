@@ -43,6 +43,7 @@
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 	#include "Concepts/Arithmetic.h"
+	#include "Concepts/UnscopedEnum.h"
 	#include "Concepts/UObject.h"
 	#include "Templates/Tuple.h"
 	#include "Traits/FunctionArity.h"
@@ -120,14 +121,19 @@ namespace UE::Core::Private
 	// - Numeric types.
 	// - void (only for return types, not parameters, but C++ will stop you having a void parameter before getting here)
 	// - Strings and FNames.
-	template <typename WeakPtrType, UE::CUObject T>    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T*>          { using Type = TImplicitWeakObjectPtr<T, WeakPtrType>; };
-	template <typename WeakPtrType, UE::CArithmetic T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
-	template <typename WeakPtrType, CWeakPointerish T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
-	template <typename WeakPtrType>                    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, void>        { using Type = void; };
-	template <typename WeakPtrType>                    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FAnsiString> { using Type = FAnsiString; };
-	template <typename WeakPtrType>                    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FString>     { using Type = FString; };
-	template <typename WeakPtrType>                    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FUtf8String> { using Type = FUtf8String; };
-	template <typename WeakPtrType>                    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FName>       { using Type = FName; };
+	template <typename WeakPtrType, UE::CUObject T>      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T*>          { using Type = TImplicitWeakObjectPtr<T, WeakPtrType>; };
+	template <typename WeakPtrType, UE::CArithmetic T>   struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+	template <typename WeakPtrType, CWeakPointerish T>   struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, void>        { using Type = void; };
+	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FAnsiString> { using Type = FAnsiString; };
+	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FString>     { using Type = FString; };
+	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FUtf8String> { using Type = FUtf8String; };
+	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FName>       { using Type = FName; };
+#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+	template <typename WeakPtrType, UE::CUnscopedEnum T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = TEnumAsByte<T>; };
+#else
+	template <typename WeakPtrType, UE::CUnscopedEnum T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+#endif
 
 	template <typename WeakPtrType, typename T>
 	using TDynamicDelegateParamPayloadCaptureType_T = typename TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>::Type;
@@ -207,8 +213,12 @@ namespace UE::Core::Private
 			// ... otherwise we need to combine Params and Payload into a single struct
 			else
 			{
+#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+				using FullTupleType   = TTuple<std::conditional_t<UE::CUnscopedEnum<std::decay_t<ParamTypes>>, TEnumAsByte<std::decay_t<ParamTypes>>, std::decay_t<ParamTypes>>...>;
+#else
 				using FullTupleType   = TTuple<std::decay_t<ParamTypes>...>;
-				using ParamsTupleType = TTuplePopBack_T<TTuple<std::decay_t<ParamTypes>...>, sizeof...(VarTypes)>;
+#endif
+				using ParamsTupleType = TTuplePopBack_T<FullTupleType, sizeof...(VarTypes)>;
 
 				((ParamsTupleType*)Parameters)->ApplyBefore(
 					[&Payload = Payload, ObjectPtr, Function](auto&&... Params)
