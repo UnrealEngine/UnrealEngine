@@ -60,10 +60,13 @@ public:
 	/** Called when the knob's state changes. */
 	SLATE_EVENT(FOnFloatValueChanged, OnFloatValueChanged)
 
+	/** Called when the value is committed (mouse capture ends) */
+	SLATE_EVENT(FOnFloatValueChanged, OnValueCommitted)
+
 	/** Invoked when the mouse is pressed and a capture begins. */
 	SLATE_EVENT(FSimpleDelegate, OnMouseCaptureBegin)
 
-	/** Invoked when the mouse is released and a capture ends. */
+	/** Invoked when mouse capture ends (mouse release or any other capture loss). */
 	SLATE_EVENT(FSimpleDelegate, OnMouseCaptureEnd)
 
 	SLATE_END_ARGS()
@@ -109,10 +112,13 @@ public:
 	// Holds a delegate that is executed when the knob's value changes.
 	FOnFloatValueChanged OnValueChanged;
 
+	// Holds a delegate that is executed when the knob's value is committed (mouse capture ends).
+	FOnFloatValueChanged OnValueCommitted;
+
 	// Holds a delegate that is executed when the mouse is pressed and a capture begins.
 	FSimpleDelegate OnMouseCaptureBegin;
 
-	// Holds a delegate that is executed when the mouse is let up and a capture ends.
+	// Holds a delegate that is executed when mouse capture ends.
 	FSimpleDelegate OnMouseCaptureEnd;
 
 protected:
@@ -122,7 +128,8 @@ protected:
 	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	UE_API virtual bool SupportsKeyboardFocus() const override;

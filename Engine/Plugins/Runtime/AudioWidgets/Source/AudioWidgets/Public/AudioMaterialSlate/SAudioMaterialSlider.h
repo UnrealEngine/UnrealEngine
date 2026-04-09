@@ -60,9 +60,15 @@ public:
 
 	/** Called when the value is changed by the slider. */
 	SLATE_EVENT(FOnFloatValueChanged, OnValueChanged)
-	
+
 	/** Called when the value is committed (mouse capture ends) */
 	SLATE_EVENT(FOnFloatValueChanged, OnValueCommitted)
+
+	/** Invoked when the mouse is pressed and a capture begins. */
+	SLATE_EVENT(FSimpleDelegate, OnMouseCaptureBegin)
+
+	/** Invoked when mouse capture ends (mouse release or any other capture loss). */
+	SLATE_EVENT(FSimpleDelegate, OnMouseCaptureEnd)
 
 	SLATE_END_ARGS()
 
@@ -117,9 +123,15 @@ public:
 
 	// Holds a delegate that is executed when the slider's value changed.
 	FOnFloatValueChanged OnValueChanged;
-	
+
 	// Holds a delegate that is executed when the slider's value is committed (mouse capture ends).
 	FOnFloatValueChanged OnValueCommitted;
+
+	// Holds a delegate that is executed when the mouse is pressed and a capture begins.
+	FSimpleDelegate OnMouseCaptureBegin;
+
+	// Holds a delegate that is executed when mouse capture ends.
+	FSimpleDelegate OnMouseCaptureEnd;
 
 private:
 

@@ -11,6 +11,8 @@
 
 class SAudioMaterialSlider;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnSliderMouseCaptureBeginEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnSliderMouseCaptureEndEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSliderFloatValueChangedEvent, float, Value);
 
 /**
@@ -100,6 +102,14 @@ public:
 	UPROPERTY(BlueprintAssignable, FieldNotify, Category = "Widget Event")
 	FOnSliderFloatValueChangedEvent OnValueChanged;
 
+	/** Called when mouse capture begins. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnSliderMouseCaptureBeginEvent OnMouseCaptureBegin;
+
+	/** Called when mouse capture ends (mouse release or any other capture loss). */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnSliderMouseCaptureEndEvent OnMouseCaptureEnd;
+
 protected:
 
 	// UWidget
@@ -107,6 +117,8 @@ protected:
 	// End of UWidget
 
 	UE_API void HandleOnValueChanged(float InValue);
+	UE_API void HandleOnMouseCaptureBegin();
+	UE_API void HandleOnMouseCaptureEnd();
 
 private:
 

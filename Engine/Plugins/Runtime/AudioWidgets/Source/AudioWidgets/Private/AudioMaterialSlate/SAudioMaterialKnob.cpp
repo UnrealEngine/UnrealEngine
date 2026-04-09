@@ -22,6 +22,7 @@ void SAudioMaterialKnob::Construct(const FArguments& InArgs)
 	AudioMaterialKnobStyle = InArgs._AudioMaterialKnobStyle;
 
 	OnValueChanged = InArgs._OnFloatValueChanged;
+	OnValueCommitted = InArgs._OnValueCommitted;
 	OnMouseCaptureBegin = InArgs._OnMouseCaptureBegin;
 	OnMouseCaptureEnd = InArgs._OnMouseCaptureEnd;
 
@@ -222,12 +223,18 @@ FReply SAudioMaterialKnob::OnMouseButtonUp(const FGeometry& MyGeometry, const FP
 {
 	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && this->HasMouseCapture())
 	{
-		SetCursor(CachedCursor);
-		OnMouseCaptureEnd.ExecuteIfBound();
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
 	return FReply::Unhandled();
+}
+
+void SAudioMaterialKnob::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	SetCursor(CachedCursor);
+	OnValueCommitted.ExecuteIfBound(ValueAttribute.Get());
+	OnMouseCaptureEnd.ExecuteIfBound();
+	SLeafWidget::OnMouseCaptureLost(CaptureLostEvent);
 }
 
 FReply SAudioMaterialKnob::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)

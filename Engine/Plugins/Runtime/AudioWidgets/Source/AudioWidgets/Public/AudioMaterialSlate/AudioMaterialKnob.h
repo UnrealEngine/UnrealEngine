@@ -11,6 +11,8 @@
 
 class SAudioMaterialKnob;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnKnobMouseCaptureBeginEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnKnobMouseCaptureEndEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnKnobValueChangedEvent, float, Value);
 
 
@@ -100,6 +102,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
 	FOnKnobValueChangedEvent OnKnobValueChanged;
 
+	/** Called when mouse capture begins. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnKnobMouseCaptureBeginEvent OnMouseCaptureBegin;
+
+	/** Called when mouse capture ends (mouse release or any other capture loss). */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnKnobMouseCaptureEndEvent OnMouseCaptureEnd;
+
 protected:
 
 	// UWidget
@@ -135,6 +145,9 @@ private:
 	float StepSize;
 
 private:
+
+	void HandleOnKnobCaptureBegin();
+	void HandleOnKnobCaptureEnd();
 
 	/** Native Slate Widget */
 	TSharedPtr<SAudioMaterialKnob> Knob;

@@ -151,6 +151,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
 	FOnFloatValueChangedEvent OnValueChanged;
 
+	/** Called when a mouse drag begins. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnMouseCaptureBeginEvent OnMouseCaptureBegin;
+
+	/** Called when a mouse drag ends. */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	FOnMouseCaptureEndEvent OnMouseCaptureEnd;
+
 	// UWidget interface
 	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget interface
@@ -170,6 +178,8 @@ protected:
 	TSharedPtr<SAudioSliderBase> MyAudioSlider;
 
 	UE_API void HandleOnValueChanged(float InValue);
+	UE_API void HandleOnMouseCaptureBegin();
+	UE_API void HandleOnMouseCaptureEnd();
 
 	// UWidget interface
 	UE_API virtual TSharedRef<SWidget> RebuildWidget();
