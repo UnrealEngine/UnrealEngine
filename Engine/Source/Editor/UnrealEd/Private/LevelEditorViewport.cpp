@@ -4570,6 +4570,24 @@ void FLevelEditorViewportClient::ApplyDeltaToSelectedElements(const FTransform& 
 	InputState.SetModifierKeyStates(IsShiftPressed(), IsAltPressed(), IsCtrlPressed(), IsCmdPressed());
 
 	FTypedElementListConstRef ElementsToManipulate = GetElementsToManipulate();
+
+	// Making sure manipulated elements have Modify called on them
+	if (GUndo)
+	{
+		ElementsToManipulate->ForEachElement<ITypedElementObjectInterface>([](const TTypedElement<ITypedElementObjectInterface>& ObjectInterface)
+		{
+			if (UObject* const Object = ObjectInterface.GetObject())
+			{
+				if (!GUndo->ContainsObject(Object))
+				{
+					Object->Modify();
+				}
+			}
+
+			return true;
+		});
+	}
+
 	ViewportInteraction->UpdateGizmoManipulation(ElementsToManipulate, GetWidgetMode(), Widget ? Widget->GetCurrentAxis() : EAxisList::None, InputState, ModifiedDeltaTransform);
 }
 

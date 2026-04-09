@@ -4964,16 +4964,6 @@ void UEditorTRSGizmo::OnKeyPressed(const FKey& KeyID)
 		if (NudgeData.PressedKeys.IsEmpty())
 		{
 			BeginTransformEditSequence();
-
-			if (TStrongObjectPtr<const UTypedElementSelectionSet> SelectionSet = SelectionSetWeak.Pin())
-			{
-				TArray<AActor*> SelectedActors = SelectionSet->GetSelectedObjects<AActor>();
-				for (AActor* const Actor : SelectedActors)
-				{
-					// Modify is only called for mouse interactions, so we need to handle it directly
-					Actor->Modify();
-				}
-			}
 		}
 
 		NudgeData.PressedKeys.AddUnique(KeyID);
