@@ -40,13 +40,19 @@ namespace PCG::DataOverride
 			return Result;
 		}
 
-		FXxHash64 ComputeDataHashWithPin(const FPCGStack& InStack, const FName PinLabel)
+		FXxHash64 ComputeNodeOverrideKey(const FPCGStack& InExecutionStack, const UPCGNode* InNode)
 		{
-			const FXxHash64 PinlessKey = ComputeDataHash(InStack);
-			return ComputeDataHashWithPin(PinlessKey, PinLabel);
+			FPCGStack NodeStack = InExecutionStack;
+			NodeStack.PushFrame(InNode);
+			return ComputeDataHash(NodeStack);
 		}
 
-		FXxHash64 ComputeDataHashWithPin(const FXxHash64 NodeKey, const FName PinLabel)
+		FXxHash64 ComputePinOverrideKey(const FPCGStack& InExecutionStack, const UPCGNode* InNode, const FName PinLabel)
+		{
+			return ComputePinOverrideKey(ComputeNodeOverrideKey(InExecutionStack, InNode), PinLabel);
+		}
+
+		FXxHash64 ComputePinOverrideKey(const FXxHash64 NodeKey, const FName PinLabel)
 		{
 			if (PinLabel == NAME_None)
 			{
@@ -54,7 +60,7 @@ namespace PCG::DataOverride
 			}
 
 			FXxHash64Builder HashBuilder;
-			HashBuilder.Update(&NodeKey, sizeof(NodeKey));
+			HashBuilder.Update(&NodeKey.Hash, sizeof(NodeKey.Hash));
 
 			const FString PinString = PinLabel.ToString();
 			HashBuilder.Update(*PinString, PinString.Len() * sizeof(TCHAR));
@@ -67,8 +73,9 @@ namespace PCG::DataOverride
 	{
 		FXxHash64 ComputePositionHash(const FVector& InLocation, const double Tolerance)
 		{
+			// Note: this assumes there's no padding in FVector that could contain uncompared data.
 			// 0 Tolerance is an exact spatial hash
-			if (FMath::Max(Tolerance, 0.0) == 0.0)
+			if (FMath::IsNearlyZero(FMath::Max(Tolerance, 0.0)))
 			{
 				return FXxHash64::HashBuffer(&InLocation, sizeof(InLocation));
 			}
@@ -84,9 +91,21 @@ namespace PCG::DataOverride
 
 		FXxHash64 ComputeTransformHash(const FTransform& InTransform, const double Tolerance)
 		{
-			if (FMath::Max(Tolerance, 0.0) == 0.0)
+			if (FMath::IsNearlyZero(FMath::Max(Tolerance, 0.0)))
 			{
-				return FXxHash64::HashBuffer(&InTransform, sizeof(InTransform));
+				// FTransform uses vectorized register storage (double[4] per member)
+				// Translation and Scale3D use uninitialized padding so decomposition is needed to hash only meaningful
+				// bytes. This matches the pattern in GetTypeHash(TTransform).
+				const FQuat Rotation = InTransform.GetRotation();
+				const FVector Translation = InTransform.GetTranslation();
+				const FVector Scale = InTransform.GetScale3D();
+
+				FXxHash64Builder HashBuilder;
+				HashBuilder.Update(&Rotation, sizeof(Rotation));
+				HashBuilder.Update(&Translation, sizeof(Translation));
+				HashBuilder.Update(&Scale, sizeof(Scale));
+
+				return HashBuilder.Finalize();
 			}
 
 			const FVector Location = InTransform.GetLocation();
@@ -110,7 +129,8 @@ namespace PCG::DataOverride
 
 		FXxHash64 ComputeAABBHash(const FBox& InBounds, const double Tolerance)
 		{
-			if (FMath::Max(Tolerance, 0.0) == 0.0)
+			// Note: this assumes there's no padding in FBox that could contain uncompared data.
+			if (FMath::IsNearlyZero(FMath::Max(Tolerance, 0.0)))
 			{
 				return FXxHash64::HashBuffer(&InBounds, sizeof(InBounds));
 			}
@@ -126,6 +146,49 @@ namespace PCG::DataOverride
 
 			return FXxHash64::HashBuffer(&Grid, sizeof(Grid));
 		}
+
+		FXxHash64 ComputeCompositeHash(const FTransform& InTransform, const double Tolerance, const bool bIncludePosition, const bool bIncludeRotation, const bool bIncludeScale)
+		{
+			// Fall back to the full transform if no components are selected to avoid degenerate hashes.
+			if (!bIncludePosition && !bIncludeRotation && !bIncludeScale)
+			{
+				return ComputeTransformHash(InTransform, Tolerance);
+			}
+
+			// Fast paths for common cases
+			if (bIncludePosition && bIncludeRotation && bIncludeScale)
+			{
+				return ComputeTransformHash(InTransform, Tolerance);
+			}
+
+			if (bIncludePosition && !bIncludeRotation && !bIncludeScale)
+			{
+				return ComputePositionHash(InTransform.GetLocation(), Tolerance);
+			}
+
+			// Composite: hash selected components individually
+			FXxHash64Builder HashBuilder;
+
+			if (bIncludePosition)
+			{
+				const FXxHash64 PositionHash = ComputePositionHash(InTransform.GetLocation(), Tolerance);
+				HashBuilder.Update(&PositionHash, sizeof(PositionHash));
+			}
+
+			if (bIncludeRotation)
+			{
+				const FQuat Rotation = InTransform.GetRotation();
+				HashBuilder.Update(&Rotation, sizeof(Rotation));
+			}
+
+			if (bIncludeScale)
+			{
+				const FVector Scale = InTransform.GetScale3D();
+				HashBuilder.Update(&Scale, sizeof(Scale));
+			}
+
+			return HashBuilder.Finalize();
+		}
 	} // namespace Keys
 
 	bool HasNodeLevelDataOverrides(FPCGContext* Context)
@@ -137,11 +200,7 @@ namespace PCG::DataOverride
 			return false;
 		}
 
-		// @todo_pcg: Investigate the need to push the node to the stack
-		// First check if the node has data override deltas.
-		FPCGStack NodeStack = *Stack;
-		NodeStack.PushFrame(Context->Node);
-		const FXxHash64 NodeKey = Helpers::ComputeDataHash(NodeStack);
+		const FXxHash64 NodeKey = Helpers::ComputeNodeOverrideKey(*Stack, Context->Node);
 		const FPCGSourceDataStorageKey NodeStorageKey(Constants::DefaultOverrideLabel, NodeKey.Hash);
 		return DataContainer->Get<FPCGDeltaCollection>(NodeStorageKey).IsValid();
 	}
@@ -155,10 +214,7 @@ namespace PCG::DataOverride
 			return false;
 		}
 
-		FPCGStack NodeStack = *Stack;
-		NodeStack.PushFrame(Context->Node);
-		const FXxHash64 NodeKey = Helpers::ComputeDataHash(NodeStack);
-		const FXxHash64 PinKey = Helpers::ComputeDataHashWithPin(NodeKey, InTaggedData.Pin);
+		const FXxHash64 PinKey = Helpers::ComputePinOverrideKey(*Stack, Context->Node, InTaggedData.Pin);
 		const FPCGSourceDataStorageKey PinStorageKey(Constants::DefaultOverrideLabel, PinKey.Hash);
 		return DataContainer->Get<FPCGDeltaCollection>(PinStorageKey).IsValid();
 	}
@@ -196,16 +252,14 @@ namespace PCG::DataOverride
 			return;
 		}
 
-		FPCGStack NodeStack = *Stack;
-		NodeStack.PushFrame(Context->Node);
-		const FXxHash64 NodeKey = Helpers::ComputeDataHash(NodeStack);
+		const FXxHash64 NodeKey = Helpers::ComputeNodeOverrideKey(*Stack, Context->Node);
 		for (FPCGTaggedData& TaggedData : OutTaggedData)
 		{
 			// @todo_pcg: This should be part of a registry. For now, default to points, but should be element
 			// We have data ownership at either phase and thus const_cast is okay.
 			if (UPCGData* PCGData = const_cast<UPCGData*>(Cast<UPCGData>(TaggedData.Data)))
 			{
-				FPCGSourceDataStorageKey PinDataKey(Constants::DefaultOverrideLabel, Helpers::ComputeDataHashWithPin(NodeKey, TaggedData.Pin).Hash);
+				FPCGSourceDataStorageKey PinDataKey(Constants::DefaultOverrideLabel, Helpers::ComputePinOverrideKey(NodeKey, TaggedData.Pin).Hash);
 
 				// Check to see if the pin itself has overrides
 				FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(PinDataKey);
@@ -227,7 +281,14 @@ namespace PCG::DataOverride
 					{
 						if (const FPCGDeltaBase* Delta = DeltaStruct.GetPtr<FPCGDeltaBase>())
 						{
-							if (const PCGIndexing::FPCGIndexCollection Candidates = Delta->FilterCandidates(PCGData); !Candidates.IsEmpty())
+							const PCGIndexing::FPCGIndexCollection Candidates = Delta->FilterCandidates(PCGData);
+
+							if (!Candidates.IsValid())
+							{
+								// Delta does not use candidate filtering.
+								Delta->Apply(PCGData, INDEX_NONE);
+							}
+							else if (!Candidates.IsEmpty())
 							{
 								if (const int32 ResolvedIndex = Delta->Resolve(PCGData, Candidates, DeltaCollection->Settings); ResolvedIndex != INDEX_NONE)
 								{
@@ -236,7 +297,7 @@ namespace PCG::DataOverride
 										if (UPCGData* ReplacementData = Delta->GetReplacementData())
 										{
 											TaggedData.Data = ReplacementData;
-											// stop iterating if replacement occurred.
+											// Stop iterating if replacement occurred.
 											return false;
 										}
 										else
@@ -248,9 +309,10 @@ namespace PCG::DataOverride
 									{
 										Delta->Apply(PCGData, ResolvedIndex);
 									}
-							   }
-						   }
+								}
+							}
 						}
+
 						return true;
 					});
 				}

@@ -48,6 +48,8 @@ void FPCGEditorCommands::RegisterCommands()
 	UI_COMMAND(SelectNamedRerouteDeclaration, "Select Named Reroute Declaration", "Selects the associated Named Reroute Declaration matching this Named Reroute Usage", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(JumpToSource, "Jump to Source", "Jumps to the associated source file.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(AutoFocusViewport, "Auto Focus", "When inspection updates the viewport will re-focus to the data.", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(ToggleViewportEditing, "Toggle Viewport Editing", "Toggle viewport manual editing for selected node", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::V));
+	UI_COMMAND(MarkForViewportEditing, "Mark for Viewport Editing", "Mark selected node for persistent viewport editing", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 	//~ PLATFORM SPECIFIC ~//
 #if PLATFORM_MAC

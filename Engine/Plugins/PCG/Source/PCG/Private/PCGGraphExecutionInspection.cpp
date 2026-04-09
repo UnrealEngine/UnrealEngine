@@ -137,7 +137,8 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 		}
 	}
 
-	if (IsInspecting() || (InNode->GetSettingsInterface() && InNode->GetSettingsInterface()->bViewportEditingEnabled))
+	// Retain inspection data for nodes that are actively being viewport-edited or persistently marked for it.
+	if (IsInspecting() || (InNode->GetSettingsInterface() && (InNode->GetSettingsInterface()->bTemporaryManualEditingEnabled || InNode->GetSettingsInterface()->bMarkedForManualEditing)))
 	{
 		InInputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
 		InOutputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
@@ -271,6 +272,11 @@ void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecuti
 			NodeToStacksTriggeringGPUUploads.Reset();
 			NodeToStacksTriggeringGPUReadbacks.Reset();
 		}
+
+		{
+			PCG::TUniqueScopeLock WriteLock(NodeToStacksWithOverridesAppliedLock);
+			NodeToStacksWithOverridesApplied.Reset();
+		}
 	}
 }
 
@@ -316,6 +322,24 @@ bool FPCGGraphExecutionInspection::DidNodeTriggerCPUToGPUUpload(const UPCGNode* 
 {
 	PCG::TSharedScopeLock ReadLock(NodeToStacksTriggeringGPUTransfersLock);
 	const TSet<FPCGStack>* FoundStacks = NodeToStacksTriggeringGPUUploads.Find(InNode);
+	return FoundStacks && FoundStacks->Contains(Stack);
+}
+
+void FPCGGraphExecutionInspection::NotifyDataOverridesApplied(const UPCGNode* InNode, const FPCGStack* InStack) const
+{
+	if (!ensure(InNode) || !ensure(InStack))
+	{
+		return;
+	}
+
+	PCG::TUniqueScopeLock WriteLock(NodeToStacksWithOverridesAppliedLock);
+	NodeToStacksWithOverridesApplied.FindOrAdd(InNode).Add(*InStack);
+}
+
+bool FPCGGraphExecutionInspection::NodeAppliedDataOverrides(const UPCGNode* InNode, const FPCGStack& Stack) const
+{
+	PCG::TSharedScopeLock ReadLock(NodeToStacksWithOverridesAppliedLock);
+	const TSet<FPCGStack>* FoundStacks = NodeToStacksWithOverridesApplied.Find(InNode);
 	return FoundStacks && FoundStacks->Contains(Stack);
 }
 

@@ -84,6 +84,9 @@ public:
 	void SetTriggeredGPUReadback(bool bInTriggeredGPUReadback) { bTriggeredGPUReadback = bInTriggeredGPUReadback; }
 	bool GetTriggeredGPUReadback() const { return bTriggeredGPUReadback; }
 
+	void SetAppliedDataOverrides(bool bInAppliedDataOverrides) { bAppliedDataOverrides = bInAppliedDataOverrides; }
+	bool GetAppliedDataOverrides() const { return bAppliedDataOverrides; }
+
 	/** Increase deferred reconstruct counter, calls to ReconstructNode will flag reconstruct to happen when count hits zero */
 	void EnableDeferredReconstruct();
 	/** Decrease deferred reconstruct counter, ReconstructNode will be called if counter hits zero and the node is flagged for reconstruction  */
@@ -96,6 +99,8 @@ public:
 	EPCGChangeType UpdateStructuralVisualization(const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected, bool bNewlyPlaced = false);
 
 	EPCGChangeType UpdateGPUVisualization(const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected);
+
+	EPCGChangeType UpdateOverrideVisualization(const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected);
 
 	bool CanUserAddRemoveDynamicInputPins() const;
 
@@ -202,6 +207,7 @@ protected:
 
 	bool bTriggeredGPUUpload = false;
 	bool bTriggeredGPUReadback = false;
+	bool bAppliedDataOverrides = false;
 
 	/** Bitmask of inactive output pins. Bit N will be set if output pin index N is inactive. */
 	uint64 InactiveOutputPinMask = 0;

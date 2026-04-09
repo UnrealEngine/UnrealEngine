@@ -5,6 +5,8 @@
 #include "Editor/IPCGEditorModule.h"
 
 #include "PCGGraphExecutionStateInterface.h"
+#include "DeltaViewportExtensions/PCGDeltaViewportExtension.h"
+#include "DeltaVisualizations/PCGDeltaVisualizationRegistry.h"
 
 #include "Utils/PCGNodeVisualLogs.h"
 
@@ -14,7 +16,11 @@
 #include "Toolkits/AssetEditorToolkit.h"
 
 class FPCGLoadDataAssetChangeTracker;
+class FPCGManualEditPanelManager;
 class ILevelEditor;
+class SPCGManualEditPanel;
+class UPCGGraph;
+
 // Logs
 DECLARE_LOG_CATEGORY_EXTERN(LogPCGEditor, Log, All);
 
@@ -42,9 +48,19 @@ public:
 	virtual EPCGEditorPermissionMode GetPermissionMode() const { return PermissionMode; }
 	virtual void TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const override;
 	virtual UObject* CreatePropertyBagHierarchyRootObject(UPCGGraph* Graph) const override;
-	
+
+	static const FPCGDeltaVisualizationRegistry& GetConstDeltaVisualizationRegistry();
+	static FPCGDeltaVisualizationRegistry& GetMutableDeltaVisualizationRegistry();
+	static const FPCGDeltaViewportExtensionRegistry& GetConstDeltaViewportExtensionRegistry();
+	static FPCGDeltaViewportExtensionRegistry& GetMutableDeltaViewportExtensionRegistry();
+
 	DECLARE_DERIVED_EVENT(FPCGEditorModule, IPCGEditorModule::FPermissionModeChanged, FPermissionModeChanged);
 	virtual FPermissionModeChanged& OnPermissionModeChanged() override { return PermissionModeChangedEvent; }
+
+	void UpdateManualEditPanelVisibility();
+
+	/** Returns the manual edit panel if one is currently active, or nullptr. */
+	TSharedPtr<SPCGManualEditPanel> GetManualEditPanel() const;
 
 protected:
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) override;
@@ -66,6 +82,10 @@ protected:
 	void UnregisterSettings();
 	void RegisterPCGDataVisualizations();
 	void UnregisterPCGDataVisualizations();
+	void RegisterDeltaVisualizations();
+	void UnregisterDeltaVisualizations();
+	void RegisterDeltaViewportExtensions();
+	void UnregisterDeltaViewportExtensions();
 	void RegisterPinColorAndIcons();
 	void UnregisterPinColorAndIcons();
 	void RegisterTrackerFactories();
@@ -115,4 +135,9 @@ protected:
 	TUniquePtr<FPCGLoadDataAssetChangeTracker> LoadDataAssetChangeTracker;
 
 	TArray<FName> VisualizersToUnregisterOnShutdown;
+
+	TUniquePtr<FPCGManualEditPanelManager> ManualEditPanelManager;
+
+	FPCGDeltaVisualizationRegistry DeltaVisualizationRegistry;
+	FPCGDeltaViewportExtensionRegistry DeltaViewportExtensionRegistry;
 };

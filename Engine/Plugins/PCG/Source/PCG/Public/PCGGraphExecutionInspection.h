@@ -77,6 +77,12 @@ public:
 	PCG_API bool DidNodeTriggerGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack& Stack) const;
 	PCG_API bool DidNodeTriggerCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
+	/** Called at execution time when data overrides have been applied to a node's data. */
+	PCG_API void NotifyDataOverridesApplied(const UPCGNode* InNode, const FPCGStack* InStack) const;
+
+	/** Returns true if the given node had data overrides applied during the last execution. */
+	PCG_API bool NodeAppliedDataOverrides(const UPCGNode* InNode, const FPCGStack& Stack) const;
+
 	PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	UE_DEPRECATED(5.8, "Use GetInspectionDataPtr/InspectData instead")
@@ -104,5 +110,9 @@ private:
 	mutable TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksTriggeringGPUUploads;
 	mutable TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksTriggeringGPUReadbacks;
 	mutable PCG::FSharedLock NodeToStacksTriggeringGPUTransfersLock;
+
+	/** Map from nodes to all stacks for which data overrides were applied. */
+	mutable TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksWithOverridesApplied;
+	mutable PCG::FSharedLock NodeToStacksWithOverridesAppliedLock;
 };
 #endif

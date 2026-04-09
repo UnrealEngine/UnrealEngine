@@ -3,89 +3,196 @@
 #include "PCGComponentVisualizer.h"
 
 #include "PCGComponent.h"
+#include "PCGDebug.h"
 #include "PCGEditorModule.h"
+#include "PCGGraph.h"
+#include "PCGNode.h"
+#include "Data/PCGBasePointData.h"
+#include "DeltaViewportExtensions/PCGDeltaViewportExtension.h"
+#include "DeltaViewportExtensions/PCGDeltaViewportExtensionHelpers.h"
 #include "Graph/DataOverride/PCGDataOverrideHelpers.h"
-#include "Graph/DataOverride/PCGDataOverridePoints.h"
 
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "EditorViewportClient.h"
-#include "PCGGraph.h"
 #include "PrimitiveDrawInterface.h"
+#include "ScopedTransaction.h"
+#include "StaticMeshResources.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
-#include "Data/PCGBasePointData.h"
 #include "Editor/UnrealEdEngine.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialRenderProxy.h"
+#include "Engine/StaticMesh.h"
+#include "Modules/ModuleManager.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
+#include "SPCGManualEditPanel.h"
+
 IMPLEMENT_HIT_PROXY(HPCGComponentVisualizerHitProxy, HComponentVisProxy);
-IMPLEMENT_HIT_PROXY(HPCGManualEditHitProxy, HComponentVisProxy);
 
 #define LOCTEXT_NAMESPACE "PCGComponentVisualizer"
 
 namespace PCG::ComponentVisualizer
 {
+	/** Result of looking up an element's delta state in a collection. */
+	struct FDeltaStateResult
+	{
+		FPCGDeltaKey Key = {};
+		IPCGDeltaViewportExtension* Extension = nullptr;
+		FConstStructView DeltaView;
+	};
+
+	/** Cached mesh geometry for wireframe drawing. Persists across frames on the visualizer. */
+	struct FCachedMeshWireframe
+	{
+		const UStaticMesh* Mesh = nullptr;
+		TArray<uint32> Indices;
+		const FPositionVertexBuffer* PositionBuffer = nullptr;
+
+		bool IsValid() const { return Mesh && PositionBuffer && !Indices.IsEmpty(); }
+
+		/** Returns the triangle count of the mesh's LOD 0, or 0 if the mesh has no valid render data. */
+		static int32 GetTriangleCount(const UStaticMesh* InMesh)
+		{
+			if (!InMesh)
+			{
+				return 0;
+			}
+
+			const FStaticMeshRenderData* RenderData = InMesh->GetRenderData();
+			if (!RenderData || RenderData->LODResources.IsEmpty())
+			{
+				return 0;
+			}
+
+			return RenderData->LODResources[0].GetNumTriangles();
+		}
+
+		bool TryCache(const UStaticMesh* InMesh)
+		{
+			if (InMesh == Mesh)
+			{
+				return IsValid();
+			}
+
+			Reset();
+			Mesh = InMesh;
+
+			if (!Mesh)
+			{
+				return false;
+			}
+
+			const FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
+			if (!RenderData || RenderData->LODResources.IsEmpty())
+			{
+				return false;
+			}
+
+			const FStaticMeshLODResources& LOD = RenderData->LODResources[0];
+			if (LOD.IndexBuffer.GetNumIndices() == 0)
+			{
+				return false;
+			}
+
+			LOD.IndexBuffer.GetCopy(Indices);
+			PositionBuffer = &LOD.VertexBuffers.PositionVertexBuffer;
+			return IsValid();
+		}
+
+		void Reset()
+		{
+			Mesh = nullptr;
+			Indices.Empty();
+			PositionBuffer = nullptr;
+		}
+	};
+
 	namespace Defaults
 	{
-		const FVector ManualEditCubeExtent(100, 100, 50);
-		constexpr FLinearColor ManualEditDeltaCubeColor(1.0f, 0.0f, 0.5f, 0.4f);
-		constexpr FLinearColor ManualEditDefaultCubeColor(0.0f, 1.0f, 0.5f, 0.4f);
-		constexpr FLinearColor ManualEditSelectedCubeColor(1.0f, 1.0f, 0.0f, 0.4f);
+		constexpr FLinearColor ManualEditNoDeltaColor(0.0f, 0.55f, 0.45f, 0.3f);
+		constexpr FLinearColor ManualEditNoDeltaSelectedColor(0.4f, 1.0f, 0.9f, 0.5f);
 
-		constexpr const TCHAR* ManualEditOnText = TEXT("Manual Edit Elements : ON");
-		constexpr const TCHAR* ManualEditOffText = TEXT("Manual Edit Elements : OFF");
+		FLinearColor GetNoDeltaColor(const bool bIsSelected)
+		{
+			return bIsSelected ? ManualEditNoDeltaSelectedColor : ManualEditNoDeltaColor;
+		}
 	}
 
 	namespace Helpers
 	{
-		FPCGDeltaKey GetDeltaKeyFromCollection(const FPCGDeltaCollection& Collection, const FTransform& Transform)
+		/** Looks up an element's delta in the collection via the extension registry. */
+		FDeltaStateResult FindDeltaFromCollection(const FPCGDeltaCollection& Collection, const FTransform& Transform, const FPCGDeltaViewportExtensionRegistry& Registry)
 		{
-			FPCGDeltaKey LocationKey = PCG::DataOverride::Keys::FPCGLocationDeltaKey(Transform.GetLocation());
-			FPCGDeltaKey FoundDeltaKey = {};
-			Collection.ForEachDelta([&FoundDeltaKey, LocationKey](const FPCGDeltaKey& DeltaKey, const TInstancedStruct<FPCGDeltaBase>& DeltaValue)
+			FDeltaStateResult Result;
+
+			// @todo_pcg: Consider caching a DeltaKey -> Extension + View mapping to avoid resolving struct types on every lookup.
+			Collection.ForEachDelta([&Result, &Transform, &Registry, &Collection](const FPCGDeltaKey& DeltaKey, const TInstancedStruct<FPCGDeltaBase>& DeltaValue) -> bool
 			{
-				if (const FPCGPointEditDelta* EditDelta = DeltaValue.GetPtr<FPCGPointEditDelta>())
+				const UScriptStruct* ScriptStruct = DeltaValue.GetScriptStruct();
+				IPCGDeltaViewportExtension* Extension = Registry.GetExtension(ScriptStruct);
+				if (!Extension)
 				{
-					if (LocationKey == PCG::DataOverride::Keys::FPCGLocationDeltaKey(EditDelta->TransformOverride.GetLocation()))
-					{
-						FoundDeltaKey = DeltaKey;
-						return false;
-					}
+					return true;
 				}
+
+				// Create a read-only view so the extension can inspect the delta without a concrete type cast.
+				const FConstStructView View(ScriptStruct, DeltaValue.GetMemory());
+				if (Extension->MatchesSourceElement(Transform, View, Collection.Settings.SpatialTolerance))
+				{
+					Result.Key = DeltaKey;
+					Result.Extension = Extension;
+					Result.DeltaView = View;
+					return false;
+				}
+
 				return true;
 			});
 
-			return FoundDeltaKey;
+			return Result;
 		}
 
-		uint64 ComputePinKey(const FPCGStack& PinStack)
+		void DrawMeshWireframe(FPrimitiveDrawInterface* PDI, const FTransform& Transform, const FCachedMeshWireframe& CachedDebugMesh, const FLinearColor& Color)
 		{
-			// Right now, the pin key for a given stack should be computed with a node key first.
-			// @todo_pcg: This will need to change if/when the Data Override API changes.
-			check(PinStack.GetStackFrames().Num() > 1);
-			FPCGStack NodeStack = PinStack;
-			NodeStack.PopFrame();
-			const FXxHash64 NodeKey = DataOverride::Helpers::ComputeDataHash(NodeStack);
-			const FPCGStackFrame& PinFrame = PinStack.GetStackFrames().Last();
-			const UPCGPin* TopPin = PinFrame.GetObject_AnyThread<UPCGPin>();
-			check(TopPin);
-			return DataOverride::Helpers::ComputeDataHashWithPin(NodeKey, TopPin->Properties.Label).Hash;
+			for (int32 i = 0; i + 2 < CachedDebugMesh.Indices.Num(); i += 3)
+			{
+				const FVector3f V0 = CachedDebugMesh.PositionBuffer->VertexPosition(CachedDebugMesh.Indices[i]);
+				const FVector3f V1 = CachedDebugMesh.PositionBuffer->VertexPosition(CachedDebugMesh.Indices[i + 1]);
+				const FVector3f V2 = CachedDebugMesh.PositionBuffer->VertexPosition(CachedDebugMesh.Indices[i + 2]);
+
+				const FVector P0 = Transform.TransformPosition(FVector(V0));
+				const FVector P1 = Transform.TransformPosition(FVector(V1));
+				const FVector P2 = Transform.TransformPosition(FVector(V2));
+
+				PDI->DrawLine(P0, P1, Color, SDPG_World);
+				PDI->DrawLine(P1, P2, Color, SDPG_World);
+				PDI->DrawLine(P2, P0, Color, SDPG_World);
+			}
 		}
+
 	}
 } // PCG::ComponentVisualizer
 
-HPCGComponentVisualizerHitProxy::HPCGComponentVisualizerHitProxy(const UActorComponent* InComponent, const FPCGStack& InPinStack, int InDataIndex, int InPointIndex)
+// @todo_pcg: Revisit making this a user preference instead of a CVar
+static TAutoConsoleVariable<int32> CVarPCGManualEditMeshComplexityThreshold(
+	TEXT("pcg.Editor.ManualEdit.MeshComplexityThreshold"),
+	1000,
+	TEXT("Maximum triangle count for rendering custom debug meshes as wireframe in viewport editing. Meshes exceeding this fall back to the default point mesh."),
+	ECVF_Default);
+
+HPCGComponentVisualizerHitProxy::HPCGComponentVisualizerHitProxy(const UActorComponent* InComponent, const FPCGStack& InPinStack, const int32 InDataIndex, const int32 InPointIndex)
 	: HComponentVisProxy(InComponent)
 	, PinStack(InPinStack)
 	, DataIndex(InDataIndex)
 	, PointIndex(InPointIndex)
 {}
 
-HPCGManualEditHitProxy::HPCGManualEditHitProxy(const UActorComponent* InComponent)
+HPCGComponentVisualizerHitProxy::HPCGComponentVisualizerHitProxy(const UActorComponent* InComponent, const FPCGStack& InPinStack, const FPCGDeltaKey& InInsertedDeltaKey, const int32 InInsertedElementIndex)
 	: HComponentVisProxy(InComponent)
+	, PinStack(InPinStack)
+	, bIsInsertedElement(true)
+	, InsertedElementIndex(InInsertedElementIndex)
+	, InsertedDeltaKey(InInsertedDeltaKey)
 {}
 
 /** Define commands for the PCG component visualizer */
@@ -103,12 +210,12 @@ public:
 
 	virtual void RegisterCommands() override
 	{
-		UI_COMMAND(DeleteAllDeltas, "Remove All Deltas", "TODO.", EUserInterfaceActionType::Button, FInputChord());
-		UI_COMMAND(DeleteSelectedDeltas, "Remove Selected Deltas", "TODO.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(RemoveAllOverrides, "Remove All Overrides", "Removes all data overrides from the active collection.", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(RemoveSelectedOverride, "Remove Selected Override", "Removes the currently selected data override.", EUserInterfaceActionType::Button, FInputChord());
 	}
 
-	TSharedPtr<FUICommandInfo> DeleteAllDeltas;
-	TSharedPtr<FUICommandInfo> DeleteSelectedDeltas;
+	TSharedPtr<FUICommandInfo> RemoveAllOverrides;
+	TSharedPtr<FUICommandInfo> RemoveSelectedOverride;
 };
 
 FPCGComponentVisualizer::FPCGComponentVisualizer()
@@ -116,6 +223,8 @@ FPCGComponentVisualizer::FPCGComponentVisualizer()
 	FPCGComponentVisualizerCommands::Register();
 
 	ComponentVisualizerActions = MakeShareable(new FUICommandList);
+
+	CachedWireframe = MakeUnique<PCG::ComponentVisualizer::FCachedMeshWireframe>();
 }
 
 
@@ -131,10 +240,10 @@ void FPCGComponentVisualizer::OnRegister()
 	const FPCGComponentVisualizerCommands& Commands = FPCGComponentVisualizerCommands::Get();
 
 	ComponentVisualizerActions->MapAction(
-		Commands.DeleteAllDeltas,
+		Commands.RemoveAllOverrides,
 		FExecuteAction::CreateSP(this, &FPCGComponentVisualizer::RemoveAllDeltas));
 	ComponentVisualizerActions->MapAction(
-		Commands.DeleteSelectedDeltas,
+		Commands.RemoveSelectedOverride,
 		FExecuteAction::CreateSP(this, &FPCGComponentVisualizer::RemoveSelectedDeltas),
 		FCanExecuteAction::CreateSP(this, &FPCGComponentVisualizer::HasSelection));
 }
@@ -146,90 +255,195 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 
 	if (const UPCGComponent* PCGComp = Cast<const UPCGComponent>(Component))
 	{
-		if (bManualEditMode)
+		const FPCGSourceDataContainer* DataContainer = PCGComp->GetExecutionState().GetSourceDataContainer();
+		if (!DataContainer)
 		{
-			const FPCGGraphExecutionInspection& Inspection = PCGComp->GetExecutionState().GetInspection();
+			return;
+		}
 
-			const FPCGSourceDataContainer* DataContainer = PCGComp->GetExecutionState().GetSourceDataContainer();
-			check(DataContainer);
+		// Not ideal to const_cast here, but we need to modify the component.
+		LastPCGComponent = const_cast<UPCGComponent*>(PCGComp);
 
-			// Not ideal to const_cast here, but we need to modify the component.
-			LastPCGComponent = const_cast<UPCGComponent*>(PCGComp);
+		FPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<FPCGEditorModule>("PCGEditor");
+		const FPCGDeltaViewportExtensionRegistry& ExtensionRegistry = FPCGEditorModule::GetConstDeltaViewportExtensionRegistry();
 
-			TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
+		const FPCGGraphExecutionInspection& Inspection = PCGComp->GetExecutionState().GetInspection();
+		TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
 
-			// Find nodes with manual edit.
-			for (const auto& [ObjectKey, StackSet] : NodeStacks)
+		// Find the first node with viewport editing active (one-at-a-time enforcement).
+		// A node is active if toggled (bTemporaryManualEditingEnabled) or the panel selected it.
+		// @todo_pcg: GetExecutedNodeStacks only returns top-level nodes. Nodes inside subgraphs are not visited here.
+		ActiveEditingNode.Reset();
+		CachedDeltaContext.Reset();
+
+		const UPCGNode* PanelActiveNode = nullptr;
+		if (EditorModule)
+		{
+			if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
 			{
-				const UPCGNode* Node = ObjectKey.ResolveObjectPtr();
-				if (!Node || !Node->GetSettingsInterface() || !Node->GetSettingsInterface()->bViewportEditingEnabled)
-				{
-					continue;
-				}
+				PanelActiveNode = Panel->GetActiveNode();
+			}
+		}
 
-				FPCGElementPtr Element = Node->GetSettings() ? Node->GetSettings()->GetElement() : nullptr;
-				if (!Element)
-				{
-					continue;
-				}
+		for (const TPair<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>>& NodeStackPair : NodeStacks)
+		{
+			const UPCGNode* Node = NodeStackPair.Key.ResolveObjectPtr();
+			if (!Node || !Node->GetSettingsInterface())
+			{
+				continue;
+			}
 
-				// Only override pre or post execute.
-				EPCGDataOverridePhase Phase = Element->GetDataOverridePhase();
-				if (Phase != EPCGDataOverridePhase::PrepareData && Phase != EPCGDataOverridePhase::PostExecute)
-				{
-					continue;
-				}
+			const UPCGSettingsInterface* NodeSettings = Node->GetSettingsInterface();
+			if (!NodeSettings->bTemporaryManualEditingEnabled && Node != PanelActiveNode)
+			{
+				continue;
+			}
 
-				const TArray<TObjectPtr<UPCGPin>>& Pins = (Phase == EPCGDataOverridePhase::PrepareData) ? Node->GetInputPins() : Node->GetOutputPins();
-				if (Pins.Num() > 0)
+			FPCGElementPtr Element = Node->GetSettings() ? Node->GetSettings()->GetElement() : nullptr;
+			if (!Element)
+			{
+				continue;
+			}
+
+			// Only override pre or post execute.
+			EPCGDataOverridePhase Phase = Element->GetDataOverridePhase();
+			if (Phase != EPCGDataOverridePhase::PrepareData && Phase != EPCGDataOverridePhase::PostExecute)
+			{
+				continue;
+			}
+
+			// Const cast needed because the inspection map stores const keys.
+			ActiveEditingNode = const_cast<UPCGNode*>(Node);
+
+			// Resolve and cache the debug mesh wireframe geometry for this node.
+			// @todo_pcg: Allow selecting the debug mesh via a attribute selector for the selection proxy.
+			const FPCGDebugVisualizationSettings& DebugSettings = Node->GetSettingsInterface()->DebugSettings;
+			const UStaticMesh* DebugMesh = DebugSettings.PointMesh.Get();
+			if (!DebugMesh)
+			{
+				if (!CachedDefaultPointMesh.IsValid())
 				{
-					for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& Stack : StackSet)
+					CachedDefaultPointMesh = Cast<UStaticMesh>(TSoftObjectPtr<UStaticMesh>(PCGDebugVisConstants::DefaultPointMesh).LoadSynchronous());
+				}
+				DebugMesh = CachedDefaultPointMesh.Get();
+			}
+
+			const int32 ComplexityThreshold = CVarPCGManualEditMeshComplexityThreshold.GetValueOnGameThread();
+			if (ComplexityThreshold > 0 && FCachedMeshWireframe::GetTriangleCount(DebugMesh) > ComplexityThreshold)
+			{
+				DebugMesh = CachedDefaultPointMesh.Get();
+			}
+
+			if (!CachedWireframe->TryCache(DebugMesh))
+			{
+				break;
+			}
+
+			const TArray<TObjectPtr<UPCGPin>>& Pins = (Phase == EPCGDataOverridePhase::PrepareData) ? Node->GetInputPins() : Node->GetOutputPins();
+			if (Pins.Num() > 0)
+			{
+				for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& Stack : NodeStackPair.Value)
+				{
+					const UPCGPin* PinUsed = Pins[0];
+					const FName PinLabel = PinUsed->Properties.Label;
+
+					FPCGSourceDataStorageKey StorageKey(PCG::DataOverride::Constants::DefaultOverrideLabel, PCG::DataOverride::Helpers::ComputePinOverrideKey(Stack.Stack, Node, PinLabel).Hash);
+
+					// Push context and selection state to the panel
+					if (EditorModule)
 					{
-						const UPCGPin* PinUsed = Pins[0];
-
-						FPCGStack PinStack = Stack.Stack;
-						PinStack.PushFrame(Node);
-						PinStack.PushFrame(PinUsed);
-						TSharedPtr<FPCGInspectionData> InspectionData = Inspection.GetInspectionDataPtr(PinStack);
-
-						// Compute the node key from the execution stack
-						FPCGSourceDataStorageKey StorageKey(PCG::DataOverride::Constants::DefaultOverrideLabel, Helpers::ComputePinKey(PinStack));
-
-						// Retrieve the delta collection
-						FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(StorageKey);
-						const FPCGDeltaCollection* Collection = SharedStruct.IsValid()
-																	? SharedStruct.GetPtr<const FPCGDeltaCollection>()
-																	: nullptr;
-
-						if (InspectionData && InspectionData->Data)
+						if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
 						{
-							const TArray<FPCGTaggedData>& DataArray = InspectionData->Data->GetAllInputs();
-							for (int DataIndex = 0; DataIndex < DataArray.Num(); DataIndex++)
+							Panel->SetDeltaContext(LastPCGComponent.Get(), StorageKey);
+							if (EditTarget.IsSet())
 							{
-								const FPCGTaggedData& Input = DataArray[DataIndex];
-								if (const UPCGBasePointData* BasePointData = Cast<UPCGBasePointData>(Input.Data))
+								Panel->SetSelectionState(true, EditTarget->DeltaKey, EditTarget->Transform, EditTarget->SelectedElementIndex, EditTarget->OriginalPointIndex);
+							}
+							else
+							{
+								Panel->SetSelectionState(false, FPCGDeltaKey{});
+							}
+						}
+					}
+
+					FPCGStack PinStack = Stack.Stack;
+					PinStack.PushFrame(Node);
+					PinStack.PushFrame(PinUsed);
+
+					// Cache the collection lookup for action methods.
+					CachedDeltaContext.DataContainer = LastPCGComponent->GetExecutionState().GetSourceDataContainer();
+					CachedDeltaContext.StorageKey = StorageKey;
+					CachedDeltaContext.PinStack = PinStack;
+
+					// Retrieve the delta collection
+					FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(StorageKey);
+					const FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr;
+					TSharedPtr<FPCGInspectionData> InspectionData = Inspection.GetInspectionDataPtr(PinStack);
+
+					if (InspectionData && InspectionData->Data)
+					{
+						const TArray<FPCGTaggedData>& DataArray = InspectionData->Data->GetAllInputs();
+						for (int DataIndex = 0; DataIndex < DataArray.Num(); DataIndex++)
+						{
+							const FPCGTaggedData& Input = DataArray[DataIndex];
+							// @todo_pcg: For now only point data is supported. On a future pass, this should be expanded to include other data types.
+							if (const UPCGBasePointData* BasePointData = Cast<UPCGBasePointData>(Input.Data))
+							{
+								TConstPCGValueRange<FTransform> TransformRange = BasePointData->GetConstTransformValueRange();
+								for (int Index = 0; Index < BasePointData->GetNumPoints(); Index++)
 								{
-									TConstPCGValueRange<FTransform> TransformRange = BasePointData->GetConstTransformValueRange();
-									for (int Index = 0; Index < BasePointData->GetNumPoints(); Index++)
+									const FTransform& SourceElementTransform = TransformRange[Index];
+
+									// Delta-type-aware lookup via extension registry
+									FDeltaStateResult StateResult;
+									if (Collection)
 									{
-										const FTransform& Transform = TransformRange[Index];
-										bool bIsDelta = false;
-										bool bIsSelected = false;
-										if (Collection)
+										StateResult = Helpers::FindDeltaFromCollection(*Collection, SourceElementTransform, ExtensionRegistry);
+									}
+
+									const bool bHasDelta = StateResult.Key.Hash != 0;
+									const bool bIsSelectedDelta = bHasDelta && EditTarget && EditTarget->DeltaKey == StateResult.Key && EditTarget->Stack == PinStack;
+									const bool bIsSelectedSource = !bHasDelta && EditTarget && EditTarget->OriginalPointIndex == Index && EditTarget->Stack == PinStack;
+									const bool bIsSelected = bIsSelectedDelta || bIsSelectedSource;
+
+									// Extension provides the display transform (e.g. deletions show at original location)
+									const FTransform& Transform = StateResult.Extension ? StateResult.Extension->GetDisplayTransform(SourceElementTransform, StateResult.DeltaView) : SourceElementTransform;
+
+									FLinearColor ProxyColor = StateResult.Extension ? StateResult.Extension->GetDisplayColor(bIsSelected) : GetNoDeltaColor(bIsSelected);
+
+									PDI->SetHitProxy(new HPCGComponentVisualizerHitProxy(Component, PinStack, DataIndex, Index));
+									Helpers::DrawMeshWireframe(PDI, Transform, *CachedWireframe, ProxyColor);
+									PDI->SetHitProxy(nullptr);
+								}
+
+								// Render inserted elements provided by extensions
+								if (Collection)
+								{
+									const FPCGDeltaViewportExtensionRegistry& Registry = ExtensionRegistry;
+									TArray<FInsertedViewportElement> InsertedElements;
+									for (const UScriptStruct* DeltaType : Registry.GetRegisteredDeltaTypes())
+									{
+										IPCGDeltaViewportExtension* Extension = Registry.GetExtension(DeltaType);
+										if (!Extension)
 										{
-											FPCGDeltaKey Key = Helpers::GetDeltaKeyFromCollection(*Collection, Transform);
-											bIsDelta = Key.Hash != 0;
-											bIsSelected = bIsDelta && EditTarget && EditTarget->DeltaKey == Key && EditTarget->Stack == PinStack;
+											continue;
 										}
 
-										FLinearColor ProxyColor = bIsSelected ? ManualEditSelectedCubeColor : bIsDelta ? ManualEditDeltaCubeColor : ManualEditDefaultCubeColor;
+										InsertedElements.Reset();
+										Extension->GetInsertedElements(*Collection, InsertedElements);
 
-										PDI->SetHitProxy(new HPCGComponentVisualizerHitProxy(Component, PinStack, DataIndex, Index));
-										DrawWireBox(PDI, Transform.ToMatrixWithScale(), FBox(-ManualEditCubeExtent, ManualEditCubeExtent), ProxyColor, SDPG_World);
-										FDynamicColoredMaterialRenderProxy* ColoredMaterialRenderProxy = new FDynamicColoredMaterialRenderProxy(GEngine->DebugEditorMaterial->GetRenderProxy(), ProxyColor);
-										PDI->RegisterDynamicResource(ColoredMaterialRenderProxy);
-										DrawBox(PDI, Transform.ToMatrixWithScale(), ManualEditCubeExtent, ColoredMaterialRenderProxy, SDPG_World);
-										PDI->SetHitProxy(nullptr);
+										for (const FInsertedViewportElement& Inserted : InsertedElements)
+										{
+											const bool bIsInsertedSelected = EditTarget && EditTarget->ActiveExtension == Extension
+												&& EditTarget->DeltaKey == Inserted.DeltaKey
+												&& EditTarget->SelectedElementIndex == Inserted.ElementIndex;
+
+											FLinearColor InsertedColor = Extension->GetDisplayColor(bIsInsertedSelected);
+
+											PDI->SetHitProxy(new HPCGComponentVisualizerHitProxy(Component, PinStack, Inserted.DeltaKey, Inserted.ElementIndex));
+											Helpers::DrawMeshWireframe(PDI, Inserted.Transform, *CachedWireframe, InsertedColor);
+											PDI->SetHitProxy(nullptr);
+										}
 									}
 								}
 							}
@@ -237,12 +451,23 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 					}
 				}
 			}
+
+			// Only process the first eligible node
+			break;
 		}
-		// while dragging, selection is not visited with the previous loop. So we draw it here so we can have visual feedback on dragging.
-		// No need to add proxy since
-		if (EditTarget)
+
+		// @todo_pcg: Gizmo sync with delta data for external changes (e.g. graph re-execution) is not yet implemented.
+		// The sync block needs a dedicated virtual method to read the current transform from the delta struct,
+		// since GetDisplayTransform is designed for the drawing loop and returns the wrong value here.
+
+		// While dragging, the selected element is not visited by the main loop. Draw it here for visual feedback.
+		if (EditTarget && EditTarget->bGizmoDragging && ActiveEditingNode.IsValid() && CachedWireframe->IsValid())
 		{
-			DrawWireBox(PDI, EditTarget->Transform.ToMatrixWithScale(), FBox(-ManualEditCubeExtent, ManualEditCubeExtent), ManualEditSelectedCubeColor, SDPG_World);
+			const FLinearColor DragColor = EditTarget->ActiveExtension
+				? EditTarget->ActiveExtension->GetDisplayColor(/*bIsSelected=*/true)
+				: GetNoDeltaColor(/*bIsSelected=*/true);
+
+			Helpers::DrawMeshWireframe(PDI, EditTarget->Transform, *CachedWireframe, DragColor);
 		}
 	}
 	FComponentVisualizer::DrawVisualization(Component, View, PDI);
@@ -251,34 +476,6 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 void FPCGComponentVisualizer::DrawVisualizationHUD(const UActorComponent* Component, const FViewport* Viewport, const FSceneView* View,
 												   FCanvas* Canvas)
 {
-	using namespace PCG::ComponentVisualizer;
-
-	if (GEngine)
-	{
-		Canvas->SetHitProxy(new HPCGManualEditHitProxy(Component));
-		const TCHAR* ManualEditText = bManualEditMode ? Defaults::ManualEditOnText : Defaults::ManualEditOffText;
-		int32 XL;
-		int32 YL;
-		const UFont* Font = GEngine->GetLargeFont();
-		StringSize(Font, XL, YL, ManualEditText);
-
-		// @todo_pcg: There seems to be a bug in the canvas hit proxy. it only works at position 0,0.
-		constexpr float DrawPositionX = 0;
-		constexpr float DrawPositionY = 0;
-		// const FIntRect CanvasRect = Canvas->GetViewRect();
-		// const float DrawPositionX = FMath::FloorToFloat(static_cast<float>(CanvasRect.Min.X) + static_cast<float>(CanvasRect.Width() - XL) * 0.5f);
-		// const float DrawPositionY = static_cast<float>(CanvasRect.Min.Y) + 10;
-		FVector2D DrawPosition{DrawPositionX, DrawPositionY};
-
-		FCanvasTileItem Background(DrawPosition, FVector2D{static_cast<float>(XL), static_cast<float>(YL)}, FLinearColor::Yellow);
-		Canvas->DrawItem(Background, DrawPosition);
-
-		FCanvasTextItem TextItem(FVector2D{DrawPositionX, DrawPositionY}, FText::FromString(ManualEditText), Font, FLinearColor::White);
-		TextItem.EnableShadow(FLinearColor::Black);
-		Canvas->DrawItem(TextItem, DrawPosition);
-		Canvas->SetHitProxy(nullptr);
-	}
-
 	FComponentVisualizer::DrawVisualizationHUD(Component, Viewport, View, Canvas);
 }
 
@@ -288,17 +485,99 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 
 	// We need to register the gizmo tool with the current mode tool so the gizmo will work.
 	//  Has to be done here since we need an interactive tool context.
-	UE::TransformGizmoUtil::RegisterTransformGizmoContextObject(InViewportClient->GetModeTools()->GetInteractiveToolsContext());
-
-	if (HitProxyCast<HPCGManualEditHitProxy>(VisProxy))
+	if (FEditorModeTools* ModeTools = InViewportClient->GetModeTools())
 	{
-		bManualEditMode = !bManualEditMode;
-		return true;
+		UE::TransformGizmoUtil::RegisterTransformGizmoContextObject(ModeTools->GetInteractiveToolsContext());
 	}
-	else if (HPCGComponentVisualizerHitProxy* HitProxy = HitProxyCast<HPCGComponentVisualizerHitProxy>(VisProxy))
+
+	FPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<FPCGEditorModule>("PCGEditor");
+
+	if (HPCGComponentVisualizerHitProxy* HitProxy = HitProxyCast<HPCGComponentVisualizerHitProxy>(VisProxy))
 	{
-		const UPCGComponent* PCGComponent = Cast<UPCGComponent>(HitProxy->Component);
-		const FPCGGraphExecutionInspection& Inspection = PCGComponent->GetExecutionState().GetInspection();
+		UPCGComponent* MutablePCGComponent = const_cast<UPCGComponent*>(CastChecked<const UPCGComponent>(HitProxy->Component));
+
+		FPCGSourceDataContainer* DataContainer = MutablePCGComponent->GetExecutionState().GetSourceDataContainer();
+		check(DataContainer);
+
+		UModeManagerInteractiveToolsContext* ToolsContext = InViewportClient->GetModeTools() ? InViewportClient->GetModeTools()->GetInteractiveToolsContext() : nullptr;
+		UInteractiveGizmoManager* GizmoManager = ToolsContext ? ToolsContext->GizmoManager.Get() : nullptr;
+		if (!GizmoManager)
+		{
+			return false;
+		}
+
+		// Extract node and pin from the stored PinStack (execution stack + Node frame + Pin frame).
+		const TArray<FPCGStackFrame>& HitFrames = HitProxy->PinStack.GetStackFrames();
+		check(HitFrames.Num() >= 2);
+		const UPCGNode* HitNode = HitFrames[HitFrames.Num() - 2].GetObject_AnyThread<UPCGNode>();
+		const UPCGPin* HitPin = HitFrames.Last().GetObject_AnyThread<UPCGPin>();
+		if (!HitNode || !HitPin)
+		{
+			return false;
+		}
+
+		const FName HitPinLabel = HitPin->Properties.Label;
+		FPCGStack HitExecutionStack = HitProxy->PinStack;
+		HitExecutionStack.PopFrame(); // Pin
+		HitExecutionStack.PopFrame(); // Node
+		FPCGSourceDataStorageKey StorageKey(PCG::DataOverride::Constants::DefaultOverrideLabel, PCG::DataOverride::Helpers::ComputePinOverrideKey(HitExecutionStack, HitNode, HitPinLabel).Hash);
+
+		// @todo_pcg: Delegate click handling to extensions to decouple behavior from the visualizer.
+		// --- Handle inserted element click ---
+		if (HitProxy->bIsInsertedElement)
+		{
+			FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(StorageKey);
+			FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr;
+			if (!Collection)
+			{
+				return false;
+			}
+
+			TInstancedStruct<FPCGDeltaBase>* DeltaInstancedStruct = Collection->Find(HitProxy->InsertedDeltaKey);
+			if (!DeltaInstancedStruct)
+			{
+				return false;
+			}
+
+			const UScriptStruct* DeltaStructType = DeltaInstancedStruct->GetScriptStruct();
+			IPCGDeltaViewportExtension* Extension = FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(DeltaStructType);
+			if (!Extension)
+			{
+				return false;
+			}
+
+			FTransform InsertedTransform = FTransform::Identity;
+			const int32 TargetElementIndex = HitProxy->InsertedElementIndex;
+
+			TArray<FInsertedViewportElement> InsertedElements;
+			Extension->GetInsertedElements(*Collection, InsertedElements);
+			for (const FInsertedViewportElement& Inserted : InsertedElements)
+			{
+				if (Inserted.DeltaKey == HitProxy->InsertedDeltaKey && Inserted.ElementIndex == TargetElementIndex)
+				{
+					InsertedTransform = Inserted.Transform;
+					break;
+				}
+			}
+
+			EditTarget.Emplace(MutablePCGComponent, HitProxy->PinStack, StorageKey, HitProxy->InsertedDeltaKey, /*bWasInDelta=*/true, InsertedTransform);
+			EditTarget->OriginalTransform = InsertedTransform;
+			EditTarget->ActiveExtension = Extension;
+			EditTarget->DeltaStructType = DeltaStructType;
+			EditTarget->SelectedElementIndex = HitProxy->InsertedElementIndex;
+
+			ResetGizmo();
+			if (Extension->UsesTRSGizmo())
+			{
+				SetupGizmo(GizmoManager, InsertedTransform);
+			}
+
+			RefreshKeyBindings(Extension);
+			return true;
+		}
+
+		// --- Handle regular point click ---
+		const FPCGGraphExecutionInspection& Inspection = MutablePCGComponent->GetExecutionState().GetInspection();
 		TSharedPtr<FPCGInspectionData> InspectionData = Inspection.GetInspectionDataPtr(HitProxy->PinStack);
 		if (!InspectionData || !InspectionData->Data)
 		{
@@ -311,131 +590,303 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 			return false;
 		}
 
+		// @todo_pcg: For now only point data is supported. On a future pass, this should be expanded to include other data types.
 		const FPCGTaggedData& Input = DataArray[HitProxy->DataIndex];
 		if (const UPCGBasePointData* BasePointData = Cast<UPCGBasePointData>(Input.Data))
 		{
-			if (UInteractiveGizmoManager* GizmoManager = InViewportClient->GetModeTools()->GetInteractiveToolsContext()->GizmoManager)
+			FPCGPointTransform::ConstValueRange TransformRange = BasePointData->GetConstTransformValueRange();
+			if (!ensure(TransformRange.IsValidIndex(HitProxy->PointIndex)))
 			{
-				// Not ideal to const_cast here, but we need to modify the PCGComp.
-				UPCGComponent* MutablePCGComponent = const_cast<UPCGComponent*>(PCGComponent);
+				return false;
+			}
 
-				FPCGSourceDataContainer* DataContainer = MutablePCGComponent->GetExecutionState().GetSourceDataContainer();
-				check(DataContainer);
+			const FTransform& CurrentTransform = TransformRange[HitProxy->PointIndex];
+			FPCGDeltaCollection* Collection = nullptr;
+			FPCGDeltaKey DeltaKey = {};
+			bool bWasInDelta = false;
+			FDeltaStateResult StateResult;
 
-				FPCGSourceDataStorageKey StorageKey(PCG::DataOverride::Constants::DefaultOverrideLabel, Helpers::ComputePinKey(HitProxy->PinStack));
+			// Check if the point is already a product of a delta.
+			{
+				FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(StorageKey);
+				Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr;
+				if (Collection)
+				{
+					StateResult = Helpers::FindDeltaFromCollection(*Collection, CurrentTransform, FPCGEditorModule::GetConstDeltaViewportExtensionRegistry());
+					DeltaKey = StateResult.Key;
+					bWasInDelta = (DeltaKey.Hash != 0);
+				}
+			}
 
-				FPCGPointTransform::ConstValueRange TransformRange = BasePointData->GetConstTransformValueRange();
-				if (!ensure(TransformRange.IsValidIndex(HitProxy->PointIndex)))
+			// Duplicate the clicked element as an inserted point on Alt+click
+			if (Click.IsAltDown())
+			{
+				if (!Collection)
+				{
+					FPCGDeltaCollection NewCollection;
+					NewCollection.Settings.KeyPolicy = EPCGDataOverrideKeyPolicy::Spatial;
+					NewCollection.Settings.KeyTarget = EPCGSpatialKeyTarget::Position;
+					NewCollection.Settings.SpatialTolerance = PCG::DataOverride::Constants::SpatialToleranceDefault;
+					DataContainer->Store(StorageKey, NewCollection);
+
+					FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(StorageKey);
+					Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr;
+				}
+				check(Collection);
+
+				// Use the original transform for the duplicate (not post-apply zero-scale for deletions)
+				const FTransform& SourceTransform = (StateResult.Extension && StateResult.DeltaView.IsValid())
+					? StateResult.Extension->GetDisplayTransform(CurrentTransform, StateResult.DeltaView)
+					: CurrentTransform;
+
+				// Delegate to the active extension's OnAltDrag handler
+				IPCGDeltaViewportExtension* AltDragExtension = nullptr;
+				if (EditorModule)
+				{
+					if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
+					{
+						if (TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = Panel->GetConfigurationForActiveNode())
+						{
+							AltDragExtension = FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(NodeConfiguration->DeltaType);
+						}
+					}
+				}
+
+				if (!AltDragExtension)
 				{
 					return false;
 				}
 
-				const FTransform& CurTransform = TransformRange[HitProxy->PointIndex];
-				FPCGDeltaCollection* Collection = nullptr;
-				FPCGDeltaKey DeltaKey = {};
-				bool bWasInDelta = false;
+				FScopedTransaction Transaction(LOCTEXT("InsertPointDelta", "PCG Manual Edit: Insert Point"));
+				MutablePCGComponent->Modify();
 
-				// Check if the point is already a product of a delta.
+				FPCGDeltaKey InsertionDeltaKey;
+				int32 NewElementIndex = AltDragExtension->OnAltDrag(*Collection, SourceTransform, InsertionDeltaKey);
+				if (NewElementIndex == INDEX_NONE)
 				{
-					FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(StorageKey);
-					Collection = SharedStruct.IsValid()
-									 ? SharedStruct.GetPtr<FPCGDeltaCollection>()
-									 : nullptr;
-					if (Collection)
-					{
-						DeltaKey = Helpers::GetDeltaKeyFromCollection(*Collection, CurTransform);
-						bWasInDelta = (DeltaKey.Hash != 0);
-					}
+					return false;
 				}
 
-				// It was not part of a delta...
-				if (!bWasInDelta)
-				{
-					// Create collection if there was not already one.
-					if (!Collection)
-					{
-						// Build a delta collection with spatial key settings
-						FPCGDeltaCollection NewCollection;
-						NewCollection.Settings.KeyPolicy = EPCGDataOverrideKeyPolicy::Spatial;
-						NewCollection.Settings.KeyTarget = EPCGSpatialKeyTarget::Position;
-						NewCollection.Settings.SpatialTolerance = 10.0;
-
-						DataContainer->Store(StorageKey, NewCollection);
-
-						FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(StorageKey);
-						Collection = SharedStruct.IsValid()
-										 ? SharedStruct.GetPtr<FPCGDeltaCollection>()
-										 : nullptr;
-					}
-
-					// Add current point in the delta, with the same transform as the point (it will be modified by the user later)
-					check(Collection);
-					FPCGPointEditDelta EditDelta;
-					EditDelta.OriginalTransform = CurTransform;
-					EditDelta.TransformOverride = CurTransform;
-					EditDelta.Bounds = PCGComponent->GetTotalBounds();
-
-					// Key the delta by spatial position and delta type label
-					DeltaKey = PCG::DataOverride::Keys::FPCGLocationDeltaKey(
-						CurTransform.GetLocation(),
-						Collection->Settings.SpatialTolerance,
-						FPCGPointEditDelta::GetDeltaNameStatic());
-
-					Collection->Add(DeltaKey, TInstancedStruct<FPCGPointEditDelta>::Make(EditDelta));
-				}
-
-				//Now that the point is part of the delta, set up the current selection
-				EditTarget.Emplace(MutablePCGComponent, HitProxy->PinStack, StorageKey, DeltaKey, bWasInDelta, CurTransform);
+				EditTarget.Emplace(MutablePCGComponent, HitProxy->PinStack, StorageKey, InsertionDeltaKey, /*bWasInDelta=*/true, SourceTransform);
+				EditTarget->OriginalTransform = SourceTransform;
+				EditTarget->ActiveExtension = AltDragExtension;
+				const TInstancedStruct<FPCGDeltaBase>* FoundDelta = Collection->Find(InsertionDeltaKey);
+				EditTarget->DeltaStructType = FoundDelta ? FoundDelta->GetScriptStruct() : nullptr;
+				EditTarget->SelectedElementIndex = NewElementIndex;
+				EditTarget->bModified = true;
 
 				ResetGizmo();
-				ETransformGizmoSubElements TransformElements = ETransformGizmoSubElements::FullTranslateRotateScale;
-				Gizmo = UE::TransformGizmoUtil::CreateCustomTransformGizmo(GizmoManager, TransformElements, this, FString());
-				UTransformProxy* Proxy = NewObject<UTransformProxy>(Gizmo);
-				Proxy->SetTransform(CurTransform);
-				Gizmo->SetActiveTarget(Proxy, GizmoManager);
-				Gizmo->ReinitializeGizmoTransform(CurTransform);
-				Gizmo->SetVisibility(true);
 
-
-				Proxy->OnTransformChanged.AddLambda([this](UTransformProxy* InProxy, const FTransform& NewTransform)
+				if (AltDragExtension->UsesTRSGizmo())
 				{
-					SetSelectedTransform(NewTransform);
-				});
+					SetupGizmo(GizmoManager, SourceTransform);
+				}
+
+				PCG::DeltaViewportExtension::MarkComponentDirty(MutablePCGComponent, DataContainer);
+
+				RefreshKeyBindings(AltDragExtension);
 
 				return true;
 			}
+
+			// Clicking an element with an existing delta that doesn't use a TRS gizmo
+			if (bWasInDelta && StateResult.Extension && !StateResult.Extension->UsesTRSGizmo())
+			{
+				const FTransform DisplayTransform = StateResult.Extension->GetDisplayTransform(CurrentTransform, StateResult.DeltaView);
+				EditTarget.Emplace(MutablePCGComponent, HitProxy->PinStack, StorageKey, DeltaKey, /*bWasInDelta=*/true, DisplayTransform);
+				EditTarget->OriginalTransform = DisplayTransform;
+				EditTarget->ActiveExtension = StateResult.Extension;
+				EditTarget->DeltaStructType = StateResult.DeltaView.GetScriptStruct();
+				EditTarget->OriginalPointIndex = HitProxy->PointIndex;
+
+				ResetGizmo();
+				RefreshKeyBindings(StateResult.Extension);
+
+				return true;
+			}
+
+			// Resolve extension for deferred delta creation
+			IPCGDeltaViewportExtension* DeferredExtension = nullptr;
+			const UScriptStruct* DeferredDeltaType = nullptr;
+
+			// It was not part of a delta...
+			if (!bWasInDelta)
+			{
+				// Create collection if there was not already one.
+				if (!Collection)
+				{
+					FPCGDeltaCollection NewCollection;
+					NewCollection.Settings.KeyPolicy = EPCGDataOverrideKeyPolicy::Spatial;
+					NewCollection.Settings.KeyTarget = EPCGSpatialKeyTarget::Position;
+					NewCollection.Settings.SpatialTolerance = PCG::DataOverride::Constants::SpatialToleranceDefault;
+
+					DataContainer->Store(StorageKey, NewCollection);
+
+					FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(StorageKey);
+					Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr;
+				}
+
+				check(Collection);
+
+				// Defer delta creation until an explicit user action (gizmo drag, Delete key, Insert button).
+				// Resolve the extension from the panel's selected delta type for key computation.
+				FName DeltaName = NAME_None;
+				if (EditorModule)
+				{
+					if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
+					{
+						if (TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = Panel->GetConfigurationForActiveNode())
+						{
+							DeferredExtension = FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(NodeConfiguration->DeltaType);
+							DeferredDeltaType = NodeConfiguration->DeltaType;
+							if (DeferredExtension)
+							{
+								DeltaName = DeferredExtension->GetDeltaName();
+							}
+						}
+					}
+				}
+
+				// Use composite key with signature settings from the panel
+				bool bSignaturePosition = true;
+				bool bSignatureRotation = false;
+				bool bSignatureScale = false;
+				double SignatureTolerance = Collection->Settings.SpatialTolerance;
+				if (EditorModule)
+				{
+					if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())
+					{
+						if (TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration = Panel->GetConfigurationForActiveNode())
+						{
+							bSignaturePosition = NodeConfiguration->bSignaturePosition;
+							bSignatureRotation = NodeConfiguration->bSignatureRotation;
+							bSignatureScale = NodeConfiguration->bSignatureScale;
+							SignatureTolerance = NodeConfiguration->SignatureTolerance;
+						}
+					}
+				}
+
+				DeltaKey = PCG::DataOverride::Keys::FPCGCompositeTransformDeltaKey(CurrentTransform, SignatureTolerance, bSignaturePosition, bSignatureRotation, bSignatureScale, DeltaName);
+			}
+
+			EditTarget.Emplace(MutablePCGComponent, HitProxy->PinStack, StorageKey, DeltaKey, bWasInDelta, CurrentTransform);
+			EditTarget->OriginalTransform = CurrentTransform;
+			EditTarget->OriginalPointIndex = HitProxy->PointIndex;
+
+			if (bWasInDelta && StateResult.Extension)
+			{
+				EditTarget->ActiveExtension = StateResult.Extension;
+				EditTarget->DeltaStructType = StateResult.DeltaView.GetScriptStruct();
+			}
+			else if (!bWasInDelta)
+			{
+				EditTarget->bDeltaDeferred = true;
+				EditTarget->ActiveExtension = DeferredExtension;
+				EditTarget->DeltaStructType = DeferredDeltaType;
+			}
+
+			ResetGizmo();
+			if (!EditTarget->ActiveExtension || EditTarget->ActiveExtension->UsesTRSGizmo())
+			{
+				SetupGizmo(GizmoManager, CurrentTransform);
+			}
+
+			RefreshKeyBindings(EditTarget->ActiveExtension);
+
+			return true;
 		}
 	}
+
 	return false;
 }
 
 void FPCGComponentVisualizer::ResetGizmo()
 {
-	if (Gizmo)
+	if (Gizmo.IsValid())
 	{
 		Gizmo->SetVisibility(false);
 		Gizmo->ClearActiveTarget();
 
 		if (UInteractiveGizmoManager* GizmoManager = Gizmo->GetGizmoManager())
 		{
-			GizmoManager->DestroyGizmo(Gizmo);
+			GizmoManager->DestroyGizmo(Gizmo.Get());
 		}
-		Gizmo = nullptr;
+		Gizmo.Reset();
 	}
+}
+
+void FPCGComponentVisualizer::SetupGizmo(UInteractiveGizmoManager* GizmoManager, const FTransform& InitialTransform)
+{
+	ResetGizmo();
+
+	ETransformGizmoSubElements TransformElements = ETransformGizmoSubElements::FullTranslateRotateScale;
+	Gizmo = UE::TransformGizmoUtil::CreateCustomTransformGizmo(GizmoManager, TransformElements, this, FString());
+	if (!Gizmo.IsValid())
+	{
+		return;
+	}
+
+	UTransformProxy* Proxy = NewObject<UTransformProxy>(Gizmo.Get());
+	Proxy->SetTransform(InitialTransform);
+	Gizmo->SetActiveTarget(Proxy, GizmoManager);
+	Gizmo->ReinitializeGizmoTransform(InitialTransform);
+	Gizmo->SetVisibility(true);
+
+	Proxy->OnTransformChanged.AddLambda([this](UTransformProxy* InProxy, const FTransform& NewTransform)
+	{
+		OnGizmoDragged(NewTransform);
+	});
+
+	Proxy->OnEndTransformEdit.AddLambda([this](UTransformProxy* InProxy)
+	{
+		OnGizmoReleased(InProxy->GetTransform());
+	});
+}
+
+void FPCGComponentVisualizer::RefreshKeyBindings(IPCGDeltaViewportExtension* Extension)
+{
+	ActiveKeyBindings.Empty();
+
+	if (!Extension)
+	{
+		return;
+	}
+
+	ActiveKeyBindings = Extension->GetKeyBindings();
 }
 
 void FPCGComponentVisualizer::EndEditing()
 {
-	EndCurrentElementManualEditing();
+	ActiveKeyBindings.Empty();
+	ClearActiveSelection();
 
-	bManualEditMode = false;
+	// Clear only transient manual editing flags, preserve persistent bMarkedForManualEditing
+	if (ActiveEditingNode.IsValid())
+	{
+		if (UPCGSettingsInterface* Settings = ActiveEditingNode->GetSettingsInterface())
+		{
+			Settings->bTemporaryManualEditingEnabled = false;
+		}
+
+		// Broadcast through the PCGNode to trigger a full node reconstruct. The editor graph node is not available here.
+		ActiveEditingNode->OnNodeChangedDelegate.Broadcast(ActiveEditingNode.Get(), EPCGChangeType::Cosmetic);
+	}
+	ActiveEditingNode.Reset();
+	CachedDeltaContext.Reset();
+
 	LastPCGComponent.Reset();
 	FComponentVisualizer::EndEditing();
 }
 
 bool FPCGComponentVisualizer::GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const
 {
-	return FComponentVisualizer::GetWidgetLocation(ViewportClient, OutLocation);
+	if (EditTarget.IsSet())
+	{
+		OutLocation = EditTarget->Transform.GetLocation();
+		return true;
+	}
+
+	return false;
 }
 
 bool FPCGComponentVisualizer::GetCustomInputCoordinateSystem(const FEditorViewportClient* ViewportClient, FMatrix& OutMatrix) const
@@ -449,76 +900,271 @@ bool FPCGComponentVisualizer::HandleInputDelta(FEditorViewportClient* ViewportCl
 	return FComponentVisualizer::HandleInputDelta(ViewportClient, Viewport, DeltaTranslate, DeltaRotate, DeltaScale);
 }
 
-bool FPCGComponentVisualizer::HandleInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event)
+bool FPCGComponentVisualizer::HandleInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FKey Key, const EInputEvent Event)
 {
+	if (Event == IE_Pressed && EditTarget.IsSet())
+	{
+		for (const FPCGDeltaKeyBinding& Binding : ActiveKeyBindings)
+		{
+			if (Binding.Key == Key && Binding.Action)
+			{
+				Binding.Action();
+				return true;
+			}
+		}
+	}
+
 	return FComponentVisualizer::HandleInputKey(ViewportClient, Viewport, Key, Event);
 }
 
 TSharedPtr<SWidget> FPCGComponentVisualizer::GenerateContextMenu() const
 {
-	UE_LOG(LogPCGEditor, Warning, TEXT("FPCGComponentVisualizer::GenerateContextMenu"));
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, ComponentVisualizerActions);
 
-	MenuBuilder.AddMenuEntry(FPCGComponentVisualizerCommands::Get().DeleteAllDeltas);
-	MenuBuilder.AddMenuEntry(FPCGComponentVisualizerCommands::Get().DeleteSelectedDeltas);
+	MenuBuilder.AddMenuEntry(FPCGComponentVisualizerCommands::Get().RemoveAllOverrides);
+	MenuBuilder.AddMenuEntry(FPCGComponentVisualizerCommands::Get().RemoveSelectedOverride);
 
 	TSharedPtr<SWidget> MenuWidget = MenuBuilder.MakeWidget();
 	return MenuWidget;
 }
 
-void FPCGComponentVisualizer::SetSelectedTransform(const FTransform& Transform)
+void FPCGComponentVisualizer::OnGizmoDragged(const FTransform& NewTransform)
 {
+	if (FEditState* Selection = EditTarget.GetPtrOrNull())
+	{
+		Selection->Transform = NewTransform;
+		Selection->bGizmoDragging = true;
+	}
+}
+
+void FPCGComponentVisualizer::OnGizmoReleased(const FTransform& FinalTransform)
+{
+	using namespace PCG::ComponentVisualizer;
+
 	if (!LastPCGComponent.IsValid())
 	{
 		return;
 	}
 
-	if (FEditState* Selection = EditTarget.GetPtrOrNull(); Selection && EditTarget->PCGComponent.IsValid())
+	FEditState* Selection = EditTarget.GetPtrOrNull();
+	if (!Selection || !EditTarget->PCGComponent.IsValid())
 	{
-		Selection->Transform = Transform;
+		return;
+	}
 
-		FPCGSourceDataContainer* DataContainer = EditTarget->PCGComponent->GetExecutionState().GetSourceDataContainer();
+	Selection->bGizmoDragging = false;
 
-		FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(EditTarget->StorageKey);
-		FPCGDeltaCollection* Collection = SharedStruct.IsValid()
-											  ? SharedStruct.GetPtr<FPCGDeltaCollection>()
-											  : nullptr;
+	Selection->Transform = FinalTransform;
 
-		TInstancedStruct<FPCGDeltaBase>* DeltaInstancedStruct = Collection ? Collection->Find(EditTarget->DeltaKey) : nullptr;
+	FScopedTransaction Transaction(LOCTEXT("MovePointDelta", "PCG Manual Edit: Move Point"));
 
-		if (FPCGPointEditDelta* EditDelta = DeltaInstancedStruct ? DeltaInstancedStruct->GetMutablePtr<FPCGPointEditDelta>() : nullptr)
+	FPCGSourceDataContainer* DataContainer = EditTarget->PCGComponent->GetExecutionState().GetSourceDataContainer();
+	if (!DataContainer)
+	{
+		return;
+	}
+
+	FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(EditTarget->StorageKey);
+	FPCGDeltaCollection* Collection = SharedStruct.IsValid()
+										  ? SharedStruct.GetPtr<FPCGDeltaCollection>()
+										  : nullptr;
+
+	// Lazy delta creation: first gizmo release materializes the deferred delta via the extension
+	if (Selection->bDeltaDeferred && Collection && Selection->ActiveExtension)
+	{
+		Selection->bDeltaDeferred = false;
+
+		FPCGDeltaCreateContext CreateContext;
+		CreateContext.ComponentBounds = EditTarget->PCGComponent->GetTotalBounds();
+		CreateContext.OriginalElementIndex = Selection->OriginalPointIndex;
+
+		Selection->ActiveExtension->CreateNewDelta(EditTarget->DeltaKey, *Collection, Selection->OriginalTransform, FinalTransform, CreateContext);
+	}
+
+	TInstancedStruct<FPCGDeltaBase>* DeltaInstancedStruct = Collection ? Collection->Find(EditTarget->DeltaKey) : nullptr;
+
+	if (DeltaInstancedStruct && Selection->ActiveExtension)
+	{
+		if (Selection->ActiveExtension->ApplyGizmoTransform(FinalTransform, *DeltaInstancedStruct, Selection->SelectedElementIndex))
 		{
-			EditDelta->TransformOverride = Transform;
 			EditTarget->bModified = true;
-			DataContainer->MarkDirty();
-
-			// TODO: This is needed here but why???
-			LastPCGComponent->Modify();
-			LastPCGComponent->GetGraphInstance()->GetMutablePCGGraph()->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
+			PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
 		}
 	}
 }
 
+void FPCGComponentVisualizer::RestoreDelta(const FPCGDeltaKey& Key)
+{
+	if (!CachedDeltaContext.DataContainer)
+	{
+		return;
+	}
+
+	FSharedStruct SharedStruct = CachedDeltaContext.DataContainer->GetMutable<FPCGDeltaCollection>(CachedDeltaContext.StorageKey);
+	FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr;
+	if (!Collection)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("RestoreDelta", "PCG Manual Edit: Restore Element"));
+
+	if (Collection->Remove(Key))
+	{
+		if (EditTarget.IsSet() && EditTarget->DeltaKey == Key)
+		{
+			EditTarget.Reset();
+			ResetGizmo();
+		}
+
+		PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+	}
+}
+
+void FPCGComponentVisualizer::RestoreAllDeltas()
+{
+	if (!CachedDeltaContext.DataContainer)
+	{
+		return;
+	}
+
+	FSharedStruct SharedStruct = CachedDeltaContext.DataContainer->GetMutable<FPCGDeltaCollection>(CachedDeltaContext.StorageKey);
+	FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr;
+	if (!Collection)
+	{
+		return;
+	}
+
+	TArray<FPCGDeltaKey> RestorableKeys;
+	const FPCGDeltaViewportExtensionRegistry& Registry = FPCGEditorModule::GetConstDeltaViewportExtensionRegistry();
+	for (const UScriptStruct* DeltaType : Registry.GetRegisteredDeltaTypes())
+	{
+		if (IPCGDeltaViewportExtension* Extension = Registry.GetExtension(DeltaType))
+		{
+			Extension->CollectRestorableKeys(*Collection, RestorableKeys);
+		}
+	}
+
+	if (RestorableKeys.Num() > 0)
+	{
+		FScopedTransaction Transaction(LOCTEXT("RestoreAllElements", "PCG Manual Edit: Restore All Elements"));
+
+		for (const FPCGDeltaKey& Key : RestorableKeys)
+		{
+			Collection->Remove(Key);
+		}
+
+		// If the current selection was one of the removed deltas, clear it
+		if (EditTarget.IsSet())
+		{
+			for (const FPCGDeltaKey& Key : RestorableKeys)
+			{
+				if (EditTarget->DeltaKey == Key)
+				{
+					EditTarget.Reset();
+					ResetGizmo();
+					break;
+				}
+			}
+		}
+
+		PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+	}
+}
+
+void FPCGComponentVisualizer::SelectElement(const FPCGDeltaKey& DeltaKey, int32 ElementIndex)
+{
+	if (!CachedDeltaContext.DataContainer)
+	{
+		return;
+	}
+
+	FSharedStruct SharedStruct = CachedDeltaContext.DataContainer->GetMutable<FPCGDeltaCollection>(CachedDeltaContext.StorageKey);
+	FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr;
+	if (!Collection)
+	{
+		return;
+	}
+
+	TInstancedStruct<FPCGDeltaBase>* DeltaStruct = Collection->Find(DeltaKey);
+	if (!DeltaStruct)
+	{
+		return;
+	}
+
+	const UScriptStruct* DeltaStructType = DeltaStruct->GetScriptStruct();
+	IPCGDeltaViewportExtension* Extension = FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry().GetExtension(DeltaStructType);
+	if (!Extension)
+	{
+		return;
+	}
+
+	// Resolve the transform for the element
+	FTransform ElementTransform = FTransform::Identity;
+	const FConstStructView DeltaView(DeltaStructType, DeltaStruct->GetMemory());
+
+	if (ElementIndex != INDEX_NONE)
+	{
+		TArray<FInsertedViewportElement> InsertedElements;
+		Extension->GetInsertedElements(*Collection, InsertedElements);
+		for (const FInsertedViewportElement& Inserted : InsertedElements)
+		{
+			if (Inserted.DeltaKey == DeltaKey && Inserted.ElementIndex == ElementIndex)
+			{
+				ElementTransform = Inserted.Transform;
+				break;
+			}
+		}
+	}
+	else // Single-element delta without a specific element index. Read the transform directly from the delta.
+	{
+		ElementTransform = Extension->GetDisplayTransform(FTransform::Identity, DeltaView);
+	}
+
+	EditTarget.Emplace(LastPCGComponent.Get(), CachedDeltaContext.PinStack, CachedDeltaContext.StorageKey, DeltaKey, /*bWasInDelta=*/true, ElementTransform);
+	EditTarget->OriginalTransform = ElementTransform;
+	EditTarget->ActiveExtension = Extension;
+	EditTarget->DeltaStructType = DeltaStructType;
+	EditTarget->SelectedElementIndex = ElementIndex;
+
+	ResetGizmo();
+	UModeManagerInteractiveToolsContext* ToolsContext = GLevelEditorModeTools().GetInteractiveToolsContext();
+	UInteractiveGizmoManager* GizmoManager = ToolsContext ? ToolsContext->GizmoManager.Get() : nullptr;
+	if (Extension->UsesTRSGizmo() && GizmoManager)
+	{
+		SetupGizmo(GizmoManager, ElementTransform);
+	}
+
+	RefreshKeyBindings(Extension);
+}
+
 void FPCGComponentVisualizer::RemoveAllDeltas()
 {
-	if (LastPCGComponent.IsValid())
+	// @todo_pcg: Only removes deltas for the active node's storage key. If multiple nodes have been edited, enumerate
+	// all delta storage keys to clear them all.
+	if (LastPCGComponent.IsValid() && CachedDeltaContext.IsValid())
 	{
-		FPCGSourceDataContainer* DataContainer = LastPCGComponent->GetExecutionState().GetSourceDataContainer();
-		DataContainer->Empty();
-		DataContainer->MarkDirty();
+		FScopedTransaction Transaction(LOCTEXT("RemoveAllElements", "PCG Manual Edit: Remove All Elements"));
 
-		// TODO: This is needed here but why???
-		LastPCGComponent->Modify();
-		LastPCGComponent->GetGraphInstance()->GetMutablePCGGraph()->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
+		CachedDeltaContext.DataContainer->Remove(CachedDeltaContext.StorageKey);
+		PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+		CachedDeltaContext.Reset();
 	}
-	EndCurrentElementManualEditing();
+
+	ClearActiveSelection();
 }
 
 void FPCGComponentVisualizer::RemoveSelectedDeltas()
 {
 	if (LastPCGComponent.IsValid() && EditTarget.IsSet())
 	{
+		FScopedTransaction Transaction(LOCTEXT("RemoveSelectedElement", "PCG Manual Edit: Remove Selected Element"));
+
 		FPCGSourceDataContainer* DataContainer = EditTarget->PCGComponent->GetExecutionState().GetSourceDataContainer();
+		if (!DataContainer)
+		{
+			return;
+		}
 
 		FSharedStruct SharedStruct = DataContainer->GetMutable<FPCGDeltaCollection>(EditTarget->StorageKey);
 		if (FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<FPCGDeltaCollection>() : nullptr)
@@ -526,13 +1172,10 @@ void FPCGComponentVisualizer::RemoveSelectedDeltas()
 			Collection->Remove(EditTarget->DeltaKey);
 		}
 
-		DataContainer->MarkDirty();
 		EditTarget.Reset();
-		EndCurrentElementManualEditing();
+		ClearActiveSelection();
 
-		// TODO: This is needed here but why???
-		LastPCGComponent->Modify();
-		LastPCGComponent->GetGraphInstance()->GetMutablePCGGraph()->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
+		PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
 	}
 }
 
@@ -541,12 +1184,14 @@ bool FPCGComponentVisualizer::HasSelection() const
 	return LastPCGComponent.IsValid() && EditTarget.IsSet();
 }
 
-void FPCGComponentVisualizer::EndCurrentElementManualEditing()
+void FPCGComponentVisualizer::ClearActiveSelection()
 {
 	if (EditTarget.IsSet())
 	{
-		if (!EditTarget->bWasInDelta && !EditTarget->bModified)
+		if (!EditTarget->bWasInDelta && !EditTarget->bModified && !EditTarget->bDeltaDeferred)
 		{
+			// Delta was created but never modified — remove it.
+			// If bDeltaDeferred is true, no delta was ever stored, so nothing to remove.
 			RemoveSelectedDeltas();
 		}
 	}

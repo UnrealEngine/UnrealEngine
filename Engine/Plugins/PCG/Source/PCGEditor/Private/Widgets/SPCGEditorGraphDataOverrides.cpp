@@ -1,0 +1,475 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SPCGEditorGraphDataOverrides.h"
+
+#include "PCGEditor.h"
+#include "PCGEditorModule.h"
+#include "PCGElement.h"
+#include "PCGGraph.h"
+#include "PCGGraphExecutionInspection.h"
+#include "PCGNode.h"
+#include "DeltaVisualizations/PCGDeltaVisualizationRegistry.h"
+#include "Graph/PCGSourceDataContainer.h"
+#include "Graph/DataOverride/PCGDataOverrideHelpers.h"
+#include "Nodes/PCGEditorGraphNodeBase.h"
+
+#include "Editor.h"
+#include "Widgets/SNullWidget.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
+
+#define LOCTEXT_NAMESPACE "PCGDataOverridesListView"
+
+namespace PCGDataOverride
+{
+	namespace Helpers
+	{
+		/** Returns the pins that carry override data for the given node. */
+		static const TArray<TObjectPtr<UPCGPin>>& GetOverridePins(const UPCGNode* PCGNode)
+		{
+			const UPCGSettings* Settings = PCGNode->GetSettings();
+			const FPCGElementPtr Element = Settings ? Settings->GetElement() : nullptr;
+			const bool bUsesInputPins = Element && Element->GetDataOverridePhase() == EPCGDataOverridePhase::PrepareData;
+			return bUsesInputPins ? PCGNode->GetInputPins() : PCGNode->GetOutputPins();
+		}
+	}
+
+	namespace Constants
+	{
+		static constexpr float CellPadding = 8.f;
+	}
+} // namespace PCGDataOverride
+
+void SPCGDataOverrideRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
+{
+	Item = InArgs._Item;
+	check(Item.IsValid());
+
+	// @todo_pcg: Check Item->OrphanStatus == Orphaned and apply a tinted row style if so.
+	const FSuperRowType::FArguments Arguments = FTableRowArgs().Style(FAppStyle::Get(), "DataTableEditor.CellListViewRow");
+	SMultiColumnTableRow::Construct(Arguments, InOwnerTableView);
+}
+
+TSharedRef<SWidget> SPCGDataOverrideRow::GenerateWidgetForColumn(const FName& InColumnID)
+{
+	if (!Item.IsValid() || !Item->Visualizer)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	// Find and check for custom widget first.
+	const FConstStructView DeltaView(Item->DeltaStruct.GetScriptStruct(), Item->DeltaStruct.GetMemory());
+	const TSharedPtr<SWidget> CustomWidget = Item->Visualizer->CreateCellWidget(InColumnID, Item->DeltaKey, DeltaView);
+	if (CustomWidget.IsValid())
+	{
+		return CustomWidget.ToSharedRef();
+	}
+
+	// Fall back to text.
+	const FText CellText = Item->Visualizer->GetCellText(InColumnID, Item->DeltaKey, DeltaView);
+
+	return SNew(SBox)
+		.Padding(FMargin(PCGDataOverride::Constants::CellPadding, 0))
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(CellText)
+		];
+}
+
+void SPCGEditorGraphDataOverridesView::Construct(const FArguments& InArgs, TSharedPtr<FPCGEditor> InPCGEditor)
+{
+	check(InPCGEditor.IsValid());
+
+	PCGEditorPtr = InPCGEditor;
+
+	InPCGEditor->GetInspectionDataManager().OnInspectedStackChangedDelegate.AddSP(this, &SPCGEditorGraphDataOverridesView::OnInspectedStackChanged);
+
+	// Start with an empty header row; columns are populated during RefreshDataOverrides.
+	HeaderRow = SNew(SHeaderRow);
+
+	SAssignNew(ListView, SListView<FPCGDeltaOverrideItemPtr>)
+		.ListItemsSource(&ListViewItems)
+		.OnGenerateRow(this, &SPCGEditorGraphDataOverridesView::OnGenerateRow)
+		.HeaderRow(HeaderRow)
+		.SelectionMode(ESelectionMode::Single);
+
+	ChildSlot
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("ClearNodeOverridesTooltip", "Clear all overrides for this node"))
+				.ContentPadding(FMargin(2, 2))
+				.OnClicked(this, &SPCGEditorGraphDataOverridesView::OnClearNodeOverrides)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+		]
+		+ SVerticalBox::Slot()
+		.FillHeight(1)
+		[
+			ListView.ToSharedRef()
+		]
+	];
+}
+
+SPCGEditorGraphDataOverridesView::~SPCGEditorGraphDataOverridesView()
+{
+	if (const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin())
+	{
+		PCGEditor->GetInspectionDataManager().OnInspectedStackChangedDelegate.RemoveAll(this);
+	}
+}
+
+void SPCGEditorGraphDataOverridesView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (bNeedsRefresh)
+	{
+		bNeedsRefresh = false;
+		RefreshDataOverrides();
+	}
+}
+
+void SPCGEditorGraphDataOverridesView::SetNodeBeingInspected(UPCGEditorGraphNodeBase* InNode)
+{
+	if (PCGEditorGraphNode.Get() == InNode)
+	{
+		return;
+	}
+
+	PCGEditorGraphNode = InNode;
+	RequestRefresh();
+}
+
+UPCGEditorGraphNodeBase* SPCGEditorGraphDataOverridesView::GetNodeBeingInspected() const
+{
+	return PCGEditorGraphNode.Get();
+}
+
+void SPCGEditorGraphDataOverridesView::ClearItems()
+{
+	ListViewItems.Empty();
+	RequestRefresh();
+}
+
+void SPCGEditorGraphDataOverridesView::RequestRefresh()
+{
+	bNeedsRefresh = true;
+}
+
+TSharedRef<ITableRow> SPCGEditorGraphDataOverridesView::OnGenerateRow(FPCGDeltaOverrideItemPtr InItem, const TSharedRef<STableViewBase>& InOwnerTable)
+{
+	return SNew(SPCGDataOverrideRow, InOwnerTable).Item(InItem);
+}
+
+void SPCGEditorGraphDataOverridesView::OnInspectedStackChanged(const FPCGStack& InPCGStack)
+{
+	RequestRefresh();
+}
+
+void SPCGEditorGraphDataOverridesView::RebuildHeaderRow()
+{
+	if (!HeaderRow.IsValid())
+	{
+		return;
+	}
+
+	HeaderRow->ClearColumns();
+
+	// Add columns from the merged set.
+	for (const FPCGDeltaVisualizerColumnInfo& ColumnInfo : ActiveColumns)
+	{
+		SHeaderRow::FColumn::FArguments ColumnArgs;
+		ColumnArgs.ColumnId(ColumnInfo.Id);
+		ColumnArgs.DefaultLabel(ColumnInfo.Label);
+		ColumnArgs.DefaultTooltip(ColumnInfo.Tooltip);
+
+		if (ColumnInfo.Width > 0.f)
+		{
+			ColumnArgs.ManualWidth(ColumnInfo.Width);
+		}
+		else
+		{
+			ColumnArgs.FillWidth(1.0f);
+		}
+
+		switch (ColumnInfo.CellAlignment)
+		{
+			case EPCGTableVisualizerCellAlignment::Left:
+				ColumnArgs.HAlignCell(HAlign_Left);
+				break;
+			case EPCGTableVisualizerCellAlignment::Center:
+				ColumnArgs.HAlignCell(HAlign_Center);
+				ColumnArgs.HAlignHeader(HAlign_Center);
+				break;
+			case EPCGTableVisualizerCellAlignment::Right:
+				ColumnArgs.HAlignCell(HAlign_Right);
+				break;
+			default:
+				break;
+		}
+
+		HeaderRow->AddColumn(ColumnArgs);
+	}
+}
+
+void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
+{
+	ListViewItems.Empty();
+	ActiveColumns.Empty();
+
+	const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin();
+	if (!PCGEditor.IsValid() || !PCGEditorGraphNode.IsValid())
+	{
+		RebuildHeaderRow();
+
+		if (ListView.IsValid())
+		{
+			ListView->RequestListRefresh();
+		}
+
+		return;
+	}
+
+	const FPCGEditorInspectionDataManager& InspectionDataManager = PCGEditor->GetInspectionDataManager();
+
+	IPCGGraphExecutionSource* ExecutionSource = InspectionDataManager.GetPCGSourceBeingInspected();
+	const FPCGSourceDataContainer* DataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
+
+	const UPCGNode* PCGNode = PCGEditorGraphNode->GetPCGNode();
+
+	if (!DataContainer || !PCGNode)
+	{
+		RebuildHeaderRow();
+
+		if (ListView.IsValid())
+		{
+			ListView->RequestListRefresh();
+		}
+
+		return;
+	}
+
+	// Get the execution stacks for this node. These are the actual runtime stacks captured during graph execution,
+	// which is the same stack source that the storage side uses. There exists a hash mismatch that occurs when
+	// using the inspection stack (GetStackBeingInspected), which may be reconstructed with different frames.
+	const FPCGGraphExecutionInspection& Inspection = ExecutionSource->GetExecutionState().GetInspection();
+	TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
+
+	const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* StackSet = NodeStacks.Find(PCGNode);
+	if (!StackSet || StackSet->IsEmpty())
+	{
+		RebuildHeaderRow();
+
+		if (ListView.IsValid())
+		{
+			ListView->RequestListRefresh();
+		}
+
+		return;
+	}
+
+	const FPCGDeltaVisualizationRegistry& Registry = FPCGEditorModule::GetConstDeltaVisualizationRegistry();
+
+	// Track which column IDs have already been added to avoid duplicates from multiple visualizers.
+	TSet<FName> TrackedColumnIds;
+	TSet<const IPCGDeltaVisualization*> TrackedVisualizers;
+
+	using namespace PCG::DataOverride;
+
+	// Process a delta collection into list view items and merge columns.
+	auto ProcessDeltaCollection = [this, &Registry, &TrackedColumnIds, &TrackedVisualizers](const FPCGDeltaCollection* DeltaCollection, FName PinLabel)
+	{
+		DeltaCollection->ForEachDelta([this, &Registry, &TrackedColumnIds, &TrackedVisualizers, PinLabel](const FPCGDeltaKey& DeltaKey, const TInstancedStruct<FPCGDeltaBase>& DeltaStruct) -> bool
+		{
+			const UScriptStruct* ScriptStruct = DeltaStruct.GetScriptStruct();
+			const IPCGDeltaVisualization* Visualizer = Registry.GetDeltaVisualization(ScriptStruct);
+
+			// Merge visualizer columns into ActiveColumns (deduplicate by Id). Skip if this visualizer is already tracked.
+			bool bVisualizerIsAlreadyTracked = false;
+			if (Visualizer)
+			{
+				TrackedVisualizers.Add(Visualizer, &bVisualizerIsAlreadyTracked);
+			}
+
+			if (Visualizer && !bVisualizerIsAlreadyTracked)
+			{
+				for (const FPCGDeltaVisualizerColumnInfo& ColumnInfo : Visualizer->GetColumnInfos())
+				{
+					bool bColumnAlreadyTracked = false;
+					TrackedColumnIds.Add(ColumnInfo.Id, &bColumnAlreadyTracked);
+					if (!bColumnAlreadyTracked)
+					{
+						ActiveColumns.Add(ColumnInfo);
+					}
+				}
+			}
+
+			// Create the item.
+			TSharedPtr<FPCGDeltaOverrideItem> NewItem = MakeShared<FPCGDeltaOverrideItem>();
+			NewItem->DeltaKey = DeltaKey;
+			NewItem->DeltaStruct = DeltaStruct; // Copy
+			NewItem->Visualizer = Visualizer;
+			NewItem->PinLabel = PinLabel;
+			NewItem->OrphanStatus = EPCGDeltaOrphanStatus::Unknown;
+
+			ListViewItems.Emplace(MoveTemp(NewItem));
+			return true;
+		});
+	};
+
+	const TArray<TObjectPtr<UPCGPin>>& OverridePins = PCGDataOverride::Helpers::GetOverridePins(PCGNode);
+
+	// Iterate each execution stack for this node (there may be multiple in loop/subgraph scenarios).
+	for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : *StackSet)
+	{
+		const FPCGStack& ExecutionStack = StackData.Stack;
+		const FXxHash64 NodeKey = Helpers::ComputeNodeOverrideKey(ExecutionStack, PCGNode);
+
+		// Try pin-level keys for each override pin.
+		bool bFoundAnyPinData = false;
+		for (const UPCGPin* Pin : OverridePins)
+		{
+			if (!Pin)
+			{
+				continue;
+			}
+
+			const FName PinLabel = Pin->Properties.Label;
+			const FPCGSourceDataStorageKey PinDataKey(Constants::DefaultOverrideLabel, Helpers::ComputePinOverrideKey(NodeKey, PinLabel).Hash);
+			FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(PinDataKey);
+			const FPCGDeltaCollection* DeltaCollection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr;
+
+			if (!DeltaCollection || DeltaCollection->IsEmpty())
+			{
+				continue;
+			}
+
+			bFoundAnyPinData = true;
+			ProcessDeltaCollection(DeltaCollection, PinLabel);
+		}
+
+		// Fall back to node-level key if no pin-level data was found.
+		if (!bFoundAnyPinData)
+		{
+			const FPCGSourceDataStorageKey NodeDataKey(Constants::DefaultOverrideLabel, NodeKey.Hash);
+			FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(NodeDataKey);
+			const FPCGDeltaCollection* DeltaCollection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr;
+
+			if (DeltaCollection && !DeltaCollection->IsEmpty())
+			{
+				ProcessDeltaCollection(DeltaCollection, NAME_None);
+			}
+		}
+	}
+
+	// @todo_pcg: Populate orphan status by running FilterCandidates + Resolve against current output data.
+
+	RebuildHeaderRow();
+
+	if (ListView.IsValid())
+	{
+		ListView->RequestListRefresh();
+	}
+}
+
+// Removes all delta collections (pin and node level) for the inspected node, then triggers re-execution.
+FReply SPCGEditorGraphDataOverridesView::OnClearNodeOverrides()
+{
+	const TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin();
+	if (!PCGEditor.IsValid() || !PCGEditorGraphNode.IsValid())
+	{
+		return FReply::Handled();
+	}
+
+	const FPCGEditorInspectionDataManager& InspectionDataManager = PCGEditor->GetInspectionDataManager();
+	IPCGGraphExecutionSource* ExecutionSource = InspectionDataManager.GetPCGSourceBeingInspected();
+	if (!ExecutionSource)
+	{
+		return FReply::Handled();
+	}
+
+	FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer();
+	const UPCGNode* PCGNode = PCGEditorGraphNode->GetPCGNode();
+	if (!DataContainer || !PCGNode)
+	{
+		return FReply::Handled();
+	}
+
+	const FPCGGraphExecutionInspection& Inspection = ExecutionSource->GetExecutionState().GetInspection();
+	TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
+
+	const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* StackSet = NodeStacks.Find(PCGNode);
+	if (!StackSet || StackSet->IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	// Execution sources aren't always UObjects, so wrap in a manual transaction only when possible.
+	UObject* SourceObject = Cast<UObject>(ExecutionSource);
+	if (SourceObject)
+	{
+		GEditor->BeginTransaction(LOCTEXT("ClearNodeOverrides", "PCG: Clear All Node Overrides"));
+		SourceObject->Modify();
+	}
+
+	using namespace PCG::DataOverride;
+
+	const TArray<TObjectPtr<UPCGPin>>& OverridePins = PCGDataOverride::Helpers::GetOverridePins(PCGNode);
+
+	for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : *StackSet)
+	{
+		const FPCGStack& ExecutionStack = StackData.Stack;
+		const FXxHash64 NodeKey = Helpers::ComputeNodeOverrideKey(ExecutionStack, PCGNode);
+
+		// Remove pin-level keys for each override pin.
+		for (const UPCGPin* Pin : OverridePins)
+		{
+			if (!Pin)
+			{
+				continue;
+			}
+
+			const FName PinLabel = Pin->Properties.Label;
+			const FPCGSourceDataStorageKey PinDataKey(Constants::DefaultOverrideLabel, Helpers::ComputePinOverrideKey(NodeKey, PinLabel).Hash);
+			DataContainer->Remove(PinDataKey);
+		}
+
+		// Remove the node-level key as well.
+		const FPCGSourceDataStorageKey NodeDataKey(Constants::DefaultOverrideLabel, NodeKey.Hash);
+		DataContainer->Remove(NodeDataKey);
+	}
+
+	DataContainer->MarkDirty();
+
+	if (SourceObject)
+	{
+		GEditor->EndTransaction();
+	}
+
+	// Notify the graph so it re-executes with the overrides removed.
+	if (UPCGGraph* Graph = PCGEditor->GetMainGraph())
+	{
+		Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
+	}
+
+	RequestRefresh();
+
+	return FReply::Handled();
+}
+
+#undef LOCTEXT_NAMESPACE

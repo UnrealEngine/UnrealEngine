@@ -8,6 +8,7 @@
 
 struct FXxHash64;
 struct FPCGTaggedData;
+class UPCGNode;
 
 namespace PCG::DataOverride
 {
@@ -18,12 +19,12 @@ namespace PCG::DataOverride
 
 	namespace Helpers
 	{
-		/** Compute the node-level override key from the execution stack. */
-		PCG_API FXxHash64 ComputeDataHash(const FPCGStack& InStack);
-		/** Compute a pin-level override key by combining the stack and pin label. */
-		PCG_API FXxHash64 ComputeDataHashWithPin(const FPCGStack& InStack, FName PinLabel);
+		/** Compute a node-level override key from an execution stack and node. Pushes the node frame and hashes. */
+		PCG_API FXxHash64 ComputeNodeOverrideKey(const FPCGStack& InExecutionStack, const UPCGNode* InNode);
+		/** Compute a pin-level override key from an execution stack, node, and pin label. */
+		PCG_API FXxHash64 ComputePinOverrideKey(const FPCGStack& InExecutionStack, const UPCGNode* InNode, FName PinLabel);
 		/** Compute a pin-level override key by appending a pin label to a precomputed node key. */
-		PCG_API FXxHash64 ComputeDataHashWithPin(FXxHash64 NodeKey, FName PinLabel);
+		PCG_API FXxHash64 ComputePinOverrideKey(FXxHash64 NodeKey, FName PinLabel);
 	} // namespace Helpers
 
 	namespace Keys
@@ -70,6 +71,26 @@ namespace PCG::DataOverride
 		{
 			explicit FPCGTransformDeltaKey(const FTransform& InTransform, const double InTolerance = Constants::SpatialToleranceDefault, const FName DeltaLabel = NAME_None)
 				: Key(ComputeTransformHash(InTransform, InTolerance), DeltaLabel) {}
+
+			operator FPCGDeltaKey() const { return Key; }
+
+		private:
+			FPCGDeltaKey Key;
+		};
+
+		/** Compute a hash from selected transform components. Short-circuits to existing functions when possible. */
+		PCG_API FXxHash64 ComputeCompositeHash(const FTransform& InTransform, double Tolerance, bool bIncludePosition, bool bIncludeRotation, bool bIncludeScale);
+
+		struct FPCGCompositeTransformDeltaKey
+		{
+			explicit FPCGCompositeTransformDeltaKey(
+				const FTransform& InTransform,
+				const double InTolerance,
+				const bool bPosition,
+				const bool bRotation,
+				const bool bScale,
+				const FName DeltaLabel = NAME_None)
+				: Key(ComputeCompositeHash(InTransform, InTolerance, bPosition, bRotation, bScale), DeltaLabel) {}
 
 			operator FPCGDeltaKey() const { return Key; }
 

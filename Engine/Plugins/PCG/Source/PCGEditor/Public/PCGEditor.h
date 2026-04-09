@@ -28,6 +28,7 @@ class SPCGEditorGraphDetailsView;
 class SPCGEditorGraphDeterminismListView;
 class SPCGEditorGraphFind;
 class SPCGEditorGraphEmbeddedSubgraphsView;
+class SPCGEditorGraphDataOverridesView;
 class SPCGEditorGraphLogView;
 class SPCGEditorGraphNodePalette;
 class SPCGEditorGraphProfilingView;
@@ -112,6 +113,7 @@ namespace PCGEditorTabs
 		TEXT("Viewport4") };
 	constexpr FLazyName EmbeddedSubgraphsID = TEXT("EmbeddedSubgraphs");
 	constexpr FLazyName CodeEditorID = TEXT("CodeEditor");
+	constexpr FLazyName DataOverridesID = TEXT("DataOverrides");
 
 	constexpr int32 NumPropertyDetailTabs = sizeof(PropertyDetailsID) / sizeof(FLazyName);
 	constexpr int32 NumAttributeTabs = sizeof(AttributesID) / sizeof(FLazyName);
@@ -123,6 +125,9 @@ namespace PCGEditorTabs
 
 class FPCGEditor : public FWorkflowCentricApplication, public FGCObject, public FSelfRegisteringEditorUndoClient
 {
+	friend class FPCGEditorModule;
+	friend class FPCGManualEditPanelManager;
+
 public:
 	/** Edits the specified PCGGraph */
 	PCGEDITOR_API void InitializePCGEditorGraph(UPCGGraph* InPCGGraph);
@@ -280,6 +285,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreatePropertyDetailsTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group);
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateViewportTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group);
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateEmbeddedSubgraphsTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateDataOverridesTabFactory();
 
 	UE_DEPRECATED(5.8, "Use CreateCodeEditorTabFactory() instead")
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateNodeSourceTabFactory();
@@ -414,6 +420,21 @@ private:
 
 	/** Disable node debug state for all nodes */
 	void OnDisableDebugOnAllNodes();
+
+	/** Toggle viewport editing for the selected node (one-at-a-time). */
+	void OnToggleViewportEditing();
+	/** Returns true if the selected node supports viewport editing. */
+	bool CanToggleViewportEditing() const;
+	/** Returns the check box state of viewport editing for the selected node. */
+	ECheckBoxState GetViewportEditingCheckState() const;
+
+	/** Mark/unmark a node for persistent viewport editing. */
+	void OnMarkForViewportEditing();
+	/** Returns the check box state for whether the selected node is marked for viewport editing. */
+	ECheckBoxState GetMarkForViewportEditingCheckState() const;
+
+	/** Notify the module to re-evaluate manual edit panel visibility after node state changes */
+	void NotifyModuleManualEditStateChanged();
 
 	/** Cancels the current execution of the selected graph */
 	void OnCancelExecution_Clicked();
@@ -577,6 +598,9 @@ private:
 	/** Get or Create a new embedded subgraphs tab widget */
 	TSharedRef<SPCGEditorGraphEmbeddedSubgraphsView> GetOrCreateEmbeddedSubgraphsWidget();
 
+	/** Get or Create a new data overrides tab widget */
+	TSharedRef<SPCGEditorGraphDataOverridesView> GetOrCreateDataOverridesWidget();
+
 	/** Called when the component inspected is generated/cleaned */
 	void OnSourceGenerated(IPCGGraphExecutionSource* InSource);
 
@@ -635,6 +659,7 @@ private:
 	TSharedPtr<SPCGEditorGraphUserParametersView> UserParamsWidget;
 	TSharedPtr<SPCGEditorViewport> ViewportWidgets[PCGEditorTabs::NumViewportTabs];
 	TSharedPtr<SPCGEditorGraphEmbeddedSubgraphsView> EmbeddedSubgraphsWidget;
+	TSharedPtr<SPCGEditorGraphDataOverridesView> DataOverridesWidget;
 
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 

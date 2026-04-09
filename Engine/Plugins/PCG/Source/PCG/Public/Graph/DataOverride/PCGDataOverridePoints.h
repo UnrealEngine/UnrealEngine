@@ -49,15 +49,15 @@ struct FPCGPointEditDelta : public FPCGPointDeltaBase
 	UPROPERTY()
 	FTransform TransformOverride;
 
-	/** Whether to override the point's position. */
+	/** Override the point's position. */
 	UPROPERTY()
 	bool bOverridePosition = true;
 
-	/** Whether to override the point's rotation. */
+	/** Override the point's rotation. */
 	UPROPERTY()
 	bool bOverrideRotation = true;
 
-	/** Whether to override the point's scale. */
+	/** Override the point's scale. */
 	UPROPERTY()
 	bool bOverrideScale = true;
 
@@ -85,7 +85,7 @@ struct FPCGPointDeletionDelta : public FPCGPointDeltaBase
 #endif // WITH_EDITORONLY_DATA
 };
 
-/** Delta that injects a new point. */
+/** Delta that inserts a new point. */
 USTRUCT()
 struct FPCGPointInsertionDelta : public FPCGDeltaBase
 {
@@ -98,5 +98,5 @@ struct FPCGPointInsertionDelta : public FPCGDeltaBase
 
 	/** Points to be appended to the point data. */
 	UPROPERTY()
-	TArray<FPCGPoint> InjectedPoints;
+	TArray<FPCGPoint> InsertedPoints;
 };

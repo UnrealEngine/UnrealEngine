@@ -47,4 +47,10 @@ public:
 #endif
 };
 
+namespace PCGDebugVisConstants
+{
+	/** Default mesh used for PCG debug point visualization. */
+	UE_API extern const FSoftObjectPath DefaultPointMesh;
+}
+
 #undef UE_API

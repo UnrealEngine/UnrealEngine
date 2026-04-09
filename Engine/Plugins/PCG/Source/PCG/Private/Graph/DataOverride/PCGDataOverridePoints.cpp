@@ -139,7 +139,7 @@ FName FPCGPointInsertionDelta::GetDeltaName() const
 
 PCGIndexing::FPCGIndexCollection FPCGPointInsertionDelta::FilterCandidates(const UPCGData* InData) const
 {
-	// Filtering not needed. Points are simply injected.
+	// Filtering not needed. Points are simply inserted.
 	return PCGIndexing::FPCGIndexCollection::Invalid();
 }
 
@@ -147,25 +147,25 @@ bool FPCGPointInsertionDelta::Apply(UPCGData* InData, const int32 ResolvedIndex)
 {
 	if (UPCGPointArrayData* PointData = Cast<UPCGPointArrayData>(InData))
 	{
-		if (InjectedPoints.IsEmpty())
+		if (InsertedPoints.IsEmpty())
 		{
 			return false;
 		}
 
 		const int32 OriginalPointCount = PointData->GetNumPoints();
-		if (!ensure(std::numeric_limits<int32>::max() - OriginalPointCount >= InjectedPoints.Num()))
+		if (!ensure(std::numeric_limits<int32>::max() - OriginalPointCount >= InsertedPoints.Num()))
 		{
-			// Too many point injections
+			// Too many point insertions
 			return false;
 		}
 
-		PointData->SetNumPoints(OriginalPointCount + InjectedPoints.Num());
+		PointData->SetNumPoints(OriginalPointCount + InsertedPoints.Num());
 
 		FPCGPointValueRanges PointRanges(PointData, /*bAllocate=*/true);
 
-		for (int32 I = 0; I < InjectedPoints.Num(); ++I)
+		for (int32 I = 0; I < InsertedPoints.Num(); ++I)
 		{
-			PointRanges.SetFromPoint(OriginalPointCount + I, InjectedPoints[I]);
+			PointRanges.SetFromPoint(OriginalPointCount + I, InsertedPoints[I]);
 		}
 
 		return true;

@@ -399,11 +399,29 @@ void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& Wid
 		{
 			AddOverlayBrush(TEXT("PCG.NodeOverlay.Debug"));
 		}
+
+		if (const UPCGSettingsInterface* SettingsInterface = PCGNode->GetSettingsInterface())
+		{
+			if (SettingsInterface->bMarkedForManualEditing)
+			{
+				AddOverlayBrush(TEXT("PCG.NodeOverlay.MarkedForEditing"));
+			}
+
+			if (SettingsInterface->bTemporaryManualEditingEnabled)
+			{
+				AddOverlayBrush(TEXT("PCG.NodeOverlay.ManualEditing"));
+			}
+		}
 	}
 
 	if (PCGEditorGraphNode->GetInspected() && UsesInspectBrush())
 	{
 		AddOverlayBrush(TEXT("PCG.NodeOverlay.Inspect"));
+	}
+
+	if (PCGEditorGraphNode->GetAppliedDataOverrides())
+	{
+		AddOverlayBrush(TEXT("PCG.NodeOverlay.HasOverrides"));
 	}
 }
 

@@ -2,16 +2,18 @@
 
 #include "PCGEditorModule.h"
 
-#include "ComponentVisualizers.h"
 #include "PCGComponent.h"
 #include "PCGComponentVisualizer.h"
 #include "PCGEngineSettings.h"
+#include "PCGGraph.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
+#include "PCGNode.h"
 #include "PCGParamData.h"
+#include "PCGSettings.h"
 #include "PCGSubsystem.h"
 #include "PCGVolumeFactory.h"
-#include "Data/PCGTexture2DArrayData.h"
+#include "PCGWorldActor.h"
 #include "Data/PCGCollisionShapeData.h"
 #include "Data/PCGCollisionWrapperData.h"
 #include "Data/PCGDynamicMeshData.h"
@@ -23,6 +25,7 @@
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGStaticMeshResourceData.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Data/PCGTextureData.h"
 #include "Data/PCGVirtualTextureData.h"
 #include "Data/PCGVolumeData.h"
@@ -38,13 +41,14 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
 #include "PCGEditorUtils.h"
-#include "PCGWorldActor.h"
 #include "ChangeTracking/PCGActorTracker.h"
 #include "ChangeTracking/PCGComponentChangeHandler.h"
 #include "ChangeTracking/PCGLandscapeTracker.h"
 #include "ChangeTracking/PCGMiscTracker.h"
 #include "ChangeTracking/PCGRuntimeGenChangeHandler.h"
+#include "Data/DataView/PCGDataViewData.h"
 #include "DataVisualizations/PCGBaseTextureDataVisualization.h"
+#include "DataVisualizations/PCGDataViewVisualization.h"
 #include "DataVisualizations/PCGLandscapeDataVisualization.h"
 #include "DataVisualizations/PCGParamDataVisualization.h"
 #include "DataVisualizations/PCGPolygon2DDataVisualization.h"
@@ -53,6 +57,11 @@
 #include "DataVisualizations/PCGStaticMeshDataVisualization.h"
 #include "DataVisualizations/PCGTexture2DArrayDataVisualization.h"
 #include "DataVisualizations/PCGVolumeDataVisualization.h"
+#include "DeltaViewportExtensions/PCGPointDeletionViewportExtension.h"
+#include "DeltaViewportExtensions/PCGPointEditViewportExtension.h"
+#include "DeltaViewportExtensions/PCGPointInsertionViewportExtension.h"
+#include "DeltaVisualizations/PCGDeltaBaseVisualization.h"
+#include "DeltaVisualizations/PCGDeltaPointVisualization.h"
 #include "Details/EnumSelectorDetails.h"
 #include "Details/PCGAttributePropertySelectorDetails.h"
 #include "Details/PCGBlueprintSettingsDetails.h"
@@ -64,11 +73,18 @@
 #include "Details/PCGGraphDetails.h"
 #include "Details/PCGGraphInstanceDetails.h"
 #include "Details/PCGInstancedPropertyBagOverrideDetails.h"
-#include "Details/PCGVolumeDetails.h"
 #include "Details/PCGInteractiveToolSettingsDetails.h"
+#include "Details/PCGRaycastFilterRuleCollectionDetails.h"
+#include "Details/PCGVolumeDetails.h"
+#include "EditorMode/PCGEdMode.h"
+#include "EditorMode/Tools/PCGInteractiveToolSettings.h"
+#include "Graph/DataOverride/PCGDataOverridePoints.h"
 #include "Nodes/PCGEditorGraphNodeFactory.h"
+#include "PCGManualEditPanelManager.h"
 #include "Schema/PCGEditorGraphSchema.h"
+#include "Schema/PCGGraphParametersSchema.h"
 
+#include "ComponentVisualizers.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
@@ -81,22 +97,18 @@
 #include "LevelEditorMenuContext.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
+#include "Selection.h"
 #include "SEnumCombo.h"
 #include "SLevelViewport.h"
-#include "ToolMenus.h"
 #include "ToolMenuEntry.h"
+#include "ToolMenus.h"
 #include "UnrealEdGlobals.h"
-#include "Data/DataView/PCGDataViewData.h"
-#include "DataVisualizations/PCGDataViewVisualization.h"
-#include "Details/PCGRaycastFilterRuleCollectionDetails.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Editor/SceneOutliner/Public/ISceneOutliner.h"
-#include "EditorMode/PCGEdMode.h"
-#include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
-#include "Schema/PCGGraphParametersSchema.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Widgets/SPCGCodeEditorTextBox.h"
 
@@ -121,6 +133,8 @@ void FPCGEditorModule::StartupModule()
 	RegisterDetailsCustomizations();
 	RegisterSettings();
 	RegisterPCGDataVisualizations();
+	RegisterDeltaVisualizations();
+	RegisterDeltaViewportExtensions();
 	RegisterPinColorAndIcons();
 	RegisterTrackerFactories();
 
@@ -172,7 +186,11 @@ void FPCGEditorModule::ShutdownModule()
 
 	LoadDataAssetChangeTracker.Reset();
 
+	ManualEditPanelManager.Reset();
+
 	UnregisterTrackerFactories();
+	UnregisterDeltaViewportExtensions();
+	UnregisterDeltaVisualizations();
 	UnregisterPCGDataVisualizations();
 	UnregisterSettings();
 	UnregisterDetailsCustomizations();
@@ -309,6 +327,11 @@ void FPCGEditorModule::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEdit
 		GEditor->OnSceneMaterialsModifiedEvent().AddRaw(this, &FPCGEditorModule::OnSceneMaterialsModified);
 
 		ExtendShowFlagsMenu();
+
+		if (!IsRunningCommandlet())
+		{
+			ManualEditPanelManager = MakeUnique<FPCGManualEditPanelManager>();
+		}
 	}
 }
 
@@ -359,6 +382,19 @@ void FPCGEditorModule::OnPostEngineInit()
 void FPCGEditorModule::OnPreExit()
 {
 	UnregisterPinColorAndIcons();
+}
+
+void FPCGEditorModule::UpdateManualEditPanelVisibility()
+{
+	if (ManualEditPanelManager)
+	{
+		ManualEditPanelManager->UpdateManualEditPanelVisibility();
+	}
+}
+
+TSharedPtr<SPCGManualEditPanel> FPCGEditorModule::GetManualEditPanel() const
+{
+	return ManualEditPanelManager ? ManualEditPanelManager->GetManualEditPanel() : nullptr;
 }
 
 void FPCGEditorModule::OnSceneMaterialsModified()
@@ -1019,6 +1055,51 @@ void FPCGEditorModule::RegisterPCGDataVisualizations()
 void FPCGEditorModule::UnregisterPCGDataVisualizations()
 {
 	FPCGModule::GetMutablePCGDataVisualizationRegistry().InternalRegistry.Empty();
+}
+
+void FPCGEditorModule::RegisterDeltaVisualizations()
+{
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGDeltaBase::StaticStruct(), MakeUnique<const FPCGDeltaBaseVisualization>());
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointEditDelta::StaticStruct(), MakeUnique<const FPCGPointEditDeltaVisualization>());
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointDeletionDelta::StaticStruct(), MakeUnique<const FPCGPointDeletionDeltaVisualization>());
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointInsertionDelta::StaticStruct(), MakeUnique<const FPCGPointInsertionDeltaVisualization>());
+}
+
+void FPCGEditorModule::UnregisterDeltaVisualizations()
+{
+	DeltaVisualizationRegistry.InternalRegistry.Empty();
+}
+
+const FPCGDeltaVisualizationRegistry& FPCGEditorModule::GetConstDeltaVisualizationRegistry()
+{
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaVisualizationRegistry;
+}
+
+FPCGDeltaVisualizationRegistry& FPCGEditorModule::GetMutableDeltaVisualizationRegistry()
+{
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaVisualizationRegistry;
+}
+
+void FPCGEditorModule::RegisterDeltaViewportExtensions()
+{
+	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointEditDelta::StaticStruct(), MakeUnique<FPCGPointEditViewportExtension>());
+	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointDeletionDelta::StaticStruct(), MakeUnique<FPCGPointDeletionViewportExtension>());
+	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointInsertionDelta::StaticStruct(), MakeUnique<FPCGPointInsertionViewportExtension>());
+}
+
+void FPCGEditorModule::UnregisterDeltaViewportExtensions()
+{
+	DeltaViewportExtensionRegistry.UnregisterAllInternalExtensions();
+}
+
+const FPCGDeltaViewportExtensionRegistry& FPCGEditorModule::GetConstDeltaViewportExtensionRegistry()
+{
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaViewportExtensionRegistry;
+}
+
+FPCGDeltaViewportExtensionRegistry& FPCGEditorModule::GetMutableDeltaViewportExtensionRegistry()
+{
+	return FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").DeltaViewportExtensionRegistry;
 }
 
 void FPCGEditorModule::RegisterTrackerFactories()

@@ -77,6 +77,7 @@ namespace PCGEditorDefaultMode
 						->AddTab(PCGEditorTabs::ProfilingID, ETabState::OpenedTab)
 						->AddTab(PCGEditorTabs::FindID, ETabState::OpenedTab)
 						->AddTab(PCGEditorTabs::DeterminismID, ETabState::ClosedTab)
+						->AddTab(PCGEditorTabs::DataOverridesID, ETabState::ClosedTab)
 						->SetForegroundTab(FTabId(PCGEditorTabs::AttributesID[0]))
 					)
 				)
@@ -124,7 +125,8 @@ FPCGEditorDefaultMode::FPCGEditorDefaultMode(TSharedPtr<FPCGEditor> InPCGEditor)
 		{PCGEditorTabs::ViewportID[1], PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateViewportTabFactory, 1, ViewportGroup)},
 		{PCGEditorTabs::ViewportID[2], PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateViewportTabFactory, 2, ViewportGroup)},
 		{PCGEditorTabs::ViewportID[3], PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateViewportTabFactory, 3, ViewportGroup)},
-		{PCGEditorTabs::EmbeddedSubgraphsID, PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateEmbeddedSubgraphsTabFactory)}
+		{PCGEditorTabs::EmbeddedSubgraphsID, PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateEmbeddedSubgraphsTabFactory)},
+		{PCGEditorTabs::DataOverridesID, PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateDataOverridesTabFactory)}
 	};
 
 	for (TabInfo& Info : DefaultTabInfo)

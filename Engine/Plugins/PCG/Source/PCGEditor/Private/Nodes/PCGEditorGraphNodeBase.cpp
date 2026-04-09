@@ -873,6 +873,26 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateGPUVisualization(const IPCGGraphEx
 	return ChangeType;
 }
 
+EPCGChangeType UPCGEditorGraphNodeBase::UpdateOverrideVisualization(const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected)
+{
+	EPCGChangeType ChangeType = EPCGChangeType::None;
+
+	const UPCGNode* Node = GetPCGNode();
+
+	const bool bOverridesApplied = Node
+		&& InStackBeingInspected
+		&& InSourceBeingDebugged
+		&& InSourceBeingDebugged->GetExecutionState().GetInspection().NodeAppliedDataOverrides(Node, *InStackBeingInspected);
+
+	if (bOverridesApplied != GetAppliedDataOverrides())
+	{
+		SetAppliedDataOverrides(bOverridesApplied);
+		ChangeType |= EPCGChangeType::Cosmetic;
+	}
+
+	return ChangeType;
+}
+
 bool UPCGEditorGraphNodeBase::CanUserAddRemoveDynamicInputPins() const
 {
 	const UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
@@ -1560,7 +1580,7 @@ void UPCGEditorGraphNodeBase::CreatePins(const TArray<UPCGPin*>& InInputPins, co
 
 		UEdGraphPin* Pin = CreatePin(EEdGraphPinDirection::EGPD_Input, GetPinType(InputPin), InputPin->Properties.Label);
 		Pin->PinFriendlyName = GetPinFriendlyName(InputPin);
-		Pin->bAdvancedView = InputPin->Properties.IsAdvancedPin();
+		Pin->bAdvancedView = InputPin->Properties.IsAdvancedPin() && !IsPinDefaultValueActivated(InputPin->Properties.Label);
 		bHasAdvancedPin |= Pin->bAdvancedView;
 	}
 
@@ -1573,7 +1593,7 @@ void UPCGEditorGraphNodeBase::CreatePins(const TArray<UPCGPin*>& InInputPins, co
 
 		UEdGraphPin* Pin = CreatePin(EEdGraphPinDirection::EGPD_Output, GetPinType(OutputPin), OutputPin->Properties.Label);
 		Pin->PinFriendlyName = GetPinFriendlyName(OutputPin);
-		Pin->bAdvancedView = OutputPin->Properties.IsAdvancedPin();
+		Pin->bAdvancedView = OutputPin->Properties.IsAdvancedPin() && !IsPinDefaultValueActivated(OutputPin->Properties.Label);
 		bHasAdvancedPin |= Pin->bAdvancedView;
 	}
 

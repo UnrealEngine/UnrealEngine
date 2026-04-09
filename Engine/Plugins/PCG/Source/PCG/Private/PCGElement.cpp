@@ -571,6 +571,15 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 		if (bHasAnyOverrides)
 		{
 			PCG::DataOverride::ApplyDataOverrides(Context, Context->InputData.TaggedData);
+
+#if WITH_EDITOR
+			// Notify inspection that input data overrides were applied (pre-execute).
+			// @todo_pcg: Track orphaned overrides
+			if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+			{
+				Context->ExecutionSource->GetExecutionState().GetInspection().NotifyDataOverridesApplied(Context->Node, Context->GetStack());
+			}
+#endif
 		}
 	}
 
@@ -615,6 +624,15 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::ApplyDataOverrides);
 		PCG::DataOverride::ApplyDataOverrides(Context, Context->OutputData.TaggedData);
+
+#if WITH_EDITOR
+		// Notify inspection that output data overrides were applied (post-execute).
+		// @todo_pcg: Track orphaned overrides
+		if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+		{
+			Context->ExecutionSource->GetExecutionState().GetInspection().NotifyDataOverridesApplied(Context->Node, Context->GetStack());
+		}
+#endif
 	}
 
 	if (Context->IsCacheEnabled())

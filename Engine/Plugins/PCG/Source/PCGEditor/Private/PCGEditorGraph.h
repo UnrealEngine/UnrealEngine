@@ -60,6 +60,7 @@ public:
 
 	/** Returns the PCG editor graph node corresponding to the given PCG node. */
 	const UPCGEditorGraphNodeBase* GetEditorNodeFromPCGNode(const UPCGNode* InPCGNode) const;
+	UPCGEditorGraphNodeBase* GetEditorNodeFromPCGNode(const UPCGNode* InPCGNode);
 
 	/** Returns whether the edge is used by the downstream node's execution. Cached per graph change. */
 	bool IsEdgeUsedByExecution(const UPCGEdge* InEdge) const;

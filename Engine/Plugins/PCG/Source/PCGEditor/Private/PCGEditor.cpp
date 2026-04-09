@@ -37,19 +37,19 @@
 #include "Schema/PCGEditorGraphSchema.h"
 #include "Schema/PCGEditorGraphSchemaActions.h"
 
+#include "Widgets/SPCGCodeEditor.h"
 #include "Widgets/SPCGEditorGraphActionWidget.h"
 #include "Widgets/SPCGEditorGraphAttributeListView.h"
 #include "Widgets/SPCGEditorGraphDebugObjectTree.h"
 #include "Widgets/SPCGEditorGraphDetailsView.h"
 #include "Widgets/SPCGEditorGraphDeterminism.h"
-#include "Widgets/SPCGEditorGraphFind.h"
 #include "Widgets/SPCGEditorGraphEmbeddedSubgraphsView.h"
+#include "Widgets/SPCGEditorGraphFind.h"
 #include "Widgets/SPCGEditorGraphLogView.h"
 #include "Widgets/SPCGEditorGraphNodePalette.h"
 #include "Widgets/SPCGEditorGraphParamsView.h"
 #include "Widgets/SPCGEditorGraphProfilingView.h"
 #include "Widgets/SPCGEditorGraphTitleBar.h"
-#include "Widgets/SPCGCodeEditor.h"
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
 #include "AssetDefinition.h"
@@ -80,12 +80,14 @@
 #include "Misc/ITransaction.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "Overlay/SDraggableBoxOverlay.h"
 #include "Preferences/UnrealEdOptions.h"
+#include "Widgets/SPCGEditorGraphDataOverrides.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
+#include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "WorkflowOrientedApp/WorkflowUObjectDocuments.h"
 
 #define LOCTEXT_NAMESPACE "PCGGraphEditor"
@@ -116,6 +118,7 @@ namespace FPCGEditor_private
 		PCGEditorTabs::ViewportID[2],
 		PCGEditorTabs::ViewportID[3],
 		PCGEditorTabs::EmbeddedSubgraphsID,
+		PCGEditorTabs::DataOverridesID
 	};
 
 	const FName AllRestrictedPanels[] =
@@ -251,6 +254,8 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 
 	AddApplicationMode(FPCGEditorDefaultMode::StaticName(), MakeShared<FPCGEditorDefaultMode>(ThisPtr));
 	SetCurrentMode(FPCGEditorDefaultMode::StaticName());
+
+	NotifyModuleManualEditStateChanged();
 }
 
 UPCGGraph* FPCGEditor::GetMainGraph() const
@@ -452,6 +457,7 @@ void FPCGEditor::UpdateAfterInspectedStackChanged(const FPCGStack& FullStack)
 			EPCGChangeType ChangeType = PCGNode->UpdateErrorsAndWarnings();
 			ChangeType |= PCGNode->UpdateStructuralVisualization(Source, &FullStack);
 			ChangeType |= PCGNode->UpdateGPUVisualization(Source, &FullStack);
+			ChangeType |= PCGNode->UpdateOverrideVisualization(Source, &FullStack);
 
 			if (ChangeType != EPCGChangeType::None)
 			{
@@ -1023,6 +1029,18 @@ void FPCGEditor::BindCommands()
 		PCGEditorCommands.DisableDebugOnAllNodes,
 		FExecuteAction::CreateSP(this, &FPCGEditor::OnDisableDebugOnAllNodes),
 		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanToggleDebug));
+
+	GraphEditorCommands->MapAction(
+		PCGEditorCommands.ToggleViewportEditing,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnToggleViewportEditing),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanToggleViewportEditing),
+		FGetActionCheckState::CreateSP(this, &FPCGEditor::GetViewportEditingCheckState));
+
+	GraphEditorCommands->MapAction(
+		PCGEditorCommands.MarkForViewportEditing,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnMarkForViewportEditing),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanToggleViewportEditing),
+		FGetActionCheckState::CreateSP(this, &FPCGEditor::GetMarkForViewportEditingCheckState));
 
 	GraphEditorCommands->MapAction(
 		PCGEditorCommands.AddSourcePin,
@@ -2313,6 +2331,11 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 				AttributeListView->SetNodeBeingInspected(nullptr);
 			}
 		}
+
+		if (DataOverridesWidget.IsValid())
+		{
+			DataOverridesWidget->SetNodeBeingInspected(nullptr);
+		}
 	}
 	else
 	{
@@ -2334,6 +2357,8 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 				InspectedNodesAfter.Add(AttributesWidgets[Index]->GetNodeBeingInspected());
 			}
 		}
+
+		GetOrCreateDataOverridesWidget()->SetNodeBeingInspected(InspectedNode);
 
 		if (InspectedNode && InspectedNodesAfter.Contains(InspectedNode))
 		{
@@ -2374,10 +2399,12 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 			return false;
 		};
 
-		const bool bTabSummoned = (InvokeFirstTab(true) || InvokeFirstTab(false));
+		// If the Data Overrides tab is already active, don't switch focus to an ALV.
+		const bool bDataOverridesActive = TabManager->FindExistingLiveTab(FTabId(PCGEditorTabs::DataOverridesID)).IsValid();
+		const bool bTabSummoned = !bDataOverridesActive && (InvokeFirstTab(true) || InvokeFirstTab(false));
 
 		// Default to first if they are all locked
-		if (!bTabSummoned && IsPanelAvailable(PCGEditorTabs::AttributesID[0]))
+		if (!bTabSummoned && !bDataOverridesActive && IsPanelAvailable(PCGEditorTabs::AttributesID[0]))
 		{
 			GetTabManager()->TryInvokeTab(FTabId(PCGEditorTabs::AttributesID[0]));
 		}
@@ -2780,6 +2807,148 @@ ECheckBoxState FPCGEditor::GetDebugCheckState() const
 	else if (bAnyDebug)
 	{
 		return ECheckBoxState::Undetermined;
+	}
+
+	return ECheckBoxState::Unchecked;
+}
+
+void FPCGEditor::OnToggleViewportEditing()
+{
+	UPCGEditorGraph* FocusedEditorGraph = GetFocusedEditorGraph();
+	const TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedEditorGraph || !FocusedGraphWidget)
+	{
+		return;
+	}
+
+	UEdGraphNode* SelectedGraphNode = FocusedGraphWidget->GetSingleSelectedNode();
+	UPCGEditorGraphNodeBase* SelectedEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(SelectedGraphNode);
+	const UPCGNode* SelectedPCGNode = SelectedEditorGraphNode ? SelectedEditorGraphNode->GetPCGNode() : nullptr;
+	UPCGSettingsInterface* SelectedSettingsInterface = SelectedPCGNode ? SelectedPCGNode->GetSettingsInterface() : nullptr;
+
+	if (!SelectedSettingsInterface || !SelectedSettingsInterface->CanBeDebugged())
+	{
+		return;
+	}
+
+	const bool bManualEditingPreviouslyEnabled = SelectedSettingsInterface->bTemporaryManualEditingEnabled;
+
+	// Only one node can have viewport editing active at a time; clear the flag on all others when enabling a new one.
+	if (!bManualEditingPreviouslyEnabled)
+	{
+		for (UEdGraphNode* Node : FocusedEditorGraph->Nodes)
+		{
+			UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(Node);
+			const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+			UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+			if (PCGSettingsInterface && PCGSettingsInterface != SelectedSettingsInterface && PCGSettingsInterface->bTemporaryManualEditingEnabled)
+			{
+				PCGSettingsInterface->bTemporaryManualEditingEnabled = false;
+				PCGEditorGraphNode->OnNodeChangedDelegate.ExecuteIfBound();
+			}
+		}
+	}
+
+	// Toggle the selected node
+	const bool bNewState = !bManualEditingPreviouslyEnabled;
+	SelectedSettingsInterface->bTemporaryManualEditingEnabled = bNewState;
+	SelectedEditorGraphNode->OnNodeChangedDelegate.ExecuteIfBound();
+
+	NotifyModuleManualEditStateChanged();
+}
+
+bool FPCGEditor::CanToggleViewportEditing() const
+{
+	const TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return false;
+	}
+
+	const FGraphPanelSelectionSet& SelectedNodes = FocusedGraphWidget->GetSelectedNodes();
+	if (SelectedNodes.Num() != 1)
+	{
+		return false;
+	}
+
+	for (const UObject* NodeObject : SelectedNodes)
+	{
+		const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(NodeObject);
+		const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+		const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+		if (PCGSettingsInterface && PCGSettingsInterface->CanBeDebugged())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+ECheckBoxState FPCGEditor::GetViewportEditingCheckState() const
+{
+	const TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return ECheckBoxState::Unchecked;
+	}
+
+	const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(FocusedGraphWidget->GetSingleSelectedNode());
+	const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+	const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+
+	if (PCGSettingsInterface && PCGSettingsInterface->bTemporaryManualEditingEnabled)
+	{
+		return ECheckBoxState::Checked;
+	}
+
+	return ECheckBoxState::Unchecked;
+}
+
+void FPCGEditor::OnMarkForViewportEditing()
+{
+	const TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return;
+	}
+
+	UEdGraphNode* SelectedGraphNode = FocusedGraphWidget->GetSingleSelectedNode();
+	UPCGEditorGraphNodeBase* SelectedEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(SelectedGraphNode);
+	const UPCGNode* SelectedPCGNode = SelectedEditorGraphNode ? SelectedEditorGraphNode->GetPCGNode() : nullptr;
+	UPCGSettingsInterface* SelectedSettingsInterface = SelectedPCGNode ? SelectedPCGNode->GetSettingsInterface() : nullptr;
+
+	if (!SelectedSettingsInterface || !SelectedSettingsInterface->CanBeDebugged())
+	{
+		return;
+	}
+
+	{
+		FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorMarkForViewportEditingTransactionMessage", "PCG Editor: Mark for Viewport Editing"), nullptr);
+
+		SelectedSettingsInterface->Modify();
+		SelectedSettingsInterface->bMarkedForManualEditing = !SelectedSettingsInterface->bMarkedForManualEditing;
+	}
+
+	SelectedEditorGraphNode->OnNodeChangedDelegate.ExecuteIfBound();
+	NotifyModuleManualEditStateChanged();
+}
+
+ECheckBoxState FPCGEditor::GetMarkForViewportEditingCheckState() const
+{
+	const TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
+	if (!FocusedGraphWidget)
+	{
+		return ECheckBoxState::Unchecked;
+	}
+
+	const UPCGEditorGraphNodeBase* PCGEditorGraphNode = Cast<UPCGEditorGraphNodeBase>(FocusedGraphWidget->GetSingleSelectedNode());
+	const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
+	const UPCGSettingsInterface* PCGSettingsInterface = PCGNode ? PCGNode->GetSettingsInterface() : nullptr;
+
+	if (PCGSettingsInterface && PCGSettingsInterface->bMarkedForManualEditing)
+	{
+		return ECheckBoxState::Checked;
 	}
 
 	return ECheckBoxState::Unchecked;
@@ -3280,9 +3449,17 @@ TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget(TSharedPtr<FTabInfo
 	return GraphWidget;
 }
 
+void FPCGEditor::NotifyModuleManualEditStateChanged()
+{
+	FModuleManager::GetModuleChecked<FPCGEditorModule>("PCGEditor").UpdateManualEditPanelVisibility();
+}
+
 void FPCGEditor::OnClose()
 {
 	FWorkflowCentricApplication::OnClose();
+
+	// Hide the manual edit panel now that this editor is closing.
+	NotifyModuleManualEditStateChanged();
 
 	if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
 	{
@@ -3879,6 +4056,13 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateEmbeddedSubgraphsTabFactory()
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateDataOverridesTabFactory()
+{
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::DataOverridesID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateDataOverridesWidget(); });
+	Params.Label = LOCTEXT("DataOverridesLabel", "Data Overrides");
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
 TSharedRef<SPCGEditorGraphEmbeddedSubgraphsView> FPCGEditor::GetOrCreateEmbeddedSubgraphsWidget()
 {
 	if (!EmbeddedSubgraphsWidget.IsValid())
@@ -3887,6 +4071,16 @@ TSharedRef<SPCGEditorGraphEmbeddedSubgraphsView> FPCGEditor::GetOrCreateEmbedded
 	}
 
 	return EmbeddedSubgraphsWidget.ToSharedRef();
+}
+
+TSharedRef<SPCGEditorGraphDataOverridesView> FPCGEditor::GetOrCreateDataOverridesWidget()
+{
+	if (!DataOverridesWidget.IsValid())
+	{
+		DataOverridesWidget = SNew(SPCGEditorGraphDataOverridesView, SharedThis(this));
+	}
+
+	return DataOverridesWidget.ToSharedRef();
 }
 
 void FPCGEditor::OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor)
@@ -4121,6 +4315,7 @@ void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphE
 			ChangeType |= PCGEditorGraphNode->UpdateErrorsAndWarnings();
 			ChangeType |= PCGEditorGraphNode->UpdateStructuralVisualization(PCGSourceBeingInspected, &StackBeingInspected);
 			ChangeType |= PCGEditorGraphNode->UpdateGPUVisualization(PCGSourceBeingInspected, &StackBeingInspected);
+			ChangeType |= PCGEditorGraphNode->UpdateOverrideVisualization(PCGSourceBeingInspected, &StackBeingInspected);
 
 			if (ChangeType != EPCGChangeType::None)
 			{

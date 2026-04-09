@@ -87,6 +87,7 @@ public:
 	// To customize if we want to have special brushes for Inspect and Debug on the nodes.
 	virtual bool ShouldAddInspectBrushOnNode() const { return true; }
 	virtual bool ShouldAddDebugBrushOnNode() const { return true; }
+	virtual bool ShouldAddViewportEditBrushOnNode() const { return true; }
 
 protected:
 	PCGEDITOR_API virtual void GetGraphActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter, bool bIsContextual) const;

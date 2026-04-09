@@ -217,6 +217,7 @@ void UPCGEditorGraph::UpdateVisualizations(IPCGGraphExecutionSource* PCGSourceBe
 			EPCGChangeType ChangeType = EPCGChangeType::None;
 			ChangeType |= PCGEditorNode->UpdateStructuralVisualization(PCGSourceBeingInspected, PCGStackBeingInspected);
 			ChangeType |= PCGEditorNode->UpdateGPUVisualization(PCGSourceBeingInspected, PCGStackBeingInspected);
+			ChangeType |= PCGEditorNode->UpdateOverrideVisualization(PCGSourceBeingInspected, PCGStackBeingInspected);
 
 			if (ChangeType != EPCGChangeType::None)
 			{
@@ -251,6 +252,11 @@ const UPCGEditorGraphNodeBase* UPCGEditorGraph::GetEditorNodeFromPCGNode(const U
 	}
 
 	return nullptr;
+}
+
+UPCGEditorGraphNodeBase* UPCGEditorGraph::GetEditorNodeFromPCGNode(const UPCGNode* InPCGNode)
+{
+	return const_cast<UPCGEditorGraphNodeBase*>(static_cast<const UPCGEditorGraph*>(this)->GetEditorNodeFromPCGNode(InPCGNode));
 }
 
 TSubclassOf<UPCGEditorGraphNodeBase> UPCGEditorGraph::GetGraphNodeClassFromPCGSettings(const UPCGSettings* Settings)
