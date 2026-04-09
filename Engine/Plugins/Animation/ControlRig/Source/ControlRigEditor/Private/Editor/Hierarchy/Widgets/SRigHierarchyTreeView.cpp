@@ -346,6 +346,13 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 			return false;
 		}
 	}
+	else if (InElement->GetType() == ERigElementType::Socket)
+	{
+		if (!Settings.bShowSockets)
+		{
+			return false;
+		}
+	}
 	else if (InElement->GetType() == ERigElementType::Connector)
 	{
 		// Add the connector as a tag
