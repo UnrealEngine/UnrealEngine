@@ -4,8 +4,8 @@
 
 #include "MassArchetypeTypes.h"
 #include "MassExecutionContext.h"
-#include "Queries/TypedElementQueryContext_DirectSingleApi.h"
-#include "Queries/TypedElementQueryContext_MassForwarder.h"
+#include "Queries/DirectContextEnvironment.h"
+#include "Queries/ProcessorContextEnvironment.h"
 #include "TypedElementDatabaseEnvironment.h"
 
 namespace UE::Editor::DataStorage::Queries

@@ -2,7 +2,7 @@
 
 #include "Queries/QueryContextCapabilities/SingleRow.h"
 
-#include "Queries/QueryContextCapabilities/EditorDataStorageContextEnvironment.h"
+#include "Queries/QueryContextCapabilities/ContextEnvironment.h"
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "TypedElementDatabaseEnvironment.h"
 

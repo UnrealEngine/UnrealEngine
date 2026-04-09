@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Queries/TypedElementQueryContext_MassForwarder.h"
+#include "Queries/ProcessorContextEnvironment.h"
 #include "MassExecutionContext.h"
 #include "TypedElementUtils.h"
 

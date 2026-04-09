@@ -2,7 +2,7 @@
 
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 
-#include "Queries/QueryContextCapabilities/EditorDataStorageContextEnvironment.h"
+#include "Queries/QueryContextCapabilities/ContextEnvironment.h"
 
 namespace UE::Editor::DataStorage::Queries
 {

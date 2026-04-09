@@ -3,8 +3,8 @@
 #include "Queries/QueryContextCapabilities/RowBatch.h"
 
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
-#include "Queries/TypedElementQueryContext_DirectSingleApi.h"
-#include "Queries/TypedElementQueryContext_MassForwarder.h"
+#include "Queries/DirectContextEnvironment.h"
+#include "Queries/ProcessorContextEnvironment.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "TypedElementUtils.h"

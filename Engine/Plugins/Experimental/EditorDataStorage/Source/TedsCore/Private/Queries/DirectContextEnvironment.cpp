@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Queries/TypedElementQueryContext_DirectSingleApi.h"
+#include "Queries/DirectContextEnvironment.h"
 #include "TypedElementDatabase.h"
 
 namespace UE::Editor::DataStorage::Queries

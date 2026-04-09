@@ -6,7 +6,7 @@
 #include "Elements/Framework/TypedElementQueryFunctions.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "TypedElementDatabaseEnvironment.h"
-#include "Queries/QueryContextCapabilities/EditorDataStorageContextEnvironment.h"
+#include "Queries/QueryContextCapabilities/ContextEnvironment.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/QueryContextCapabilities/RowBatch.h"

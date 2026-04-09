@@ -5,7 +5,7 @@
 #include "DataStorage/CommonTypes.h"
 #include "DataStorage/Queries/Types.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
-#include "Queries/QueryContextCapabilities/EditorDataStorageContextEnvironment.h"
+#include "Queries/QueryContextCapabilities/ContextEnvironment.h"
 
 class FName;
 class UScriptStruct;

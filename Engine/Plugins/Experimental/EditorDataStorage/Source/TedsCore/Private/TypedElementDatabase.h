@@ -6,13 +6,13 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "MassArchetypeTypes.h"
 #include "Misc/TVariant.h"
-#include "Processors/TypedElementQueryCapabilityImplemenationForwarder.h"
+#include "Processors/QueryCapabilityImplementationForwarder.h"
 #include "Templates/SharedPointer.h"
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "UObject/ObjectMacros.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 #include "Queries/QueryContextCapabilities/TableCapabilities.h"
-#include "Queries/TypedElementQueryContext_DirectSingleApi.h"
+#include "Queries/DirectContextEnvironment.h"
 
 #include "TypedElementDatabase.generated.h"
 
