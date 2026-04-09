@@ -696,6 +696,23 @@ public:
 	UE_API bool RemoveOutboundEdges(UMovieGraphNode* InNode, const FName& InPinName);
 
 	/** 
+	 * Creates a new node of the given class and inserts it immediately upstream (to the left) of InTargetNode
+	 * on the specified input pin (defaults to the unnamed pin). Any node previously connected to that input
+	 * is reconnected upstream of the new node. Returns the newly created node, or nullptr on failure.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	UE_API UMovieGraphNode* InsertBefore(UMovieGraphNode* InTargetNode, const TSubclassOf<UMovieGraphNode> InNodeClass, const FName& InTargetPinLabel = FName());
+
+	/**
+	 * Creates a new node of the given class and inserts it immediately downstream (to the right) of InTargetNode
+	 * on the specified output pin (defaults to the unnamed pin). The first downstream connection on that pin is
+	 * reconnected downstream of the new node; if the pin has multiple connections, the caller should manage
+	 * additional reconnections manually. Returns the newly created node, or nullptr on failure.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	UE_API UMovieGraphNode* InsertAfter(UMovieGraphNode* InTargetNode, const TSubclassOf<UMovieGraphNode> InNodeClass, const FName& InTargetPinLabel = FName());
+
+	/**
 	* Add the specified node instance to the graph. This will rename the node to ensure the graph is the outer
 	* and then it will add it to the internal list of nodes used by the graph. See ConstructRuntimeNode if you
 	* want to construct a node by class and don't already have an instance.
@@ -981,6 +998,10 @@ public:
 	//
 	// Note that the editor graph is saved with the runtime graph. This is done to prevent the runtime graph from being dirtied immediately upon loading
 	// (because the editor graph would have to be re-created from the runtime graph, thus dirtying the package).
+	//
+	// If the runtime graph representation is modified outside of the editor (eg, programmatically via the UMovieGraphConfig API
+	// directly), this should be nulled out so the editor can rebuild its representation the next time it is loaded. If the editor representation
+	// of the graph isn't important (ie, the graph is transient) then this is unnecessary.
 	UPROPERTY()
 	TObjectPtr<UEdGraph> PipelineEdGraph;
 #endif

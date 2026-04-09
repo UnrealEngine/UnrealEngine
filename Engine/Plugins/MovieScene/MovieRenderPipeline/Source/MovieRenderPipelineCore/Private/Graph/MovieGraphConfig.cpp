@@ -815,6 +815,113 @@ bool UMovieGraphConfig::RemoveOutboundEdges(UMovieGraphNode* InNode, const FName
 	return bChanged;
 }
 
+UMovieGraphNode* UMovieGraphConfig::InsertBefore(UMovieGraphNode* InTargetNode, const TSubclassOf<UMovieGraphNode> InNodeClass, const FName& InTargetPinLabel)
+{
+	if (!IsValid(InTargetNode))
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: InTargetNode is not valid."), __FUNCTION__);
+		return nullptr;
+	}
+
+	if (!InNodeClass)
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: InNodeClass is null."), __FUNCTION__);
+		return nullptr;
+	}
+
+	if (!InTargetNode->GetInputPin(InTargetPinLabel))
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: Target node '%s' (%s) has no input pin '%s'."),
+			__FUNCTION__, *InTargetNode->GetName(), *InTargetNode->GetClass()->GetName(), *InTargetPinLabel.ToString());
+		return nullptr;
+	}
+
+	// Save info about the node currently upstream of the target before the connection is broken by AddLabeledEdge
+	UMovieGraphNode* UpstreamNode = nullptr;
+	FName UpstreamOutputPinLabel;
+	if (const UMovieGraphPin* ConnectedPin = InTargetNode->GetInputPin(InTargetPinLabel)->GetFirstConnectedPin())
+	{
+		UpstreamNode = ConnectedPin->Node;
+		UpstreamOutputPinLabel = ConnectedPin->Properties.Label;
+	}
+
+	Modify();
+
+	UMovieGraphNode* NewNode = CreateNodeByClass(InNodeClass);
+	if (!NewNode)
+	{
+		return nullptr;
+	}
+
+	// Connect the new node to the target; input pins only allow one connection, so this auto-breaks
+	// the existing UpstreamNode → InTargetNode edge
+	AddLabeledEdge(NewNode, FName(), InTargetNode, InTargetPinLabel);
+
+	// Reconnect the previously upstream node to the new node's input
+	if (UpstreamNode)
+	{
+		AddLabeledEdge(UpstreamNode, UpstreamOutputPinLabel, NewNode, FName());
+	}
+
+	return NewNode;
+}
+
+UMovieGraphNode* UMovieGraphConfig::InsertAfter(UMovieGraphNode* InTargetNode, const TSubclassOf<UMovieGraphNode> InNodeClass, const FName& InTargetPinLabel)
+{
+	if (!IsValid(InTargetNode))
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: InTargetNode is not valid."), __FUNCTION__);
+		return nullptr;
+	}
+
+	if (!InNodeClass)
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: InNodeClass is null."), __FUNCTION__);
+		return nullptr;
+	}
+
+	if (!InTargetNode->GetOutputPin(InTargetPinLabel))
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: Target node '%s' (%s) has no output pin '%s'."),
+			__FUNCTION__, *InTargetNode->GetName(), *InTargetNode->GetClass()->GetName(), *InTargetPinLabel.ToString());
+		return nullptr;
+	}
+
+	// Save info about the node currently downstream of the target so it can be reconnected after insertion.
+	// The downstream pin's label is preserved so named branch pins (e.g. on the output node) are handled correctly.
+	UMovieGraphNode* DownstreamNode = nullptr;
+	FName DownstreamInputPinLabel;
+	if (const UMovieGraphPin* ConnectedPin = InTargetNode->GetOutputPin(InTargetPinLabel)->GetFirstConnectedPin())
+	{
+		DownstreamNode = ConnectedPin->Node;
+		DownstreamInputPinLabel = ConnectedPin->Properties.Label;
+	}
+
+	Modify();
+
+	UMovieGraphNode* NewNode = CreateNodeByClass(InNodeClass);
+	if (!NewNode)
+	{
+		return nullptr;
+	}
+
+	// Explicitly break the existing InTargetNode → DownstreamNode edge before reconnecting; output pins allow
+	// multiple connections so AddLabeledEdge alone will not remove the old edge
+	if (DownstreamNode)
+	{
+		RemoveLabeledEdge(InTargetNode, InTargetPinLabel, DownstreamNode, DownstreamInputPinLabel);
+	}
+
+	// Connect the target to the new node, then reconnect the new node to what was previously downstream
+	AddLabeledEdge(InTargetNode, InTargetPinLabel, NewNode, FName());
+	if (DownstreamNode)
+	{
+		AddLabeledEdge(NewNode, FName(), DownstreamNode, DownstreamInputPinLabel);
+	}
+
+	return NewNode;
+}
+
 void UMovieGraphConfig::AddNode(UMovieGraphNode* InNode)
 {
 	if (!InNode)

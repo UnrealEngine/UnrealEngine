@@ -843,33 +843,16 @@ UMovieGraphNode* UMovieGraphQuickRenderSubsystem::InjectNodeIntoBranch(const TSu
 {
 	check(IsValid(TemporaryGraph));
 
-	UMovieGraphNode* NewNode = TemporaryGraph->CreateNodeByClass(NodeType);
 	UMovieGraphNode* OutputNode = TemporaryGraph->GetOutputNode();
-
-	const UMovieGraphPin* BranchPin = OutputNode->GetInputPin(InBranchName);
-	if (!BranchPin)
+	if (!OutputNode->GetInputPin(InBranchName))
 	{
 		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Could not find branch [%s] to inject a node override into. The render may look different than expected."), *InBranchName.ToString());
 		return nullptr;
 	}
 
-	// Get the node on the branch that is most downstream (if any)
-	UMovieGraphNode* MostDownstreamNode = nullptr;
-	if (const UMovieGraphPin* ConnectedPin = BranchPin->GetFirstConnectedPin())
-	{
-		MostDownstreamNode = ConnectedPin->Node;
-	}
-
-	// Add in the new node to the branch, downstream from the existing node that was previously furthest downstream
-	TemporaryGraph->AddLabeledEdge(NewNode, FName(), OutputNode, InBranchName);
-
-	// Re-connect the previously connected node upstream of the new node, if there was one
-	if (MostDownstreamNode)
-	{
-		TemporaryGraph->AddLabeledEdge(MostDownstreamNode, FName(), NewNode, FName());
-	}
-
-	return NewNode;
+	// InsertBefore handles both cases: if a node is already connected to the branch pin it is reconnected
+	// upstream of the new node, and if the branch is empty the new node is simply connected to the pin.
+	return TemporaryGraph->InsertBefore(OutputNode, NodeType, InBranchName);
 }
 
 bool UMovieGraphQuickRenderSubsystem::AreModePrerequisitesMet() const
