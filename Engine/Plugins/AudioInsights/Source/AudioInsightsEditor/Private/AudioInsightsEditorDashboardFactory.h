@@ -90,7 +90,6 @@ namespace UE::Audio::Insights
 		bool bIsLayoutReseting = false;
 
 		bool bIsPaused { false };
-		bool bIsCacheStatsVisible { true };
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;

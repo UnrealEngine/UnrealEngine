@@ -39,6 +39,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Trace Channels")
 	bool bOnlyTraceAudioChannels = true;
 
+	/** Whether to show cache stats in the Audio Insights toolbar. */
+	UPROPERTY(Config, EditAnywhere, Category = "Cache")
+	bool bShowCacheStats = true;
+
 	/** Settings for analyzer rack spectrogram widget */
 	UPROPERTY(EditAnywhere, config, Category = Spectrogram, meta = (ShowOnlyInnerProperties))
 	FSpectrogramRackUnitSettings SpectrogramSettings;
