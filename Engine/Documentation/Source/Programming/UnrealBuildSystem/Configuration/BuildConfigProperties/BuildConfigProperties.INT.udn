@@ -85,6 +85,8 @@ $ bDebugBuildsActuallyUseDebugCRT : Enables the debug C++ runtime (CRT) for debu
 
 $ bLegalToDistributeBinary : Whether the output from this target can be publicly distributed, even if it has dependencies on modules that are in folders with special restrictions (eg. CarefullyRedist, NotForLicensees, NoRedist).
 
+$ bBuildAllModules : Build all the modules that are valid for this target type. Used for CIS and making installed engine builds.
+
 $ bUseVerseBPVM : Whether to use the BPVM to run Verse.
 
 $ bForceNoAutoRTFMCompiler : Whether to use force AutoRTFM Clang compiler off.
@@ -232,6 +234,8 @@ $ PackagePath : Package full path (directory + filename) where to store input fi
 $ CrashDiagnosticDirectory : Directory where to put crash report files for platforms that support it
 
 $ bCheckSystemHeadersForModification : Whether headers in system paths should be checked for modification when determining outdated actions.
+
+$ bDisableLinking : Whether to disable linking for this target.
 
 $ bFlushBuildDirOnRemoteMac : Whether to clean Builds directory on a remote Mac before building.
 
