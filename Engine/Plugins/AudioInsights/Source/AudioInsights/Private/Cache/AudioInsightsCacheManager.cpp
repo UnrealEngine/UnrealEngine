@@ -172,10 +172,6 @@ namespace UE::Audio::Insights
 		{
 			if (Chunk->IsChunkFull())
 			{
-#if WITH_EDITOR
-				// Move to next chunk
-				WriteIndex = Cache.GetNextIndex(WriteIndex);
-#else
 				const uint32 NextWriteIndex = Cache.GetNextIndex(WriteIndex);
 
 				// If our cache is not limited, we may need to reserve more chunks
@@ -185,7 +181,6 @@ namespace UE::Audio::Insights
 				}
 
 				WriteIndex = NextWriteIndex;
-#endif // WITH_EDITOR
 
 				Chunk = &Cache[WriteIndex];
 
@@ -208,11 +203,10 @@ namespace UE::Audio::Insights
 	}
 
 	FAudioInsightsCache::FAudioInsightsCache()
-#if WITH_EDITOR
-		: EditorCache(CacheManagerPrivate::NumChunks)
-#endif // WITH_EDITOR
 	{
-#if !WITH_EDITOR
+#if WITH_EDITOR
+		bLimitCacheSize = true;
+#else
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 		if (UnrealInsightsModule.GetAnalysisSession().IsValid())
 		{
@@ -227,7 +221,7 @@ namespace UE::Audio::Insights
 				InsightsManager->GetSessionChangedEvent().AddRaw(this, &FAudioInsightsCache::OnSessionChangedEvent);
 			}
 		}
-#endif // !WITH_EDITOR
+#endif // WITH_EDITOR
 	}
 
 	FAudioInsightsCache::~FAudioInsightsCache()
@@ -246,70 +240,44 @@ namespace UE::Audio::Insights
 
 	void FAudioInsightsCache::ResetCache(TraceServices::FSlabAllocator& Allocator)
 	{
-#if !WITH_EDITOR
-		StandaloneCache.Empty();
-#endif // !WITH_EDITOR
+		Cache.Empty();
 
 		ReserveNewChunks(Allocator, CacheManagerPrivate::NumChunks);
 	}
 
 	void FAudioInsightsCache::ReserveNewChunks(TraceServices::FSlabAllocator& Allocator, const uint32 NumToReserve)
 	{
-#if !WITH_EDITOR
-		StandaloneCache.Reserve(StandaloneCache.Num() + NumToReserve);
-#endif // !WITH_EDITOR
+		Cache.Reserve(Cache.Num() + NumToReserve);
 
 		for (uint32 Index = 0u; Index < NumToReserve; ++Index)
 		{
-#if WITH_EDITOR
-			EditorCache[Index] = MakeUnique<FAudioCachedMessageChunk>(Allocator, CacheManagerPrivate::MaxChunkSize);
-#else
-			StandaloneCache.Add(MakeUnique<FAudioCachedMessageChunk>(Allocator, CacheManagerPrivate::MaxChunkSize));
-#endif // WITH_EDITOR
+			Cache.Add(MakeUnique<FAudioCachedMessageChunk>(Allocator, CacheManagerPrivate::MaxChunkSize));
 		}
 	}
 
 	uint32 FAudioInsightsCache::Capacity() const
 	{
-#if WITH_EDITOR
-		return EditorCache.Capacity();
-#else
-		return static_cast<uint32>(StandaloneCache.Num());
-#endif // WITH_EDITOR
+		return static_cast<uint32>(Cache.Num());
 	}
 
 	uint32 FAudioInsightsCache::GetNextIndex(uint32 ReadIndex) const
 	{
-#if WITH_EDITOR
-		return EditorCache.GetNextIndex(ReadIndex);
-#else
-		if (bLimitStandaloneCacheSize)
+		ReadIndex++;
+		if (bLimitCacheSize && ReadIndex >= Capacity())
 		{
-			ReadIndex++;
-			if (ReadIndex >= Capacity())
-			{
-				ReadIndex = 0u;
-			}
-		}
-		else
-		{
-			ReadIndex++;
+			ReadIndex = 0u;
 		}
 
 		return ReadIndex;
-#endif // WITH_EDITOR
 	}
 
 	uint32 FAudioInsightsCache::GetPreviousIndex(uint32 ReadIndex) const
 	{
-#if WITH_EDITOR
-		return EditorCache.GetPreviousIndex(ReadIndex);
-#else
 		if (ReadIndex > 0u)
 		{
 			ReadIndex--;
 		}
-		else if (bLimitStandaloneCacheSize)
+		else if (bLimitCacheSize)
 		{
 			ReadIndex = Capacity() - 1u;
 		}
@@ -319,7 +287,6 @@ namespace UE::Audio::Insights
 		}
 
 		return ReadIndex;
-#endif // WITH_EDITOR
 	}
 
 #if !WITH_EDITOR
@@ -329,7 +296,7 @@ namespace UE::Audio::Insights
 		const TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent = AudioInsightsModule.GetAudioInsightsComponent();
 		if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
 		{
-			bLimitStandaloneCacheSize = true;
+			bLimitCacheSize = true;
 		}
 	}
 

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Cache/IAudioCachedMessage.h"
+#include "Containers/CircularBuffer.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Messages/AudioBusTraceMessages.h"
 #include "Messages/SignalFlowEntryKey.h"

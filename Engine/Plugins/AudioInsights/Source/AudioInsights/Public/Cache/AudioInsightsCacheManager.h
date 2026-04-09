@@ -3,7 +3,6 @@
 
 #include "Cache/AudioCachedMessageChunk.h"
 #include "Cache/IAudioCachedMessage.h"
-#include "Containers/CircularBuffer.h"
 #include "Containers/Ticker.h"
 #include "Messages/AnalyzerMessageQueue.h"
 #include "Misc/Optional.h"
@@ -13,11 +12,11 @@
 
 namespace UE::Audio::Insights
 {
-	// Helper class that provides a similar API in Editor and Standalone builds to the cache container
-	// In Editor, the cache is a limited circular buffer
-	// In standalone, the cache is an array that may or may not be limited in size
-	// - When connected to a live session (either via direct or live trace), the array will be behave like a circular buffer
-	// - When loading in a .utrace file, the array will grow to hold all of the trace file data in memory
+	// Helper class that manages the cache container
+	// The cache may or may not be limited in size based on the bLimitCacheSize flag
+	// - In Editor, the cache size is always limited, behaving like a circular buffer
+	// - In Standalone, when connected to a live session (either via direct or live trace), the cache size is limited, behaving like a circular buffer
+	// - In Standalone, when loading in a .utrace file, the cache will grow to hold all of the trace file data in memory
 	class FAudioInsightsCache
 	{
 	public:
@@ -26,20 +25,12 @@ namespace UE::Audio::Insights
 
 		FAudioCachedMessageChunk& operator[](uint32 Index)
 		{
-#if WITH_EDITOR
-			return *EditorCache[Index].Get();
-#else
-			return *StandaloneCache[Index].Get();
-#endif // WITH_EDITOR
+			return *Cache[Index].Get();
 		}
 
 		const FAudioCachedMessageChunk& operator[](uint32 Index) const
 		{
-#if WITH_EDITOR
-			return *EditorCache[Index].Get();
-#else
-			return *StandaloneCache[Index].Get();
-#endif // WITH_EDITOR
+			return *Cache[Index].Get();
 		}
 
 		void ResetCache(TraceServices::FSlabAllocator& Allocator);
@@ -55,12 +46,8 @@ namespace UE::Audio::Insights
 		void OnSessionChangedEvent();
 #endif // !WITH_EDITOR
 
-#if WITH_EDITOR
-		TCircularBuffer<TUniquePtr<FAudioCachedMessageChunk>> EditorCache;
-#else
-		TArray<TUniquePtr<FAudioCachedMessageChunk>> StandaloneCache;
-		bool bLimitStandaloneCacheSize = false;
-#endif // WITH_EDITOR
+		TArray<TUniquePtr<FAudioCachedMessageChunk>> Cache;
+		bool bLimitCacheSize = false;
 	};
 
 	class FAudioInsightsCacheManager
@@ -143,12 +130,10 @@ namespace UE::Audio::Insights
 				else
 				{
 					Index = Cache.GetPreviousIndex(Index);
-#if !WITH_EDITOR
 					if (Index == INDEX_NONE)
 					{
 						break;
 					}
-#endif // !WITH_EDITOR
 				}
 			}
 
