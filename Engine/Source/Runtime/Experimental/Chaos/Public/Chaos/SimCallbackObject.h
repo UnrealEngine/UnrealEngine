@@ -98,6 +98,16 @@ public:
 		OnPostInitialize_Internal();
 	}
 
+	void PostInitialize_External()
+	{
+		OnPostInitialize_External();
+	}
+
+	void PreShutdown_External()
+	{
+		OnPreShutdown_External();
+	}
+
 	virtual void ProcessInputs_Internal(int32 PhysicsStep)
 	{
 		OnProcessInputs_Internal(PhysicsStep);
@@ -284,6 +294,20 @@ private:
 	* Called once when callback object is registered and after input data have been marshaled
 	*/
 	virtual void OnPostInitialize_Internal() { }
+
+	/**
+	* Called on the external thread after the callback object is registered with the solver.
+	* The solver is guaranteed to be available via GetSolver() at this point.
+	* Use this for GT-side setup such as registering with solver delegates.
+	*/
+	virtual void OnPostInitialize_External() { }
+
+	/**
+	* Called on the external thread before the callback object is unregistered from the solver.
+	* Symmetric to OnPostInitialize_External — use this to clean up any solver-level registrations
+	* (e.g. delegates) that were set up during initialization.
+	*/
+	virtual void OnPreShutdown_External() { }
 
 	/** Called before any sim callbacks are triggered but after async inputs has marshaled over
 	* Register with ESimCallbackOptions::ProcessInputsInternal to get callback */

@@ -912,6 +912,9 @@ namespace Chaos
 		// Remove the proxy from the GT proxy map
 		FUniqueIdx UniqueIdx = Proxy->GetGameThreadAPI().UniqueIdx();
 
+		// Notify GT listeners before the proxy is enqueued for destruction
+		EventParticleUnregisteredGT.Broadcast(Proxy, UniqueIdx);
+
 		{
 			// The collision manager is also modified from FPBDRigidsSolver::PushPhysicsState which uses the 
 			// MarshallingManager lock so we need to lock this here as well.
@@ -963,6 +966,16 @@ namespace Chaos
 				SingleParticlePhysicsProxies_PT.RemoveAt(UniqueIdx.Idx);
 			}
 		});
+	}
+
+	FDelegateHandle FPBDRigidsSolver::AddParticleUnregisteredGTCallback(FSolverParticleUnregisteredGT::FDelegate InDelegate)
+	{
+		return EventParticleUnregisteredGT.Add(InDelegate);
+	}
+
+	bool FPBDRigidsSolver::RemoveParticleUnregisteredGTCallback(FDelegateHandle InHandle)
+	{
+		return EventParticleUnregisteredGT.Remove(InHandle);
 	}
 
 	void FPBDRigidsSolver::RegisterObject(FGeometryCollectionPhysicsProxy* InProxy)

@@ -911,7 +911,7 @@ void FBuoyancySubsystemSimCallback::TrackInteractions(
 	// The spline userdatapt manager contains a PT array of all water splines indexed on
 	// water particle unique index. Therefore, we can use it to loop over all water body
 	// particles and check their midphases.
-	SplineData->VisitAllData_PT([this, &PBDSolver, &Evolution, &MidPhaseAccessor](Chaos::FUniqueIdx ParticleIdx, const TSharedPtr<FBuoyancyWaterSplineData>& WaterData)
+	SplineData->VisitData_PT([this, &PBDSolver, &Evolution, &MidPhaseAccessor](Chaos::FUniqueIdx ParticleIdx, const TSharedPtr<FBuoyancyWaterSplineData>& WaterData)
 	{
 		// If the WaterData shared ptr is invalid, skip this one
 		if (WaterData.IsValid() == false)

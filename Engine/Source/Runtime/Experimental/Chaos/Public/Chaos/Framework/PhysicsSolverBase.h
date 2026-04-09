@@ -422,6 +422,7 @@ namespace Chaos
 			}
 
 			RegisterSimCallbackObject_External(NewCallbackObject);
+			NewCallbackObject->PostInitialize_External();
 			return NewCallbackObject;
 		}
 
@@ -451,6 +452,7 @@ namespace Chaos
 
 		void UnregisterAndFreeSimCallbackObject_External(ISimCallbackObject* SimCallbackObject)
 		{
+			SimCallbackObject->PreShutdown_External();
 			MarshallingManager.UnregisterSimCallbackObject_External(SimCallbackObject);
 
 			// Unregister external callback

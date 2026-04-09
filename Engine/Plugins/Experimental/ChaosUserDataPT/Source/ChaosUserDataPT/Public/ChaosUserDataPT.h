@@ -3,9 +3,11 @@
 #pragma once
 
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "PBDRigidsSolver.h"
 #include "Chaos/PhysicsObject.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "ChaosUserDataPTStats.h"
+#include <limits>
 
 /*
 
@@ -34,13 +36,63 @@
 
 namespace Chaos
 {
+	template <typename TUserData>
+	struct TUserDataManagerPTInput;
+
+	template <typename TUserData>
+	class TUserDataManagerPT;
+
+	// Configuration for TUserDataManagerPT behavior.
+	// Passed at construction time and stored as a const member.
+	struct FUserDataPTConfig
+	{
+		// When true, TUserDataManagerPT will cache userdata on GT as well as PT,
+		// so that GT users can get the last set value. Useful when they want
+		// to make incremental changes, but incurs a higher memory footprint.
+		bool bGetData_GT = false;
+	};
+
 	// TUserDataManagerPTInput
 	//
 	// Input is a collection of pointers to new and updated userdata objects
 	// to be sent to the physics thread
+	//
+	// NOTE: On deprecation strategy here.
+	// The members of this struct should never have been public, so they have
+	// all been deprecated. Private duplicates are now in use, but those will
+	// be renamed to the original names once the deprecated versions are removed.
+	//
+	// Copies are needed so that during the deprecation phase the internal
+	// TUserDataManagerPT code doesn't trigger deprecation warnings for valid
+	// operations.
 	template <typename TUserData>
 	struct TUserDataManagerPTInput : public FSimCallbackInput
 	{
+		UE_DEPRECATED(5.8, "UserDataToAdd no longer used, will be removed.")
+		mutable TMap<FUniqueIdx, TUniquePtr<TUserData>> UserDataToAdd;
+
+		UE_DEPRECATED(5.8, "UserDataToRemove no longer used, will be removed.")
+		TSet<FUniqueIdx> UserDataToRemove;
+
+		UE_DEPRECATED(5.8, "bClear no longer used, will be removed.")
+		bool bClear = false;
+
+		UE_DEPRECATED(5.8, "bResizeOnClear no longer used, will be removed.")
+		bool bResizeOnClear = false;
+
+		UE_DEPRECATED(5.8, "Identifier no longer used, will be removed.")
+		uint32 Identifier = std::numeric_limits<uint32>::max();
+
+		void Reset()
+		{
+			UserDataToAddPrivate.Reset();
+			UserDataToRemovePrivate.Reset();
+			bClearPrivate = false;
+			bResize = false;
+			IdentifierPrivate = std::numeric_limits<uint32>::max();
+		}
+
+	private:
 		// Map of particle unique indices to user data ptrs
 		// 
 		// NOTE: This is marked mutable because the userdata objects must be
@@ -49,28 +101,23 @@ namespace Chaos
 		// context. This might be frowned on, but since TUserDataManagerPTInput is a
 		// class which is only used internally to TUserDataManagerPT, an argument
 		// could be made either way.
-		mutable TMap<FUniqueIdx, TUniquePtr<TUserData>> UserDataToAdd;
+		mutable TMap<FUniqueIdx, TUniquePtr<TUserData>> UserDataToAddPrivate;
 
 		// Set of particle unique indices for which to remove user data
-		TSet<FUniqueIdx> UserDataToRemove;
+		TSet<FUniqueIdx> UserDataToRemovePrivate;
 
 		// Flag for clearing all data
-		bool bClear = false;
+		bool bClearPrivate = false;
 
-		// Flag for whether or not data resize is allowed from changes
-		bool bResizeOnClear = true;
+		// Flag for resizing container to fit data
+		bool bResize = false;
 
 		// Monotonically increasing identifier for the input object. Each
 		// newly constructed input will store and increment this;
-		int32 Identifier = -1;
+		uint32 IdentifierPrivate = std::numeric_limits<uint32>::max();
 
-		void Reset()
-		{
-			UserDataToAdd.Reset();
-			UserDataToRemove.Reset();
-			bClear = false;
-			Identifier = -1;
-		}
+		// NOTE: In UE 5.8, mark all contents of this struct private
+		friend class TUserDataManagerPT<TUserData>;
 	};
 
 	// TUserDataManagerPT
@@ -91,11 +138,24 @@ namespace Chaos
 
 	public:
 
+		explicit TUserDataManagerPT(const FUserDataPTConfig& InConfig = FUserDataPTConfig())
+			: Config(InConfig)
+		{
+		}
+
 		virtual ~TUserDataManagerPT() = default;
 
-		// Add or update user data associated with a particle handle
+		// Add or update user data associated with a particle handle (copy)
 		template <typename TParticleHandle>
 		bool SetData_GT(const TParticleHandle& Handle, const TUserData& UserData)
+		{
+			TUserData Copy(UserData);
+			return SetData_GT(Handle, MoveTemp(Copy));
+		}
+
+		// Add or update user data associated with a particle handle (move)
+		template <typename TParticleHandle>
+		bool SetData_GT(const TParticleHandle& Handle, TUserData&& UserData)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_UserDataPT_SetData_GT);
 
@@ -103,17 +163,23 @@ namespace Chaos
 			{
 				if (TInput* Input = this->GetProducerInputData_External())
 				{
+					// Do GT data caching if configured
+					if (Config.bGetData_GT)
+					{
+						UserDataMap_GT.EmplaceAt(Handle.UniqueIdx().Idx, MakeUnique<TUserData>(UserData));
+					}
+
 					// Add the data to the map to be sent to physics thread
-					Input->UserDataToAdd.Emplace(Handle.UniqueIdx(), MakeUnique<TUserData>(UserData));
+					Input->UserDataToAddPrivate.Emplace(Handle.UniqueIdx(), MakeUnique<TUserData>(MoveTemp(UserData)));
 
 					// In case it was removed and then added again in the same
 					// frame, untrack this particle for data removal
-					Input->UserDataToRemove.Remove(Handle.UniqueIdx());
+					Input->UserDataToRemovePrivate.Remove(Handle.UniqueIdx());
 
-					// If this is a new input, set it's identifier
-					if (Input->Identifier == -1)
+					// If this is a new input, set it's IdentifierPrivate
+					if (Input->IdentifierPrivate == std::numeric_limits<uint32>::max())
 					{
-						Input->Identifier = InputIdentifier_GT++;
+						Input->IdentifierPrivate = InputIdentifier_GT++;
 					}
 
 					// Successfully queued for add/update
@@ -123,6 +189,22 @@ namespace Chaos
 
 			// Failed to queue for add/update
 			return false;
+		}
+
+		// Get user data from the GT cache. Returns nullptr if
+		// Config.bGetData_GT is false or the particle has no data.
+		template <typename TParticleHandle>
+		const TUserData* GetData_GT(const TParticleHandle& Handle) const
+		{
+			SCOPE_CYCLE_COUNTER(STAT_UserDataPT_GetData_GT);
+
+			if (!Config.bGetData_GT)
+			{
+				return nullptr;
+			}
+
+			const int32 Idx = Handle.UniqueIdx().Idx;
+			return UserDataMap_GT.IsValidIndex(Idx) ? UserDataMap_GT[Idx].Get() : nullptr;
 		}
 
 		// Remove user data associated with a particle handle
@@ -137,14 +219,23 @@ namespace Chaos
 				{
 					// Track the particle for removal. No point in doing so
 					// if we've already marked all data for clearing.
-					if (!Input->bClear)
+					if (!Input->bClearPrivate)
 					{
-						Input->UserDataToRemove.Add(Handle.UniqueIdx());
+						Input->UserDataToRemovePrivate.Add(Handle.UniqueIdx());
 					}
 
 					// In case it was added/updated and then removed in the
 					// same frame, untrack the add/update
-					Input->UserDataToAdd.Remove(Handle.UniqueIdx());
+					Input->UserDataToAddPrivate.Remove(Handle.UniqueIdx());
+
+					// Remove GT data cache if configured
+					if (Config.bGetData_GT)
+					{
+						if (UserDataMap_GT.IsValidIndex(Handle.UniqueIdx().Idx))
+						{
+							UserDataMap_GT.RemoveAt(Handle.UniqueIdx().Idx);
+						}
+					}
 
 					// Successfully queued for removal
 					return true;
@@ -172,7 +263,7 @@ namespace Chaos
 		bool RemoveData_GT<Chaos::FPhysicsObjectHandle>(const Chaos::FPhysicsObjectHandle& Object)
 		{
 			// Get the game thread particle handle and remove UserData from it
-			FLockedReadPhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockRead(TArray<Chaos::FConstPhysicsObjectHandle>{ Object });
+			FLockedReadPhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockRead(Object);
 			if (const Chaos::FGeometryParticle* Particle = Interface->GetParticle(Object))
 			{
 				return RemoveData_GT(*Particle);
@@ -194,16 +285,21 @@ namespace Chaos
 		}
 
 		// Execute a lambda on each data entry
-		void VisitAllData_PT(const TFunction<void(Chaos::FUniqueIdx, const TUserData&)>& Lambda)
+		void VisitData_PT(TFunctionRef<void(Chaos::FUniqueIdx, const TUserData&)> Lambda)
 		{
-			for (auto It = UserDataMap_PT.CreateIterator(); It; ++It)
+			for (auto It = UserDataMap_PT.CreateConstIterator(); It; ++It)
 			{
-				// If the unique ptr has data
 				if (It->IsValid())
 				{
 					Lambda(Chaos::FUniqueIdx(It.GetIndex()), *It->Get());
 				}
 			}
+		}
+
+		UE_DEPRECATED(5.8, "VisitAllData_PT will be removed, use VisitData_PT instead.")
+		void VisitAllData_PT(const TFunction<void(Chaos::FUniqueIdx, const TUserData&)>& Lambda)
+		{
+			VisitData_PT(Lambda);
 		}
 
 		// Clear all data
@@ -213,17 +309,35 @@ namespace Chaos
 			{
 				// All userdatas to add and remove can be cleared. Any userdatas that
 				// are added after this point will still be added.
-				Input->UserDataToAdd.Empty();
-				Input->UserDataToRemove.Empty();
+				Input->UserDataToAddPrivate.Empty();
+				Input->UserDataToRemovePrivate.Empty();
 
-				// Mark the flag for clear all data
-				Input->bClear = true;
+				// Mark the flags for clearing all data and resizing container
+				Input->bClearPrivate = true;
+				Input->bResize = bResize;
 
-				// Mark whether or not we're allowed to resize
-				Input->bResizeOnClear = bResize;
+				// If this is a new input, set it's IdentifierPrivate
+				if (Input->IdentifierPrivate == std::numeric_limits<uint32>::max())
+				{
+					Input->IdentifierPrivate = InputIdentifier_GT++;
+				}
+
+				// Empty the GT data cache if configured
+				if (Config.bGetData_GT)
+				{
+					UserDataMap_GT.Empty();
+
+					if (bResize)
+					{
+						UserDataMap_GT.Shrink();
+					}
+				}
+
+				// Succeeded
+				return true;
 			}
 
-			// Failed to queue removal
+			// Failed to queue data for clearing 
 			return false;
 		}
 
@@ -233,7 +347,46 @@ namespace Chaos
 			return StaticName;
 		}
 
+		// Runtime configuration (immutable after construction)
+		const FUserDataPTConfig Config;
+
 	protected:
+
+		virtual void OnPostInitialize_Internal() override
+		{
+			if (Config.bGetData_GT)
+			{
+				if (FPBDRigidsSolver* RigidsSolver = static_cast<FPBDRigidsSolver*>(this->GetSolver()))
+				{
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+					ParticleUnregisteredGTHandle = RigidsSolver->AddParticleUnregisteredGTCallback(
+						FSolverParticleUnregisteredGT::FDelegate::CreateLambda(
+						[this](FSingleParticlePhysicsProxy* /*Proxy*/, FUniqueIdx UniqueIdx)
+						{
+							if (UserDataMap_GT.IsValidIndex(UniqueIdx.Idx))
+							{
+								UserDataMap_GT.RemoveAt(UniqueIdx.Idx);
+							}
+						})
+					);
+PRAGMA_ENABLE_INTERNAL_WARNINGS
+				}
+			}
+		}
+
+		virtual void OnPreShutdown_External() override
+		{
+			if (ParticleUnregisteredGTHandle.IsValid())
+			{
+				if (FPBDRigidsSolver* RigidsSolver = static_cast<FPBDRigidsSolver*>(this->GetSolver()))
+				{
+PRAGMA_DISABLE_INTERNAL_WARNINGS
+					RigidsSolver->RemoveParticleUnregisteredGTCallback(ParticleUnregisteredGTHandle);
+					ParticleUnregisteredGTHandle.Reset();
+PRAGMA_ENABLE_INTERNAL_WARNINGS
+				}
+			}
+		}
 
 		virtual void OnPreSimulate_Internal() override
 		{
@@ -246,44 +399,38 @@ namespace Chaos
 				// provided until a new one is received, so we cache the
 				// timestamp of the last processed input to make sure that we
 				// don't double-process it.
-				if (InputIdentifier_PT != Input->Identifier)
+				if (InputIdentifier_PT != Input->IdentifierPrivate)
 				{
-					InputIdentifier_PT = Input->Identifier;
+					InputIdentifier_PT = Input->IdentifierPrivate;
 
 					// Clear all data
-					if (Input->bClear)
+					if (Input->bClearPrivate)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_UserDataPT_ClearData_PT);
 
 						// Empty the userdata map
 						UserDataMap_PT.Empty();
-
-						// If resize is allowed, do it
-						if (Input->bResizeOnClear)
-						{
-							UserDataMap_PT.Shrink();
-						}
 					}
 
 					// Add new data
-					if (Input->UserDataToAdd.Num() > 0)
+					if (Input->UserDataToAddPrivate.Num() > 0)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_UserDataPT_UpdateData_PT);
 
 						// Move all the user data to the internal map
-						for (auto& Iter : Input->UserDataToAdd)
+						for (auto& Iter : Input->UserDataToAddPrivate)
 						{
 							UserDataMap_PT.EmplaceAt(Iter.Key.Idx, MoveTemp(Iter.Value));
 						}
 					}
 
 					// Remove old data
-					if (Input->UserDataToRemove.Num() > 0)
+					if (Input->UserDataToRemovePrivate.Num() > 0)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_UserDataPT_RemoveData_PT);
 
 						// Delete user data that has been removed
-						for (const FUniqueIdx Idx : Input->UserDataToRemove)
+						for (const FUniqueIdx Idx : Input->UserDataToRemovePrivate)
 						{
 							if (UserDataMap_PT.IsValidIndex(Idx.Idx))
 							{
@@ -291,7 +438,12 @@ namespace Chaos
 							}
 						}
 
-						// Shrink sparse array if we took elements off the end
+					}
+
+					// Resize container
+					if (Input->bResize)
+					{
+						// Shrink sparse array to fit the data
 						UserDataMap_PT.Shrink();
 					}
 				}
@@ -319,12 +471,19 @@ namespace Chaos
 		}
 
 		// Identifier of the next input to be created on the game thread
-		int32 InputIdentifier_GT = 0;
+		uint32 InputIdentifier_GT = 0;
 
 		// Identifier of the last input to be consumed on the physics thread
-		int32 InputIdentifier_PT = -1;
+		uint32 InputIdentifier_PT = std::numeric_limits<uint32>::max();
 
-		// Map of particle unique ids to user data
+		// Map of particle unique ids to user data, for PT access
 		TSparseArray<TUniquePtr<TUserData>> UserDataMap_PT;
+
+		// Map of particle unique ids to user data, for optional GT access.
+		// Only populated when Config.bGetData_GT is true; otherwise stays empty.
+		TSparseArray<TUniquePtr<TUserData>> UserDataMap_GT;
+
+		// Delegate handle for GT particle unregistration cleanup
+		FDelegateHandle ParticleUnregisteredGTHandle;
 	};
 }

@@ -41,6 +41,8 @@ class FPerSolverFieldSystem;
 
 extern int32 ChaosSolverParticlePoolNumFrameUntilShrink;
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(FSolverParticleUnregisteredGT, Chaos::FSingleParticlePhysicsProxy* /*Proxy*/, Chaos::FUniqueIdx /*UniqueIdx*/);
+
 namespace ChaosTest
 {
 	template <typename TSolver>
@@ -144,6 +146,11 @@ namespace Chaos
 
 		CHAOS_API void RegisterObject(Chaos::FCharacterGroundConstraint* GTConstraint);
 		CHAOS_API void UnregisterObject(Chaos::FCharacterGroundConstraint* GTConstraint);
+
+		/** Fired on the game thread when a single particle physics proxy is unregistered.
+		    Called during UnregisterObject before the proxy is enqueued for destruction. */
+		UE_INTERNAL CHAOS_API FDelegateHandle AddParticleUnregisteredGTCallback(FSolverParticleUnregisteredGT::FDelegate InDelegate);
+		UE_INTERNAL CHAOS_API bool            RemoveParticleUnregisteredGTCallback(FDelegateHandle InHandle);
 
 		//
 		//  Simulation API
@@ -440,6 +447,8 @@ namespace Chaos
 		TUniquePtr<FPerSolverFieldSystem> PerSolverField;
 
 		FSolverSerializer Serializer;
+
+		FSolverParticleUnregisteredGT EventParticleUnregisteredGT;
 
 		struct FPendingDestroyInfo
 		{
