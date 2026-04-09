@@ -2351,6 +2351,16 @@ void UAnimInstance::RequestSlotGroupInertialization(FName InSlotGroupName, float
 	GetProxyOnAnyThread<FAnimInstanceProxy>().GetSlotGroupInertializationRequestDataMap().FindOrAdd(InSlotGroupName) = Request;
 }
 
+const TMap<FName, FInertializationRequest>& UAnimInstance::GetActiveInertializationRequests() const
+{
+	return SlotGroupInertializationRequestDataMap;
+}
+
+void UAnimInstance::ClearActiveInertializationRequests()
+{
+	SlotGroupInertializationRequestDataMap.Reset();
+}
+
 void UAnimInstance::ConditionalFlushCompletedMontages()
 {
 	if (MontageInstances.IsEmpty())

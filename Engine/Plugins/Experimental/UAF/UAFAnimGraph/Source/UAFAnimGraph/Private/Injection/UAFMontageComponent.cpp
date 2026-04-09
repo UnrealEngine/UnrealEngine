@@ -52,8 +52,12 @@ void FUAFUpdateMontageTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick
 	MontageComponent->ActiveSlotNotifies.Reset();
 	MontageComponent->ActiveSlotNotifies = WeakAnimInstance->NotifyQueue.UnfilteredMontageAnimNotifies;
 
+	// Copy any active inertialization requests from the anim instance and then clear them manually since UpdateMontageEvaluationData won't be called
+	MontageComponent->ActiveInertializationRequests = WeakAnimInstance->GetActiveInertializationRequests();
+	WeakAnimInstance->ClearActiveInertializationRequests();
+	
 	MontageComponent->MontageEvalData.Reset();
-	for (FAnimMontageInstance* MontageInstance : WeakAnimInstance->MontageInstances)
+	for (const FAnimMontageInstance* MontageInstance : WeakAnimInstance->MontageInstances)
 	{
 		// although montage can advance with 0.f weight, it is fine to filter by weight here
 		// because we don't want to evaluate them if 0 weight
@@ -159,6 +163,16 @@ TObjectPtr<const UAnimMontage> FUAFMontageComponent::GetActiveMontageForSlot(FNa
 		}
 	}
 	return nullptr;
+}
+
+bool FUAFMontageComponent::HasActiveInertializationRequests() const
+{
+	return !ActiveInertializationRequests.IsEmpty();
+}
+
+const FInertializationRequest* FUAFMontageComponent::GetInertializationRequestForGroupName(FName SlotGroupName) const
+{
+	return ActiveInertializationRequests.Find(SlotGroupName);
 }
 
 bool FUAFMontageComponent::GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const

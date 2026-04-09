@@ -96,6 +96,9 @@ private:
 	// Retrieves all active montage animation notifies for a specific slot name
 	// returns true if any notifies for the given slot name exist
 	bool GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const;
+	
+	bool HasActiveInertializationRequests() const;
+	const FInertializationRequest* GetInertializationRequestForGroupName(FName SlotGroupName) const;
 
 private:
 	// All active and weighted montages, copied from the Anim Instance
@@ -105,6 +108,9 @@ private:
 	// Active animation notifies per slot, used to have them easily accessible in montage traits 
 	UPROPERTY(Transient)
 	TMap<FName, FAnimNotifyArray> ActiveSlotNotifies;
+	
+	UPROPERTY(Transient)
+	TMap<FName, FInertializationRequest> ActiveInertializationRequests;
 
 	// The tick function that is used to update montages on the game thread
 	FUAFUpdateMontageTickFunction MontageTickFunction;

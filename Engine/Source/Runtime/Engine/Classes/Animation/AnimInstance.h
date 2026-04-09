@@ -1012,6 +1012,12 @@ public:
 	/**  Requests an inertial blend during the next anim graph update. Requires your anim graph to have a slot node belonging to the specified group name */
 	UFUNCTION(BlueprintCallable, Category = "Animation|Inertial Blending")
 	ENGINE_API void RequestSlotGroupInertialization(FName InSlotGroupName, float Duration, const UBlendProfile* BlendProfile = nullptr);
+	
+	/**  Returns active inertialization requests on the anim instance (does not forward the call to the proxy), used for legacy montage support in UAF */
+	ENGINE_API const TMap<FName, FInertializationRequest>& GetActiveInertializationRequests() const;
+	
+	/**  Clears all active inertialization requests on the anim instance (does not forward the call to the proxy), used for legacy montage support in UAF */
+	ENGINE_API void ClearActiveInertializationRequests();
 
 	/** Queue a Montage BlendingOut Event to be triggered. */
 	ENGINE_API void QueueMontageBlendingOutEvent(const FQueuedMontageBlendingOutEvent& MontageBlendingOutEvent);

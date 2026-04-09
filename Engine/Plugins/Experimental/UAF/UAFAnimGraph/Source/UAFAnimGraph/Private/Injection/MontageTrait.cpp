@@ -21,6 +21,8 @@
 #include "EvaluationVM/Tasks/BlendKeyframesPerBone.h"
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframePerBone.h"
 #include "UAFLogging.h"
+#include "Engine/SkeletalMesh.h"
+#include "Traits/Inertialization.h"
 
 namespace UE::UAF
 {
@@ -92,12 +94,7 @@ namespace UE::UAF
 			UAF_TRAIT_LOG(Warning, TEXT("FMontageTrait::PreUpdate: Could not update montages - There is no valid MontageComponent."));
 			return;
 		}
-
-		if (MontageComponent->MontageEvalData.IsEmpty())
-		{
-			return;
-		}
-
+		
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FName CurrentSlotName = SharedData->GetSlotName(Binding);
 		if (CurrentSlotName.IsNone())
@@ -105,7 +102,31 @@ namespace UE::UAF
 			UAF_TRAIT_LOG(Warning, TEXT("FMontageTrait::PreUpdate: Could not update montages - Trait has not valid slot name."));
 			return;
 		}
+		
+		// Raise Inertialization events if applicable
+		if (MontageComponent->HasActiveInertializationRequests())
+		{
+			const USkeleton* Skeleton =	Context.GetBindingObject().IsValid() && Context.GetBindingObject()->GetSkeletalMeshAsset() 
+										? Context.GetBindingObject()->GetSkeletalMeshAsset()->GetSkeleton() 
+										: nullptr;
+			
+			if (Skeleton)
+			{
+				const FName SlotGroupName = Skeleton->GetSlotGroupName(CurrentSlotName);
+				if (const ::FInertializationRequest* ActiveRequest = MontageComponent->GetInertializationRequestForGroupName(SlotGroupName))
+				{
+					TSharedPtr<FAnimNextInertializationRequestEvent> InertializationRequestEvent = MakeTraitEvent<FAnimNextInertializationRequestEvent>();
+					InertializationRequestEvent->Request.BlendTime = ActiveRequest->Duration;
+					Context.RaiseOutputTraitEvent(InertializationRequestEvent);
+				}
+			}
+		}
 
+		if (MontageComponent->MontageEvalData.IsEmpty())
+		{
+			return;
+		}
+		
 		InstanceData->bUsesBlendProfiles = false;
 		for (const FUAFMontageEvalData& EvalData : MontageComponent->MontageEvalData)
 		{
