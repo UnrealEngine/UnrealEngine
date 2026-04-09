@@ -90,6 +90,7 @@ public:
 
 	void SetHitProxy(IPhysicsProxyBase* NewValue) { TargetPoint.HitProxy = NewValue; }
 	const IPhysicsProxyBase* GetHitProxy() const { return TargetPoint.HitProxy; }
+	IPhysicsProxyBase* GetHitProxy() { return TargetPoint.HitProxy; }
 
 protected:
 
