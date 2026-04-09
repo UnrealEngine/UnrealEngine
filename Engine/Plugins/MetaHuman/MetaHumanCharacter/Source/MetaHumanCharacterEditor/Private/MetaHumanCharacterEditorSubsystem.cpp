@@ -2175,14 +2175,12 @@ void UMetaHumanCharacterEditorSubsystem::BuildMetaHuman(UMetaHumanCharacter* InC
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial)
+void UMetaHumanCharacterEditorSubsystem::GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial, bool bInUseVirtualTextures)
 {
 	check(IsObjectAddedForEditing(InCharacter));
 
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-
-	const bool bUseFaceMaterialsWithVTSupport = CharacterData->bFaceVirtualTextures;
-	const bool bUseBodyMaterialsWithVTSupport = CharacterData->bBodyVirtualTextures;
+	const bool bUseFaceMaterialsWithVTSupport = bInUseVirtualTextures;
+	const bool bUseBodyMaterialsWithVTSupport = bInUseVirtualTextures;
 
 	OutFaceMaterials = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable, bUseFaceMaterialsWithVTSupport);
 	OutBodyMaterial = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable, bUseBodyMaterialsWithVTSupport);

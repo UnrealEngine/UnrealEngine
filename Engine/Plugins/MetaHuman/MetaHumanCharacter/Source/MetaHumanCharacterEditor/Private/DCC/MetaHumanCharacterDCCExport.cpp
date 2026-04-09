@@ -101,9 +101,7 @@ namespace UE::MetaHuman
 				}
 			};
 
-		AddFolderFilesToArchive(TEXT("maps"));
 		AddFolderFilesToArchive(TEXT("masks"));
-		AddFolderFilesToArchive(TEXT("shaders"));
 
 		return bResult;
 	}
@@ -299,7 +297,10 @@ namespace UE::MetaHuman
 	static bool BakeTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter,
 							 TMap<EFaceTextureType, FImage>& OutFaceImages,
 							 FImage& OutBodyBaseColorImage,
+							 FImage& OutBodyNormalImage,
 							 FImage& OutEyeColorImage,
+							 FImage& OutFaceSRMFImage,
+							 FImage& OutBodySRMFImage,
 							 const FString& TempAssetPath,
 							 bool bInBakeMakeup)
 	{
@@ -327,7 +328,9 @@ namespace UE::MetaHuman
 
 		FMetaHumanCharacterFaceMaterialSet FaceMaterials;
 		UMaterialInstanceDynamic* BodyMID = nullptr;
-		UMetaHumanCharacterEditorSubsystem::Get()->GetMaterialSetForCharacter(InMetaHumanCharacter, FaceMaterials, BodyMID);
+		const IConsoleVariable* EnableVirtualTexturesWhenBakingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.Assembly.EnableVirtualTexturesWhenBaking"));
+		check(EnableVirtualTexturesWhenBakingCVar);
+		UMetaHumanCharacterEditorSubsystem::Get()->GetMaterialSetForCharacter(InMetaHumanCharacter, FaceMaterials, BodyMID, EnableVirtualTexturesWhenBakingCVar->GetBool());
 
 		// Texture graphs only accept material instance constants
 		TStrongObjectPtr<UMaterialInstanceConstant> FaceMaterial{ UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(FaceMaterials.Skin[EMetaHumanCharacterSkinMaterialSlot::LOD0], SkinTGI) };
@@ -490,7 +493,13 @@ namespace UE::MetaHuman
 
 				FTG_OutputSettings& OutputSettings = Pair.Value;
 
-				const FName ParamName = TextureGraphInstance->Graph()->GetParamName(PinId);
+				FName ParamName = TextureGraphInstance->Graph()->GetParamName(PinId);
+
+				if (ParamName.IsNone())
+				{
+					ParamName = OutputSettings.OutputName;
+				}
+
 				FString OutputName = FString::Format(TEXT("{0}{1}"), { ParamName.ToString(), OutputSuffix[TextureGraphInstance] });
 
 				OutputSettings.FolderPath = *TempAssetPath;
@@ -534,6 +543,10 @@ namespace UE::MetaHuman
 					{
 						OutBodyBaseColorImage = Image;
 					}
+					else if (TextureName == TEXT("Out_Body_Normal_Skin"))
+					{
+						OutBodyNormalImage = Image;
+					}
 					else if (TextureName == TEXT("Out_AnimatedMap_CM1_Skin"))
 					{
 						OutFaceImages.Emplace(EFaceTextureType::Basecolor_Animated_CM1, Image);
@@ -562,6 +575,14 @@ namespace UE::MetaHuman
 					{
 						OutEyeColorImage = Image;
 					}
+					else if (TextureName == TEXT("Out_Face_SRMF_Skin"))
+					{
+						OutFaceSRMFImage = Image;
+					}
+					else if (TextureName == TEXT("Out_Body_SRMF_Skin"))
+					{
+						OutBodySRMFImage = Image;
+					}
 				}
 				else
 				{
@@ -582,56 +603,15 @@ namespace UE::MetaHuman
 
 		return bResult;
 	}
-
-	static bool ExportSourceTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FString MapsFolder, TSharedPtr<FZipArchiveWriter> ArchiveWriter, const FString OutputFolder)
-	{
-		bool bResult = true;
-
-		// Body textures
-		{
-			for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& Pair : InMetaHumanCharacter->HighResBodyTexturesInfo)
-			{
-				const EBodyTextureType TextureType = Pair.Key;
-				const FMetaHumanCharacterTextureInfo& TextureInfo = Pair.Value;
-
-				if (TextureType == EBodyTextureType::Body_Basecolor)
-				{
-					// Body color needs to be baked and is handled separately
-					continue;
-				}
-
-				FImageView BodyTextureImage;
-				TFuture<FSharedBuffer> BodyImageBuffer = InMetaHumanCharacter->GetHighResBodyTextureDataAsync(TextureType);
-				if (!BodyImageBuffer.Get().IsNull())
-				{
-					BodyTextureImage = FImageView(TextureInfo.ToImageInfo(), const_cast<void*>(BodyImageBuffer.Get().GetData()));
-				}
-				else
-				{
-					const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoBodyTexture", "Failed to load body texture {0}."),
-						FText::FromString(StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType))));
-					FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-					bResult = false;
-				}
-
-				if (bResult)
-				{
-					const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
-					const FString OutFileName = MapsFolder / TextureTypeName;
-					bResult &= UE::MetaHuman::WriteImageToArchiveAsPng(BodyTextureImage, OutFileName, ArchiveWriter, OutputFolder);
-				}
-			}
-		}
-
-		return bResult;
-	}
-
 	static bool ExportBakedTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, TSharedPtr<FZipArchiveWriter> InArchiveWriter, const FString& InMapsFolder, const FString& InTempAssetFolderPath, bool bInBakeMakeup, const FString& OutputFolder)
 	{
 		TMap<EFaceTextureType, FImage> FaceTextures;
 		FImage BodyBaseColorTexture;
+		FImage BodyNormalTexture;
 		FImage EyeColorTexture;
-		if (!BakeTextures(InMetaHumanCharacter, FaceTextures, BodyBaseColorTexture, EyeColorTexture, InTempAssetFolderPath, bInBakeMakeup))
+		FImage FaceSRMFTexture;
+		FImage BodySRMFTexture;
+		if (!BakeTextures(InMetaHumanCharacter, FaceTextures, BodyBaseColorTexture, BodyNormalTexture, EyeColorTexture, FaceSRMFTexture, BodySRMFTexture, InTempAssetFolderPath, bInBakeMakeup))
 		{
 			return false;
 		}
@@ -650,10 +630,18 @@ namespace UE::MetaHuman
 			}
 		}
 
-		// Write the Body texture
-		const FString BodyTextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Body_Basecolor));
-		const FString OutBodyTextureFileName = InMapsFolder / BodyTextureTypeName;
-		if (!WriteImageToArchiveAsPng(BodyBaseColorTexture, OutBodyTextureFileName, InArchiveWriter, OutputFolder))
+		// Write the Body basecolor texture
+		const FString BodyBaseColorTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Body_Basecolor));
+		const FString OutBodyBaseColorFileName = InMapsFolder / BodyBaseColorTypeName;
+		if (!WriteImageToArchiveAsPng(BodyBaseColorTexture, OutBodyBaseColorFileName, InArchiveWriter, OutputFolder))
+		{
+			return false;
+		}
+
+		// Write the Body normal texture
+		const FString BodyNormalTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Body_Normal));
+		const FString OutBodyNormalFileName = InMapsFolder / BodyNormalTypeName;
+		if (!WriteImageToArchiveAsPng(BodyNormalTexture, OutBodyNormalFileName, InArchiveWriter, OutputFolder))
 		{
 			return false;
 		}
@@ -661,6 +649,20 @@ namespace UE::MetaHuman
 		// Write the eye color texture
 		const FString OutEyeTextureFileName = InMapsFolder / TEXT("Eyes_Color");
 		if (!WriteImageToArchiveAsPng(EyeColorTexture, OutEyeTextureFileName, InArchiveWriter, OutputFolder))
+		{
+			return false;
+		}
+
+		// Write the face SRMF texture
+		const FString OutFaceSRMFFileName = InMapsFolder / TEXT("Head_SRMF");
+		if (!WriteImageToArchiveAsPng(FaceSRMFTexture, OutFaceSRMFFileName, InArchiveWriter, OutputFolder))
+		{
+			return false;
+		}
+
+		// Write the body SRMF texture
+		const FString OutBodySRMFFileName = InMapsFolder / TEXT("Body_SRMF");
+		if (!WriteImageToArchiveAsPng(BodySRMFTexture, OutBodySRMFFileName, InArchiveWriter, OutputFolder))
 		{
 			return false;
 		}
@@ -856,13 +858,6 @@ namespace UE::MetaHuman
 		}
 		ExportDCCTask.EnterProgressFrame();
 
-		// Face and body textures
-		if (!UE::MetaHuman::ExportSourceTextures(InMetaHumanCharacter, MapsFolder, ArchiveWriter, OutputFolder))
-		{
-			return false;
-		}
-		ExportDCCTask.EnterProgressFrame();
-		
 		if (!UE::MetaHuman::ExportBakedTextures(InMetaHumanCharacter, ArchiveWriter, MapsFolder, TempAssetFolderPath, InExportParams.bBakeFaceMakeup, OutputFolder))
 		{
 			return false;
