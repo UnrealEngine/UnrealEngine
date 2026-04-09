@@ -26,6 +26,9 @@ using RangeBind = typename TRangeBind<T>::Type;
 template<typename T>
 struct TCustomBind { using Type = void; };
 
+template<typename T, class Runtime>
+struct TExternallyBound : std::false_type {};
+
 template<class T>
 struct TCustomDeltaBind { using Type = void; };
 
@@ -524,7 +527,17 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 	FMemberBinding Out(Offset);
 	if constexpr (!std::is_void_v<CustomBinding>)
 	{
-		FBothStructId Both = BindCustomStructOnce<Type, CustomBinding, Runtime>();
+		FBothStructId Both;  
+		if constexpr (TExternallyBound<Type, Runtime>::value)
+		{
+			using Typename = typename TCustomTypename<CustomBinding>::Type;
+			Both = IndexStructBothId<Ids, Typename>();
+			check(Runtime::GetCustoms().FindStruct(Both.BindId) != nullptr);
+		}
+		else
+		{
+			Both = BindCustomStructOnce<Type, CustomBinding, Runtime>();
+		}
 		Out.InnermostType = BindInnerStruct(Out.InnermostId, OutSpec, Both);
 	}
 	else

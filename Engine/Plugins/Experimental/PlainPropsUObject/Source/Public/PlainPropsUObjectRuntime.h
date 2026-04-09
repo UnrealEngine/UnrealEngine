@@ -407,6 +407,11 @@ namespace PlainProps
 template<Enumeration E> requires (requires { StaticEnum<E>(); })
 struct TCustomBind<TEnumAsByte<E>> { using Type = UE::TUEnumAsByteBinding<E>; };
 
+template<> struct TExternallyBound<FGuid, UE::FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FColor, UE::FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FLinearColor, UE::FDefaultRuntime> : std::true_type {};
+template<> struct TExternallyBound<FTransform, UE::FDefaultRuntime> : std::true_type {};
+
 // Enable usage of TObjectPtr<T> as members in ctti reflected structs
 template<typename T> struct	TTypename<TObjectPtr<T>>	{ static_assert(!sizeof(T), "Unsupported type for TObjectPtr"); };
 template<> struct TTypename<TObjectPtr<UClass>>			{ inline static constexpr std::string_view DeclName = "ClassPtr"; };
