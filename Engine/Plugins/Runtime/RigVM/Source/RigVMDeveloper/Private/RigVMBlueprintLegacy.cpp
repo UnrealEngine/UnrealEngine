@@ -626,6 +626,8 @@ bool URigVMBlueprint::CopyBlueprintToAsset(URigVMBlueprint* InBlueprint, URigVMR
 		{
 			BuildData->RegisterPublicFunction(Function.Header.LibraryPointer, Function.Header);
 		}
+		
+		EditorAsset->CompileBlueprint();
 	}
 	
 	return true;
