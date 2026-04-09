@@ -4380,6 +4380,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 
 	if (bTexturesHaveBeenRegenerated)
 	{
+		CharacterData->bFaceVirtualTextures = false;
 		const bool bHadHighResolutionTextures = InCharacter->HasHighResolutionTextures();
 		InCharacter->SetHasHighResolutionTextures(false);
 		InCharacter->ResetUnreferencedHighResTextureData();

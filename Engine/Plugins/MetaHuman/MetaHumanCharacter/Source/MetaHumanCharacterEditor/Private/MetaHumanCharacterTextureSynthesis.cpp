@@ -227,6 +227,7 @@ void FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FMetaHumanF
 		// Assume it is a valid model directory
 		if (FPaths::DirectoryExists(TextureSynthesisModelPath) && OutFaceTextureSynthesizer.Init(TextureSynthesisModelPath, Settings->TextureSynthesisThreadCount))
 		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Log, "Texture synthesis model loaded from settings override: {TextureSynthesisModelPath}", TextureSynthesisModelPath);
 			return;
 		}
 		else
