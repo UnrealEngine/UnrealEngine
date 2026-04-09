@@ -2,6 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMSubspace.h"
+#include "verse_heap_ue.h"
 
 namespace Verse
 {
