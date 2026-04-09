@@ -24,6 +24,7 @@
 #include "Misc/CoreStats.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/PackageAccessTrackingOps.h"
+#include "Blueprint/BlueprintSupport.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
@@ -9870,6 +9871,27 @@ void FAsyncPackage2::ConditionalReleasePartialRequests(FAsyncLoadingThreadState2
 						RequestId
 					);
 					AsyncLoadingThread.RemovePendingRequests(ThreadState, { RequestId });
+
+#if WITH_EDITOR
+					// If the package we release hasn't been postloaded yet, we'll prevent it from being postloaded until
+					// its blueprint classes have been compiled if we find any.
+					FScopedClassDependencyGather* ClassDependencyGather = FScopedClassDependencyGather::GetAuthoritativeScope();
+					if (ClassDependencyGather != nullptr && AsyncPackageLoadingState < EAsyncPackageLoadingState2::DeferredPostLoad)
+					{
+						UE_LOG(LogStreaming, Display, TEXT("Package %s postload will not proceed until its blueprint has been compiled"),
+							*Desc.UPackageName.ToString()
+						);
+
+						GetPackageNode(EEventLoadNode2::Package_DeferredPostLoad).AddBarrier();
+
+						ClassDependencyGather->OnScopeExitDelegate.AddLambda(
+							[this, &ThreadState]()
+							{
+								GetPackageNode(EEventLoadNode2::Package_DeferredPostLoad).ReleaseBarrier(&ThreadState);
+							}
+						);
+					}
+#endif
 
 					switch (AsyncPackageLoadingState)
 					{

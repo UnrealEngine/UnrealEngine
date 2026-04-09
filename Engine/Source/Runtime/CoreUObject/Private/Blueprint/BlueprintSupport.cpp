@@ -469,8 +469,9 @@ void FBlueprintSupport::ValidateNoExternalRefsToSkeletons()
  ******************************************************************************/
 
 #if WITH_EDITOR
-UClass* FScopedClassDependencyGather::BatchAuthorityClass = nullptr;
-TArray<UClass*> FScopedClassDependencyGather::BatchClassDependencies;
+thread_local UClass* FScopedClassDependencyGather::BatchAuthorityClass = nullptr;
+thread_local TArray<UClass*> FScopedClassDependencyGather::BatchClassDependencies;
+thread_local FScopedClassDependencyGather* FScopedClassDependencyGather::AuthoritativeScope = nullptr;
 
 FScopedClassDependencyGather::FScopedClassDependencyGather(UClass* ClassToGather, FUObjectSerializeContext* InLoadContext)
 	: bAuthoritativeClass(false)
@@ -485,6 +486,8 @@ FScopedClassDependencyGather::FScopedClassDependencyGather(UClass* ClassToGather
 			BatchAuthorityClass = ClassToGather;
 			BatchClassDependencies.Empty();
 			bAuthoritativeClass = true;
+
+			AuthoritativeScope = this;
 		}
 		else
 		{
@@ -504,6 +507,18 @@ FScopedClassDependencyGather::~FScopedClassDependencyGather()
 
 		BatchAuthorityClass = nullptr;
 	}
+
+	if (AuthoritativeScope == this)
+	{
+		AuthoritativeScope = nullptr;
+
+		OnScopeExitDelegate.Broadcast();
+	}
+}
+
+FScopedClassDependencyGather* FScopedClassDependencyGather::GetAuthoritativeScope()
+{
+	return AuthoritativeScope;
 }
 
 TArray<UClass*> const& FScopedClassDependencyGather::GetCachedDependencies()

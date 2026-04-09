@@ -180,15 +180,29 @@ public:
 	 */
 	static COREUOBJECT_API TArray<UClass*> const& GetCachedDependencies();
 
+	/**
+	 * Returns the current authoratitative scope on the stack if one exist.
+	 */
+	static COREUOBJECT_API FScopedClassDependencyGather* GetAuthoritativeScope();
+
+	DECLARE_TS_MULTICAST_DELEGATE(FOnScopeExit);
+
+	/**
+	 * Delegate called when the scope exits;
+	 */
+	FOnScopeExit OnScopeExitDelegate;
 private:
 	/** Whether or not this dependency gather is the dependency authoritative class, and thus should process all dependencies in the destructor */
 	bool bAuthoritativeClass;
 
 	/** The current class that is gathering potential dependencies in this scope */
-	static UClass* BatchAuthorityClass;
+	static thread_local UClass* BatchAuthorityClass;
 
 	/** List of dependencies (i.e. UClasses that have been newly instantiated) in the scope of this dependency gather */
-	static TArray<UClass*> BatchClassDependencies;
+	static thread_local TArray<UClass*> BatchClassDependencies;
+
+	/** Contains the authoritative scope on the current thread */
+	static thread_local FScopedClassDependencyGather* AuthoritativeScope;
 
 	/** Current load context */
 	FUObjectSerializeContext* LoadContext;
