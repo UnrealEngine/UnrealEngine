@@ -321,27 +321,48 @@ void FTedsAssetData::Initialize()
 	// Init with the data existing at moment in asset registry
 	UE::AssetRegistry::FFiltering::InitializeShouldSkipAsset();
 	TQueue<FAssetData, EQueueMode::Mpsc> CachedAssets;
-	AssetRegistry.EnumerateAllAssets([&CachedAssets](const FAssetData& AssetData)
-		{
-			if (!UE::AssetRegistry::FFiltering::ShouldSkipAsset(AssetData.AssetClassPath, AssetData.PackageFlags) &&
-				ContentBrowserDataUtils::IsPrimaryAsset(AssetData))
-			{
-				CachedAssets.Enqueue(AssetData);
-			}
-			return true;
-		}, UE::AssetRegistry::EEnumerateAssetsFlags::Parallel);
-
-	while (CachedAssets.Dequeue(AddedAssets.AddDefaulted_GetRef()))
+	std::atomic<int32> CachedAssetsCount = 0;
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::Initialize_EnumerateAllAssets);
+		AssetRegistry.EnumerateAllAssets([&CachedAssets, &CachedAssetsCount](const FAssetData& AssetData)
+			{
+				if (!UE::AssetRegistry::FFiltering::ShouldSkipAsset(AssetData.AssetClassPath, AssetData.PackageFlags) &&
+					ContentBrowserDataUtils::IsPrimaryAsset(AssetData))
+				{
+					CachedAssets.Enqueue(AssetData);
+					++CachedAssetsCount;
+				}
+				return true;
+			}, UE::AssetRegistry::EEnumerateAssetsFlags::Parallel);
 	}
 
-	TChunkedArray<FName> CachedPaths;
-	AssetRegistry.EnumerateAllCachedPaths([&CachedPaths](FName Name)
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::Initialize_DrainQueue);
+		AddedAssets.Reserve(AddedAssets.Num() + CachedAssetsCount);
+		FAssetData AssetDataTemp;
+		while (CachedAssets.Dequeue(AssetDataTemp))
 		{
-			CachedPaths.AddElement(Name);
-			return true;
-		});
-	CachedPaths.MoveToLinearArray(AddedPaths);
+			AddedAssets.Add(MoveTemp(AssetDataTemp));
+		}
+	}
+
+
+	TChunkedArray<FName> CachedPaths;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::Initialize_EnumerateAllCachedPaths);
+		AssetRegistry.EnumerateAllCachedPaths([&CachedPaths](FName Name)
+			{
+				CachedPaths.AddElement(Name);
+				return true;
+			});
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTedsAssetData::Initialize_CachedPaths.MoveToLinearArray);
+		CachedPaths.MoveToLinearArray(AddedPaths);
+	}
+	
 
 	bIsInitialized = true;
 }
