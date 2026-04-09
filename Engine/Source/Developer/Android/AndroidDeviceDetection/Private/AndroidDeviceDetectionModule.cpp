@@ -289,6 +289,16 @@ private:
 				FString GPUVendorString = ExtractNextToken(StartIndex, SurfaceFlingerOutput, TEXT(","));
 				outGPUFamily = ExtractNextToken(StartIndex, SurfaceFlingerOutput, TEXT(","));
 				outGLVersion = ExtractNextToken(StartIndex, SurfaceFlingerOutput, TEXT("\n"));
+
+				// ANGLE-based devices report the GL version as "ANGLE (<GPU Name>)"
+				{
+					FRegexPattern AnglePattern(TEXT("ANGLE\\s*\\((.+)\\)"));
+					FRegexMatcher AngleMatcher(AnglePattern, outGLVersion);
+					if (AngleMatcher.FindNext())
+					{
+						outGPUFamily = AngleMatcher.GetCaptureGroup(1);
+					}
+				}
 			}
 		}
 	}
@@ -1108,17 +1118,6 @@ public:
 
 			// OpenGL ES 3.x
 			bOpenGL3x = DeviceInfo->OpenGLVersionString.Contains(TEXT("OpenGL ES 3"));
-			if (bOpenGL3x)
-			{
-				DeviceSpecs.AndroidProperties.GLES31RHIState.MaxTextureDimensions = 4096;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.MaxShadowDepthBufferSizeX = 2048;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.MaxShadowDepthBufferSizeY = 2048;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.MaxCubeTextureDimensions = 2048;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.SupportsRenderTargetFormat_PF_G8 = true;
-				DeviceSpecs.AndroidProperties.GLES31RHIState.SupportsRenderTargetFormat_PF_FloatRGBA = DeviceInfo->GLESExtensions.Contains(TEXT("GL_EXT_color_buffer_half_float"));
-				DeviceSpecs.AndroidProperties.GLES31RHIState.SupportsMultipleRenderTargets = true;
-			}
-
 			// OpenGL ES 2.0 devices are no longer supported.
 			if (!bOpenGL3x)
 			{

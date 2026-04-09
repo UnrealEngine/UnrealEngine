@@ -10,8 +10,8 @@
 
 // If you modify the logic or structure of the FPIEPreviewDeviceSpecifications
 // Please bump the version for the platform affected and add backwards compatibility to the MakeOutdatedDeviceSpecCompatible function of the platform's Preview Device Profile Selector.
-#define IOS_DEVICE_PROPERTIES_VERSION 0
-#define ANDROID_DEVICE_PROPERTIES_VERSION 0
+#define IOS_DEVICE_PROPERTIES_VERSION 1
+#define ANDROID_DEVICE_PROPERTIES_VERSION 1
 
 UENUM()
 enum class EPIEPreviewDeviceType : uint8
@@ -55,7 +55,7 @@ public:
 };
 
 USTRUCT()
-struct FPIERHIOverrideState
+struct UE_DEPRECATED(5.8, "PIEPreviewDeviceProfileSelector is deprecated and will be removed. Please use the new Preview Json System to preview Devices") FPIERHIOverrideState
 {
 public:
 	GENERATED_USTRUCT_BODY()
@@ -110,11 +110,7 @@ public:
 	FString HMDSystemName;
 
 	UPROPERTY()
-	FPIERHIOverrideState GLES31RHIState;
-	UPROPERTY()
 	bool SM5Available = false;
-// 	UPROPERTY()
-// 	FPIERHIOverrideState VulkanRHIState;
 };
 
 USTRUCT()
@@ -131,9 +127,6 @@ public:
 
 	UPROPERTY()
 	float NativeScaleFactor = 0.0f;
-
-	UPROPERTY()
-	FPIERHIOverrideState MetalRHIState;
 };
 
 USTRUCT()

@@ -256,16 +256,11 @@ ERHIFeatureLevel::Type FPIEPreviewDevice::GetPreviewDeviceFeatureLevel() const
 			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetal"), bProjectBuiltForMetal, GEngineIni);
 			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bProjectBuiltForMRTMetal, GEngineIni);
 
-			const bool bDeviceSupportsMetal = DeviceSpecs->IOSProperties.MetalRHIState.MaxTextureDimensions > 0;
-
 			// not supporting preview for MRT metal 
 			check(!bProjectBuiltForMRTMetal);
 
 			// at least one of these should be valid!
 			check(bProjectBuiltForMetal);
-
-			// if device doesn't support metal the project must have ES enabled.
-			check(bProjectBuiltForMetal && bDeviceSupportsMetal);
 
 			return ERHIFeatureLevel::ES3_1;
 		}
@@ -354,24 +349,9 @@ void FPIEPreviewDevice::ApplyRHIOverrides() const
 {
 	EShaderPlatform PreviewPlatform = SP_NumPlatforms;
 	ERHIFeatureLevel::Type PreviewFeatureLevel = GetPreviewDeviceFeatureLevel();
-	FPIERHIOverrideState* RHIOverrideState = nullptr;
 
 	switch (DeviceSpecs->DevicePlatform)
 	{
-		case EPIEPreviewDeviceType::Android:
-		{
-			PreviewPlatform = SP_OPENGL_ES3_1_ANDROID;
-			RHIOverrideState = &DeviceSpecs->AndroidProperties.GLES31RHIState;
-		}
-		break;
-
-		case EPIEPreviewDeviceType::IOS:
-		{
-			PreviewPlatform = SP_METAL_ES3_1;
-			RHIOverrideState = &DeviceSpecs->IOSProperties.MetalRHIState;
-		}
-		break;
-
 		case EPIEPreviewDeviceType::Switch:
 		{
 			// apply r.ForwardShading based on Switch bUseForwardShading setting
@@ -415,16 +395,6 @@ void FPIEPreviewDevice::ApplyRHIOverrides() const
 		ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(PreviewPlatform);
 
 		UMaterialShaderQualitySettings::Get()->SetPreviewPlatform(QualityPreviewShaderPlatform);
-	}
-
-	if (RHIOverrideState != nullptr)
-	{
-		GMaxTextureDimensions.SetPreviewOverride(RHIOverrideState->MaxTextureDimensions);
-		GMaxShadowDepthBufferSizeX.SetPreviewOverride(RHIOverrideState->MaxShadowDepthBufferSizeX);
-		GMaxShadowDepthBufferSizeY.SetPreviewOverride(RHIOverrideState->MaxShadowDepthBufferSizeY);
-		GMaxCubeTextureDimensions.SetPreviewOverride(RHIOverrideState->MaxCubeTextureDimensions);
-		GSupportsRenderTargetFormat_PF_FloatRGBA.SetPreviewOverride(RHIOverrideState->SupportsRenderTargetFormat_PF_FloatRGBA);
-		GSupportsRenderTargetFormat_PF_G8.SetPreviewOverride(RHIOverrideState->SupportsRenderTargetFormat_PF_G8);
 	}
 }
 
