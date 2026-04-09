@@ -34,7 +34,7 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterEditorModule.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCollection.h"

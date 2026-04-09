@@ -7,7 +7,7 @@
 #include "MetaHumanCharacterTextureSynthesis.h"
 #include "Subsystem/MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterInstance.h"

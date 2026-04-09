@@ -4,7 +4,7 @@
 #include "MetaHumanCharacterFactoryNew.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorModule.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"

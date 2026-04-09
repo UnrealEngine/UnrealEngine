@@ -9,7 +9,7 @@
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterAnalytics.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "InteractiveToolManager.h"

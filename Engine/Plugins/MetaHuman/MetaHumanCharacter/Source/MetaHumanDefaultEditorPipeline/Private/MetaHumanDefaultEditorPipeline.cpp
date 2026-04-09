@@ -4,7 +4,7 @@
 
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanDefaultPipeline.h"
 
 #include "BlueprintCompilationManager.h"

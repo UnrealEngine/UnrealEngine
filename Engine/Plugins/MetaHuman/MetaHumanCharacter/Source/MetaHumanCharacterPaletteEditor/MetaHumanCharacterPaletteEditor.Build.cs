@@ -35,6 +35,7 @@ public class MetaHumanCharacterPaletteEditor : ModuleRules
 			"MessageLog",
 
 			"MetaHumanCharacterPalette",
+			"MetaHumanSDKEditor",
 		});
 	}
 }

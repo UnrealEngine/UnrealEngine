@@ -14,7 +14,7 @@
 #include "MetaHumanCollection.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanWardrobeItem.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterEditorSettings.h"
 
 #include "Misc/UObjectToken.h"

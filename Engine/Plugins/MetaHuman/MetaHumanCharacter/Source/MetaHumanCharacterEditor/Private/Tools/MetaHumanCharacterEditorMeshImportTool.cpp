@@ -12,7 +12,7 @@
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "MetaHumanConformTargetParams.h"

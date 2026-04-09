@@ -17,7 +17,7 @@
 #include "ControlRigEditor/Private/ControlRigEditorModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Rigs/RigHierarchyController.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorRigLogicUnpackLibrary"
 

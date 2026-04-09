@@ -7,7 +7,7 @@
 #include "MetaHumanCollection.h"
 #include "SubobjectDataSubsystem.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanComponentUE.h"
 #include "MetaHumanCharacterInstance.h"
 

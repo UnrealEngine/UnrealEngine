@@ -4,7 +4,7 @@
 #include "MetaHumanSDKSettings.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "Logging/MessageLog.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "Misc/ConfigCacheIni.h"
 #include "ObjectTools.h"
 #include "Misc/TransactionObjectEvent.h"

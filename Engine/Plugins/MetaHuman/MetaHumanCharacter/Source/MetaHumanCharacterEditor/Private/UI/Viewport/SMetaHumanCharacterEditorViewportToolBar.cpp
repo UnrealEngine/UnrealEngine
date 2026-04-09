@@ -29,7 +29,7 @@
 #include "FileHelpers.h"
 #include "IAssetTools.h"
 #include "MetaHumanCharacterEditorSettings.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "SPositiveActionButton.h"
 #include "AssetRegistry/AssetRegistryModule.h"

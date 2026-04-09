@@ -6,7 +6,7 @@
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
 #include "Item/MetaHumanOutfitPipeline.h"
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanDefaultPipelineLegacy.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"

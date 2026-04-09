@@ -6,15 +6,11 @@
 #include "MetaHumanCharacterPaletteEditorLog.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
+#include "MetaHumanSDKEditor.h"
 
 DEFINE_LOG_CATEGORY(LogMetaHumanCharacterPaletteEditor);
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
-
-namespace UE::MetaHuman
-{
-const FName MessageLogName("MetaHuman");
-}
 
 FMetaHumanCharacterPaletteEditorModule& FMetaHumanCharacterPaletteEditorModule::GetChecked()
 {

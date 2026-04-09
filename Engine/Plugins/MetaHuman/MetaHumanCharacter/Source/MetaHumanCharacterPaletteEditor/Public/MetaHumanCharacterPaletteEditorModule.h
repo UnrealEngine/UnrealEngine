@@ -5,11 +5,6 @@
 #include "Modules/ModuleInterface.h"
 #include "Delegates/Delegate.h"
 
-namespace UE::MetaHuman
-{
-extern METAHUMANCHARACTERPALETTEEDITOR_API const FName MessageLogName;
-}
-
 class FMetaHumanCharacterPaletteEditorModule : public IModuleInterface
 {
 public:

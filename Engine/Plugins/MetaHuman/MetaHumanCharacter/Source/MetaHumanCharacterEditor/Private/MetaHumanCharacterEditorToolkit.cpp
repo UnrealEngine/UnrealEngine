@@ -44,7 +44,7 @@
 #include "MetaHumanCharacterEditorViewportClient.h"
 #include "MetaHumanCharacterEnvironmentLightRig.h"
 #include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
