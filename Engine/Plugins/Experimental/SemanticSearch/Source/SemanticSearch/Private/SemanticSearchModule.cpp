@@ -52,7 +52,7 @@ static FIoHash GetPackageSavedHash(const FAssetData& AssetData)
 
 FString FSemanticSearchModule::GetSavedIndexPath()
 {
-	return FPaths::EngineSavedDir() / TEXT("SemanticSearch") / TEXT("SearchIndex.bin");
+	return FPaths::ProjectSavedDir() / TEXT("SemanticSearch") / TEXT("SearchIndex.bin");
 }
 
 FSemanticSearchModule& FSemanticSearchModule::Get()
