@@ -9,6 +9,8 @@
 #include "Widgets/SWidget.h"
 
 class IDetailsView;
+class SImage;
+class STextBlock;
 
 namespace UE::Audio::Insights
 {
@@ -22,10 +24,11 @@ namespace UE::Audio::Insights
 		virtual FText GetDisplayName() const override;
 		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		virtual FSlateIcon GetIcon() const override;
-		virtual TSharedRef<SWidget> MakeWidget(const TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	private:
-		TSharedPtr<SWidget> CreateDetailsViewWidget();
+		TSharedRef<SWidget> CreateAssetHeaderWidget();
+		TSharedRef<SWidget> CreateDetailsViewWidget();
 		void BindOnAssetChangedDelegate();
 
 		void OnAssetSelectionChanged(const TObjectPtr<UObject> InAsset);
@@ -34,6 +37,9 @@ namespace UE::Audio::Insights
 		TSharedPtr<SWidget> DetailsViewWidget;
 		TSharedPtr<SWidget> NoSelectionMessageWidget;
 		TSharedPtr<SWidget> DashboardWidget;
+
+		TSharedPtr<SImage> AssetIconImage;
+		TSharedPtr<STextBlock> AssetNameText;
 
 		FDelegateHandle AssetSelectionChangedHandle;
 	};
