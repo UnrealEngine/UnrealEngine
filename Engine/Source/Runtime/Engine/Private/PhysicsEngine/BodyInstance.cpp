@@ -1253,9 +1253,11 @@ FInitBodiesHelper<bCompileStatic, InAllocatorType>::FInitBodiesHelper(
 {
 }
 
+template struct TInitBodiesHelperBase<FDefaultAllocator>;
 template struct FInitBodiesHelper<true>;
 template struct FInitBodiesHelper<false>;
 using BodyInstanceSingleElementArrayInlineAllocator = TInlineAllocator<1>;
+template struct TInitBodiesHelperBase<BodyInstanceSingleElementArrayInlineAllocator>;
 template struct FInitBodiesHelper<true, BodyInstanceSingleElementArrayInlineAllocator>;
 template struct FInitBodiesHelper<false, BodyInstanceSingleElementArrayInlineAllocator>;
 using FInitSingleBodyHelperStatic = FInitBodiesHelper<true, BodyInstanceSingleElementArrayInlineAllocator>;
