@@ -38,7 +38,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" Version="14.11.1" PrivateAssets="all" />
-    <PackageReference Include="System.Drawing.Common" Version="8.0.20" />
+    <PackageReference Include="System.Drawing.Common" Version="10.0.5" />
     <!--Required by Ionic -->
     <PackageReference Include="System.Security.Permissions" Version="8.0.0" />
 
