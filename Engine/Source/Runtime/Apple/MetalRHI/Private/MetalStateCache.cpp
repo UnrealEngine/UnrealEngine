@@ -1620,6 +1620,7 @@ void FMetalStateCache::IRBindPackedUniforms(EMetalShaderStages const Frequency, 
 	}
 	
 	CacheOrSkipResourceResidencyUpdate(Buffer->GetMTLBuffer(), Frequency, true);
+	check((uint32)Index < TopLevelABNumEntry);
 	CBVTable[Frequency][Index] = Buffer->GetGPUAddress();
 }
 
@@ -1628,6 +1629,7 @@ void FMetalStateCache::IRBindUniformBuffer(EMetalShaderStages const Frequency, i
 	FMetalBufferPtr Buffer = UB->BackingBuffer;
 	CacheOrSkipResourceResidencyUpdate(Buffer->GetMTLBuffer(), Frequency, true);
 
+	check((uint32)Index < TopLevelABNumEntry);
 	CBVTable[Frequency][Index] = Buffer->GetGPUAddress();
 }
 #endif
@@ -1941,6 +1943,7 @@ void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommand
 	FMetalStaticSamplers* StaticSamplersTable = Device.GetStaticSamplers();
 	const uint64 StaticSamplersTableVA = StaticSamplersTable->GetGPUAddress();
 
+	check(Shader->Bindings.RSNumCBVs < TopLevelABNumEntry);
 	CBVTable[Frequency][Shader->Bindings.RSNumCBVs] = StaticSamplersTableVA;
 	
     // Bind CBV Table

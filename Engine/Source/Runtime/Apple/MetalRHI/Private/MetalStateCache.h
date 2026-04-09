@@ -313,7 +313,7 @@ private:
     MTL::StoreAction StencilStore;
 		
 #if METAL_USE_METAL_SHADER_CONVERTER
-    static constexpr uint32 TopLevelABNumEntry = 16;
+    static constexpr uint32 TopLevelABNumEntry = METAL_MAX_BUFFERS + 1; // One slot per buffer index (0..METAL_MAX_BUFFERS-1) plus one for the static sampler VA
     uint64 CBVTable[EMetalShaderStages::Num][TopLevelABNumEntry];
 	
 	IRRuntimeVertexBuffer VertexBufferVAs[31];
