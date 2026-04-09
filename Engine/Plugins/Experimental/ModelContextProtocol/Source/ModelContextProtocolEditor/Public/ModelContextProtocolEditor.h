@@ -5,6 +5,7 @@
 #include "ModelContextProtocolToolsetRegistryAdapter.h"
 
 #include "Modules/ModuleManager.h"
+#include "ToolsetRegistry/DelegateHandle.h"
 
 class FModelContextProtocolEditorModule : public IModuleInterface
 {
@@ -15,8 +16,10 @@ public:
 	virtual void ShutdownModule() override;
 
 private:
+	void SetupEditorIntegration();
+
 	FToolsetRegistryToolAdapterManager ToolsetRegistryAdapterManager;
-	FDelegateHandle PostEngineInitHandle;
+	UE::ToolsetRegistry::FDelegateHandleRaii PostEngineInitHandle;
 	FDelegateHandle OnRefreshToolsHandle;
 	FDelegateHandle OnToolsetRegisteredHandle;
 };

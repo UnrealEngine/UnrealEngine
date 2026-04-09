@@ -8,7 +8,7 @@
 
 #include "Editor.h"
 #include "KismetCompilerModule.h"
-#include "Misc/CoreDelegates.h"
+#include "ToolsetRegistry/Private/ToolsetRegistry/EngineDelegatesCompatibility.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
@@ -29,36 +29,50 @@ void FModelContextProtocolEditorModule::StartupModule()
 		});
 	}
 
-	// Defer ToolsetRegistry binding and auto-start until the editor is fully initialized
-	// (GEditor and editor subsystems are not available during StartupModule)
-	PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda([this]()
+	// If GEditor is already available, set up immediately. Otherwise, defer until post-engine-init.
+	// Uses FOnPostEngineInit compatibility shim to support branches that lack FCoreDelegates::GetOnPostEngineInit().
+	if (GEditor)
 	{
-		// Subscribe to ToolsetRegistry changes so adapters are re-registered when toolsets are added
-		if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr)
-		{
-			OnToolsetRegisteredHandle = ToolsetRegistrySubsystem->ToolsetRegistry.OnToolsetRegistered().AddLambda([this]()
+		SetupEditorIntegration();
+	}
+	else
+	{
+		FSimpleMulticastDelegate& OnPostEngineInit = FOnPostEngineInit<FCoreDelegates>::Get();
+		PostEngineInitHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+			OnPostEngineInit, OnPostEngineInit.AddLambda([this]()
 			{
-				ToolsetRegistryAdapterManager.RegisterTools();
-			});
-		}
+				SetupEditorIntegration();
+			}));
+	}
+}
 
-		// Initial registration of any toolsets already loaded
-		ToolsetRegistryAdapterManager.RegisterTools();
-
-		// Auto-start the MCP server if configured
-		if (UE::ModelContextProtocol::ShouldAutoStartServer())
+void FModelContextProtocolEditorModule::SetupEditorIntegration()
+{
+	// Subscribe to ToolsetRegistry changes so adapters are re-registered when toolsets are added
+	if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr)
+	{
+		OnToolsetRegisteredHandle = ToolsetRegistrySubsystem->ToolsetRegistry.OnToolsetRegistered().AddLambda([this]()
 		{
-			if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
-			{
-				Module->StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
-			}
+			ToolsetRegistryAdapterManager.RegisterTools();
+		});
+	}
+
+	// Initial registration of any toolsets already loaded
+	ToolsetRegistryAdapterManager.RegisterTools();
+
+	// Auto-start the MCP server if configured
+	if (UE::ModelContextProtocol::ShouldAutoStartServer())
+	{
+		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+		{
+			Module->StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
 		}
-	});
+	}
 }
 
 void FModelContextProtocolEditorModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+	PostEngineInitHandle.Reset();
 
 	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
 	{
