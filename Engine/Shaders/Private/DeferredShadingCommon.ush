@@ -695,6 +695,15 @@ void MobileEncodeGBuffer(
 			OutGBufferC.a = GBuffer.CustomData.y; // IrisNormal_Oct.x
 			OutGBufferB.g = GBuffer.CustomData.z; // IrisNormal_Oct.y
 		}
+		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+		{
+			// This is the toon profile index.
+			OutGBufferC.a = GBuffer.CustomData.a;
+			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile.
+
+			OutGBufferA.b = MobileEncodeIdAndColorChannel(GBuffer.ShadingModelID, 0, true);
+			// OutGBufferA.b and OutGBufferB.a could be used to store more data.
+		}
 		else
 		{
 			// encode 4 bits for shading model
@@ -809,6 +818,17 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 			
 			GBuffer.GBufferAO = 1;	// no space for AO
 			GBuffer.Specular = 0.5f;	// no space for Specular
+		}
+		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+		{
+			// This is the toon profile index.
+			GBuffer.CustomData.a = InGBufferC.a;
+			// UVs are ignored and ramp offset or shadow hatching won't be used on mobile.
+			GBuffer.CustomData.rgb = 0.0f.xxx;
+
+			// OutGBufferA.b and OutGBufferB.a could be used to store more data.
+
+			GBuffer.GBufferAO = 1;	// no space for AO
 		}
 	#endif
 

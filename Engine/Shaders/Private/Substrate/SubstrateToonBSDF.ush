@@ -60,6 +60,9 @@ struct FSubstrateEvaluateToonResult
 	float ToonDataShadowNoL;
 };
 
+// PatternsUVs can only be used on mobile when the extended GBuffer is enabled. Always available on non mobile renderer.
+// When PatternsUVs cannot be used, ramp uvs and shadow hatching cannot be renderered and are skipped.
+#define TOON_CAN_USE_PATTERNS_UVS (!SHADING_PATH_MOBILE || (!MOBILE_DEFERRED_SHADING || MOBILE_EXTENDED_GBUFFER))
 
 FSubstrateEvaluateToonResult SubstrateToonEvaluateCommon(
 	float3	DiffuseColor,
@@ -81,15 +84,17 @@ FSubstrateEvaluateToonResult SubstrateToonEvaluateCommon(
 
 	FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
 
-	float ToonProfileDiffuseDither = EvaluateToonProfileDiffuseDither(ToonProfileId, ToonPatternUVs, ToonEvalSettings);
-	float ToonProfileSpecularDither = EvaluateToonProfileSpecularDither(ToonProfileId, ToonPatternUVs, ToonEvalSettings);
-
+	float ToonProfileDiffuseDither = 0.0f;
+	float ToonProfileSpecularDither = 0.0f;
 	float TransmittanceShadow = ShadowTermsTransmittance;
-	{
-		// Apply shadow/transmittance hatching pattern
-		FToonProfileShadowSettings ToonProfileShadowSettings = GetToonProfileShadowSettings(ToonProfileId);
-		TransmittanceShadow = EvaluateToonProfileShadowHatching(ToonProfileId, ToonPatternUVs, ToonProfileShadowSettings, TransmittanceShadow);
-	}
+#if TOON_CAN_USE_PATTERNS_UVS
+	ToonProfileDiffuseDither = EvaluateToonProfileDiffuseDither(ToonProfileId, ToonPatternUVs, ToonEvalSettings);
+	ToonProfileSpecularDither = EvaluateToonProfileSpecularDither(ToonProfileId, ToonPatternUVs, ToonEvalSettings);
+
+	// Apply shadow/transmittance hatching pattern
+	FToonProfileShadowSettings ToonProfileShadowSettings = GetToonProfileShadowSettings(ToonProfileId);
+	TransmittanceShadow = EvaluateToonProfileShadowHatching(ToonProfileId, ToonPatternUVs, ToonProfileShadowSettings, TransmittanceShadow);
+#endif
 
 	float3 Specular = 0.0f;
 	{
