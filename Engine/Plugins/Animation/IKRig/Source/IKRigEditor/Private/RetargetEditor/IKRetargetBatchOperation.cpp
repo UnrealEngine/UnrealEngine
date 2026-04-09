@@ -738,7 +738,10 @@ void UIKRetargetBatchOperation::NotifyUserOfResults(
 	TArray<FAssetData> CurrentSelection;
 	for(UObject* NewObject : NewAssets)
 	{
-		CurrentSelection.Add(FAssetData(NewObject));
+		if (NewObject)
+		{
+			CurrentSelection.Add(FAssetData(NewObject));
+		}
 	}
 	const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 	ContentBrowserModule.Get().SyncBrowserToAssets(CurrentSelection);
