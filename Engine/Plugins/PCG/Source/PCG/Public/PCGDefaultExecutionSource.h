@@ -111,6 +111,8 @@ public:
 
 	PCG_API void Sunset();
 
+	FPCGTaskId GetCurrentGenerationTask() const {return CurrentGenerationTask;};
+	
 protected:
 	FPCGTaskId CurrentGenerationTask = InvalidPCGTaskId;
 	
