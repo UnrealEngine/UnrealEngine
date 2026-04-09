@@ -185,6 +185,8 @@ void UMetaHumanPerformance::PreEditChange(FEditPropertyChain& InPropertyAboutToC
 	Super::PreEditChange(InPropertyAboutToChange);
 
 	PreviousTimecodeAlignment = TimecodeAlignment;
+	PreviousFootageCaptureData = FootageCaptureData;
+	PreviousDefaultSolver = DefaultSolver;
 }
 
 bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
@@ -224,6 +226,196 @@ bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
 	}
 
 	return bNumeratorIsZero;
+}
+
+// Shared post-setter cleanup: updates frame ranges, clamps reference frames, resets output,
+// and broadcasts editor delegates. Does NOT broadcast OnDataInputTypeChangedDelegate -
+// only SetInputType needs that (it triggers a Details panel property layout rebuild).
+void UMetaHumanPerformance::ApplySourceDataChange()
+{
+	UpdateFrameRanges();
+
+	StartFrameToProcess = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
+	EndFrameToProcess   = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+	// Guard against uint32 underflow: EndFrameToProcess - 1 wraps when End <= Start.
+	if (EndFrameToProcess > StartFrameToProcess)
+	{
+		HeadMovementReferenceFrame  = FMath::Clamp(HeadMovementReferenceFrame,  StartFrameToProcess, EndFrameToProcess - 1);
+		NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+	}
+
+	ResetOutput(true);
+	UserExcludedFrames.Reset();
+
+#if WITH_EDITOR
+	constexpr bool bResetRanges = true;
+	OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
+	OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
+	OnIdentityChangedDelegate.Broadcast(Identity);
+#endif
+
+	UpdateCaptureDataConfigName();
+}
+
+void UMetaHumanPerformance::SetFootageCaptureData(UFootageCaptureData* InFootageCaptureData)
+{
+	if (FootageCaptureData)
+	{
+		FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
+	}
+
+	FootageCaptureData = InFootageCaptureData;
+
+	Camera.Reset();
+	UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
+	FocalLength = -1;
+
+	if (HasFrameRateNominatorEqualZero())
+	{
+		UE_LOG(LogMetaHumanPerformance, Error, TEXT("SetFootageCaptureData: footage capture data has invalid frame rate; assignment rejected."));
+		FootageCaptureData = nullptr;
+		Camera.Reset();
+		CameraNames.Reset();
+		ApplySourceDataChange();
+		return;
+	}
+
+	if (FootageCaptureData && FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::StereoHMC)
+	{
+		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::StereoHMC);
+	}
+	else
+	{
+		MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
+	}
+
+	ApplySourceDataChange();
+
+	if (FootageCaptureData)
+	{
+		FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+	}
+}
+
+void UMetaHumanPerformance::SetInputType(EDataInputType InInputType)
+{
+	InputType = InInputType;
+
+	// Reset stale body tracker pipeline state so ProcessComplete's stage-skip logic
+	// does not malfunction when transitioning away from MonoFootage+BodyTracker.
+	// BodyTrackerMode itself is a user preference and is intentionally preserved.
+	BodyTrackerFinalPipelineStage = 0;
+
+	// Frame rate check only applies to footage types.
+	if (InputType != EDataInputType::Audio)
+	{
+		if (HasFrameRateNominatorEqualZero())
+		{
+			UE_LOG(LogMetaHumanPerformance, Error, TEXT("SetInputType: footage capture data has invalid frame rate; resetting footage."));
+			if (FootageCaptureData)
+			{
+				FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
+			}
+
+			FootageCaptureData = nullptr;
+			Camera.Reset();
+			CameraNames.Reset();
+			ApplySourceDataChange();
+#if WITH_EDITOR
+			OnDataInputTypeChangedDelegate.Broadcast(InputType);
+#endif
+			return;
+		}
+	}
+
+	ApplySourceDataChange();
+#if WITH_EDITOR
+	OnDataInputTypeChangedDelegate.Broadcast(InputType);
+#endif
+
+	if (FootageCaptureData)
+	{
+		FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
+		if (InputType != EDataInputType::Audio)
+		{
+			FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+		}
+	}
+}
+
+void UMetaHumanPerformance::SetAudio(USoundWave* InAudio)
+{
+	Audio = InAudio;
+
+	if (InputType != EDataInputType::Audio)
+	{
+		return;
+	}
+
+	ApplySourceDataChange();
+}
+
+void UMetaHumanPerformance::SetIdentity(UMetaHumanIdentity* InIdentity)
+{
+	Identity = InIdentity;
+	ResetOutput(true);
+#if WITH_EDITOR
+	OnIdentityChangedDelegate.Broadcast(Identity);
+#endif
+}
+
+void UMetaHumanPerformance::SetProcessingRange(int32 InStartFrame, int32 InEndFrame)
+{
+	const uint32 LimitLower = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
+	const uint32 LimitUpper = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+
+	// Blueprint has no unsigned integer type - clamp negatives to zero before converting.
+	EndFrameToProcess   = FMath::Clamp(static_cast<uint32>(FMath::Max(0, InEndFrame)),   LimitLower, LimitUpper);
+	StartFrameToProcess = FMath::Clamp(static_cast<uint32>(FMath::Max(0, InStartFrame)), LimitLower, EndFrameToProcess);
+
+#if WITH_EDITOR
+	OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
+#endif
+
+	// Guard against uint32 underflow: EndFrameToProcess - 1 wraps when End <= Start.
+	if (EndFrameToProcess > StartFrameToProcess)
+	{
+		const uint32 NewHMRF = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
+		if (NewHMRF != HeadMovementReferenceFrame)
+		{
+			HeadMovementReferenceFrame = NewHMRF;
+#if WITH_EDITOR
+			OnHeadMovementReferenceFrameChangedDelegate.Broadcast(bAutoChooseHeadMovementReferenceFrame, NewHMRF);
+#endif
+		}
+
+		const uint32 NewNPCF = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+		if (NewNPCF != NeutralPoseCalibrationFrame)
+		{
+			NeutralPoseCalibrationFrame = NewNPCF;
+#if WITH_EDITOR
+			OnNeutralPoseCalibrationChangedDelegate.Broadcast();
+#endif
+		}
+	}
+}
+
+void UMetaHumanPerformance::SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass)
+{
+	ControlRigClass = InControlRigClass;
+	if (!ControlRigClass)
+	{
+		LoadDefaultControlRig();
+	}
+#if WITH_EDITOR
+	OnControlRigClassChangedDelegate.Broadcast(ControlRigClass);
+#endif
+}
+
+void UMetaHumanPerformance::SetDepthDistanceRange(float InMinDistance, float InMaxDistance)
+{
+	MaxDistance = FMath::Max(0.0f, InMaxDistance);
+	MinDistance = FMath::Clamp(InMinDistance, 0.0f, MaxDistance);
 }
 
 void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -278,62 +470,39 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 			}
 		}
 
-		if (bFootageCaptureDataChanged)
-		{
-			Camera.Reset();
-			UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
-			FocalLength = -1;
+		const FText InvalidFrameRateMessage = LOCTEXT(
+			"MetaHumanPerformance_InvalidFrameRateMessage",
+			"Selected capture data frame rate or image/depth sequence has invalid frame rate. Can't proceed. See log for more info."
+		);
 
-			if (FootageCaptureData && FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::StereoHMC)
+		const FText InvalidFrameRateTitle = LOCTEXT("MetaHumanPerformance_InvalidFrameRateTitle", "Invalid Frame Rate Error");
+
+		if (bDataInputTypeChanged)
+		{
+			const UFootageCaptureData* const CapturedFootage = FootageCaptureData;
+			SetInputType(InputType);
+			if (!FootageCaptureData && CapturedFootage)
 			{
-				MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::StereoHMC);
-			}
-			else
-			{
-				MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
+				FMessageDialog::Open(EAppMsgType::Ok, InvalidFrameRateMessage, InvalidFrameRateTitle);
 			}
 		}
-
-		if (bControlRigClassChanged && !ControlRigClass) // Covers the case where ControlRigClass is reset to default value
+		else if (bAudioChanged)
 		{
-			LoadDefaultControlRig();
+			SetAudio(Audio);
 		}
-
-		if (bDataInputTypeChanged|| bFootageCaptureDataChanged || bAudioChanged || (bTimecodeAlignmentChanged && (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None)))
+		else if (bFootageCaptureDataChanged)
 		{
-			if (HasFrameRateNominatorEqualZero())
+			if (PreviousFootageCaptureData)
 			{
-				FootageCaptureData = nullptr;
-				Camera.Reset();
-
-				FText MessageText = LOCTEXT("MetaHumanPerformance_InvalidFrameRateMessage", "Selected capture data frame rate or image/depth sequence has invalid frame rate. Can't proceed. See log for more info.");
-				FText TitleText = LOCTEXT("MetaHumanPerformance_InvalidFrameRateTitle", "Invalid Frame Rate Error");
-
-				FMessageDialog::Open(EAppMsgType::Ok, MessageText, TitleText);
-				return;
+				PreviousFootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
 			}
 
-			UpdateFrameRanges();
+			UFootageCaptureData* const CapturedFootage = FootageCaptureData;
+			SetFootageCaptureData(FootageCaptureData);
 
-			StartFrameToProcess = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
-			EndFrameToProcess = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
-			HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
-			NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
-
-			ResetOutput(true);
-			UserExcludedFrames.Reset();
-
-			const bool bResetRanges = true;
-			OnDataInputTypeChangedDelegate.Broadcast(InputType);
-			OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
-			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
-			OnIdentityChangedDelegate.Broadcast(Identity); // to wipe sequencer keys
-
-			UpdateCaptureDataConfigName();
-
-			if (FootageCaptureData)
+			if (!FootageCaptureData && CapturedFootage)
 			{
-				FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+				FMessageDialog::Open(EAppMsgType::Ok, InvalidFrameRateMessage, InvalidFrameRateTitle);
 			}
 		}
 		else if (bCameraChanged)
@@ -346,9 +515,56 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
 			OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject); // to regenerate sequencer keys
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // back compatability
+			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // back compatibility
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
+		else if (bTimecodeAlignmentChanged
+			&& (TimecodeAlignment == ETimecodeAlignment::None || PreviousTimecodeAlignment == ETimecodeAlignment::None))
+		{
+			if (HasFrameRateNominatorEqualZero())
+			{
+				if (FootageCaptureData)
+				{
+					FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
+				}
+				FootageCaptureData = nullptr;
+				Camera.Reset();
+				CameraNames.Reset();
+				PreviousFootageCaptureData = nullptr;
+				PreviousDefaultSolver = nullptr;
+				FMessageDialog::Open(EAppMsgType::Ok, InvalidFrameRateMessage, InvalidFrameRateTitle);
+				return;
+			}
+
+			UpdateFrameRanges();
+
+			StartFrameToProcess = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
+			EndFrameToProcess   = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
+			if (EndFrameToProcess > StartFrameToProcess)   // guard against uint32 underflow
+			{
+				HeadMovementReferenceFrame  = FMath::Clamp(HeadMovementReferenceFrame,  StartFrameToProcess, EndFrameToProcess - 1);
+				NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			}
+
+			ResetOutput(true);
+			UserExcludedFrames.Reset();
+
+			OnDataInputTypeChangedDelegate.Broadcast(InputType);
+			const bool bResetRanges = true;
+			OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
+			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
+			OnIdentityChangedDelegate.Broadcast(Identity);
+
+			UpdateCaptureDataConfigName();
+
+			if (FootageCaptureData)
+			{
+				FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);   // prevent duplicates
+				FootageCaptureData->OnCaptureDataInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
+			}
+		}
+		// Timecode alignment changed but not to or from None - preserve frame offsets
+		// rather than resetting. Transitions involving None are handled above.
 		else if (bTimecodeAlignmentChanged)
 		{
 			const int32 StartFrameToProcessOffset = StartFrameToProcess - ProcessingLimitFrameRange.GetLowerBoundValue().Value;
@@ -391,9 +607,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bIdentityChanged)
 		{
-			ResetOutput(true);
-
-			OnIdentityChangedDelegate.Broadcast(Identity);
+			SetIdentity(Identity);
 		}
 		else if (bVisualizeObjectChanged)
 		{
@@ -414,30 +628,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bStartFrameChanged || bEndFrameChanged)
 		{
-			if (bStartFrameChanged)
-			{
-				StartFrameToProcess = FMath::Clamp(StartFrameToProcess, ProcessingLimitFrameRange.GetLowerBoundValue().Value, EndFrameToProcess);
-			}
-			else
+			if (bEndFrameChanged)
 			{
 				EndFrameToProcess = FMath::Clamp(EndFrameToProcess, StartFrameToProcess, ProcessingLimitFrameRange.GetUpperBoundValue().Value);
 			}
-
-			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
-			
-			uint32 NewHeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
-			if (NewHeadMovementReferenceFrame != HeadMovementReferenceFrame)
-			{
-				HeadMovementReferenceFrame = NewHeadMovementReferenceFrame;
-				OnHeadMovementReferenceFrameChangedDelegate.Broadcast(bAutoChooseHeadMovementReferenceFrame, NewHeadMovementReferenceFrame);
-			}
-
-			uint32 NewNeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
-			if (NewNeutralPoseCalibrationFrame != NeutralPoseCalibrationFrame)
-			{
-				NeutralPoseCalibrationFrame = NewNeutralPoseCalibrationFrame;
-				OnNeutralPoseCalibrationChangedDelegate.Broadcast();
-			}
+			SetProcessingRange(StartFrameToProcess, EndFrameToProcess);
 		}
 		else if (bRealtimeAudioChanged)
 		{
@@ -445,10 +640,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bControlRigClassChanged)
 		{
-			OnControlRigClassChangedDelegate.Broadcast(ControlRigClass); 
+			SetControlRigClass(ControlRigClass);
 		}
 		else if (bDefaultSolverChanged)
 		{
+			if (PreviousDefaultSolver)
+			{
+				PreviousDefaultSolver->OnInternalsChanged().RemoveAll(this);
+			}
+
 			UpdateCaptureDataConfigName();
 
 			if (DefaultSolver)
@@ -456,7 +656,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				DefaultSolver->OnInternalsChanged().AddUObject(this, &UMetaHumanPerformance::UpdateCaptureDataConfigName);
 			}
 		}
-		else if (bHeadMovementModeChanged) 
+		else if (bHeadMovementModeChanged)
 		{
 			OnHeadMovementModeChangedDelegate.Broadcast(HeadMovementMode);
 			// make sure we update the control rig head reference frame if needed
@@ -467,12 +667,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bAutoChooseHeadMovementReferenceFrameChanged || bHeadMovementReferenceFrameChanged)
 		{
-			HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			if (EndFrameToProcess > StartFrameToProcess)
+			{
+				HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			}
 			OnHeadMovementReferenceFrameChangedDelegate.Broadcast(bAutoChooseHeadMovementReferenceFrame, HeadMovementReferenceFrame);
 		}
 		else if (bNeutralPoseCalibrationEnabledChanged || bNeutralPoseCalibrationFrameChanged || bNeutralPoseCalibrationAlphaChanged || bNeutralPoseCalibrationCurvesChanged)
 		{
-			NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			if (EndFrameToProcess > StartFrameToProcess)
+			{
+				NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			}
 			OnNeutralPoseCalibrationChangedDelegate.Broadcast();
 		}
 		else if (bExcludedFrameChanged)
@@ -485,8 +691,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bDepthDistanceChanged)
 		{
-			MinDistance = FMath::Clamp(MinDistance, 0.0, MaxDistance);
+			SetDepthDistanceRange(MinDistance, MaxDistance);
 		}
+
+		PreviousFootageCaptureData = nullptr;
+		PreviousDefaultSolver = nullptr;
 	}
 }
 
@@ -2602,6 +2811,17 @@ void UMetaHumanPerformance::ResetOutput(bool bInWholeSequence)
 {
 	const int32 ProcessingLimitStartFrame = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
 	const int32 NumFrames = ProcessingLimitFrameRange.GetUpperBoundValue().Value - ProcessingLimitStartFrame;
+
+	// Inverted or empty range: NumFrames can be negative if UpdateFrameRanges
+	// produces upper < lower. Reset(NumFrames) would crash.
+	if (NumFrames <= 0)
+	{
+		ContourTrackingResults.Reset();
+		AnimationData.Reset();
+		DepthMapDiagnosticResults.Reset();
+		ProcessingExcludedFrames.Reset();
+		return;
+	}
 
 	if (!bInWholeSequence && (AnimationData.Num() != NumFrames || DepthMapDiagnosticResults.Num() != NumFrames))
 	{

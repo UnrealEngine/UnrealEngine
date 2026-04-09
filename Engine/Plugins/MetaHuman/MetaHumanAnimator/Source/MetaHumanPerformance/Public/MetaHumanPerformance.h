@@ -167,15 +167,16 @@ public:
 #endif
 
 	/** Enum to indicate which data input type is being used for the performance */
-	UPROPERTY(EditAnywhere, Category = "Data")
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetInputType", Category = "Data")
 	EDataInputType InputType = EDataInputType::DepthFootage;
 
 	/** Real-world footage data with the performance */
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (EditCondition = "InputType != EDataInputType::Audio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetFootageCaptureData", Category = "Data",
+		meta = (EditCondition = "InputType != EDataInputType::Audio", EditConditionHides))
 	TObjectPtr<class UFootageCaptureData> FootageCaptureData;
 
 	/** Audio of performance used with the Audio data input type */
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (EditCondition = "InputType == EDataInputType::Audio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetAudio", Category = "Data", meta = (EditCondition = "InputType == EDataInputType::Audio", EditConditionHides))
 	TObjectPtr<class USoundWave> Audio;
 
 	/** Getter for audio to use for processing. Either audio in FootageCaptureData or overridden by Audio */
@@ -200,14 +201,14 @@ public:
 	ETimecodeAlignment TimecodeAlignment = ETimecodeAlignment::Relative;
 
 	/** A digital double of the person performing in the footage, captured in the MetaHuman Identity asset */
-	UPROPERTY(EditAnywhere, Category = "Data", DisplayName = "MetaHuman Identity", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetIdentity", Category = "Data", DisplayName = "MetaHuman Identity", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	TObjectPtr<class UMetaHumanIdentity> Identity;
 
 	/** Control Rig used to drive the animation */
 	UPROPERTY()
 	TObjectPtr<class UControlRigBlueprint> ControlRig_DEPRECATED;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization", DisplayName = "Control Rig")
+	UPROPERTY(EditAnywhere, Category = "Visualization", DisplayName = "Control Rig", BlueprintSetter = "SetControlRigClass")
 	TSubclassOf<class UControlRig> ControlRigClass;
 
 	/** Set a different object (e.g. head skel mesh or full MetaHuman) for visualizing the final animation */
@@ -410,6 +411,34 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
 	METAHUMANPERFORMANCE_API bool CanProcess() const;
 
+	/** Sets the footage capture data. If the footage has an invalid frame rate, the assignment is rejected and FootageCaptureData is set to nullptr. */
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetFootageCaptureData(UFootageCaptureData* InFootageCaptureData);
+
+	/** Sets the data input type for processing. Clears stale processing state from the previous mode. If the new type requires footage and the current footage has an invalid frame rate, FootageCaptureData is set to nullptr. */
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetInputType(EDataInputType InInputType);
+
+	/** Sets the audio source. The value is always stored, but processing state is only updated when InputType is Audio. */
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetAudio(USoundWave* InAudio);
+
+	/** Sets the MetaHuman Identity for this performance. Resets any existing processed output. */
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetIdentity(UMetaHumanIdentity* InIdentity);
+
+	/** Clamped to footage range. Negative values are treated as zero. */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Performance")
+	METAHUMANPERFORMANCE_API void SetProcessingRange(int32 InStartFrame, int32 InEndFrame);
+
+	/** Passing nullptr loads the default Control Rig. */
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
+
+	/** Negatives clamped to zero; MinDistance clamped to not exceed MaxDistance. */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Performance")
+	METAHUMANPERFORMANCE_API void SetDepthDistanceRange(float InMinDistance, float InMaxDistance);
+
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
 	METAHUMANPERFORMANCE_API void SetBlockingProcessing(bool bInBlockingProcessing);
 
@@ -588,6 +617,12 @@ private:
 
 	ETimecodeAlignment PreviousTimecodeAlignment = ETimecodeAlignment::None;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UFootageCaptureData> PreviousFootageCaptureData;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMetaHumanFaceAnimationSolver> PreviousDefaultSolver;
+
 	UPROPERTY()
 	TArray<FFrameTrackingContourData> ContourTrackingResults_DEPRECATED;
 
@@ -608,6 +643,8 @@ private:
 	METAHUMANPERFORMANCE_API void EstimateFocalLengthProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 
 	METAHUMANPERFORMANCE_API bool HasFrameRateNominatorEqualZero();
+
+	void ApplySourceDataChange();
 
 	// Rotation and push back needed so things appear correctly in the viewport
 	const FTransform AudioDrivenAnimationViewportTransform = FTransform(FRotator(0, 90, 0), FVector(40.0, 0.0, 0.0));
