@@ -53,6 +53,11 @@ FSlateIcon UMovieGraphMP4EncoderNode::GetIconAndTint(FLinearColor& OutColor) con
 	OutColor = FLinearColor::White;
 	return Icon;
 }
+
+FText UMovieGraphMP4EncoderNode::GetBasicConfigShortDisplayName() const
+{
+	return NSLOCTEXT("MovieGraphNodes", "BasicConfigShortName_MP4", "MP4");
+}
 #endif // WITH_EDITOR
 
 TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphMP4EncoderNode::Initialize_GameThread(const FMovieGraphVideoNodeInitializationContext& InInitializationContext)

@@ -54,6 +54,11 @@ FSlateIcon UMovieGraphAppleProResNode::GetIconAndTint(FLinearColor& OutColor) co
 	OutColor = FLinearColor::White;
 	return AppleProResIcon;
 }
+
+FText UMovieGraphAppleProResNode::GetBasicConfigShortDisplayName() const
+{
+	return NSLOCTEXT("MovieGraphNodes", "BasicConfigShortName_PRORES", "PRORES");
+}
 #endif // WITH_EDITOR
 
 TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphAppleProResNode::Initialize_GameThread(const FMovieGraphVideoNodeInitializationContext& InInitializationContext)

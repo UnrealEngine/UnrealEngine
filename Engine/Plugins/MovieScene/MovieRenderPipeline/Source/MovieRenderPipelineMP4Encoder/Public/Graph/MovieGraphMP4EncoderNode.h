@@ -25,6 +25,7 @@ public:
 	UE_API virtual FText GetKeywords() const override;
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;
 	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	UE_API virtual FText GetBasicConfigShortDisplayName() const override;
 #endif
 
 protected:

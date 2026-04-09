@@ -9,6 +9,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphFileOutputNode)
 
+#if WITH_EDITOR
+FText UMovieGraphFileOutputNode::GetBasicConfigShortDisplayName() const
+{
+	return FText::GetEmpty();
+}
+#endif	// WITH_EDITOR
+
 int32 UMovieGraphFileOutputNode::GetNumFileOutputNodes(const UMovieGraphEvaluatedConfig& InEvaluatedConfig, const FName& InBranchName)
 {
 	return InEvaluatedConfig.GetSettingsForBranch(UMovieGraphFileOutputNode::StaticClass(), InBranchName, false /*bIncludeCDOs*/, false /*bExactMatch*/).Num();

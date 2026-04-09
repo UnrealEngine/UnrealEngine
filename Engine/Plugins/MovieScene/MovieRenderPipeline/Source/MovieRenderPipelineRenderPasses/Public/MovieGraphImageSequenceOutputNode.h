@@ -264,6 +264,11 @@ public:
 		static const FText EXRSequenceNodeName = NSLOCTEXT("MovieGraph", "NodeName_EXRSequenceMultilayer", ".exr Sequence (Multilayer)");
 		return EXRSequenceNodeName;
 	}
+	
+	virtual FText GetBasicConfigShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieGraph", "BasicConfigShortName_EXR", "EXR");
+	}
 
 	virtual FText GetKeywords() const override
 	{
@@ -379,6 +384,11 @@ public:
 		return NSLOCTEXT("MovieGraph", "ImgSequenceBMPSetting_NodeTitleShort", ".bmp Sequence");
 	}
 
+	virtual FText GetBasicConfigShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieGraph", "BasicConfigShortName_BMP", "BMP");
+	}
+
 	virtual FText GetKeywords() const override
 	{
 		static const FText Keywords = NSLOCTEXT("MovieGraph", "ImageSequenceOutputNode_BMP_Keywords", "bmp image");
@@ -471,6 +481,11 @@ public:
 		return Keywords;
 	}
 	
+	virtual FText GetBasicConfigShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieGraph", "BasicConfigShortName_JPG", "JPG");
+	}
+
 	virtual FLinearColor GetNodeTitleColor() const override
 	{
 		return FLinearColor(0.047f, 0.654f, 0.537f);
@@ -558,6 +573,11 @@ public:
 		return Keywords;
 	}
 	
+	virtual FText GetBasicConfigShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieGraph", "BasicConfigShortName_PNG", "PNG");
+	}
+
 	virtual FLinearColor GetNodeTitleColor() const override
 	{
 		return FLinearColor(0.047f, 0.654f, 0.537f);

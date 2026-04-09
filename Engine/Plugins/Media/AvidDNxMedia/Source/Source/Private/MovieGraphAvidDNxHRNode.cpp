@@ -50,6 +50,11 @@ FSlateIcon UMovieGraphAvidDNxHRNode::GetIconAndTint(FLinearColor& OutColor) cons
 	OutColor = FLinearColor::White;
 	return AvidDNxHRIcon;
 }
+
+FText UMovieGraphAvidDNxHRNode::GetBasicConfigShortDisplayName() const
+{
+	return NSLOCTEXT("MovieGraphNodes", "BasicConfigShortName_AVID", "AVID");
+}
 #endif // WITH_EDITOR
 
 TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphAvidDNxHRNode::Initialize_GameThread(const FMovieGraphVideoNodeInitializationContext& InInitializationContext)

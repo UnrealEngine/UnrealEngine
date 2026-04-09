@@ -71,6 +71,12 @@ public:
 	{
 		return NSLOCTEXT("MovieGraphNodes", "FileOutputGraphNode_Category", "Output Type");
 	}
+
+	/**
+	 * Short display name for use in Basic config toggle buttons (e.g., "EXR", "PNG", etc).
+	 * Return empty FText to exclude this output type from the Basic config UI.
+	 */
+	UE_API virtual FText GetBasicConfigShortDisplayName() const;
 #endif
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))

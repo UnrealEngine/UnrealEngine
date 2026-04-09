@@ -64,6 +64,11 @@ FSlateIcon UMovieGraphAudioOutputNode::GetIconAndTint(FLinearColor& OutColor) co
 	OutColor = FLinearColor::White;
 	return AudioOutputPresetIcon;
 }
+
+FText UMovieGraphAudioOutputNode::GetBasicConfigShortDisplayName() const
+{
+	return NSLOCTEXT("MovieGraphNodes", "BasicConfigShortName_WAV", "WAV");
+}
 #endif // WITH_EDITOR
 
 EMovieGraphBranchRestriction UMovieGraphAudioOutputNode::GetBranchRestriction() const

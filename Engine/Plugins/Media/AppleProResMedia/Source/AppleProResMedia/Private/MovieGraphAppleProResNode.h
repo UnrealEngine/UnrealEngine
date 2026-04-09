@@ -23,6 +23,7 @@ public:
 	virtual FText GetKeywords() const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+	virtual FText GetBasicConfigShortDisplayName() const override;
 #endif
 
 protected:

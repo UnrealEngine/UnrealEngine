@@ -25,6 +25,10 @@ public:
 	virtual FText GetKeywords() const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
+
+	// UMovieGraphFileOutputNode Interface
+	virtual FText GetBasicConfigShortDisplayName() const override;
+	// ~UMovieGraphFileOutputNode Interface
 #endif
 
 protected:
