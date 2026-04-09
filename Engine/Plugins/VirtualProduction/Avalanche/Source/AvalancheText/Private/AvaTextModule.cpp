@@ -38,22 +38,26 @@ void FAvaTextModule::RegisterTextRendererDelegates()
 {
 	static TArray<TUniquePtr<UE::ActorModifierCore::FRenderStateDirtyReasonScope>, TInlineAllocator<8>> Scope;
 
+	static auto GetReason = [](const UE::Text3D::FText3DBuildContext& InBuildContext)->UE::ActorModifierCore::ERenderStateDirtyReason
+		{
+			// If only updating material, use the reason scope. Otherwise, keep it unknown
+			if (InBuildContext.UpdateFlags == EText3DRendererFlags::Material)
+			{
+				return UE::ActorModifierCore::ERenderStateDirtyReason::Material;
+			}
+			return UE::ActorModifierCore::ERenderStateDirtyReason::Unknown;
+		};
+
 	TextPreRendererUpdateHandle = UE::Text3D::OnText3DPreRendererUpdate().AddLambda(
 		[](const UE::Text3D::FText3DBuildContext& InBuildContext)
 		{
-			if (InBuildContext.CurrentFlag == EText3DRendererFlags::Material)
-			{
-				Scope.Push(MakeUnique<UE::ActorModifierCore::FRenderStateDirtyReasonScope>(UE::ActorModifierCore::ERenderStateDirtyReason::Material));
-			}
+			Scope.Push(MakeUnique<UE::ActorModifierCore::FRenderStateDirtyReasonScope>(GetReason(InBuildContext)));
 		});
 
 	TextPostRendererUpdateHandle = UE::Text3D::OnText3DPostRendererUpdate().AddLambda(
 		[](const UE::Text3D::FText3DBuildContext& InBuildContext)
 		{
-			if (InBuildContext.CurrentFlag == EText3DRendererFlags::Material)
-			{
-				Scope.Pop();
-			}
+			Scope.Pop();
 		});
 }
 

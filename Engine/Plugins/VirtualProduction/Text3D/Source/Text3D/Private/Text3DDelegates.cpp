@@ -21,6 +21,11 @@ TMulticastDelegate<void(const FText3DBuildContext&)>& GetPostRendererUpdateDeleg
 
 } // UE::Text3D::Private
 
+FText3DBuildContext::FText3DBuildContext(const Renderer::FUpdateParameters& InUpdateParameters)
+	: UpdateFlags(InUpdateParameters.UpdateFlags)
+{
+}
+
 void BroadcastPreRendererUpdate(const FText3DBuildContext& InBuildContext)
 {
 	Private::GetPreRendererUpdateDelegate().Broadcast(InBuildContext);

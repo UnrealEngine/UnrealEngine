@@ -97,7 +97,7 @@ void FActorModifierRenderStateUpdateExtension::OnExtensionDisabled(EActorModifie
 
 void FActorModifierRenderStateUpdateExtension::OnRenderStateDirty(UActorComponent& InComponent)
 {
-	if (!UE::ActorModifierCore::IsRenderStateDirtyReasonPresent(RelevantReasons))
+	if (!UE::ActorModifierCore::IsRenderStateDirtyRelevant(RelevantReasons))
 	{
 		return;
 	}
@@ -127,7 +127,7 @@ void FActorModifierRenderStateUpdateExtension::OnRenderStateDirty(UActorComponen
 	}
 
 	// Skip if render state is not relevant or not tracking the actor
-	if (!UE::ActorModifierCore::IsRenderStateDirtyReasonPresent(UE::ActorModifierCore::ERenderStateDirtyReason::Visibility)
+	if (!UE::ActorModifierCore::IsRenderStateDirtyRelevant(UE::ActorModifierCore::ERenderStateDirtyReason::Visibility)
 		|| !TrackedActorsVisibility.Contains(ActorDirty))
 	{
 		return;

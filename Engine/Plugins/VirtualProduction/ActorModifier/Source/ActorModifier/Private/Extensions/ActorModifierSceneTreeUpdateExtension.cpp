@@ -156,7 +156,7 @@ void FActorModifierSceneTreeUpdateExtension::OnRenderStateDirty(UActorComponent&
 	constexpr UE::ActorModifierCore::ERenderStateDirtyReason RelevantReasons = UE::ActorModifierCore::ERenderStateDirtyReason::Visibility 
 		| UE::ActorModifierCore::ERenderStateDirtyReason::SceneTree;
 
-	if (!UE::ActorModifierCore::IsRenderStateDirtyReasonPresent(RelevantReasons))
+	if (!UE::ActorModifierCore::IsRenderStateDirtyRelevant(RelevantReasons))
 	{
 		return;
 	}

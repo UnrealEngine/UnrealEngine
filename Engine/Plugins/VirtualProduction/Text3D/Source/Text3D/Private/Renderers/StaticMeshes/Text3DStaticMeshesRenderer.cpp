@@ -373,6 +373,7 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 					MeshComponent->UnregisterComponent();
 				}
 				Actor->RemoveOwnedComponent(MeshComponent);
+				Actor->RemoveInstanceComponent(MeshComponent);
 
 				if (MeshComponent->GetOwner() == Actor)
 				{
@@ -384,6 +385,7 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	else if (RemainingCharacterCount < 0)
 	{
 		const int32 RemainingCharacterCountPositive = FMath::Abs(RemainingCharacterCount);
+		const FName CharacterMeshName = TEXT("CharacterMesh");
 		for (int32 CharacterIndex = 0; CharacterIndex < RemainingCharacterCountPositive; ++CharacterIndex)
 		{
 			UStaticMeshComponent* MeshComponent = nullptr;
@@ -394,7 +396,8 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 
 			if (!MeshComponent)
 			{
-				MeshComponent = NewObject<UStaticMeshComponent>(this);
+				const FName MeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), CharacterMeshName);
+				MeshComponent = NewObject<UStaticMeshComponent>(this, MeshComponentName);
 				MeshComponent->CreationMethod = EComponentCreationMethod::Instance;
 			}
 

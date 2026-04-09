@@ -37,7 +37,7 @@ UE_API ERenderStateDirtyReason GetRenderStateDirtyReason();
  * Determines whether the given reason is part of the current render state dirty reason
  * When the current reason is 'unknown' this returns true.
  */
-UE_API bool IsRenderStateDirtyReasonPresent(ERenderStateDirtyReason InReason);
+UE_API bool IsRenderStateDirtyRelevant(ERenderStateDirtyReason InReason);
 
 /**
  * Tracks the reason a render state dirty happened.

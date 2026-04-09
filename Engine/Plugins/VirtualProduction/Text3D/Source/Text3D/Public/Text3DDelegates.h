@@ -12,8 +12,10 @@ namespace UE::Text3D
 
 struct UE_INTERNAL FText3DBuildContext
 {
-	/** The current flag to update in the renderer */
-	EText3DRendererFlags CurrentFlag = EText3DRendererFlags::None;
+	explicit FText3DBuildContext(const Renderer::FUpdateParameters& InUpdateParameters);
+
+	/** All dirty flags for this update */
+	EText3DRendererFlags UpdateFlags = EText3DRendererFlags::None;
 };
 
 /** Called before the Text3D renderer update */

@@ -97,10 +97,7 @@ void UText3DRendererBase::Update(const UE::Text3D::Renderer::FUpdateParameters& 
 {
 	if (bInitialized)
 	{
-		const UE::Text3D::FText3DBuildContext BuildContext
-			{
-				.CurrentFlag = InParameters.CurrentFlag
-			};
+		const UE::Text3D::FText3DBuildContext BuildContext(InParameters);
 
 		UE::Text3D::BroadcastPreRendererUpdate(BuildContext);
 		OnUpdate(InParameters);
