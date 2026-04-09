@@ -62,6 +62,29 @@ namespace Gauntlet
 			public LogLevel Level { get; private set; }
 
 			/// <summary>
+			/// Convert Unreal Log level to .Net LogLevel
+			/// </summary>
+			public Logging.LogLevel LogLevel
+			{
+				get
+				{
+					switch (Level)
+					{
+						case UnrealLog.LogLevel.VeryVerbose:
+						case UnrealLog.LogLevel.Verbose:
+							return Logging.LogLevel.Debug;
+						case UnrealLog.LogLevel.Warning:
+							return Logging.LogLevel.Warning;
+						case UnrealLog.LogLevel.Error:
+							return Logging.LogLevel.Error;
+						case UnrealLog.LogLevel.Fatal:
+							return Logging.LogLevel.Critical;
+					}
+					return Logging.LogLevel.Information;
+				}
+			}
+
+			/// <summary>
 			/// The message string from the entry
 			/// </summary>
 			public string Message { get; private set; }
@@ -79,7 +102,7 @@ namespace Gauntlet
 			{
 				// LogFoo: Display: Some Message
 				// Match how Unreal does not display the level for 'Log' level messages
-				if (Level == LogLevel.Log)
+				if (Level == UnrealLog.LogLevel.Log)
 				{
 					return string.Format("{0}: {1}", LongChannelName, Message);
 				}
@@ -103,6 +126,15 @@ namespace Gauntlet
 				{
 					return ToString();
 				}
+			}
+
+			/// <summary>
+			/// Format the entry without Log level but with log channel
+			/// </summary>
+			/// <returns></returns>
+			public string ToStringWithoutLevel()
+			{
+				return string.Format("{0}: {1}", LongChannelName, Message);
 			}
 
 			/// <summary>
