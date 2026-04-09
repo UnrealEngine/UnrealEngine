@@ -73,6 +73,8 @@ struct FDataDrivenConsoleVariable
 	ENGINE_API void Register();
 	ENGINE_API void UnRegister(bool bUseShadowName = false);
 
+	bool bIsRegistered = false;
+
 	FString ShadowName;
 	FString ShadowToolTip;
 	FDataDrivenCVarType ShadowType;
