@@ -11,7 +11,7 @@
 DEFINE_LOG_CATEGORY(LogAudioRenderScheduler);
 
 // If MixerDevice is null, don't check the thread. This is used in unit tests.
-#define AUDIO_RENDER_SCHEDULER_CHECK_THREAD() check(MixerDevice == nullptr || MixerDevice->IsAudioRenderingThread())
+#define AUDIO_RENDER_SCHEDULER_CHECK_THREAD() ensure(MixerDevice == nullptr || MixerDevice->IsAudioRenderingThread())
 
 namespace Audio
 {
