@@ -41,6 +41,11 @@ struct FStateTreeNodeClassData
 
 	UE_API UStruct* GetStruct(bool bSilent = false);
 
+	TWeakObjectPtr<UStruct> GetWeakStruct() const
+	{
+		return CachedStruct;
+	}
+
 	UClass* GetClass(bool bSilent = false)
 	{
 		return Cast<UClass>(GetStruct(bSilent));
@@ -111,20 +116,23 @@ protected:
 	UE_API void OnReloadComplete(EReloadCompleteReason Reason);
 	
 private:
-	UE_API void UpdateBlueprintClass(const FAssetData& AssetData);
-	UE_API void CacheClasses();
-
 	struct FRootClassContainer
 	{
 		FRootClassContainer() = default;
-		FRootClassContainer(TNotNull<UStruct*> InBaseStruct)
+		FRootClassContainer(TNotNull<UStruct*> InBaseStruct, int32 InIndex)
 		 : BaseStruct(InBaseStruct)
+		 , Index(InIndex)
 		{
 		} 
 		TWeakObjectPtr<const UStruct> BaseStruct;
 		TArray<TSharedPtr<FStateTreeNodeClassData>> ClassData;
+		int32 Index = 0;
 		bool bUpdated = false;
 	};
+
+	UE_API void UpdateBlueprintClass(const FAssetData& AssetData);
+	UE_API void CacheClasses();
+	UE_API void CacheClasses(FRootClassContainer& RootClass);
 
 	TArray<FRootClassContainer> RootClasses;
 	TMap<FString, int32> ClassNameToRootIndex;
