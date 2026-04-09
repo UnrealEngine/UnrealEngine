@@ -137,6 +137,9 @@ public:
 	virtual TSharedPtr<FUICommandInfo> GetResetBoneTransformsCommand() override;
 	virtual TSharedPtr<FUICommandInfo> GetResetAllBonesTransformsCommand() override;
 	
+protected:
+	void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source) override;
+	
 private:
 	void HandleObjectSelected(UObject* InObject);
 	

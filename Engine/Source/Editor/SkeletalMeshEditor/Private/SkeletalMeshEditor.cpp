@@ -68,6 +68,7 @@
 #include "InterchangeAssetImportData.h"
 #include "InterchangeManager.h"
 #include "SkeletalMeshEditorModeUILayer.h"
+#include "EditorDragTools/FrustumSelectInteraction.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
@@ -307,6 +308,15 @@ void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, 
 	for (const auto& PostInitDelegate : PostInitDelegates)
 	{
 		PostInitDelegate.ExecuteIfBound(SharedThis<ISkeletalMeshEditor>(this));
+	}
+}
+
+void FSkeletalMeshEditor::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
+{
+	ISkeletalMeshEditor::OnBuildViewportInteractions(Source);
+	if (Source)
+	{
+		Source->AddInteraction<UFrustumSelectInteraction>();
 	}
 }
 
