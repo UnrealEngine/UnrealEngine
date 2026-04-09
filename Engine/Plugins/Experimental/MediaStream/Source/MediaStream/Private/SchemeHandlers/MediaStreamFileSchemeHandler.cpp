@@ -101,7 +101,8 @@ FString FMediaStreamFileSchemeHandler::ResolveFilePath(const FString& InPath)
 		return FilePath;
 	}
 
-	UE_LOG(LogMediaStream, Error, TEXT("Invalid File Path in FMediaStreamFileSchemeHandler::ResolveFilePath [%s]"), *InPath);
+	// Shouldn't generate an error since it's default behavior and common code path. Otherwise it breaks tests.
+	UE_LOGF(LogMediaStream, Display, "Invalid File Path in FMediaStreamFileSchemeHandler::ResolveFilePath [%ls]", *InPath);
 
 	return FString();
 }

@@ -82,6 +82,9 @@ public:
 	 */
 	UE_API void Construct( const FArguments& InArgs );
 
+	/** Method which simulates the text input in the path text box. */
+	UE_API void SimulateTextInput(const FText& NewText);
+
 private:
 
 	/** Callback for clicking the browse button. */

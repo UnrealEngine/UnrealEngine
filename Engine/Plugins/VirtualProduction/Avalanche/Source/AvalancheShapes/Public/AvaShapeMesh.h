@@ -6,6 +6,7 @@
 #include "AvaShapesDefs.h"
 #include "AvaShapeUVParameters.h"
 #include "Containers/Array.h"
+#include "Materials/MaterialInterface.h"
 #include "Math/MathFwd.h"
 #include "AvaShapeMesh.generated.h"
 
