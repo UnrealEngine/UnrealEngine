@@ -21,6 +21,14 @@ public:
 	/** Map containing the state of the given show settings if changed from their default */
 	UPROPERTY()
 	TMap<FName, bool> ShowSettingsActive = {};
+	
+	/** True when the Scene Outliner updates when an actor is selected in the viewport */
+	UPROPERTY()
+	bool bAlwaysFrameSelection = true;
+
+	/** True if we want to collapse Outliner tree on new selection, except for the item that was just selected */
+	UPROPERTY()
+	bool bCollapseOutlinerTreeOnNewSelection = false;
 };
 
 UCLASS(EditorConfig="TedsOutlinerMode")

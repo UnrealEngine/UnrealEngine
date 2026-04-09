@@ -68,6 +68,9 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	TedsOutlinerImpl->Init();
 	TedsOutlinerImpl->OnSelectionChanged().AddRaw(this, &FTedsOutlinerMode::OnSelectionChanged);
 
+	bAlwaysFrameSelection = LocalSettings.bAlwaysFrameSelection;
+	bCollapseOutlinerTreeOnNewSelection = LocalSettings.bCollapseOutlinerTreeOnNewSelection;
+
 	bShowViewButton = InParams.bShowViewButton;
 	// Convert ShowOptionsFilters to FilterInfoMap to appear in the Settings "Show" options menu
 	for (const TSharedPtr<FTedsOutlinerFilter>& ShowFilter : InParams.ShowOptionsFilters)
@@ -161,6 +164,22 @@ void FTedsOutlinerMode::OnSelectionChanged()
 		}
 		return false;
 	});
+
+	if (!SceneOutliner->GetSelectedItems().IsEmpty())
+	{
+		if (const FSceneOutlinerTreeItemPtr SelectedItem = SceneOutliner->GetSelectedItems().Last(); SelectedItem.IsValid())
+		{
+			if (bCollapseOutlinerTreeOnNewSelection)
+			{
+				SceneOutliner->CollapseAll();
+			}
+	
+			if (bAlwaysFrameSelection || bCollapseOutlinerTreeOnNewSelection)
+			{
+				SceneOutliner->ScrollItemIntoView(SelectedItem);
+			}
+		}
+	}
 
 	if (FTedsOutlinerSelectionChangeColumn* SelectionChangeColumn = Storage->GetColumn<FTedsOutlinerSelectionChangeColumn>(TedsOutlinerImpl->GetOutlinerRowHandle()))
 	{
@@ -375,6 +394,39 @@ bool FTedsOutlinerMode::ShowViewButton() const
 
 void FTedsOutlinerMode::InitializeViewMenuExtender(TSharedPtr<FExtender> Extender)
 {
+	Extender->AddMenuExtension(SceneOutliner::ExtensionHooks::Show, EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
+	{
+		MenuBuilder.BeginSection("OutlinerSelectionOptions", LOCTEXT("OptionsHeading", "Options"));
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AlwaysFrameSelectionLabel", "Always Frame Selection"),
+			LOCTEXT("AlwaysFrameSelectionTooltip", "When enabled, selecting an object in the Viewport also scrolls to that item in the Outliner."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FTedsOutlinerMode::OnToggleAlwaysFrameSelection),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateRaw(this, &FTedsOutlinerMode::ShouldAlwaysFrameSelection)
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CollapseOutlinerTreeOnNewSelectionLabel", "Collapse Hierarchy on Viewport Selection"),
+			LOCTEXT("CollapseOutlinerTreeOnNewSelectionTooltip", "When enabled, all items except the one that was just selected are collapsed."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FTedsOutlinerMode::OnToggleCollapseOutlinerTreeOnNewSelection),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateRaw(this, &FTedsOutlinerMode::CollapseOutlinerTreeOnNewSelection)
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+
+		MenuBuilder.EndSection();
+	}));
+    		
 	if (OnInitializeViewMenuExtender.IsBound())
 	{
 		OnInitializeViewMenuExtender.Execute(Extender);
@@ -416,6 +468,37 @@ const FTedsOutlinerModeConfig* FTedsOutlinerMode::GetConstConfig() const
 void FTedsOutlinerMode::SaveConfig()
 {
 	UTedsOutlinerConfig::Get()->SaveEditorConfig();
+}
+
+void FTedsOutlinerMode::OnToggleAlwaysFrameSelection()
+{
+	bAlwaysFrameSelection = !bAlwaysFrameSelection;
+		
+	if(FTedsOutlinerModeConfig* Settings = GetMutableConfig())
+	{
+		Settings->bAlwaysFrameSelection = bAlwaysFrameSelection;
+		SaveConfig();
+	}
+}
+
+bool FTedsOutlinerMode::ShouldAlwaysFrameSelection() const
+{
+	return bAlwaysFrameSelection;
+}
+
+void FTedsOutlinerMode::OnToggleCollapseOutlinerTreeOnNewSelection()
+{
+	if (FTedsOutlinerModeConfig* Settings = GetMutableConfig())
+	{
+		Settings->bCollapseOutlinerTreeOnNewSelection = !Settings->bCollapseOutlinerTreeOnNewSelection;
+		bCollapseOutlinerTreeOnNewSelection = Settings->bCollapseOutlinerTreeOnNewSelection;
+		SaveConfig();
+	}
+}
+
+bool FTedsOutlinerMode::CollapseOutlinerTreeOnNewSelection() const
+{
+	return bCollapseOutlinerTreeOnNewSelection;
 }
 	
 } // namespace UE::Editor::Outliner

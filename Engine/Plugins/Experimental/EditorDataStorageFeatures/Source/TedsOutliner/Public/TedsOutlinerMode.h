@@ -51,6 +51,13 @@ protected:
 	// Called by TedsOutlinerImpl when the selection in TEDS changes
 	UE_API void OnSelectionChanged();
 
+	/** Functions to expose default SceneOutliner Options to the UI */
+	void OnToggleAlwaysFrameSelection();
+	bool ShouldAlwaysFrameSelection() const;
+
+	void OnToggleCollapseOutlinerTreeOnNewSelection();
+	bool CollapseOutlinerTreeOnNewSelection() const;
+
 private:
 	/**
 	 * Get a mutable version of the TedsOutliner config for setting values.
@@ -71,6 +78,12 @@ private:
 
 protected:
 	bool bShowViewButton = false;
+	
+	/** Should the outliner scroll to the item on selection */
+	bool bAlwaysFrameSelection;
+	/** Should Outliner Tree get collapsed on selection, except for the item that was just selected */
+	bool bCollapseOutlinerTreeOnNewSelection;
+	
 	// Delegate for extending the View Menu with options (World picker, frame on selection, etc.)
 	FOnExtendViewMenu OnInitializeViewMenuExtender;
 	// The actual model for the TEDS Outliner
