@@ -103,6 +103,8 @@ namespace uba
 
 		bool RequestHelpers(u32 maxCoreCount)
 		{
+			if (!m_coordinator)
+				return false;
 			if (m_loopCoordinator.IsCreated())
 				return false;
 			m_loopCoordinator.Create(EventResetType_Manual);

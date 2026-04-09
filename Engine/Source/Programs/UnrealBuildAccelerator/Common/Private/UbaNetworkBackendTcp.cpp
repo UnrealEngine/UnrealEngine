@@ -188,7 +188,10 @@ namespace uba
 			if (ev == WSA_INVALID_EVENT)
 				return;
 			if (WSAEventSelect(ToPlatformSocket(s), ev, FD_WRITE | FD_CLOSE) == SOCKET_ERROR)
+			{
+				WSACloseEvent(wsaEvent);
 				return;
+			}
 			wsaEvent = ev;
 			#endif
 		}

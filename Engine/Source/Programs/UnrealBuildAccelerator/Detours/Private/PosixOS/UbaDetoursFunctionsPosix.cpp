@@ -2502,13 +2502,6 @@ UBA_EXPORT int UBA_WRAPPER(dladdr)(const void *addr, Dl_info *info)
 	return res;
 }
 
-UBA_EXPORT int UBA_WRAPPER(execv)(const char* path, char* const argv[])
-{
-	UBA_INIT_DETOUR(execv, path, argv);
-	DEBUG_LOG_TRUE("execv", "%s", path);
-	return TRUE_WRAPPER(execv)(path, argv);
-}
-
 int Internal_execve(const char* pathname, char* const _Nullable argv[], char* const _Nullable envp[])
 {
 	UBA_INIT_DETOUR(execve, pathname, argv, envp);
@@ -2559,6 +2552,11 @@ int Internal_execve(const char* pathname, char* const _Nullable argv[], char* co
 		TRUE_WRAPPER(exit)(res);
 	}
 	//return -1;
+}
+
+UBA_EXPORT int UBA_WRAPPER(execv)(const char* path, char* const argv[])
+{
+	return Internal_execve(path, argv, environ);
 }
 
 UBA_EXPORT int UBA_WRAPPER(execve)(const char* pathname, char* const _Nullable argv[], char* const _Nullable envp[])
