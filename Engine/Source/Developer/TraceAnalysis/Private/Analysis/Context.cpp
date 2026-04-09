@@ -19,12 +19,18 @@ void FAnalysisContext::SetMessageDelegate(FMessageDelegate Delegate)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+void FAnalysisContext::SetOnCompletedDelegate(FOnCompletedDelegate Delegate)
+{
+	OnCompleted = Delegate;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 FAnalysisProcessor FAnalysisContext::Process(IInDataStream& DataStream)
 {
 	FAnalysisProcessor Processor;
 	if (Analyzers.Num() > 0)
 	{
-		Processor.Impl = new FAnalysisProcessor::FImpl(DataStream, MoveTemp(Analyzers), MoveTemp(OnMessage));
+		Processor.Impl = new FAnalysisProcessor::FImpl(DataStream, MoveTemp(Analyzers), MoveTemp(OnMessage), MoveTemp(OnCompleted));
 	}
 	return MoveTemp(Processor);
 }

@@ -35,9 +35,9 @@ FFileDataStream::~FFileDataStream()
 {
 }
 
-bool FFileDataStream::Open(const TCHAR* Path)
+bool FFileDataStream::Open(const TCHAR* Path, bool bAllowWrite)
 {
-	Handle.Reset(FPlatformFileManager::Get().GetPlatformFile().OpenRead(Path));
+	Handle.Reset(FPlatformFileManager::Get().GetPlatformFile().OpenRead(Path, bAllowWrite));
 	if (Handle == nullptr)
 	{
 		return false;

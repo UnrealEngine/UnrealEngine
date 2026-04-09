@@ -22,7 +22,8 @@ enum class EAnalysisMessageSeverity
 	Error
 };
 
-DECLARE_DELEGATE_TwoParams(FMessageDelegate, EAnalysisMessageSeverity, FStringView);	
+DECLARE_DELEGATE_TwoParams(FMessageDelegate, EAnalysisMessageSeverity, FStringView);
+DECLARE_DELEGATE(FOnCompletedDelegate);
 
 /**
  * Represents the processing (e.g. analysis) of a trace stream. Instances are
@@ -76,6 +77,9 @@ public:
 	/** Adds a callback to recieve important messages. */
 	UE_API void SetMessageDelegate(FMessageDelegate Delegate);
 
+	/** Adds a callback that is invoked on the analysis thread when processing completes. */
+	UE_API void SetOnCompletedDelegate(FOnCompletedDelegate Delegate);
+
 	/** Creates and starts analysis returning an FAnalysisProcessor instance which
 	 * represents the analysis and affords some control over it.
 	 * @param DataStream Input stream of trace log data to be analysed. */
@@ -84,6 +88,7 @@ public:
 private:
 	TArray<IAnalyzer*>	Analyzers;
 	FMessageDelegate	OnMessage;
+	FOnCompletedDelegate OnCompleted;
 };
 
 } // namespace Trace

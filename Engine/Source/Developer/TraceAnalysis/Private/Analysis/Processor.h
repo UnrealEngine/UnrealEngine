@@ -18,7 +18,7 @@ class FAnalysisProcessor::FImpl
 	: public FRunnable
 {
 public:
-						FImpl(IInDataStream& DataStream, TArray<IAnalyzer*>&& InAnalyzers, FMessageDelegate&& InMessage);
+						FImpl(IInDataStream& DataStream, TArray<IAnalyzer*>&& InAnalyzers, FMessageDelegate&& InMessage, FOnCompletedDelegate&& InOnCompleted);
 						~FImpl();
 	virtual uint32		Run() override;
 	bool				IsActive() const;
@@ -34,6 +34,7 @@ private:
 	FEvent*				UnpausedEvent;
 	FRunnableThread*	Thread = nullptr;
 	volatile bool		bComplete = false;
+	FOnCompletedDelegate OnCompleted;
 };
 
 } // namespace Trace

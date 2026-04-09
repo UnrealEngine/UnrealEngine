@@ -59,9 +59,10 @@ public:
 	* Open the file.
 	*
 	* @param Path - The path to the file
+	* @param bAllowWrite - If true, other processes may write to the file while it is open
 	* @returns true if the file was opened successfully
 	*/
-	UE_API bool Open(const TCHAR* Path);
+	UE_API bool Open(const TCHAR* Path, bool bAllowWrite = false);
 
 	UE_API virtual int32 Read(void* Data, uint32 Size) override;
 	UE_API virtual void Close() override;

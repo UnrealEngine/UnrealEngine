@@ -15,11 +15,12 @@ namespace UE {
 namespace Trace {
 
 ////////////////////////////////////////////////////////////////////////////////
-FAnalysisProcessor::FImpl::FImpl(IInDataStream& InDataStream, TArray<IAnalyzer*>&& InAnalyzers, FMessageDelegate&& InMessage)
+FAnalysisProcessor::FImpl::FImpl(IInDataStream& InDataStream, TArray<IAnalyzer*>&& InAnalyzers, FMessageDelegate&& InMessage, FOnCompletedDelegate&& InOnCompleted)
 : AnalysisEngine(Forward<TArray<IAnalyzer*>>(InAnalyzers), Forward<FMessageDelegate>(InMessage))
 , DataStream(InDataStream)
 , StopEvent(FPlatformProcess::GetSynchEventFromPool(true))
 , UnpausedEvent(FPlatformProcess::GetSynchEventFromPool(true))
+, OnCompleted(MoveTemp(InOnCompleted))
 {
 	Thread = FRunnableThread::Create(this, TEXT("TraceAnalysis"));
 	PauseAnalysis(false);
@@ -68,6 +69,7 @@ uint32 FAnalysisProcessor::FImpl::Run()
 
 	AnalysisEngine.End();
 	bComplete = true;
+	OnCompleted.ExecuteIfBound();
 	return 0;
 }
 
