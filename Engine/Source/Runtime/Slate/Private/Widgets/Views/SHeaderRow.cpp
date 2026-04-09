@@ -1052,9 +1052,10 @@ void SHeaderRow::RegenerateWidgets()
 
 				case EColumnSizeMode::FillSized:
 				{
-					auto GetColumnWidthAsOptionalSize = [&SomeColumn, SplitterHandleSizeCopy = SplitterHandleSize]() -> FOptionalSize
+
+					auto GetColumnWidthAsOptionalSize = [&SomeColumn]() -> FOptionalSize
 					{
-						const float DesiredWidth = SomeColumn.GetWidth() - SplitterHandleSizeCopy;
+						const float DesiredWidth = SomeColumn.GetWidth();
 						return FOptionalSize(DesiredWidth);
 					};
 
