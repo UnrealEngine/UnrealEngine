@@ -1423,7 +1423,7 @@ bool NaniteBindlessPixelProgrammableSupported()
 	return bAllowBindlessPixelProgrammable && NaniteBindlessRasterizationSupported();
 }
 
-static bool RuntimeBindlessConfigSupportsNanite(EShaderPlatform Platform)
+static bool BindlessConfigSupportsNanite(EShaderPlatform Platform)
 {
 	const ERHIBindlessConfiguration BindlessConfiguration = FShaderPlatformConfig::GetBindlessConfiguration(Platform);
 	return IsBindlessEnabledForAnyGraphics(BindlessConfiguration);
@@ -1431,12 +1431,12 @@ static bool RuntimeBindlessConfigSupportsNanite(EShaderPlatform Platform)
 
 bool UseNaniteBindlessShading(EShaderPlatform Platform)
 {
-	return RuntimeBindlessConfigSupportsNanite(Platform) && NaniteBindlessShadingSupported();
+	return BindlessConfigSupportsNanite(Platform) && NaniteBindlessShadingSupported();
 }
 
 bool UseNaniteBindlessRasterization(EShaderPlatform Platform)
 {
-	return RuntimeBindlessConfigSupportsNanite(Platform) && NaniteBindlessRasterizationSupported();
+	return BindlessConfigSupportsNanite(Platform) && NaniteBindlessRasterizationSupported();
 }
 
 bool UseNaniteTessellation()

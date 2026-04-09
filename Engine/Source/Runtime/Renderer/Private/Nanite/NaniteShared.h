@@ -565,8 +565,7 @@ public:
 		// Use the spline mesh texture when possible for performance
 		OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
 
-		const bool bBindless =	IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform)) &&
-								NaniteBindlessRasterizationSupported() &&
+		const bool bBindless =	UseNaniteBindlessRasterization(Parameters.Platform) &&
 								(NaniteBindlessPixelProgrammableSupported() || !IsPixelProgrammable(Parameters.MaterialParameters));
 		
 		OutEnvironment.SetDefine(TEXT("SUPPORTS_BINDLESS_UNIFORM_BUFFER"), bBindless);

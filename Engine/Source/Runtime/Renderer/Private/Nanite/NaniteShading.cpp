@@ -420,8 +420,7 @@ class FShadingBinBuildCS : public FNaniteGlobalShader
 			return false;
 		}
 
-		if (PermutationVector.Get<FBindlessDim>() &&
-			!(NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform))))
+		if (PermutationVector.Get<FBindlessDim>() && !UseNaniteBindlessShading(Parameters.Platform))
 		{
 			return false;
 		}
@@ -432,8 +431,12 @@ class FShadingBinBuildCS : public FNaniteGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("NANITE_BINDLESS_SHADING_SUPPORTED"), NaniteBindlessShadingSupported());	// Unused, but forces rebuild when cvar changes
-		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
+
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FBindlessDim>())
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
+		}
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -472,13 +475,13 @@ class FShadingGroupCS : public FNaniteGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportNanite(Parameters.Platform) && NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform));
+		return DoesPlatformSupportNanite(Parameters.Platform) && UseNaniteBindlessShading(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("NANITE_BINDLESS_SHADING_SUPPORTED"), NaniteBindlessShadingSupported());	// Unused, but forces rebuild when cvar changes
+
 		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 	}
 
@@ -512,8 +515,7 @@ class FShadingBinReserveCS : public FNaniteGlobalShader
 		}
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-		if (PermutationVector.Get<FBindlessDim>() && 
-			!(NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform))))
+		if (PermutationVector.Get<FBindlessDim>() && !UseNaniteBindlessShading(Parameters.Platform))
 		{
 			return false;
 		}
@@ -525,8 +527,12 @@ class FShadingBinReserveCS : public FNaniteGlobalShader
 	{
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("SHADING_BIN_PASS"), NANITE_SHADING_BIN_RESERVE);
-		OutEnvironment.SetDefine(TEXT("NANITE_BINDLESS_SHADING_SUPPORTED"), NaniteBindlessShadingSupported());	// Unused, but forces rebuild when cvar changes
-		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
+
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FBindlessDim>())
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
+		}
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
