@@ -78048,6 +78048,7 @@
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Pawns/AnimatedMannyPawnExtended.uasset" Hash="fab71d0492fddebbfbf81d8b83678bd720cfd773" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Pawns/BaseAnimatedMannyPawn.uasset" Hash="ba432c0df67352c835e305c9e255269f911cc84a" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Pawns/ChaosMannyPawn.uasset" Hash="1ff85fecb7d1dec08d50c0b62f2fabe2511e1dcc" />
+    <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Pawns/ChaosMannyPawnExtended.uasset" Hash="0f6bb4ccf7824428ce79c211725e2f5207db9190" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Pawns/NPCDetourCrowdPawn.uasset" Hash="7c755142b7493f59ce5ff69f37d03ccd0eabd6ad" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Pawns/NPCScalingPawn.uasset" Hash="0da129765d83fbcdc1c867152492fc95595a7f70" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Pawns/PathFollowingMannyPawn.uasset" Hash="07f59fb538816b02a2a5d3c65a0544ffad98791e" />
@@ -125395,6 +125396,7 @@
     <Blob Hash="0f66954e3f99589c52e034f767d0177bcf2d97a8" Size="42576" PackHash="2da45ea249437eb290dc1c3c5227bdedf08710ef" PackOffset="2020461" />
     <Blob Hash="0f69bdbeaf09033814e476f1958f0dad14e9d883" Size="2774" PackHash="bae3710b045a4b7e8d1ad724a9faeb71b13d9beb" PackOffset="75389" />
     <Blob Hash="0f6b79969d8a5ed1903508d55c790a0d3752a82c" Size="876" PackHash="2400e45549042dc9b299d098843c00742b67e4ce" PackOffset="1949733" />
+    <Blob Hash="0f6bb4ccf7824428ce79c211725e2f5207db9190" Size="771624" PackHash="3ebe6145444f2ff21a4e4a59d0764bf765cecd1d" PackOffset="8" />
     <Blob Hash="0f6c22ec8fe161b08db0fa137bcef933a7016c11" Size="16144" PackHash="e78837fdce3c162fcdb873afcf25fc5c09aac8b0" PackOffset="2053856" />
     <Blob Hash="0f6ce7d77e108c8d10bdfbca25af0916c8d8ca26" Size="42036" PackHash="a40c2da9bc751e5ef872e3cc681149619ad2d0f4" PackOffset="1144684" />
     <Blob Hash="0f6cf160f75194d850c704fe44c2e0a9eca8d26b" Size="285" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="573590" />
@@ -208330,6 +208332,7 @@
     <Pack Hash="3eb8d717e2a696107b56264a6ed03fade2cda5c2" Size="2367352" CompressedSize="898577" RemotePath="UnrealEngine-48323088" />
     <Pack Hash="3ebb5a5736ad4c6e50753f10e24b5131e25e6e27" Size="2084024" CompressedSize="850598" RemotePath="UnrealEngine-48323088" />
     <Pack Hash="3ebc22883bf3005d5b81417ba20fed8653bec565" Size="12006" CompressedSize="1936" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="3ebe6145444f2ff21a4e4a59d0764bf765cecd1d" Size="771632" CompressedSize="115746" RemotePath="UnrealEngine-52553147" />
     <Pack Hash="3ebfb19dfb864eec09fff9b364bb509f8065d749" Size="1414731" CompressedSize="171906" RemotePath="UnrealEngine-36465690" />
     <Pack Hash="3ec2da775765d92061852ccfa00bf03d621a2772" Size="5358088" CompressedSize="1957926" RemotePath="UnrealEngine-49924295" />
     <Pack Hash="3ec9615c5438451d40f8057bbfab1df90a1952bf" Size="1229119" CompressedSize="143259" RemotePath="UnrealEngine-52552165" />
