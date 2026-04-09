@@ -1973,6 +1973,11 @@ void UEditorTRSGizmo::UpdateCursor(const EGizmoElementInteractionState InState, 
 			else if (const TSharedPtr<SWidget> CursorWidget = GetCursorWidget(InHitPartId);
 				CursorWidget.IsValid())
 			{
+				if (CurrentMode == EGizmoTransformMode::Rotate)
+				{
+					CursorAPI->SetUseSoftwareCursor(true);
+				}
+
 				CursorAPI->SetCursorOverrideWidget(CursorWidget.ToSharedRef());
 			}
 			else if (!CanInteractWithPart(InHitPartId))
