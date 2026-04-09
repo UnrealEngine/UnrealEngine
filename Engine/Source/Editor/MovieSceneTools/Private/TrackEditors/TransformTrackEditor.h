@@ -74,6 +74,7 @@ public:
 	virtual bool HasTransformKeyBindings() const override { return true; }
 	virtual bool CanAddTransformKeysForSelectedObjects() const override;
 	virtual void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
+	virtual void OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
 	virtual void OnPreSaveWorld(UWorld* World) override;
 	virtual void OnPostSaveWorld(UWorld* World) override;
 

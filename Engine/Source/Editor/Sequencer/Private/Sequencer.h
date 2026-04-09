@@ -527,6 +527,7 @@ public:
 
 	bool CanAddTransformKeysForSelectedObjects() const;
 	void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel);
+	void OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel);
 
 	void OnTogglePilotCamera();
 	bool IsPilotCamera() const;

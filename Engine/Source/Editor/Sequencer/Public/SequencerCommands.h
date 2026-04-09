@@ -483,6 +483,18 @@ public:
 	/** Sets a scale key at the current time for the selected actor */
 	TSharedPtr< FUICommandInfo > AddScaleKey;
 
+	/** Deletes the transform key at the current time for the selected actor */
+	TSharedPtr< FUICommandInfo > DeleteTransformKey;
+
+	/** Deletes the translation key at the current time for the selected actor */
+	TSharedPtr< FUICommandInfo > DeleteTranslationKey;
+
+	/** Deletes the rotation key at the current time for the selected actor */
+	TSharedPtr< FUICommandInfo > DeleteRotationKey;
+
+	/** Deletes the scale key at the current time for the selected actor */
+	TSharedPtr< FUICommandInfo > DeleteScaleKey;
+
 	/** Set the key to a specified time */
 	TSharedPtr< FUICommandInfo > SetKeyTime;
 

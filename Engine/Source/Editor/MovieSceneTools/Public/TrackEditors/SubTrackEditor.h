@@ -71,6 +71,7 @@ public:
 	virtual bool HasTransformKeyBindings() const override { return true; }
 	UE_API virtual bool CanAddTransformKeysForSelectedObjects() const override;
 	UE_API virtual void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
+	UE_API virtual void OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) override;
 
 public:
 	

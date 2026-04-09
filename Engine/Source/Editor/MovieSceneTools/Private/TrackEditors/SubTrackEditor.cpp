@@ -948,6 +948,89 @@ void FSubTrackEditor::OnAddTransformKeysForSelectedObjects(EMovieSceneTransformC
 	}
 }
 
+void FSubTrackEditor::OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel)
+{
+	// WASD hotkeys to fly the viewport can conflict with hotkeys for setting keyframes (ie. s).
+	// If the viewport is moving, disregard deleting keyframes.
+	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	{
+		if (LevelVC && LevelVC->IsMovingCamera())
+		{
+			return;
+		}
+	}
+
+	if (USelection* SelectedActors = GEditor->GetSelectedActors())
+	{
+		if (SelectedActors->Num() > 0)
+		{
+			return;
+		}
+	}
+
+	const TSharedPtr<ISequencer> PinnedSequencer = GetSequencer();
+	if (!PinnedSequencer.IsValid())
+	{
+		return;
+	}
+
+	const FFrameNumber CurrentFrame = PinnedSequencer->GetLocalTime().Time.FrameNumber;
+	const TRange<FFrameNumber> FrameRange(
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame),
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame));
+
+	const bool bShouldActuallyTransact = !GIsTransacting;
+	FScopedTransaction DeleteKeyTransaction(NSLOCTEXT("AnimatablePropertyTool", "PropertyChanged", "Animatable Property Changed"), bShouldActuallyTransact);
+
+	TArray<UMovieSceneSubSection*> SectionsToKey;
+	GetSectionsToKey(SectionsToKey);
+
+	// Channel names and their corresponding transform channel mask bits
+	struct FOriginChannelInfo { const TCHAR* Name; EMovieSceneTransformChannel MaskBit; };
+	const FOriginChannelInfo OriginChannels[] =
+	{
+		{ TEXT("Override.Location.X"), EMovieSceneTransformChannel::TranslationX },
+		{ TEXT("Override.Location.Y"), EMovieSceneTransformChannel::TranslationY },
+		{ TEXT("Override.Location.Z"), EMovieSceneTransformChannel::TranslationZ },
+		{ TEXT("Override.Rotation.X"), EMovieSceneTransformChannel::RotationX    },
+		{ TEXT("Override.Rotation.Y"), EMovieSceneTransformChannel::RotationY    },
+		{ TEXT("Override.Rotation.Z"), EMovieSceneTransformChannel::RotationZ    },
+	};
+
+	for (UMovieSceneSubSection* SubSection : SectionsToKey)
+	{
+		FMovieSceneChannelProxy& SectionChannelProxy = SubSection->GetChannelProxy();
+		bool bModified = false;
+
+		for (const FOriginChannelInfo& Info : OriginChannels)
+		{
+			if (!EnumHasAnyFlags(Channel, Info.MaskBit))
+			{
+				continue;
+			}
+
+			FMovieSceneDoubleChannel* DoubleChannel = SectionChannelProxy.GetChannelByName<FMovieSceneDoubleChannel>(Info.Name).Get();
+			if (!DoubleChannel)
+			{
+				continue;
+			}
+
+			TArray<FFrameNumber> KeyTimes;
+			TArray<FKeyHandle> KeyHandles;
+			DoubleChannel->GetData().GetKeys(FrameRange, &KeyTimes, &KeyHandles);
+			if (KeyHandles.Num() > 0)
+			{
+				if (!bModified)
+				{
+					SubSection->Modify();
+					bModified = true;
+				}
+				DoubleChannel->DeleteKeys(MakeArrayView(KeyHandles));
+			}
+		}
+	}
+}
+
 void FSubTrackEditor::InsertSection(UMovieSceneTrack* Track)
 {
 	FFrameTime NewSectionStartTime = GetSequencer()->GetLocalTime().Time;

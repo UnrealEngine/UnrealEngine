@@ -319,7 +319,7 @@ public:
 	 */
 	virtual bool HasTransformKeyBindings() const { return false; }
 
-	/** Whether or not we can add a transform key for a selected object
+	/** Whether or not we can add or remove a transform key for a selected object
 	* @return Returns true if we can.
 	**/
 	virtual bool CanAddTransformKeysForSelectedObjects() const { return false; }
@@ -330,6 +330,13 @@ public:
 	* @param Channel The transform channel to add keys for.
 	*/
 	virtual void OnAddTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) {};
+
+	/**
+	* Removes transform keys at the current time from the selected objects in the level.
+	*
+	* @param Channel The transform channel to remove keys for.
+	*/
+	virtual void OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel) {};
 
 	/**
 	* If true this track has priority when setting transform keys and should be the only one to set them

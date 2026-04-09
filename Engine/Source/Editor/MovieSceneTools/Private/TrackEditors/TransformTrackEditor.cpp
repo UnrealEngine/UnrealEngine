@@ -549,6 +549,128 @@ void F3DTransformTrackEditor::OnAddTransformKeysForSelectedObjects( EMovieSceneT
 	}
 }
 
+void F3DTransformTrackEditor::OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel)
+{
+	// WASD hotkeys to fly the viewport can conflict with hotkeys for setting keyframes (ie. s).
+	// If the viewport is moving, disregard deleting keyframes.
+	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	{
+		if (LevelVC && LevelVC->IsMovingCamera())
+		{
+			return;
+		}
+	}
+
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return;
+	}
+
+	FFrameNumber CurrentFrame = SequencerPtr->GetLocalTime().Time.FrameNumber;
+	UMovieScene* MovieScene = GetFocusedMovieScene();
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	TArray<UObject*> SelectedObjects;
+	for (FSelectedEditableComponentIterator It(GEditor->GetSelectedEditableComponentIterator()); It; ++It)
+	{
+		USceneComponent* SceneComponent = Cast<USceneComponent>(*It);
+		if (SceneComponent)
+		{
+			SelectedObjects.Add(SceneComponent);
+		}
+	}
+	if (SelectedObjects.Num() == 0)
+	{
+		USelection* CurrentSelection = GEditor->GetSelectedActors();
+		CurrentSelection->GetSelectedObjects(AActor::StaticClass(), SelectedObjects);
+	}
+
+	// Channel index order in UMovieScene3DTransformSection: Translation X=0, Y=1, Z=2, Rotation X=3, Y=4, Z=5, Scale X=6, Y=7, Z=8
+	const TTuple<EMovieSceneTransformChannel, int32> ChannelMap[] =
+	{
+		MakeTuple(EMovieSceneTransformChannel::TranslationX, 0),
+		MakeTuple(EMovieSceneTransformChannel::TranslationY, 1),
+		MakeTuple(EMovieSceneTransformChannel::TranslationZ, 2),
+		MakeTuple(EMovieSceneTransformChannel::RotationX,    3),
+		MakeTuple(EMovieSceneTransformChannel::RotationY,    4),
+		MakeTuple(EMovieSceneTransformChannel::RotationZ,    5),
+		MakeTuple(EMovieSceneTransformChannel::ScaleX,       6),
+		MakeTuple(EMovieSceneTransformChannel::ScaleY,       7),
+		MakeTuple(EMovieSceneTransformChannel::ScaleZ,       8),
+	};
+
+	TRange<FFrameNumber> FrameRange(
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame),
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame));
+
+	for (UObject* SelectedObject : SelectedObjects)
+	{
+		FGuid ObjectGuid = SequencerPtr->GetHandleToObject(SelectedObject, false);
+		if (!ObjectGuid.IsValid())
+		{
+			if (USceneComponent* SceneComp = Cast<USceneComponent>(SelectedObject))
+			{
+				ObjectGuid = SequencerPtr->GetHandleToObject(SceneComp->GetOwner(), false);
+			}
+		}
+		if (!ObjectGuid.IsValid())
+		{
+			continue;
+		}
+
+		UMovieScene3DTransformTrack* TransformTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(ObjectGuid, TransformPropertyName);
+		if (!TransformTrack)
+		{
+			continue;
+		}
+
+		for (UMovieSceneSection* Section : TransformTrack->GetAllSections())
+		{
+			UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(Section);
+			if (!TransformSection)
+			{
+				continue;
+			}
+
+			EMovieSceneTransformChannel SectionMask = TransformSection->GetMask().GetChannels();
+			EMovieSceneTransformChannel ChannelsToDelete = Channel & SectionMask;
+
+			TArrayView<FMovieSceneDoubleChannel*> Channels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+
+			bool bModified = false;
+			for (const TTuple<EMovieSceneTransformChannel, int32>& ChannelPair : ChannelMap)
+			{
+				if (!EnumHasAnyFlags(ChannelsToDelete, ChannelPair.Key))
+				{
+					continue;
+				}
+				if (ChannelPair.Value >= Channels.Num())
+				{
+					continue;
+				}
+
+				FMovieSceneDoubleChannel* DoubleChannel = Channels[ChannelPair.Value];
+				TArray<FFrameNumber> KeyTimes;
+				TArray<FKeyHandle> KeyHandles;
+				DoubleChannel->GetData().GetKeys(FrameRange, &KeyTimes, &KeyHandles);
+				if (KeyHandles.Num() > 0)
+				{
+					if (!bModified)
+					{
+						TransformSection->Modify();
+						bModified = true;
+					}
+					DoubleChannel->DeleteKeys(MakeArrayView(KeyHandles));
+				}
+			}
+		}
+	}
+}
+
 void F3DTransformTrackEditor::BuildObjectBindingColumnWidgets(TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox, const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding, const UE::Sequencer::FCreateOutlinerViewParams& InParams, const FName& InColumnName)
 {
 	using namespace UE::Sequencer;

@@ -2594,7 +2594,236 @@ void FControlRigParameterTrackEditor::OnAddTransformKeysForSelectedObjects(EMovi
 	}
 	FScopedTransaction KeyTransaction(LOCTEXT("SetKeysOnControls", "Set Keys On Controls"), !GIsTransacting);
 	SetKeysOnControls(SelectedControls, Channel);
-	
+
+}
+
+void FControlRigParameterTrackEditor::OnDeleteTransformKeysForSelectedObjects(EMovieSceneTransformChannel Channel)
+{
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer || !Sequencer->IsAllowedToChange())
+	{
+		return;
+	}
+
+	const FControlRigEditMode* ControlRigEditMode = GetEditMode();
+	if (!ControlRigEditMode)
+	{
+		return;
+	}
+
+	TMap<UControlRig*, TArray<FRigElementKey>> SelectedControls;
+	ControlRigEditMode->GetAllSelectedControls(SelectedControls);
+	if (SelectedControls.Num() <= 0)
+	{
+		return;
+	}
+
+	FScopedTransaction DeleteTransaction(LOCTEXT("DeleteKeysOnControls", "Delete Keys On Controls"), !GIsTransacting);
+
+	const EControlRigContextChannelToKey ChannelsToDelete = static_cast<EControlRigContextChannelToKey>(Channel);
+	const FFrameNumber CurrentFrame = Sequencer->GetLocalTime().Time.FrameNumber;
+	const TRange<FFrameNumber> FrameRange(
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame),
+		TRangeBound<FFrameNumber>::Inclusive(CurrentFrame));
+
+	auto DeleteKeyFromChannel = [&FrameRange](auto* TypedChannel, UMovieSceneSection* Section, bool& bModified)
+	{
+		TArray<FFrameNumber> KeyTimes;
+		TArray<FKeyHandle> KeyHandles;
+		TypedChannel->GetData().GetKeys(FrameRange, &KeyTimes, &KeyHandles);
+		if (KeyHandles.Num() > 0)
+		{
+			if (!bModified)
+			{
+				Section->Modify();
+				bModified = true;
+			}
+			TypedChannel->DeleteKeys(MakeArrayView(KeyHandles));
+		}
+	};
+
+	for (const TPair<UControlRig*, TArray<FRigElementKey>>& Selection : SelectedControls)
+	{
+		UControlRig* ControlRig = Selection.Key;
+		if (!ControlRig)
+		{
+			continue;
+		}
+
+		UMovieSceneControlRigParameterTrack* Track = FindTrack(ControlRig);
+		if (!Track)
+		{
+			continue;
+		}
+
+		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+
+		for (UMovieSceneSection* BaseSection : Track->GetAllSections())
+		{
+			UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(BaseSection);
+			if (!Section || Section->GetControlRig() != ControlRig)
+			{
+				continue;
+			}
+
+			TArrayView<FMovieSceneBoolChannel*>    BoolChannels    = Section->GetChannelProxy().GetChannels<FMovieSceneBoolChannel>();
+			TArrayView<FMovieSceneByteChannel*>    ByteChannels    = Section->GetChannelProxy().GetChannels<FMovieSceneByteChannel>();
+			TArrayView<FMovieSceneIntegerChannel*> IntegerChannels = Section->GetChannelProxy().GetChannels<FMovieSceneIntegerChannel>();
+			TArrayView<FMovieSceneFloatChannel*>   FloatChannels   = Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+
+			bool bModified = false;
+
+			for (const FRigElementKey& ControlKey : Selection.Value)
+			{
+				FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name);
+				if (!ControlElement || !Hierarchy->IsAnimatable(ControlElement))
+				{
+					continue;
+				}
+
+				if (Section->GetControlNameMask(ControlElement->GetFName()) == false)
+				{
+					continue;
+				}
+
+				FChannelMapInfo* pChannelIndex = Section->ControlChannelMap.Find(ControlElement->GetFName());
+				if (!pChannelIndex)
+				{
+					continue;
+				}
+
+				const int32 ChannelIndex = pChannelIndex->ChannelIndex;
+
+
+				//IF All then delete space and transform keys, do this first to handle previous keys etc..
+				// Delete space switch key at this frame for this control
+				if (Channel == EMovieSceneTransformChannel::AllTransform || Channel == EMovieSceneTransformChannel::All)
+				{
+					if (FSpaceControlNameAndChannel* SpaceControlChannel = Section->GetSpaceChannel(ControlElement->GetFName()))
+					{
+						DeleteKeyFromChannel(&SpaceControlChannel->SpaceCurve, Section, bModified);
+					}
+
+					// Delete constraint keys at this frame for this control
+					for (FConstraintAndActiveChannel& ConstraintAndChannel : Section->GetConstraintsChannels())
+					{
+						if (Section->FindControlNameFromConstraintChannel(&ConstraintAndChannel.ActiveChannel) == ControlElement->GetFName())
+						{
+							DeleteKeyFromChannel(&ConstraintAndChannel.ActiveChannel, Section, bModified);
+						}
+					}
+				}
+
+				switch (ControlElement->Settings.ControlType)
+				{
+				case ERigControlType::Bool:
+				{
+					if (ChannelIndex < BoolChannels.Num())
+					{
+						DeleteKeyFromChannel(BoolChannels[ChannelIndex], Section, bModified);
+					}
+					break;
+				}
+				case ERigControlType::Integer:
+				{
+					if (ControlElement->Settings.ControlEnum)
+					{
+						if (ChannelIndex < ByteChannels.Num())
+						{
+							DeleteKeyFromChannel(ByteChannels[ChannelIndex], Section, bModified);
+						}
+					}
+					else
+					{
+						if (ChannelIndex < IntegerChannels.Num())
+						{
+							DeleteKeyFromChannel(IntegerChannels[ChannelIndex], Section, bModified);
+						}
+					}
+					break;
+				}
+				case ERigControlType::Float:
+				case ERigControlType::ScaleFloat:
+				{
+					if (ChannelIndex < FloatChannels.Num())
+					{
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex], Section, bModified);
+					}
+					break;
+				}
+				case ERigControlType::Vector2D:
+				{
+					// Ignore channel mask for Vector2D — delete both axes
+					if (ChannelIndex < FloatChannels.Num())     DeleteKeyFromChannel(FloatChannels[ChannelIndex],     Section, bModified);
+					if (ChannelIndex + 1 < FloatChannels.Num()) DeleteKeyFromChannel(FloatChannels[ChannelIndex + 1], Section, bModified);
+					break;
+				}
+				case ERigControlType::Position:
+				{
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::TranslationX) && ChannelIndex < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::TranslationY) && ChannelIndex + 1 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 1], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::TranslationZ) && ChannelIndex + 2 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 2], Section, bModified);
+					break;
+				}
+				case ERigControlType::Rotator:
+				{
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::RotationX) && ChannelIndex < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::RotationY) && ChannelIndex + 1 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 1], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::RotationZ) && ChannelIndex + 2 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 2], Section, bModified);
+					break;
+				}
+				case ERigControlType::Scale:
+				{
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::ScaleX) && ChannelIndex < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::ScaleY) && ChannelIndex + 1 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 1], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::ScaleZ) && ChannelIndex + 2 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 2], Section, bModified);
+					break;
+				}
+				case ERigControlType::Transform:
+				case ERigControlType::EulerTransform:
+				case ERigControlType::TransformNoScale:
+				{
+					// Translation X, Y, Z
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::TranslationX) && ChannelIndex < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::TranslationY) && ChannelIndex + 1 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 1], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::TranslationZ) && ChannelIndex + 2 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 2], Section, bModified);
+					// Rotation X, Y, Z
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::RotationX) && ChannelIndex + 3 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 3], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::RotationY) && ChannelIndex + 4 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 4], Section, bModified);
+					if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::RotationZ) && ChannelIndex + 5 < FloatChannels.Num())
+						DeleteKeyFromChannel(FloatChannels[ChannelIndex + 5], Section, bModified);
+					// Scale X, Y, Z
+					if ((ControlElement->Settings.ControlType) != ERigControlType::TransformNoScale)
+					{
+						if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::ScaleX) && ChannelIndex + 6 < FloatChannels.Num())
+							DeleteKeyFromChannel(FloatChannels[ChannelIndex + 6], Section, bModified);
+						if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::ScaleY) && ChannelIndex + 7 < FloatChannels.Num())
+							DeleteKeyFromChannel(FloatChannels[ChannelIndex + 7], Section, bModified);
+						if (EnumHasAnyFlags(ChannelsToDelete, EControlRigContextChannelToKey::ScaleZ) && ChannelIndex + 8 < FloatChannels.Num())
+							DeleteKeyFromChannel(FloatChannels[ChannelIndex + 8], Section, bModified);
+					}
+					break;
+				}
+				default:
+					break;
+				}
+			}
+		}
+	}
 }
 
 //function to evaluate a Control and Set it on the ControlRig
