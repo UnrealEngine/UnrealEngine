@@ -67,13 +67,15 @@
 		_Pragma("clang diagnostic pop")
 #endif // PRAGMA_ENABLE_CPP20_EXTENSION_WARNINGS
 
-// Unreachable not being evaluated on clang... yet
 #ifndef PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
-	#define PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
+	#define PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS \
+		_Pragma("clang diagnostic push") \
+		_Pragma("clang diagnostic ignored \"-Wunreachable-code-aggressive\"")
 #endif // PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 
 #ifndef PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
-	#define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
+	#define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS \
+		_Pragma("clang diagnostic pop")
 #endif // PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
 #ifndef PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS

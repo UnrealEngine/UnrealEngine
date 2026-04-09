@@ -10,7 +10,7 @@ public class UbaMimalloc : ModuleRules
 	public UbaMimalloc(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.NoPCHs;
-		//CppCompileWarningSettings.UnreachableCodeWarningLevel = WarningLevel.Off;
+		CppCompileWarningSettings.UnreachableCodeWarningLevel = WarningLevel.Off;
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || (!Target.bShouldCompileAsDLL && Target.Platform.IsInGroup(UnrealPlatformGroup.Linux)))
 		{

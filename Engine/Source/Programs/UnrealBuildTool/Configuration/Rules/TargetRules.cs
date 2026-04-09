@@ -165,6 +165,7 @@ namespace UnrealBuildTool
 		/// New defaults for 5.8:
 		/// * ModuleRules.CppCompileWarningSettings.ReturnTypeWarningLevel = WarningLevel.Error
 		/// * ModuleRules.CppCompileWarningSettings.DanglingWarningLevel = WarningLevel.Error
+		/// * ModuleRules.CppCompileWarningSettings.UnreachableCodeWarningLevel = WarningLevel.Error
 		/// </summary>
 		V7,
 
@@ -3723,6 +3724,7 @@ namespace UnrealBuildTool
 				{
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.ReturnTypeWarningLevel)} = WarningLevel.Error", "Validates that non-void functions return a value. (Previously: Off for VCClang, Error for MSVC and non-VC Clang)."));
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.DanglingWarningLevel)} = WarningLevel.Error", "Enables clang warnings related possible dangling references or pointers. (Previously: Off for VCClang, Error for non-VC Clang)."));
+					modifiedSettings.Add(Tuple.Create(String.Format("{0} = WarningLevel.Error", nameof(CppCompileWarningSettings.UnreachableCodeWarningLevel)), "Enables compile-time validation of unreachable code. (Previously: Error for MSVC, Off for Clang)."));
 				}
 
 				if (modifiedSettings.Count > 0)

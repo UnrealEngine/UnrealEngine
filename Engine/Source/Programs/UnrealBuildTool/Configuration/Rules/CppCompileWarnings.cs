@@ -156,6 +156,28 @@ namespace UnrealBuildTool
 		private WarningLevel _undefinedIdentifierWarningLevel;
 
 		/// <summary>
+		/// Indicates what warning/error level to treat unreachable code.
+		/// MSVC - 
+		///		https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4702 
+		///		4702 - unreachable code
+		///		44702 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L
+		/// Clang - 
+		///		https://clang.llvm.org/docs/DiagnosticsReference.html#wunreachable-code-aggressive
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-UnreachableCodeWarningLevel=")]
+		[WarningsVCToolChainAttribute(null, ["/w44702"], ["/we4702"])]
+		[WarningsClangToolChain(null, ["-Wunreachable-code-aggressive", "-Wno-error=unreachable-code-aggressive"], ["-Wunreachable-code-aggressive"])]
+		[VersionWarningLevelDefault(WarningLevel.Off, BuildSettingsVersion.V1, BuildSettingsVersion.V6, InitializationContext.Any)]
+		[VersionWarningLevelDefault(WarningLevel.Error, BuildSettingsVersion.V7, BuildSettingsVersion.Latest, InitializationContext.Any)]
+			public WarningLevel UnreachableCodeWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.UnreachableCodeWarningLevel, _unreachableCodeWarningLevel);
+			set => _unreachableCodeWarningLevel = value;
+		}
+		private WarningLevel _unreachableCodeWarningLevel;
+
+		/// <summary>
 		/// Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values.
 		/// MSVC - 
 		///		4061 - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4061 

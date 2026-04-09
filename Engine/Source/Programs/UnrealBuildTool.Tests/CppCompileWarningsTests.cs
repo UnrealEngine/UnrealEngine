@@ -60,6 +60,7 @@ namespace UnrealBuildTool.Tests
 
 			Assert.AreEqual(WarningLevel.Warning, defaultBuildSettings.ShadowVariableWarningLevel);
 			Assert.AreEqual(WarningLevel.Off, defaultBuildSettings.UndefinedIdentifierWarningLevel);
+			Assert.AreEqual(WarningLevel.Off, defaultBuildSettings.UnreachableCodeWarningLevel);
 			Assert.AreEqual(WarningLevel.Off, defaultBuildSettings.UnsafeTypeCastWarningLevel);
 			Assert.AreEqual(WarningLevel.Off, defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel);
 		}
@@ -70,6 +71,7 @@ namespace UnrealBuildTool.Tests
 			CppCompileWarnings defaultBuildSettings = new();
 			defaultBuildSettings.ShadowVariableWarningLevel = WarningLevel.Error;
 			defaultBuildSettings.UndefinedIdentifierWarningLevel = WarningLevel.Warning;
+			defaultBuildSettings.UnreachableCodeWarningLevel = WarningLevel.Warning;
 			defaultBuildSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 			defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Warning;
 
@@ -80,6 +82,7 @@ namespace UnrealBuildTool.Tests
 			{
 				Assert.AreEqual(defaultBuildSettings.ShadowVariableWarningLevel, cloned.ShadowVariableWarningLevel);
 				Assert.AreEqual(defaultBuildSettings.UndefinedIdentifierWarningLevel, cloned.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(defaultBuildSettings.UnreachableCodeWarningLevel, cloned.UnreachableCodeWarningLevel);
 				Assert.AreEqual(defaultBuildSettings.UnsafeTypeCastWarningLevel, cloned.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel, cloned.SwitchUnhandledEnumeratorWarningLevel);
 			}
@@ -88,11 +91,13 @@ namespace UnrealBuildTool.Tests
 			{
 				cloned.ShadowVariableWarningLevel = WarningLevel.Warning;
 				cloned.UndefinedIdentifierWarningLevel = WarningLevel.Error;
+				cloned.UnreachableCodeWarningLevel = WarningLevel.Error;
 				cloned.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 				cloned.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
 
 				Assert.AreNotEqual(defaultBuildSettings.ShadowVariableWarningLevel, cloned.ShadowVariableWarningLevel);
 				Assert.AreNotEqual(defaultBuildSettings.UndefinedIdentifierWarningLevel, cloned.UndefinedIdentifierWarningLevel);
+				Assert.AreNotEqual(defaultBuildSettings.UnreachableCodeWarningLevel, cloned.UnreachableCodeWarningLevel);
 				Assert.AreNotEqual(defaultBuildSettings.UnsafeTypeCastWarningLevel, cloned.UnsafeTypeCastWarningLevel);
 				Assert.AreNotEqual(defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel, cloned.SwitchUnhandledEnumeratorWarningLevel);
 			}
@@ -133,19 +138,22 @@ namespace UnrealBuildTool.Tests
 			// Assert invariants
 			{
 				Assert.AreEqual(WarningLevel.Default, newWarnings.ShadowVariableWarningLevel);
-				Assert.AreEqual(WarningLevel.Default, newWarnings.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(WarningLevel.Default, newWarnings.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(WarningLevel.Default, newWarnings.UnreachableCodeWarningLevel);
+				Assert.AreEqual(WarningLevel.Default, newWarnings.UnsafeTypeCastWarningLevel);
 			}
 
 			// Assert new parent values
 			{
 				parentWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
 				parentWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Error;
+				parentWarnings.UnreachableCodeWarningLevel = WarningLevel.Error;
 				parentWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 				Assert.AreEqual(WarningLevel.Error, newWarnings.ShadowVariableWarningLevel);
-				Assert.AreEqual(WarningLevel.Error, newWarnings.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(WarningLevel.Error, newWarnings.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(WarningLevel.Error, newWarnings.UnreachableCodeWarningLevel);
+				Assert.AreEqual(WarningLevel.Error, newWarnings.UnsafeTypeCastWarningLevel);
 			}
 		}
 
@@ -161,11 +169,13 @@ namespace UnrealBuildTool.Tests
 			{
 				parentWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
 				parentWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Error;
+				parentWarnings.UnreachableCodeWarningLevel = WarningLevel.Error;
 				parentWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 				Assert.AreEqual(WarningLevel.Error, newWarnings.ShadowVariableWarningLevel);
-				Assert.AreEqual(WarningLevel.Error, newWarnings.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(WarningLevel.Error, newWarnings.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(WarningLevel.Error, newWarnings.UnreachableCodeWarningLevel);
+				Assert.AreEqual(WarningLevel.Error, newWarnings.UnsafeTypeCastWarningLevel);
 			}
 
 			// Assert reparenting
@@ -174,11 +184,13 @@ namespace UnrealBuildTool.Tests
 				newWarnings.AddParent(parentWarnings2);
 				parentWarnings2.ShadowVariableWarningLevel = WarningLevel.Warning;
 				parentWarnings2.UndefinedIdentifierWarningLevel = WarningLevel.Warning;
+				parentWarnings2.UnreachableCodeWarningLevel = WarningLevel.Warning;
 				parentWarnings2.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 				Assert.AreEqual(WarningLevel.Warning, newWarnings.ShadowVariableWarningLevel);
-				Assert.AreEqual(WarningLevel.Warning, newWarnings.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(WarningLevel.Warning, newWarnings.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(WarningLevel.Warning, newWarnings.UnreachableCodeWarningLevel);
+				Assert.AreEqual(WarningLevel.Warning, newWarnings.UnsafeTypeCastWarningLevel);
 			}
 
 			// Assert transitive to eldest ancestor
@@ -187,11 +199,12 @@ namespace UnrealBuildTool.Tests
 				Assert.AreEqual(parentWarnings.ShadowVariableWarningLevel, newWarnings.ShadowVariableWarningLevel);
 			}
 
-			// Assert removal of parentWarnings2 - UnsafeTypeCastWarningLevel & UndefinedIdentifierWarningLevel will now be the reoslved items
+			// Assert removal of parentWarnings2 - UndefinedIdentifierWarningLevel, UnreachableCodeWarningLevel, and UnsafeTypeCastWarningLevel will now be the resolved items
 			{
 				newWarnings.RemoveParent();
-				Assert.AreEqual(parentWarnings.UnsafeTypeCastWarningLevel, newWarnings.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(parentWarnings.UndefinedIdentifierWarningLevel, newWarnings.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(parentWarnings.UnreachableCodeWarningLevel, newWarnings.UnreachableCodeWarningLevel);
+				Assert.AreEqual(parentWarnings.UnsafeTypeCastWarningLevel, newWarnings.UnsafeTypeCastWarningLevel);
 
 			}
 
@@ -199,8 +212,9 @@ namespace UnrealBuildTool.Tests
 			{
 				newWarnings.RemoveParent();
 				Assert.AreEqual(WarningLevel.Default, newWarnings.ShadowVariableWarningLevel);
-				Assert.AreEqual(WarningLevel.Default, newWarnings.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(WarningLevel.Default, newWarnings.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(WarningLevel.Default, newWarnings.UnreachableCodeWarningLevel);
+				Assert.AreEqual(WarningLevel.Default, newWarnings.UnsafeTypeCastWarningLevel);
 			}
 		}
 
@@ -214,25 +228,29 @@ namespace UnrealBuildTool.Tests
 
 			parentWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
 			parentWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Error;
+			parentWarnings.UnreachableCodeWarningLevel = WarningLevel.Error;
 			parentWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 			// Assert invariants
 			{
 				Assert.AreEqual(WarningLevel.Error, newWarnings.ShadowVariableWarningLevel);
-				Assert.AreEqual(WarningLevel.Error, newWarnings.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(WarningLevel.Error, newWarnings.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(WarningLevel.Error, newWarnings.UnreachableCodeWarningLevel);
+				Assert.AreEqual(WarningLevel.Error, newWarnings.UnsafeTypeCastWarningLevel);
 			}
 
 			// Child overrides;
 			newWarnings.ShadowVariableWarningLevel = WarningLevel.Warning;
 			newWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Warning;
+			newWarnings.UnreachableCodeWarningLevel = WarningLevel.Warning;
 			newWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 			// Assert new parent values
 			{
 				Assert.AreEqual(WarningLevel.Warning, newWarnings.ShadowVariableWarningLevel);
-				Assert.AreEqual(WarningLevel.Warning, newWarnings.UnsafeTypeCastWarningLevel);
 				Assert.AreEqual(WarningLevel.Warning, newWarnings.UndefinedIdentifierWarningLevel);
+				Assert.AreEqual(WarningLevel.Warning, newWarnings.UnreachableCodeWarningLevel);
+				Assert.AreEqual(WarningLevel.Warning, newWarnings.UnsafeTypeCastWarningLevel);
 			}
 		}
 
@@ -315,6 +333,23 @@ namespace UnrealBuildTool.Tests
 					Assert.IsFalse(args.Any());
 
 					baseWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Default;
+				}
+
+				// Specialized VC toolchain check; UnreachableCode
+				{
+					baseWarnings.UnreachableCodeWarningLevel = WarningLevel.Warning;
+					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
+
+					Assert.IsTrue(args.Count() == 1);
+					Assert.IsTrue(args.Contains("/w44702"));
+
+					CppCompileEnvironment preprocessOnlyCompileEnvironment = new CppCompileEnvironment(newCompileEnvironment);
+					preprocessOnlyCompileEnvironment.bPreprocessOnly = true;
+					args = baseWarnings.GenerateWarningCommandLineArgs(preprocessOnlyCompileEnvironment, typeof(VCToolChain));
+
+					Assert.IsFalse(args.Any());
+
+					baseWarnings.UnreachableCodeWarningLevel = WarningLevel.Default;
 				}
 
 				{
