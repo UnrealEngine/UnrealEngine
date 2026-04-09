@@ -13,6 +13,7 @@
 #include "Misc/TransactionallySafeRWLock.h"
 
 struct FVersePathVisitor;
+class FSolarisIde;
 class FVersePathRegistryTestsBase;
 	
 namespace UE::VersePathRegistry
@@ -204,8 +205,8 @@ public:
 	*/
 	ASSETREGISTRY_API void Dump(const FStringView DumpPath = {}, bool bPrintChildren = true, TUniquePtr<FArchive> Ar = nullptr) const;
 private:
-	friend class FSolarisIde;
-	friend struct FVersePathVisitor;
+	friend class ::FSolarisIde;
+	friend struct ::FVersePathVisitor;
 	friend class FRegistryBuilder;
 	friend class ::FVersePathRegistryTestsBase;
 
