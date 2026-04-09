@@ -117,6 +117,7 @@ namespace UE::Audio::Insights
 		FAudioBusDashboardEntry& operator=(const FAudioBusDashboardEntry& Other);
 
 		virtual FText GetDisplayName() const override { return FText::FromString(AudioBusType == EAudioBusType::AssetBased ? FSoftObjectPath(Name).GetAssetName() : Name); }
+		virtual FString GetObjectPath() const override { return Name; }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return AudioBusId != static_cast<uint32>(INDEX_NONE); }

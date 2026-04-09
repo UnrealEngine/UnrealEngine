@@ -20,6 +20,7 @@
 #include "Widgets/Layout/SSeparator.h"
 
 #if WITH_EDITOR
+#include "AudioInsightsDetailsSelectionManager.h"
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #else
@@ -1263,6 +1264,30 @@ namespace UE::Audio::Insights
 		}
 
 		SetNewSelection(InSelectedItem);
+
+#if WITH_EDITOR
+		FAudioInsightsDetailsSelectionManager& SelectionManager = IAudioInsightsModule::GetChecked().GetDetailsSelectionManager();
+		TObjectPtr<UObject> Object = InSelectedItem.IsValid() ? InSelectedItem->GetObject() : nullptr;
+
+		// If we could not find a loaded asset for this object, try to load one using the object path
+		if (Object == nullptr && InSelectedItem.IsValid())
+		{
+			const FString ObjectPath = InSelectedItem->GetObjectPath();
+			if (!ObjectPath.IsEmpty())
+			{
+				Object = FSoftObjectPath(ObjectPath).TryLoad();
+			}
+		}
+
+		if (Object && Object->IsAsset())
+		{
+			SelectionManager.SetSelectedAsset(Object);
+		}
+		else
+		{
+			SelectionManager.ClearSelection();
+		}
+#endif // WITH_EDITOR
 	}
 
 	void FSignalFlowDashboardViewFactory::SetNewSelection(const TSharedPtr<FSignalFlowDashboardEntry>& InSelectedItem)

@@ -125,6 +125,7 @@ namespace UE::Audio::Insights
 		FSubmixDashboardEntry& operator=(const FSubmixDashboardEntry& Other);
 
 		virtual FText GetDisplayName() const override { return FText::FromString(FSoftObjectPath(Name).GetAssetName()); }
+		virtual FString GetObjectPath() const override { return Name; }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return SubmixId != static_cast<uint32>(INDEX_NONE); }

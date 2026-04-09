@@ -843,6 +843,8 @@ namespace UE::Audio::Insights
 	{
 		using namespace AudioEventLogPrivate;
 
+		FTraceObjectTableDashboardViewFactory::OnSelectionChanged(SelectedItem, SelectInfo);
+
 		if (!FilteredEntriesListView.IsValid())
 		{
 			return;

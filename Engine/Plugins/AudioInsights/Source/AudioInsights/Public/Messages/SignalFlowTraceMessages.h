@@ -132,6 +132,7 @@ namespace UE::Audio::Insights
 			return DisplayName.IsEmpty() ? FText::FromString(Name) : FText::FromString(DisplayName);
 		}
 
+		virtual FString GetObjectPath() const override { return Name; }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return SignalFlowNodeID != static_cast<uint32>(INDEX_NONE); }

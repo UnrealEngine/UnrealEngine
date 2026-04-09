@@ -14,6 +14,8 @@
 #if WITH_EDITOR
 #include "AudioDeviceManager.h"
 #include "AudioInsightsDashboardAssetCommands.h"
+#include "AudioInsightsDetailsSelectionManager.h"
+#include "AudioInsightsModule.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -654,6 +656,44 @@ namespace UE::Audio::Insights
 		return false;
 	}
 #endif // WITH_EDITOR
+
+	void FTraceObjectTableDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
+	{
+#if WITH_EDITOR
+		// Notify the details panel that a new asset has been selected
+		FAudioInsightsDetailsSelectionManager& SelectionManager = IAudioInsightsModule::GetChecked().GetDetailsSelectionManager();
+		TObjectPtr<UObject> SelectedAssetPtr = nullptr;
+
+		const TArray<UObject*> Assets = GetSelectedEditableAssets();
+		if (Assets.Num() > 0)
+		{
+			SelectedAssetPtr = Assets[0];
+		}
+		else if (SelectedItem.IsValid())
+		{
+			// If we could not find a loaded asset for this object, try to load one using the object path
+			IObjectDashboardEntry& RowData = *StaticCastSharedPtr<IObjectDashboardEntry>(SelectedItem).Get();
+			const FString ObjectPath = RowData.GetObjectPath();
+			if (!ObjectPath.IsEmpty())
+			{
+				const TObjectPtr<UObject> LoadedObject = FSoftObjectPath(ObjectPath).TryLoad();
+				if (LoadedObject && LoadedObject->IsAsset())
+				{
+					SelectedAssetPtr = LoadedObject;
+				}
+			}
+		}
+
+		if (SelectedAssetPtr)
+		{
+			SelectionManager.SetSelectedAsset(SelectedAssetPtr);
+		}
+		else if (SelectInfo != ESelectInfo::Type::Direct)
+		{
+			SelectionManager.ClearSelection();
+		}
+#endif // WITH_EDITOR
+	}
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE

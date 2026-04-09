@@ -41,6 +41,7 @@ namespace UE::Audio::Insights
 		virtual ~IObjectDashboardEntry() = default;
 
 		virtual FText GetDisplayName() const = 0;
+		virtual FString GetObjectPath() const { return FString(); }
 		virtual const UObject* GetObject() const = 0;
 		virtual UObject* GetObject() = 0;
 	};
@@ -50,6 +51,7 @@ namespace UE::Audio::Insights
 		virtual ~FSoundAssetDashboardEntry() = default;
 
 		UE_API virtual FText GetDisplayName() const override;
+		virtual FString GetObjectPath() const override { return Name; }
 		UE_API virtual const UObject* GetObject() const override;
 		UE_API virtual UObject* GetObject() override;
 		UE_API virtual bool IsValid() const override;
@@ -245,6 +247,7 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column) override;
 		UE_API virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const override;
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+		UE_API virtual void OnSelectionChanged(TSharedPtr<IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo) override;
 
 	protected:
 #if WITH_EDITOR
