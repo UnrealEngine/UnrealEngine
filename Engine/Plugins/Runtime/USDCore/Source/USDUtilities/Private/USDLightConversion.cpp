@@ -44,6 +44,17 @@
 
 #define LOCTEXT_NAMESPACE "USDLightConversion"
 
+static float GMinLightSourceSize = 1.0f;
+static FAutoConsoleVariableRef CVarMinLightSourceSize(
+	TEXT("USD.LightExport.MinLightSourceSize"),
+	GMinLightSourceSize,
+	TEXT("Minimum source size (in centimeters) for point, spot, and rect lights when exporting to USD. "
+		 "Lights with source dimensions below this value will have their dimensions clamped to this minimum "
+		 "before writing to USD, preventing extreme intensity values from near-zero surface area. "
+		 "For point/spot lights this clamps SourceRadius; for rect lights this clamps SourceWidth and SourceHeight. "
+		 "Set to 0 to disable clamping. Default: 1.0")
+);
+
 namespace LightConversionImpl
 {
 	// Copied from USpotLightComponent::GetCosHalfConeAngle, so we don't need a component to do the same math
@@ -489,8 +500,10 @@ bool UnrealToUsd::ConvertRectLightComponent(const URectLightComponent& LightComp
 
 	FUsdStageInfo StageInfo(Prim.GetStage());
 
-	const float WidthMeters = LightComponent.SourceWidth / 100.0f;
-	const float HeightMeters = LightComponent.SourceHeight / 100.0f;
+	const float ClampedWidth = FMath::Max(LightComponent.SourceWidth, GMinLightSourceSize);
+	const float ClampedHeight = FMath::Max(LightComponent.SourceHeight, GMinLightSourceSize);
+	const float WidthMeters = ClampedWidth / 100.0f;
+	const float HeightMeters = ClampedHeight / 100.0f;
 	const float AreaSqMeters = UsdUtils::GetRectLightArea(WidthMeters, HeightMeters);
 
 	float SolidAngle = 1.0f;
@@ -502,7 +515,7 @@ bool UnrealToUsd::ConvertRectLightComponent(const URectLightComponent& LightComp
 
 		if (pxr::UsdAttribute Attr = DiskLight.CreateRadiusAttr())
 		{
-			const float DiskRadiusUEUnits = UsdUtils::GetDiskLightRadiusFromRectLight(LightComponent.SourceWidth, LightComponent.SourceHeight);
+			const float DiskRadiusUEUnits = UsdUtils::GetDiskLightRadiusFromRectLight(ClampedWidth, ClampedHeight);
 			Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, DiskRadiusUEUnits), UsdTimeCode);
 			UsdUtils::NotifyIfOverriddenOpinion(Attr);
 		}
@@ -514,13 +527,13 @@ bool UnrealToUsd::ConvertRectLightComponent(const URectLightComponent& LightComp
 
 		if (pxr::UsdAttribute Attr = RectLight.CreateWidthAttr())
 		{
-			Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, LightComponent.SourceWidth), UsdTimeCode);
+			Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, ClampedWidth), UsdTimeCode);
 			UsdUtils::NotifyIfOverriddenOpinion(Attr);
 		}
 
 		if (pxr::UsdAttribute Attr = RectLight.CreateHeightAttr())
 		{
-			Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, LightComponent.SourceHeight), UsdTimeCode);
+			Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, ClampedHeight), UsdTimeCode);
 			UsdUtils::NotifyIfOverriddenOpinion(Attr);
 		}
 	}
@@ -567,7 +580,7 @@ bool UnrealToUsd::ConvertPointLightComponent(const UPointLightComponent& LightCo
 
 	FUsdStageInfo StageInfo(Prim.GetStage());
 
-	const float RadiusUE = LightComponent.SourceRadius;
+	const float RadiusUE = FMath::Max(LightComponent.SourceRadius, GMinLightSourceSize);
 	const float RadiusMeters = RadiusUE / 100.0f;
 
 	if (pxr::UsdAttribute Attr = Light.CreateRadiusAttr())
@@ -578,7 +591,7 @@ bool UnrealToUsd::ConvertPointLightComponent(const UPointLightComponent& LightCo
 
 	if (pxr::UsdAttribute Attr = Light.CreateTreatAsPointAttr())
 	{
-		Attr.Set<bool>(FMath::IsNearlyZero(RadiusUE), UsdTimeCode);
+		Attr.Set<bool>(FMath::IsNearlyZero(LightComponent.SourceRadius), UsdTimeCode);
 		UsdUtils::NotifyIfOverriddenOpinion(Attr);
 	}
 
