@@ -224,9 +224,10 @@ void SStateTreeNodeTypePicker::CacheNodeTypes(const UStateTreeSchema* Schema, co
 	// Create tree of node types based on category.
 	RootNode = MakeShared<FStateTreeNodeTypeItem>();
 	
+	constexpr bool bSilent = true;
 	for (const TSharedPtr<FStateTreeNodeClassData>& Data : StructNodes)
 	{
-		if (const UScriptStruct* ScriptStruct = Data->GetScriptStruct())
+		if (const UScriptStruct* ScriptStruct = Data->GetScriptStruct(bSilent))
 		{
 			if (ScriptStruct == BaseScriptStruct)
 			{
@@ -234,11 +235,11 @@ void SStateTreeNodeTypePicker::CacheNodeTypes(const UStateTreeSchema* Schema, co
 			}
 			if (ScriptStruct->HasMetaData(TEXT("Hidden")))
 			{
-				continue;				
+				continue;
 			}
 			if (Schema && !Schema->IsStructAllowed(ScriptStruct))
 			{
-				continue;				
+				continue;
 			}
 
 			AddNode(ScriptStruct);
@@ -247,16 +248,15 @@ void SStateTreeNodeTypePicker::CacheNodeTypes(const UStateTreeSchema* Schema, co
 
 	for (const TSharedPtr<FStateTreeNodeClassData>& Data : ObjectNodes)
 	{
-		if (Data->GetClass() != nullptr)
+		if (const UClass* Class = Data->GetClass(bSilent))
 		{
-			const UClass* Class = Data->GetClass();
 			if (Class == BaseClass)
 			{
 				continue;
 			}
 			if (Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Hidden | CLASS_HideDropDown))
 			{
-				continue;				
+				continue;
 			}
 			if (Class->HasMetaData(TEXT("Hidden")))
 			{

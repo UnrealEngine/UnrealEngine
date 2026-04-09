@@ -258,7 +258,7 @@ void FStateTreeNodeClassCache::UpdateBlueprintClass(const FAssetData& AssetData)
 					}
 					else
 					{
-						TSharedRef<FStateTreeNodeClassData> NewData = MakeShared<FStateTreeNodeClassData>(StructAssetPath);
+						TSharedRef<FStateTreeNodeClassData> NewData = MakeShared<FStateTreeNodeClassData>(AssetData.GetSoftObjectPath().GetAssetPath());
 						RootClass.ClassData.Add(NewData);
 					}
 				}
