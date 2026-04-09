@@ -132,6 +132,9 @@ public:
 	/** Adds the given mesh desc and glyph parameters to the queue */
 	void QueueBuildGlyphMeshes(TArray<FText3DBuildGlyphMeshDesc>&& InMeshDescs, const FGlyphMeshParameters& InGlyphMeshParameters);
 
+	/** Returns the number of glyph meshes pending build */
+	int32 GetQueuedGlyphMeshBuildCount() const;
+
 	/** Processes the queued mesh descs and glyph parameters across multiple threads */
 	void ProcessBuildGlyphMeshes();
 

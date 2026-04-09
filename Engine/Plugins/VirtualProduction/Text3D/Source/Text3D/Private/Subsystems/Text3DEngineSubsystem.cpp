@@ -248,6 +248,11 @@ void UText3DEngineSubsystem::QueueBuildGlyphMeshes(TArray<FText3DBuildGlyphMeshD
 	QueuedMeshDescs.Append(MoveTemp(InMeshDescs));
 }
 
+int32 UText3DEngineSubsystem::GetQueuedGlyphMeshBuildCount() const
+{
+	return QueuedMeshDescs.Num();
+}
+
 void UText3DEngineSubsystem::ProcessBuildGlyphMeshes()
 {
 	// If queued mesh desc is empty, the mesh parameters should also be.

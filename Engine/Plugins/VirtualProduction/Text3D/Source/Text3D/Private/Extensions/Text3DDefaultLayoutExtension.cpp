@@ -376,11 +376,6 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 		return EText3DExtensionResult::Failed;
 	}
 
-	if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
-	{
-		TextSubsystem->ProcessBuildGlyphMeshes();	
-	}
-
 	const FGlyphMeshParameters& GlyphMeshParameters = *GeometryExtension->GetGlyphMeshParameters();
 
 	CharacterIndex = 0;

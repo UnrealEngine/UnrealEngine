@@ -102,8 +102,6 @@ public:
 		int32 MaxStarvedFrames = 0;
 		/** If set, temporary max build phase that is allowed by the incremental update. If unset, no limit. */
 		TOptional<UE::Text3D::EBuildPhase> TempMaxUpdatePhase;
-		/** Whether the frame time has been exceeded already. Any non-starving incremental build will be skipped */
-		bool bFrameTimeExceeded = false;
 		/** Whether the build time has been exceeded already. Updated by the incremental build calls when this happens. Any non-starving incremental build will be skipped */
 		mutable bool bBuildTimeExceeded = false;
 	};

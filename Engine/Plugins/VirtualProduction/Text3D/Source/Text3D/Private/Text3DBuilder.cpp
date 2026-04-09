@@ -114,7 +114,7 @@ void FTextBuilder::IncrementalBuild(const FIncrementalBuildParams& InParams)
 		return;
 	}
 
-	if (InParams.bFrameTimeExceeded || InParams.bBuildTimeExceeded)
+	if (InParams.bBuildTimeExceeded)
 	{
 		if (StarvedFrames++ < InParams.MaxStarvedFrames)
 		{

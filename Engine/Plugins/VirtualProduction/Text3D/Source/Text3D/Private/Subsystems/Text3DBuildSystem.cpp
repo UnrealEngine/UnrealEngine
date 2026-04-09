@@ -12,27 +12,12 @@
 #include "SceneView.h"
 #include "SceneViewExtension.h"
 #include "Text3DComponent.h"
+#include "Text3DEngineSubsystem.h"
 #include "Text3DSceneViewExtension.h"
 #include "Utilities/Text3DScopedLog.h"
 
 namespace UE::Text3D::Private
 {
-TAutoConsoleVariable<int32> CVarFrameTimeBudgetMode(TEXT("Text3D.Build.FrameTimeBudgetMode")
-	, 1
-	, TEXT("The frame time budget mode to build Text3D components.\n")
-	  TEXT("0: Frame time budget disabled\n")
-	  TEXT("1: Frame time budget enabled only in playing worlds\n")
-	  TEXT("2: Frame time budget enabled in both playing worlds and editor worlds.\n")
-	);
-
-TAutoConsoleVariable<float> CVarFrameTimeBudget(TEXT("Text3D.Build.FrameTimeBudget")
-	, 0.013f // default to 13 ms to account for the build time budget (default 2 ms) and the rest of the frame
-	, TEXT("The frame time cap to build Text3D components.\n")
-	  TEXT("Only relevant if Text3DBuild.FrameTimeBudgetMode is non-zero.\n")
-	  TEXT("If the current frame duration prior to the incremental build is past this limit, the build will be skipped (unless it has starved for more than the starve limit).\n")
-	  TEXT("See Text3D.Build.StarveFrameLimit")
-	);
-
 TAutoConsoleVariable<int32> CVarStarveFrameLimit(TEXT("Text3D.Build.StarveFrameLimit")
 	, 10
 	, TEXT("The maximum number of frames that the build can starve before forcing an incremental build"));
@@ -46,31 +31,10 @@ TAutoConsoleVariable<float> CVarBuildTimeBudget(TEXT("Text3D.Build.BuildTimeBudg
 	, TEXT("The time budget allocated for building Text3D components.\n")
 	  TEXT("Requires Text3D.Build.EnableBuildTimeBudget to be true."));
 
-/** Returns true if time budget is enabled for the given world */
-bool IsFrameTimeBudgetEnabled(const UWorld* InWorld)
-{
-	if (!InWorld)
-	{
-		return false;
-	}
-
-	// Mode 0: Disabled
-	// Mode 1: Only playing worlds
-	// Mode 2: Any world
-	const int32 Mode = CVarFrameTimeBudgetMode.GetValueOnGameThread();
-	if (Mode <= 0 || Mode > 2)
-	{
-		return false;
-	}
-
-#if WITH_EDITOR
-	constexpr EWorldType::Type PlayingWorldTypes[] = { EWorldType::Game, EWorldType::GamePreview, EWorldType::PIE };
-	const bool bOnlyPlayingWorlds = Mode == 1;
-	return !bOnlyPlayingWorlds || Algo::Contains(PlayingWorldTypes, InWorld->WorldType);
-#else
-	return true;
-#endif
-}
+TAutoConsoleVariable<float> CVarBuildGlyphBudgetThreshold(TEXT("Text3D.Build.GlyphBuildBudgetThreshold")
+	, 0.25f
+	, TEXT("If the build budget used so far (as a %, from 0-1) exceeds this, the glyph building will take place in the next incremental build tick.\n")
+	  TEXT("Requires Text3D.Build.EnableBuildTimeBudget to be true."));
 
 /** Returns the scene view extension to use for this build system */
 TSharedRef<FText3DSceneViewExtension> GetSceneViewExtension()
@@ -262,6 +226,12 @@ void UText3DBuildSystem::IncrementalTextBuild()
 		return; // nothing to update
 	}
 
+	UText3DEngineSubsystem* const TextSubsystem = UText3DEngineSubsystem::Get();
+	if (!ensure(TextSubsystem))
+	{
+		return;
+	}
+
 	const uint64 CurrentCycles = FPlatformTime::Cycles64();
 
 	UE::Text3D::FTextBuilder::FIncrementalBuildParams Params;
@@ -270,7 +240,7 @@ void UText3DBuildSystem::IncrementalTextBuild()
 		Params.BudgetEnd = CurrentCycles + FPlatformTime::SecondsToCycles64(UE::Text3D::Private::CVarBuildTimeBudget.GetValueOnGameThread());
 		if (*Params.BudgetEnd <= BudgetDeficit)
 		{
-			*Params.BudgetEnd = 0;
+			*Params.BudgetEnd = CurrentCycles;
 		}
 		else
 		{
@@ -280,10 +250,9 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	BudgetDeficit = 0;
 
 	Params.MaxStarvedFrames = Private::CVarStarveFrameLimit.GetValueOnGameThread();
-	Params.bFrameTimeExceeded = Private::IsFrameTimeBudgetEnabled(GetWorld()) 
-		&& (CurrentCycles - *BeginFrameCycles) >= FPlatformTime::SecondsToCycles64(Private::CVarFrameTimeBudget.GetValueOnGameThread());
-
 	Params.TempMaxUpdatePhase = EBuildPhase::PrepareExtensions;
+
+	const int32 GlyphMeshBuildCount = TextSubsystem->GetQueuedGlyphMeshBuildCount();
 
 	// Update all the builders that are preparing
 	for (UE::Text3D::FTextBuilder& Builder : TextBuilders)
@@ -292,6 +261,19 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	}
 
 	Params.TempMaxUpdatePhase.Reset();
+
+	// If there are any new glyph mesh builds queued, make sure there's enough budget time to build these
+	if (GlyphMeshBuildCount != TextSubsystem->GetQueuedGlyphMeshBuildCount() && Params.BudgetEnd.IsSet())
+	{
+		// Calculate the amount of budget we've used so far (%)
+		const double BuildBudgetPct = FMath::SafeDivide(static_cast<double>(FPlatformTime::Cycles64() - CurrentCycles), static_cast<double>(*Params.BudgetEnd - CurrentCycles));
+		if (BuildBudgetPct >= Private::CVarBuildGlyphBudgetThreshold.GetValueOnGameThread())
+		{
+			return;
+		}
+	}
+
+	TextSubsystem->ProcessBuildGlyphMeshes();
 
 	// Update all the builders with no phase limit
 	for (UE::Text3D::FTextBuilder& Builder : TextBuilders)
