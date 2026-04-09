@@ -1166,6 +1166,38 @@ public:
 	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Finds all the frame ranges that end with the given sub-string in the name */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Ends With Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AssetNameEndsWith : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString AssetNameSuffix;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges that end with any of the given sub-strings in the name */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Ends With One Of Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_AssetNameEndsWithOneOf : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FString> AssetNameSuffixes;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Applies a sequence of FrameRangesFunctions to filter ranges */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Filter Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Filter : public UAnimDatabaseFrameRangesFunction

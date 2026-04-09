@@ -3192,6 +3192,16 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetNameStartsWithOne
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameStartsWithOneOfArrayView(Database, FrameRanges, AssetNamePrefixes);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetNameEndsWith::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameEndsWithStringView(Database, FrameRanges, AssetNameSuffix);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetNameEndsWithOneOf::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameEndsWithOneOfArrayView(Database, FrameRanges, AssetNameSuffixes);
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Filter::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	FAnimDatabaseFrameRanges OutFrameRanges = FrameRanges;
