@@ -952,6 +952,7 @@ private:
 #endif
 	FOnGetNaniteResources OnGetNaniteResourcesEvent;
 
+	friend class FStaticMeshComponentDetails;
 	friend class FStaticMeshComponentRecreateRenderStateContext;
 	friend class FStaticMeshComponentHelper;
 	friend class FInstancedStaticMeshComponentHelper;
