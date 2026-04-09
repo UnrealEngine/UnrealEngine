@@ -37,6 +37,7 @@ private:
 	TSharedPtr<IPropertyHandle> ConstantValueHandle;
 	const UScriptStruct* ResolvedStructClass = nullptr;
 	bool bIsBindableStruct = false;
+	bool bIsBindableTransform = false;
 
 	bool bIsContextSensitive = true;
 	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> FilterAssets;
