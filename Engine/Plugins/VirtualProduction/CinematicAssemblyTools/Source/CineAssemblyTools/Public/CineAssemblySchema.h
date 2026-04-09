@@ -84,6 +84,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API void SetDefaultAssemblyPath(const FString& InPath);
 
+	/** Get the default level for assemblies created from this schema */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TSoftObjectPtr<UWorld> GetDefaultLevel() const;
+
+	/** Set the default level for assemblies created from this schema */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetDefaultLevel(TSoftObjectPtr<UWorld> InLevel);
+
+	/** Clear the default level for assemblies created from this schema */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void ClearDefaultLevel();
+
 	/** Get the list of default folder paths that will be created for assemblies made from this schema */
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API TArray<FString> GetDefaultFolders() const;
@@ -127,6 +139,10 @@ public:
 	/** The thumbnail image to use for this schema and assemblies built from this schema */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
 	TObjectPtr<UTexture2D> ThumbnailImage;
+
+	/** Optional default Level to assign to assemblies created from this schema */
+	UPROPERTY(EditAnywhere, Category = "Assembly Defaults", meta = (AllowedClasses = "/Script/Engine.World"))
+	TOptional<FSoftObjectPath> DefaultLevel;
 
 	/** List of metadata fields that should be automatically added to assemblies made from this schema */
 	UPROPERTY(EditAnywhere, Category = "Metadata")

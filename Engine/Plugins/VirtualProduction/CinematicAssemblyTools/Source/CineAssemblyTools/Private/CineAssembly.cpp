@@ -319,10 +319,16 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 
 	SubAssemblies.Empty();
 
-	// Update the Data Only flag on the assembly
 	if (BaseSchema)
 	{
+		// Update the Data Only flag on the assembly
 		bIsDataOnly = BaseSchema->bIsDataOnly;
+
+		// Apply the schema's default Level if one is specified
+		if (BaseSchema->DefaultLevel.IsSet())
+		{
+			Level = BaseSchema->DefaultLevel.GetValue();
+		}
 	}
 }
 

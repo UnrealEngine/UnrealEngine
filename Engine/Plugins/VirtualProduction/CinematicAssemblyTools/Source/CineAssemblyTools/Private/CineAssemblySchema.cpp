@@ -173,6 +173,26 @@ void UCineAssemblySchema::SetDefaultAssemblyPath(const FString& InPath)
 	}
 }
 
+TSoftObjectPtr<UWorld> UCineAssemblySchema::GetDefaultLevel() const
+{
+	const FSoftObjectPath* DefaultLevelPtr = DefaultLevel.GetPtrOrNull();
+	if (DefaultLevelPtr)
+	{
+		return TSoftObjectPtr<UWorld>(*DefaultLevelPtr);
+	}
+	return nullptr;
+}
+
+void UCineAssemblySchema::SetDefaultLevel(TSoftObjectPtr<UWorld> InLevel)
+{
+	DefaultLevel = InLevel.ToSoftObjectPath();
+}
+
+void UCineAssemblySchema::ClearDefaultLevel()
+{
+	DefaultLevel.Reset();
+}
+
 TArray<FString> UCineAssemblySchema::GetDefaultFolders() const
 {
 	TArray<FString> FolderPaths;
