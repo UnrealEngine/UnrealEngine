@@ -173,24 +173,13 @@ bool UsdToUnreal::ConvertRectLight(const pxr::UsdPrim& Prim, URectLightComponent
 	const float UsdExposure = UsdUtils::GetLightAttrValueWithInputsFallback<float>(RectLight.GetExposureAttr(), UsdTimeCode);
 	const float UsdWidth = UsdUtils::GetLightAttrValueWithInputsFallback<float>(RectLight.GetWidthAttr(), UsdTimeCode);
 	const float UsdHeight = UsdUtils::GetLightAttrValueWithInputsFallback<float>(RectLight.GetHeightAttr(), UsdTimeCode);
-	const double UsdNormalized = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(RectLight.GetNormalizeAttr(), pxr::UsdTimeCode::Default().GetValue());
 
 	const double NitsIntensity = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 
 	LightComponent.SourceWidth = UsdToUnreal::ConvertDistance(StageInfo, UsdWidth);
 	LightComponent.SourceHeight = UsdToUnreal::ConvertDistance(StageInfo, UsdHeight);
-	if (UsdNormalized)
-	{
-		const float SolidAngle = UsdUtils::GetRectLightSolidAngle();
-		const float AreaSqMeters = UsdUtils::GetRectLightArea(LightComponent.SourceWidth / 100.0f, LightComponent.SourceHeight / 100.0f);
-		LightComponent.IntensityUnits = ELightUnits::Lumens;
-		LightComponent.Intensity = UsdUtils::ConvertIntensityFromNits(NitsIntensity, SolidAngle, AreaSqMeters, ELightUnits::Lumens);
-	}
-	else
-	{
-		LightComponent.Intensity = NitsIntensity;
-		LightComponent.IntensityUnits = ELightUnits::Nits;
-	}
+	LightComponent.Intensity = NitsIntensity;
+	LightComponent.IntensityUnits = ELightUnits::Nits;
 
 	return true;
 }
@@ -210,7 +199,6 @@ bool UsdToUnreal::ConvertDiskLight(const pxr::UsdPrim& Prim, URectLightComponent
 	const float UsdIntensity = UsdUtils::GetLightAttrValueWithInputsFallback<float>(DiskLight.GetIntensityAttr(), UsdTimeCode);
 	const float UsdExposure = UsdUtils::GetLightAttrValueWithInputsFallback<float>(DiskLight.GetExposureAttr(), UsdTimeCode);
 	const float UsdRadius = UsdUtils::GetLightAttrValueWithInputsFallback<float>(DiskLight.GetRadiusAttr(), UsdTimeCode);
-	const double UsdNormalized = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(DiskLight.GetNormalizeAttr(), pxr::UsdTimeCode::Default().GetValue());
 
 	const float RadiusUE = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius);
 	const float SquareSideUE = UsdUtils::GetRectLightSideFromDiskLight(RadiusUE);
@@ -218,19 +206,8 @@ bool UsdToUnreal::ConvertDiskLight(const pxr::UsdPrim& Prim, URectLightComponent
 
 	LightComponent.SourceWidth = SquareSideUE;
 	LightComponent.SourceHeight = SquareSideUE;
-	if (UsdNormalized)
-	{
-		const float RadiusMeters = RadiusUE / 100.0f;
-		const float SolidAngle = UsdUtils::GetDiskLightSolidAngle();
-		const float AreaSqMeters = UsdUtils::GetDiskLightArea(RadiusMeters);
-		LightComponent.IntensityUnits = ELightUnits::Lumens;
-		LightComponent.Intensity = UsdUtils::ConvertIntensityFromNits(NitsIntensity, SolidAngle, AreaSqMeters, ELightUnits::Lumens);
-	}
-	else
-	{
-		LightComponent.Intensity = NitsIntensity;
-		LightComponent.IntensityUnits = ELightUnits::Nits;
-	}
+	LightComponent.Intensity = NitsIntensity;
+	LightComponent.IntensityUnits = ELightUnits::Nits;
 
 	return true;
 }
@@ -250,51 +227,14 @@ bool UsdToUnreal::ConvertSphereLight(const pxr::UsdPrim& Prim, UPointLightCompon
 	const float UsdIntensity = UsdUtils::GetLightAttrValueWithInputsFallback<float>(SphereLight.GetIntensityAttr(), UsdTimeCode);
 	const float UsdExposure = UsdUtils::GetLightAttrValueWithInputsFallback<float>(SphereLight.GetExposureAttr(), UsdTimeCode);
 	const float UsdRadius = UsdUtils::GetLightAttrValueWithInputsFallback<float>(SphereLight.GetRadiusAttr(), UsdTimeCode);
-	const double UsdNormalized = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(SphereLight.GetNormalizeAttr(), pxr::UsdTimeCode::Default().GetValue());
 	const double TreatAsPoint = UsdUtils::GetUsdValue<bool>(SphereLight.GetTreatAsPointAttr(), UsdTimeCode);
 
 	const float RadiusUE = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius);
 	const double NitsIntensity = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 
 	LightComponent.SourceRadius = RadiusUE;
-	if (UsdNormalized)
-	{
-		const float RadiusMeters = RadiusUE / 100.0f;
-		float SolidAngle = 1.0f;
-		float AreaSqMeters = 1.0f;
-
-		// Annoying, but historically the convention has been to call both this and ConvertLuxShapingAPI on the same prim/component
-		// as this handles the intensity part and that handles the cone angles. So here we need to redo some of the work that
-		// that function also does in order to also retrieve the angles for the unit conversion
-		if (USpotLightComponent* SpotLightComponent = Cast<USpotLightComponent>(&LightComponent))
-		{
-			pxr::UsdLuxShapingAPI ShapingAPI{Prim};
-			if (ShapingAPI)
-			{
-				const float UsdConeAngle = UsdUtils::GetLightAttrValueWithInputsFallback<float>(ShapingAPI.GetShapingConeAngleAttr(), UsdTimeCode);
-				const float UsdConeSoftness = UsdUtils::GetLightAttrValueWithInputsFallback<float>(ShapingAPI.GetShapingConeSoftnessAttr(), UsdTimeCode);
-				float InnerConeAngle = 0.0f;
-				float OuterConeAngle = 1.0f;
-				UsdToUnreal::ConvertSpotLightConeAngles(UsdConeAngle, UsdConeSoftness, OuterConeAngle, InnerConeAngle);
-
-				SolidAngle = UsdUtils::GetSpotLightSolidAngle(OuterConeAngle, InnerConeAngle);
-				AreaSqMeters = UsdUtils::GetSpotLightArea(RadiusMeters);
-			}
-		}
-		else // Just an actual point light
-		{
-			SolidAngle = UsdUtils::GetPointLightSolidAngle();
-			AreaSqMeters = UsdUtils::GetPointLightArea(RadiusMeters);
-		}
-
-		LightComponent.IntensityUnits = ELightUnits::Lumens;
-		LightComponent.Intensity = UsdUtils::ConvertIntensityFromNits(NitsIntensity, SolidAngle, AreaSqMeters, ELightUnits::Lumens);
-	}
-	else
-	{
-		LightComponent.Intensity = NitsIntensity;
-		LightComponent.IntensityUnits = ELightUnits::Nits;
-	}
+	LightComponent.Intensity = NitsIntensity;
+	LightComponent.IntensityUnits = ELightUnits::Nits;
 
 	return true;
 }
@@ -459,36 +399,6 @@ bool UnrealToUsd::ConvertLightComponent(const ULightComponentBase& LightComponen
 
 	if (const ULightComponent* DerivedLightComponent = Cast<ULightComponent>(&LightComponent))
 	{
-		// If we're using a normalized intensity unit, author inputs:normalize=true, but otherwise clear the 
-		// authored value (the default is false).
-		//
-		// We only read/write the default opinions for now as we don't support animating which
-		// light unit we're using anyway.
-		ELightUnits Units = DerivedLightComponent->GetLightUnits();
-		switch (Units)
-		{
-			case ELightUnits::Candelas:
-			case ELightUnits::EV:
-			case ELightUnits::Lumens:
-			case ELightUnits::Unitless:
-			{
-				if (pxr::UsdAttribute Attr = LightAPI.CreateNormalizeAttr())
-				{
-					Attr.Set<bool>(true, UsdUtils::GetDefaultTimeCode());
-					UsdUtils::NotifyIfOverriddenOpinion(Attr);
-				}
-				break;
-			}
-			default:
-			{
-				if (pxr::UsdAttribute Attr = LightAPI.GetNormalizeAttr())
-				{
-					Attr.ClearDefault();
-				}
-				break;
-			}
-		}
-
 		if (pxr::UsdAttribute Attr = LightAPI.CreateEnableColorTemperatureAttr())
 		{
 			Attr.Set<bool>(DerivedLightComponent->bUseTemperature, UsdTimeCode);

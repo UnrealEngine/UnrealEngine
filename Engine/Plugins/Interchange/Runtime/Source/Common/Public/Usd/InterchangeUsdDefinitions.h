@@ -66,6 +66,10 @@ namespace UE::Interchange::USD
 	// the actual subdivision
 	inline const FString SubdivisionLevelAttributeKey = TEXT("USD_SubdivisionLevel");
 
+	// We don't fully support inputs:normalize for USD lights, but we at least move the attribute into the Interchange
+	// factory node so that it's exposed for potential user pipelines
+	inline const FString LightAPINormalizeAttributeKey = TEXT("USD_LightAPIInputsNormalize");
+
 	// Name of the variant set that is used for describing LODs
 	inline const FString LODString = TEXT("LOD");
 

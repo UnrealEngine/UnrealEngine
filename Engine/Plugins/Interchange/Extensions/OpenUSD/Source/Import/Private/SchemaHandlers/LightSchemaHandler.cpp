@@ -121,6 +121,11 @@ namespace UE::LuxLightSchemaHandler::Private
 		bool bNormalizeAuthored = false;
 		bool bNormalizedIntensityUsd = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(Prim.GetAttribute(*NormalizeToken), UsdUtils::GetDefaultTimeCode(), &bNormalizeAuthored);
 		bNormalizedIntensityUsd = bNormalizeAuthored && bNormalizedIntensityUsd;
+		if (bNormalizeAuthored)
+		{
+			USD_LOG_WARNING(TEXT("Light prim %s has 'inputs:normalize' authored, which is not supported!"), *Prim.GetPrimPath().GetString());
+			LightNode->AddBooleanAttribute(LightAPINormalizeAttributeKey, bNormalizedIntensityUsd);
+		}
 
 		static const FString RadiusToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius);
 
@@ -194,7 +199,6 @@ namespace UE::LuxLightSchemaHandler::Private
 
 		float SolidAngle = 1.0f;
 		float AreaSqMeters = 1.0f;
-		bool bAllowNormalizingIntensity = true;
 		if (Prim.IsA(TEXT("DistantLight")))
 		{
 			UInterchangeDirectionalLightNode* CastLightNode = Cast<UInterchangeDirectionalLightNode>(LightNode);
@@ -202,10 +206,6 @@ namespace UE::LuxLightSchemaHandler::Private
 			{
 				return;
 			}
-
-			// For distant lights we always use Lux, for which normalization by area doesn't make much sense (it's already
-			// a per-area sort of unit)
-			bAllowNormalizingIntensity = false;
 
 			static const FString SourceAngleToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsAngle);
 			bool bAngleAuthored = false;
@@ -330,10 +330,6 @@ namespace UE::LuxLightSchemaHandler::Private
 				return;
 			}
 
-			// For dome lights the intensity is just a simple multiplier with no physical meaning, so normalization
-			// doesn't make much sense
-			bAllowNormalizingIntensity = false;
-
 			// Show some warning in case the file specifies a different DomeLight format, as we only support latlong
 			static const FString FormatToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFormat);
 			UE::FUsdAttribute FormatAttribute = Prim.GetAttribute(*FormatToken);
@@ -407,33 +403,14 @@ namespace UE::LuxLightSchemaHandler::Private
 		{
 			// This will end up being Nits for local lights (point, rect, disk, spot), lux for distant lights,
 			// and a simple multiplier without units for dome lights
-			float Intensity = UsdToUnreal::ConvertLightIntensity(IntensityUsd, Exposure);
+			const float Intensity = UsdToUnreal::ConvertLightIntensity(IntensityUsd, Exposure);
 
-			// We only normalize the intensity for local lights here as we can flip them into Lumen to represent
-			// normalized units. For distant/dome lights we just ignore normalization
-			//
-			// It's a bit awkward because USD does define normalization for distant lights at least, but the normalization
-			// USD suggests involves mainly hard-coding a sizeFactor constant (which we won't do as there's no good place
-			// to put it)
-			float IntensityUE = 1.0;
-			EInterchangeLightUnits UnitsUE = EInterchangeLightUnits::Unitless;
-			if (bNormalizedIntensityUsd && bAllowNormalizingIntensity)
-			{
-				IntensityUE = UsdUtils::ConvertIntensityFromNits(Intensity, SolidAngle, AreaSqMeters, ELightUnits::Lumens);
-				UnitsUE = EInterchangeLightUnits::Lumens;
-			}
-			else
-			{
-				IntensityUE = Intensity;
-				UnitsUE = EInterchangeLightUnits::Nits;
-			}
-
-			LightNode->SetCustomIntensity(IntensityUE);
+			LightNode->SetCustomIntensity(Intensity);
 			if (UInterchangeLightNode* DerivedLightNode = Cast<UInterchangeLightNode>(LightNode))
 			{
 				// Note that directional and sky lights are not LightNodes (they derive BaseLightNode directly), so this
 				// check prevents us from trying to set them with Nits
-				DerivedLightNode->SetCustomIntensityUnits(UnitsUE);
+				DerivedLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Nits);
 			}
 		}
 	}
@@ -529,10 +506,8 @@ namespace UE::Interchange::USD
 				const static TMap<FString, TArray<FInterchangeTrackInfo>> CombinedLightMapping = []()
 				{
 					TMap<FString, TArray<FInterchangeTrackInfo>> Combined = CommonAttributeMapping;
-					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeAngle), 		{{UnrealIdentifiers::OuterConeAnglePropertyName, 	EInterchangePropertyTracks::LightOuterConeAngle},
-																											 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
-					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeSoftness), 	{{UnrealIdentifiers::InnerConeAnglePropertyName, 	EInterchangePropertyTracks::LightInnerConeAngle},
-																											 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeAngle), 		{{UnrealIdentifiers::OuterConeAnglePropertyName, 	EInterchangePropertyTracks::LightOuterConeAngle}});
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeSoftness), 	{{UnrealIdentifiers::InnerConeAnglePropertyName, 	EInterchangePropertyTracks::LightInnerConeAngle}});
 					return Combined;
 				}();
 				AttributeMapping = &CombinedLightMapping;
@@ -542,8 +517,7 @@ namespace UE::Interchange::USD
 				const static TMap<FString, TArray<FInterchangeTrackInfo>> CombinedLightMapping = []()
 				{
 					TMap<FString, TArray<FInterchangeTrackInfo>> Combined = CommonAttributeMapping;
-					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius), 	{{UnrealIdentifiers::SourceRadiusPropertyName, 		EInterchangePropertyTracks::LightSourceRadius},
-																								 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius), 	{{UnrealIdentifiers::SourceRadiusPropertyName, 		EInterchangePropertyTracks::LightSourceRadius}});
 					return Combined;
 				}();
 				AttributeMapping = &CombinedLightMapping;
@@ -555,12 +529,9 @@ namespace UE::Interchange::USD
 					TMap<FString, TArray<FInterchangeTrackInfo>> Combined = CommonAttributeMapping;
 					// Animated inputsRadius on a RectLightNode means this is a DiskLight handled as a RectLight
 					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius), 	{{UnrealIdentifiers::SourceWidthPropertyName, 		EInterchangePropertyTracks::LightSourceWidth},
-																								 {UnrealIdentifiers::SourceHeightPropertyName, 		EInterchangePropertyTracks::LightSourceHeight},
-																								 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
-					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsWidth), 	{{UnrealIdentifiers::SourceWidthPropertyName, 		EInterchangePropertyTracks::LightSourceWidth},
-																								 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
-					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsHeight), 	{{UnrealIdentifiers::SourceHeightPropertyName, 		EInterchangePropertyTracks::LightSourceHeight},
-																								 {UnrealIdentifiers::IntensityPropertyName, 		EInterchangePropertyTracks::LightIntensity}});
+																								 {UnrealIdentifiers::SourceHeightPropertyName, 		EInterchangePropertyTracks::LightSourceHeight}});
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsWidth), 	{{UnrealIdentifiers::SourceWidthPropertyName, 		EInterchangePropertyTracks::LightSourceWidth}});
+					Combined.Add(UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsHeight), 	{{UnrealIdentifiers::SourceHeightPropertyName, 		EInterchangePropertyTracks::LightSourceHeight}});
 					return Combined;
 				}();
 				AttributeMapping = &CombinedLightMapping;

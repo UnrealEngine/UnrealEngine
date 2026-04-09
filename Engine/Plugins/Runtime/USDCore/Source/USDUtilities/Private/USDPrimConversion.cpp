@@ -5895,8 +5895,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 			{
 				if (PropertyPath == UnrealIdentifiers::SourceRadiusPropertyName)
 				{
-					OutPropertyPathsToRefresh.Add(UnrealIdentifiers::IntensityPropertyName);
-
 					Attr = SphereLight.GetRadiusAttr();
 					if (Attr)
 					{
@@ -6038,8 +6036,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					Attr = RectLight.GetWidthAttr();
 					if (Attr)
 					{
-						OutPropertyPathsToRefresh.Add(UnrealIdentifiers::IntensityPropertyName);
-
 						Result.FloatWriter = [Attr, StageInfo](float UEValue, double UsdTimeCode)
 						{
 							Attr.Set(UnrealToUsd::ConvertDistance(StageInfo, UEValue), UsdTimeCode);
@@ -6051,8 +6047,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					Attr = RectLight.GetHeightAttr();
 					if (Attr)
 					{
-						OutPropertyPathsToRefresh.Add(UnrealIdentifiers::IntensityPropertyName);
-
 						Result.FloatWriter = [Attr, StageInfo](float UEValue, double UsdTimeCode)
 						{
 							Attr.Set(UnrealToUsd::ConvertDistance(StageInfo, UEValue), UsdTimeCode);
@@ -6104,8 +6098,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					Attr = DiskLight.GetRadiusAttr();
 					if (Attr)
 					{
-						OutPropertyPathsToRefresh.Add(UnrealIdentifiers::IntensityPropertyName);
-
 						// Resync the other to match this one after we bake it, effectively always enforcing the UE rect light into a square shape
 						OutPropertyPathsToRefresh.Add(
 							PropertyPath == UnrealIdentifiers::SourceWidthPropertyName ? UnrealIdentifiers::SourceHeightPropertyName
@@ -6705,51 +6697,10 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 	// Light attributes
 	else if (PropertyPath == IntensityPropertyName)
 	{
-		if (UsdPrim.IsA<pxr::UsdLuxRectLight>())
-		{
-			return {
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsWidth)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsHeight)}
-			};
-		}
-		else if (UsdPrim.IsA<pxr::UsdLuxDiskLight>())
-		{
-			return {
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)}
-			};
-		}
-		else if (UsdPrim.IsA<pxr::UsdLuxDistantLight>() || UsdPrim.IsA<pxr::UsdLuxDomeLight>() || UsdPrim.IsA<pxr::UsdLuxDomeLight_1>())
-		{
-			return {
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)}
-			};
-		}
-		else if (UsdPrim.IsA<pxr::UsdLuxSphereLight>())
-		{
-			if (UsdPrim.HasAPI<pxr::UsdLuxShapingAPI>())
-			{
-				return {
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeAngle)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeSoftness)}
-				};
-			}
-			else
-			{
-				return {
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)}
-				};
-			}
-		}
+		return {
+			UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
+			UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)}
+		};
 	}
 	else if (PropertyPath == LightColorPropertyName)
 	{
@@ -6894,6 +6845,11 @@ TArray<FName> UsdUtils::GetPropertiesForAttribute(const UE::FUsdPrim& Prim, cons
 		{pxr::UsdLuxTokens->inputsIntensity, 				{IntensityPropertyName}},
 		{pxr::UsdLuxTokens->inputsExposure, 				{IntensityPropertyName}}, // In USD true intensity is just a function of "intensity" and "exposure"
 		{pxr::UsdLuxTokens->inputsColor, 					{LightColorPropertyName}},
+		{pxr::UsdLuxTokens->inputsWidth, 					{SourceWidthPropertyName}},
+		{pxr::UsdLuxTokens->inputsHeight, 					{SourceHeightPropertyName}},
+		{pxr::UsdLuxTokens->inputsAngle, 					{LightSourceAnglePropertyName}},
+		{pxr::UsdLuxTokens->inputsShapingConeAngle, 		{OuterConeAnglePropertyName}},
+		{pxr::UsdLuxTokens->inputsShapingConeSoftness, 		{InnerConeAnglePropertyName}},
 		{pxr::UsdLuxTokens->inputsColorTemperature, 		{TemperaturePropertyName}},
 		{pxr::UsdLuxTokens->inputsEnableColorTemperature, 	{UseTemperaturePropertyName}},
 	};
@@ -6904,51 +6860,16 @@ TArray<FName> UsdUtils::GetPropertiesForAttribute(const UE::FUsdPrim& Prim, cons
 		return Iter->second;
 	}
 
-	// Check to see if it's one of the edge cases that depends on the prim type.
+	// Check to see if it's one of the edge cases that depends on the prim type
 	if (AttrToken == pxr::UsdLuxTokens->inputsRadius)
 	{
 		if (UsdPrim.IsA<pxr::UsdLuxSphereLight>())
 		{
-			return {SourceRadiusPropertyName, IntensityPropertyName};
+			return {SourceRadiusPropertyName};
 		}
 		else if (UsdPrim.IsA<pxr::UsdLuxDiskLight>())
 		{
-			return {SourceWidthPropertyName, SourceHeightPropertyName, IntensityPropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsWidth)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxRectLight>())
-		{
-			return {SourceWidthPropertyName, IntensityPropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsHeight)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxRectLight>())
-		{
-			return {SourceHeightPropertyName, IntensityPropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsAngle)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxDistantLight>())
-		{
-			return {LightSourceAnglePropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsShapingConeAngle)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxSphereLight>() && UsdPrim.HasAPI<pxr::UsdLuxShapingAPI>())
-		{
-			return {OuterConeAnglePropertyName, IntensityPropertyName};
-		}
-	}
-	else if (AttrToken == pxr::UsdLuxTokens->inputsShapingConeSoftness)
-	{
-		if (UsdPrim.IsA<pxr::UsdLuxSphereLight>() && UsdPrim.HasAPI<pxr::UsdLuxShapingAPI>())
-		{
-			return {InnerConeAnglePropertyName, IntensityPropertyName};
+			return {SourceWidthPropertyName, SourceHeightPropertyName};
 		}
 	}
 
