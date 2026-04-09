@@ -616,6 +616,13 @@ void SCollectionItemTileView::OnTileViewDoubleClick(TSharedPtr<FCollectionItemTi
 		return;
 	}
 
+	// If this item is already the active selection for its slot, double-clicking should deselect it
+	if (IsItemActive(SelectedTile))
+	{
+		OnMouseButtonDoubleClickDelegate.ExecuteIfBound(nullptr, SelectedTile->SlotName);
+		return;
+	}
+
 	if (!IsItemSelectable(SelectedTile))
 	{
 		return;
