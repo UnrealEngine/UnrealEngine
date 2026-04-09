@@ -463,7 +463,8 @@ UObject* USoundFactory::CreateObject
 
 		// Starting or ending on a non-zero sample creates a pop unless you have very specific use cases
 		// (doesn't apply to ambi)
-		if (!bIsFuMa && !bIsAmbiX)
+		// Skip the check for DC offsets when audio data is empty
+		if (NumFrames > 0 && !bIsFuMa && !bIsAmbiX)
 		{
 			int32 EndChannelNonZero = 0;
 			int32 StartChannelNonZero = 0;
