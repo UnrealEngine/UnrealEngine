@@ -114,6 +114,10 @@ FMovieRenderPipelineStyle::FMovieRenderPipelineStyle()
 
 	Set("MovieRenderPipeline.TabIcon", new FSlateImageBrush(RootToContentDir(TEXT("TabIcon_24x.png")), Icon16x16));
 
+	// Class icons so that SDetailNameArea shows the correct icon for jobs and shots
+	Set("ClassIcon.MoviePipelineExecutorJob", new FSlateBrush(*FAppStyle::Get().GetBrush("ClassIcon.CameraComponent")));
+	Set("ClassIcon.MoviePipelineExecutorShot", new FSlateBrush(*FAppStyle::Get().GetBrush("Sequencer.Tracks.CinematicShot")));
+
 	Set("MovieRenderGraph.CollectionsTree.SmallComboButton", FComboButtonStyle(FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 		.SetDownArrowPadding(FMargin(0)));
 

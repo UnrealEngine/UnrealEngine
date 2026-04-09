@@ -3,6 +3,7 @@
 #include "MovieRenderPipelineEditorModule.h"
 
 #include "EdGraphUtilities.h"
+#include "EditorWidgetsModule.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MoviePipelineExecutor.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -34,9 +35,11 @@
 #include "MovieSceneSection.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
 #include "MoviePipelineConsoleVariableSetting.h"
+#include "ObjectNameEditSinkRegistry.h"
 #include "PropertyEditorModule.h"
 #include "Customizations/ConsoleVariableCustomization.h"
 #include "Customizations/Graph/MovieGraphNamedResolutionCustomization.h"
+#include "Customizations/MoviePipelineNameEditSinks.h"
 #include "LevelSequence.h"
 #include "ToolMenus.h"
 #include "Graph/MovieGraphDataTypes.h"
@@ -50,7 +53,15 @@ FName IMovieRenderPipelineEditorModule::MoviePipelineQueueTabName = "MoviePipeli
 FText IMovieRenderPipelineEditorModule::MoviePipelineQueueTabLabel = LOCTEXT("MovieRenderQueueTab_Label", "Movie Render Queue");
 FName IMovieRenderPipelineEditorModule::MoviePipelineConfigEditorTabName = "MovieRenderPipeline";
 FText IMovieRenderPipelineEditorModule::MoviePipelineConfigEditorTabLabel = LOCTEXT("MovieRenderPipelineTab_Label", "Movie Render Pipeline");
-										 
+
+static TAutoConsoleVariable<int32> CVarMovieRenderPipelineShowNewQueuePanel(
+	TEXT("MovieRenderPipeline.ShowNewQueuePanel"),
+	0,
+	TEXT("When set to 1, the Movie Render Queue tab uses the new queue panel.\n")
+	TEXT("When set to 0 (default), the original queue panel is used.\n")
+	TEXT("Changes take effect the next time the queue tab is opened."),
+	ECVF_Default);
+
 namespace
 {
 	static TSharedRef<SDockTab> SpawnMovieRenderPipelineTab(const FSpawnTabArgs& SpawnTabArgs)
@@ -282,6 +293,16 @@ void FMovieRenderPipelineEditorModule::StartupModule()
 
 	GraphPanelPinFactory = MakeShared<FMovieGraphPanelPinFactory>();
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
+
+	// Register Object Name sinks for the job/shot so their title appearance is customized in the details panel.
+	if (CVarMovieRenderPipelineShowNewQueuePanel.GetValueOnGameThread() != 0)
+	{
+		const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
+		JobNameEditSink = MakeShared<FMoviePipelineJobNameEditSink>();
+		ShotNameEditSink = MakeShared<FMoviePipelineShotNameEditSink>();
+		EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(JobNameEditSink.ToSharedRef());
+		EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(ShotNameEditSink.ToSharedRef());
+	}
 }
 
 void FMovieRenderPipelineEditorModule::ShutdownModule()
@@ -296,6 +317,19 @@ void FMovieRenderPipelineEditorModule::ShutdownModule()
 	{
 		FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
 		GraphPanelPinFactory.Reset();
+	}
+
+	if (FModuleManager::Get().IsModuleLoaded("EditorWidgets"))
+	{
+		const FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::GetModuleChecked<FEditorWidgetsModule>("EditorWidgets");
+		if (JobNameEditSink.IsValid())
+		{
+			EditorWidgetsModule.GetObjectNameEditSinkRegistry()->UnregisterObjectNameEditSink(JobNameEditSink.ToSharedRef());
+		}
+		if (ShotNameEditSink.IsValid())
+		{
+			EditorWidgetsModule.GetObjectNameEditSinkRegistry()->UnregisterObjectNameEditSink(ShotNameEditSink.ToSharedRef());
+		}
 	}
 }
 
