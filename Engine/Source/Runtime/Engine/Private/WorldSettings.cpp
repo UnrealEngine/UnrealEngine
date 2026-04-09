@@ -969,12 +969,12 @@ void AWorldSettings::InternalPostPropertyChanged(FName PropertyName)
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AWorldSettings, NavigationSystemConfig))
 	{
 		UWorld* World = GetWorld();
-		if (World)
+		if (World && World->PersistentLevel)
 		{
 			World->SetNavigationSystem(nullptr);
 			if (NavigationSystemConfig)
 			{
-				FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode);
+				FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode, NavigationSystemConfig);
 			}
 		}
 	}
