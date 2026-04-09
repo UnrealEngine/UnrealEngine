@@ -503,7 +503,7 @@ public:
 		return BindlessDescriptorManager;
 	}
 
-	TMap<uint32, FSamplerStateRHIRef>& GetSamplerMap()
+	TMap<uint32, TRefCountPtr<FVulkanSamplerState>>& GetSamplerMap()
 	{
 		return SamplerMap;
 	}
@@ -716,7 +716,7 @@ private:
 
 	VkComponentMapping PixelFormatComponentMapping[PF_MAX];
 
-	TMap<uint32, FSamplerStateRHIRef> SamplerMap;
+	TMap<uint32, TRefCountPtr<FVulkanSamplerState>> SamplerMap;
 
 	FVulkanCommandListContext* ImmediateContext;
 

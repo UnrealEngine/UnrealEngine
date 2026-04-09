@@ -355,16 +355,16 @@ FSamplerStateRHIRef FVulkanDynamicRHI::RHICreateSamplerState(const FSamplerState
 
 	{
 		FScopeLock ScopeLock(&GSamplerHashLock);
-		TMap<uint32, FSamplerStateRHIRef>& SamplerMap = Device->GetSamplerMap();
-		FSamplerStateRHIRef* Found = SamplerMap.Find(CRC);
-		if (Found)
+		TMap<uint32, TRefCountPtr<FVulkanSamplerState>>& SamplerMap = Device->GetSamplerMap();
+
+		if (TRefCountPtr<FVulkanSamplerState>* Found = SamplerMap.Find(CRC))
 		{
-			return *Found;
+			return FSamplerStateRHIRef(*Found);
 		}
 
-		FSamplerStateRHIRef New = new FVulkanSamplerState(SamplerInfo, *Device);
+		TRefCountPtr<FVulkanSamplerState> New = new FVulkanSamplerState(SamplerInfo, *Device);
 		SamplerMap.Add(CRC, New);
-		return New;
+		return FSamplerStateRHIRef(MoveTemp(New));
 	}
 }
 

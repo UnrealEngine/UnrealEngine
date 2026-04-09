@@ -534,14 +534,17 @@ void FVulkanDynamicRHI::Shutdown()
 		// Ask all initialized FRenderResources to release their RHI resources.
 		FRenderResource::ReleaseRHIForAllResources();
 
+		for (const TPair<uint32, TRefCountPtr<FVulkanSamplerState>>& Pair : Device->SamplerMap)
 		{
-			for (auto& Pair : Device->SamplerMap)
+			FVulkanSamplerState* SamplerState = Pair.Value.GetReference();
+			VulkanRHI::vkDestroySampler(Device->GetHandle(), SamplerState->Sampler, VULKAN_CPU_ALLOCATOR);
+
+			if (SamplerState->BindlessHandle.IsValid())
 			{
-				FVulkanSamplerState* SamplerState = (FVulkanSamplerState*)Pair.Value.GetReference();
-				VulkanRHI::vkDestroySampler(Device->GetHandle(), SamplerState->Sampler, VULKAN_CPU_ALLOCATOR);
+				Device->GetBindlessDescriptorManager()->FreeDescriptor(SamplerState->BindlessHandle);
 			}
-			Device->SamplerMap.Empty();
 		}
+		Device->SamplerMap.Empty();
 
 		Device->CleanUpRayTracing();
 
