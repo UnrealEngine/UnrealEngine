@@ -12,6 +12,9 @@
 #include "IO/IoHash.h"
 #include "TimerManager.h"
 
+class UPackage;
+class FObjectPostSaveContext;
+
 DECLARE_LOG_CATEGORY_EXTERN(LogSemanticSearch, Log, All);
 
 namespace UE::SemanticSearch::Private
@@ -33,7 +36,8 @@ private:
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
 
 	void OnAssetAdded(const FAssetData& AssetData);
-	void OnAssetUpdatedOnDisk(const FAssetData& AssetData);
+	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
+	void OnPackageSavedDeferred(FName PackageName, FIoHash ExpectedHash, int32 RetryCount);
 	void OnAssetRenamed(const FAssetData& NewAssetData, const FString& OldObjectPath);
 	void OnAssetRemoved(const FAssetData& AssetData);
 	void OnFilesLoaded();
@@ -48,7 +52,7 @@ private:
 
 	TSharedPtr<IEmbeddingProvider> RegisteredEmbeddingProvider;
 	FDelegateHandle AssetAddedDelegateHandle;
-	FDelegateHandle AssetUpdatedOnDiskDelegateHandle;
+	FDelegateHandle PackageSavedDelegateHandle;
 	FDelegateHandle AssetRenamedDelegateHandle;
 	FDelegateHandle AssetRemovedDelegateHandle;
 	FDelegateHandle FilesLoadedDelegateHandle;
@@ -63,5 +67,6 @@ private:
 
 	/** Package hashes loaded from saved index, used for staleness checks during startup. */
 	TMap<int64, FIoHash> LoadedPackageHashes;
+	TMap<FName, FTimerHandle> PendingPackageSavedTimers;
 };
 }

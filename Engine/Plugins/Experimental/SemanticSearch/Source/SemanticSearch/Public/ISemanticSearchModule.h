@@ -30,5 +30,8 @@ namespace UE::SemanticSearch
 
 		/** Returns true if the asset is in a folder configured for indexing. */
 		SEMANTICSEARCH_API static bool IsInIndexedFolder(const FAssetData& AssetData);
+
+		/** Returns true if the given package path is in a folder configured for indexing. */
+		SEMANTICSEARCH_API static bool IsInIndexedFolder(FStringView PackagePath);
 	};
 }
