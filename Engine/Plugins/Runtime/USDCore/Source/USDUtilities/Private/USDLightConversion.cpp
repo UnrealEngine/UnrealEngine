@@ -59,6 +59,57 @@ namespace LightConversionImpl
 	}
 }	 // namespace LightConversionImpl
 
+template<typename T>
+T UsdUtils::GetLightAttrValueWithInputsFallback(const pxr::UsdAttribute& Attribute, double UsdTimeCode, bool* bOutIsAuthored)
+{
+	if (bOutIsAuthored)
+	{
+		*bOutIsAuthored = false;
+	}
+
+	if (!Attribute)
+	{
+		return {};
+	}
+
+	pxr::UsdTimeCode TimeCode{UsdTimeCode};
+	pxr::UsdAttribute AttributeToUse = Attribute;
+	bool bIsAuthored = Attribute.GetResolveInfo(TimeCode).GetSource() != pxr::UsdResolveInfoSourceFallback;
+
+	if (!bIsAuthored)
+	{
+		std::string AttrName = Attribute.GetName();
+		const static std::string Prefix = "inputs:";
+		if (AttrName.starts_with(Prefix))
+		{
+			AttrName = AttrName.substr(Prefix.length());
+			pxr::UsdAttribute FallbackAttr = Attribute.GetPrim().GetAttribute(pxr::TfToken{AttrName});
+			if (FallbackAttr)
+			{
+				AttributeToUse = FallbackAttr;
+				bIsAuthored = FallbackAttr.GetResolveInfo(TimeCode).GetSource() != pxr::UsdResolveInfoSourceFallback;
+			}
+		}
+	}
+
+	if (bOutIsAuthored)
+	{
+		*bOutIsAuthored = bIsAuthored;
+	}
+
+	T Result;
+	if (AttributeToUse && AttributeToUse.Get(&Result, TimeCode))
+	{
+		return Result;
+	}
+
+	return {};
+}
+
+template USDUTILITIES_API float UsdUtils::GetLightAttrValueWithInputsFallback<float>(const pxr::UsdAttribute&, double, bool*);
+template USDUTILITIES_API bool UsdUtils::GetLightAttrValueWithInputsFallback<bool>(const pxr::UsdAttribute&, double, bool*);
+template USDUTILITIES_API pxr::GfVec3f UsdUtils::GetLightAttrValueWithInputsFallback<pxr::GfVec3f>(const pxr::UsdAttribute&, double, bool*);
+
 bool UsdToUnreal::ConvertLight(const pxr::UsdPrim& Prim, ULightComponentBase& LightComponentBase, double UsdTimeCode)
 {
 	FScopedUsdAllocs Allocs;
@@ -69,9 +120,9 @@ bool UsdToUnreal::ConvertLight(const pxr::UsdPrim& Prim, ULightComponentBase& Li
 		return false;
 	}
 
-	const float UsdIntensity = UsdUtils::GetUsdValue<float>(LightAPI.GetIntensityAttr(), UsdTimeCode);
-	const float UsdExposure = UsdUtils::GetUsdValue<float>(LightAPI.GetExposureAttr(), UsdTimeCode);
-	const pxr::GfVec3f UsdColor = UsdUtils::GetUsdValue<pxr::GfVec3f>(LightAPI.GetColorAttr(), UsdTimeCode);
+	const float UsdIntensity = UsdUtils::GetLightAttrValueWithInputsFallback<float>(LightAPI.GetIntensityAttr(), UsdTimeCode);
+	const float UsdExposure = UsdUtils::GetLightAttrValueWithInputsFallback<float>(LightAPI.GetExposureAttr(), UsdTimeCode);
+	const pxr::GfVec3f UsdColor = UsdUtils::GetLightAttrValueWithInputsFallback<pxr::GfVec3f>(LightAPI.GetColorAttr(), UsdTimeCode);
 
 	const bool bSRGB = true;
 	LightComponentBase.LightColor = UsdToUnreal::ConvertColor(UsdColor).ToFColor(bSRGB);
@@ -79,20 +130,13 @@ bool UsdToUnreal::ConvertLight(const pxr::UsdPrim& Prim, ULightComponentBase& Li
 
 	if (ULightComponent* LightComponent = Cast<ULightComponent>(&LightComponentBase))
 	{
-		LightComponent->bUseTemperature = UsdUtils::GetUsdValue<bool>(LightAPI.GetEnableColorTemperatureAttr(), UsdTimeCode);
-		LightComponent->Temperature = UsdUtils::GetUsdValue<float>(LightAPI.GetColorTemperatureAttr(), UsdTimeCode);
+		LightComponent->bUseTemperature = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(LightAPI.GetEnableColorTemperatureAttr(), UsdTimeCode);
+		LightComponent->Temperature = UsdUtils::GetLightAttrValueWithInputsFallback<float>(LightAPI.GetColorTemperatureAttr(), UsdTimeCode);
 	}
 
 	if (const pxr::UsdLuxShadowAPI ShadowAPI{Prim})
 	{
-		if (pxr::UsdAttribute Attr = ShadowAPI.GetShadowEnableAttr())
-		{
-			bool bEnable = true;
-			if (Attr.Get(&bEnable, UsdTimeCode))
-			{
-				LightComponentBase.SetCastShadows(bEnable);
-			}
-		}
+		LightComponentBase.SetCastShadows(UsdUtils::GetLightAttrValueWithInputsFallback<bool>(ShadowAPI.GetShadowEnableAttr(), UsdTimeCode));
 	}
 
 	return true;
@@ -108,7 +152,7 @@ bool UsdToUnreal::ConvertDistantLight(const pxr::UsdPrim& Prim, UDirectionalLigh
 		return false;
 	}
 
-	LightComponent.LightSourceAngle = UsdUtils::GetUsdValue<float>(DistantLight.GetAngleAttr(), UsdTimeCode);
+	LightComponent.LightSourceAngle = UsdUtils::GetLightAttrValueWithInputsFallback<float>(DistantLight.GetAngleAttr(), UsdTimeCode);
 
 	return true;
 }
@@ -125,11 +169,11 @@ bool UsdToUnreal::ConvertRectLight(const pxr::UsdPrim& Prim, URectLightComponent
 
 	const FUsdStageInfo StageInfo(Prim.GetStage());
 
-	const float UsdIntensity = UsdUtils::GetUsdValue<float>(RectLight.GetIntensityAttr(), UsdTimeCode);
-	const float UsdExposure = UsdUtils::GetUsdValue<float>(RectLight.GetExposureAttr(), UsdTimeCode);
-	const float UsdWidth = UsdUtils::GetUsdValue<float>(RectLight.GetWidthAttr(), UsdTimeCode);
-	const float UsdHeight = UsdUtils::GetUsdValue<float>(RectLight.GetHeightAttr(), UsdTimeCode);
-	const double UsdNormalized = UsdUtils::GetUsdValue<bool>(RectLight.GetNormalizeAttr(), pxr::UsdTimeCode::Default());
+	const float UsdIntensity = UsdUtils::GetLightAttrValueWithInputsFallback<float>(RectLight.GetIntensityAttr(), UsdTimeCode);
+	const float UsdExposure = UsdUtils::GetLightAttrValueWithInputsFallback<float>(RectLight.GetExposureAttr(), UsdTimeCode);
+	const float UsdWidth = UsdUtils::GetLightAttrValueWithInputsFallback<float>(RectLight.GetWidthAttr(), UsdTimeCode);
+	const float UsdHeight = UsdUtils::GetLightAttrValueWithInputsFallback<float>(RectLight.GetHeightAttr(), UsdTimeCode);
+	const double UsdNormalized = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(RectLight.GetNormalizeAttr(), pxr::UsdTimeCode::Default().GetValue());
 
 	const double NitsIntensity = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 
@@ -163,10 +207,10 @@ bool UsdToUnreal::ConvertDiskLight(const pxr::UsdPrim& Prim, URectLightComponent
 
 	const FUsdStageInfo StageInfo(Prim.GetStage());
 
-	const float UsdIntensity = UsdUtils::GetUsdValue<float>(DiskLight.GetIntensityAttr(), UsdTimeCode);
-	const float UsdExposure = UsdUtils::GetUsdValue<float>(DiskLight.GetExposureAttr(), UsdTimeCode);
-	const float UsdRadius = UsdUtils::GetUsdValue<float>(DiskLight.GetRadiusAttr(), UsdTimeCode);
-	const double UsdNormalized = UsdUtils::GetUsdValue<bool>(DiskLight.GetNormalizeAttr(), pxr::UsdTimeCode::Default());
+	const float UsdIntensity = UsdUtils::GetLightAttrValueWithInputsFallback<float>(DiskLight.GetIntensityAttr(), UsdTimeCode);
+	const float UsdExposure = UsdUtils::GetLightAttrValueWithInputsFallback<float>(DiskLight.GetExposureAttr(), UsdTimeCode);
+	const float UsdRadius = UsdUtils::GetLightAttrValueWithInputsFallback<float>(DiskLight.GetRadiusAttr(), UsdTimeCode);
+	const double UsdNormalized = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(DiskLight.GetNormalizeAttr(), pxr::UsdTimeCode::Default().GetValue());
 
 	const float RadiusUE = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius);
 	const float SquareSideUE = UsdUtils::GetRectLightSideFromDiskLight(RadiusUE);
@@ -203,10 +247,11 @@ bool UsdToUnreal::ConvertSphereLight(const pxr::UsdPrim& Prim, UPointLightCompon
 
 	const FUsdStageInfo StageInfo(Prim.GetStage());
 
-	const float UsdIntensity = UsdUtils::GetUsdValue<float>(SphereLight.GetIntensityAttr(), UsdTimeCode);
-	const float UsdExposure = UsdUtils::GetUsdValue<float>(SphereLight.GetExposureAttr(), UsdTimeCode);
-	const float UsdRadius = UsdUtils::GetUsdValue<float>(SphereLight.GetRadiusAttr(), UsdTimeCode);
-	const double UsdNormalized = UsdUtils::GetUsdValue<bool>(SphereLight.GetNormalizeAttr(), pxr::UsdTimeCode::Default());
+	const float UsdIntensity = UsdUtils::GetLightAttrValueWithInputsFallback<float>(SphereLight.GetIntensityAttr(), UsdTimeCode);
+	const float UsdExposure = UsdUtils::GetLightAttrValueWithInputsFallback<float>(SphereLight.GetExposureAttr(), UsdTimeCode);
+	const float UsdRadius = UsdUtils::GetLightAttrValueWithInputsFallback<float>(SphereLight.GetRadiusAttr(), UsdTimeCode);
+	const double UsdNormalized = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(SphereLight.GetNormalizeAttr(), pxr::UsdTimeCode::Default().GetValue());
+	const double TreatAsPoint = UsdUtils::GetUsdValue<bool>(SphereLight.GetTreatAsPointAttr(), UsdTimeCode);
 
 	const float RadiusUE = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius);
 	const double NitsIntensity = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
@@ -226,8 +271,8 @@ bool UsdToUnreal::ConvertSphereLight(const pxr::UsdPrim& Prim, UPointLightCompon
 			pxr::UsdLuxShapingAPI ShapingAPI{Prim};
 			if (ShapingAPI)
 			{
-				const float UsdConeAngle = UsdUtils::GetUsdValue<float>(ShapingAPI.GetShapingConeAngleAttr(), UsdTimeCode);
-				const float UsdConeSoftness = UsdUtils::GetUsdValue<float>(ShapingAPI.GetShapingConeSoftnessAttr(), UsdTimeCode);
+				const float UsdConeAngle = UsdUtils::GetLightAttrValueWithInputsFallback<float>(ShapingAPI.GetShapingConeAngleAttr(), UsdTimeCode);
+				const float UsdConeSoftness = UsdUtils::GetLightAttrValueWithInputsFallback<float>(ShapingAPI.GetShapingConeSoftnessAttr(), UsdTimeCode);
 				float InnerConeAngle = 0.0f;
 				float OuterConeAngle = 1.0f;
 				UsdToUnreal::ConvertSpotLightConeAngles(UsdConeAngle, UsdConeSoftness, OuterConeAngle, InnerConeAngle);
@@ -269,8 +314,8 @@ bool UsdToUnreal::ConvertLuxShapingAPI(const pxr::UsdPrim& Prim, USpotLightCompo
 		return false;
 	}
 
-	const float UsdConeAngle = UsdUtils::GetUsdValue<float>(ShapingAPI.GetShapingConeAngleAttr(), UsdTimeCode);
-	const float UsdConeSoftness = UsdUtils::GetUsdValue<float>(ShapingAPI.GetShapingConeSoftnessAttr(), UsdTimeCode);
+	const float UsdConeAngle = UsdUtils::GetLightAttrValueWithInputsFallback<float>(ShapingAPI.GetShapingConeAngleAttr(), UsdTimeCode);
+	const float UsdConeSoftness = UsdUtils::GetLightAttrValueWithInputsFallback<float>(ShapingAPI.GetShapingConeSoftnessAttr(), UsdTimeCode);
 
 	float InnerConeAngle = 0.0f;
 	float OuterConeAngle = 1.0f;

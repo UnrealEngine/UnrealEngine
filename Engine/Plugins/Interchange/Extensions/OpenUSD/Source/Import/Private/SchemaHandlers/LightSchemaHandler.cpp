@@ -24,6 +24,7 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "Engine/Scene.h"
+#include "InterchangeCommonAnimationPayload.h"
 #include "Misc/Paths.h"
 
 #include "USDIncludesStart.h"
@@ -109,16 +110,16 @@ namespace UE::LuxLightSchemaHandler::Private
 
 		// Ref. UsdToUnreal::ConvertLight
 		static const FString IntensityToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsIntensity);
-		float IntensityUsd = 1.0f;
-		bool bIntensityAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, IntensityToken, IntensityUsd);
+		bool bIntensityAuthored = false;
+		float IntensityUsd = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*IntensityToken), UsdUtils::GetDefaultTimeCode(), &bIntensityAuthored);
 
+		bool bExposureAuthored = false;
 		static const FString ExposureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsExposure);
-		float Exposure = 0.0f;
-		UsdUtils::GetAuthoredAttributeValue<float>(Prim, ExposureToken, Exposure);
+		float Exposure = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*ExposureToken), UsdUtils::GetDefaultTimeCode(), &bExposureAuthored);
 
 		static const FString NormalizeToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsNormalize);
-		bool bNormalizedIntensityUsd = false;
-		bool bNormalizeAuthored = UsdUtils::GetAuthoredAttributeValue<bool>(Prim, NormalizeToken, bNormalizedIntensityUsd);
+		bool bNormalizeAuthored = false;
+		bool bNormalizedIntensityUsd = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(Prim.GetAttribute(*NormalizeToken), UsdUtils::GetDefaultTimeCode(), &bNormalizeAuthored);
 		bNormalizedIntensityUsd = bNormalizeAuthored && bNormalizedIntensityUsd;
 
 		static const FString RadiusToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius);
@@ -128,6 +129,16 @@ namespace UE::LuxLightSchemaHandler::Private
 		FLinearColor Color = FLinearColor::White;
 		static const FString ColorToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColor);
 		UE::FUsdAttribute ColorAttribute = Prim.GetAttribute(*ColorToken);
+		if (!ColorAttribute || !ColorAttribute.HasAuthoredValue())
+		{
+			// Fallback to the unprefixed attribute for pre-21.05 USD scenes
+			static const FString UnprefixedColorToken = TEXT("color");
+			UE::FUsdAttribute FallbackAttr = Prim.GetAttribute(*UnprefixedColorToken);
+			if (FallbackAttr)
+			{
+				ColorAttribute = FallbackAttr;
+			}
+		}
 		if (ColorAttribute && ColorAttribute.HasAuthoredValue())
 		{
 			UE::FVtValue Value;
@@ -166,13 +177,17 @@ namespace UE::LuxLightSchemaHandler::Private
 		}
 
 		static const FString TemperatureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsColorTemperature);
-		if (float Temperature; UsdUtils::GetAuthoredAttributeValue<float>(Prim, TemperatureToken, Temperature))
+		bool bTemperatureAuthored = false;
+		float Temperature = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*TemperatureToken), UsdUtils::GetDefaultTimeCode(), &bTemperatureAuthored); 
+		if (bTemperatureAuthored)
 		{
 			LightNode->SetCustomTemperature(Temperature);
 		}
 
 		static const FString UseTemperatureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsEnableColorTemperature);
-		if (bool UseTemperature; UsdUtils::GetAuthoredAttributeValue<bool>(Prim, UseTemperatureToken, UseTemperature))
+		bool bUseTemperatureAuthored = false;
+		bool UseTemperature = UsdUtils::GetLightAttrValueWithInputsFallback<bool>(Prim.GetAttribute(*UseTemperatureToken), UsdUtils::GetDefaultTimeCode(), &bUseTemperatureAuthored); 
+		if (bUseTemperatureAuthored)
 		{
 			LightNode->SetCustomUseTemperature(UseTemperature);
 		}
@@ -193,7 +208,9 @@ namespace UE::LuxLightSchemaHandler::Private
 			bAllowNormalizingIntensity = false;
 
 			static const FString SourceAngleToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsAngle);
-			if (float UsdAngle; UsdUtils::GetAuthoredAttributeValue<float>(Prim, SourceAngleToken, UsdAngle))
+			bool bAngleAuthored = false;
+			float UsdAngle = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*SourceAngleToken), UsdUtils::GetDefaultTimeCode(), &bAngleAuthored); 
+			if (bAngleAuthored)
 			{
 				CastLightNode->SetCustomLightSourceAngle(UsdAngle);
 			}
@@ -205,7 +222,9 @@ namespace UE::LuxLightSchemaHandler::Private
 			float RadiusUE = 1.0f;
 			if (UInterchangePointLightNode* CastLightNode = Cast<UInterchangePointLightNode>(LightNode))
 			{
-				if (float RadiusUsd = 1.0f; UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, RadiusUsd))
+				bool bRadiusAuthored = false;
+				float RadiusUsd = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*RadiusToken), UsdUtils::GetDefaultTimeCode(), &bRadiusAuthored); 
+				if (bRadiusAuthored)
 				{
 					RadiusUE = UsdToUnreal::ConvertDistance(StageInfo, RadiusUsd);
 					CastLightNode->SetCustomSourceRadius(RadiusUE);
@@ -224,12 +243,12 @@ namespace UE::LuxLightSchemaHandler::Private
 				static const FString ConeSoftnessToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeSoftness);
 
 				// Default from UsdLuxShapingAPI
-				float UsdConeAngle = 90.0f;
-				bool bConeAngleAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, ConeAngleToken, UsdConeAngle);
+				bool bConeAngleAuthored = false;
+				float UsdConeAngle = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*ConeAngleToken), UsdUtils::GetDefaultTimeCode(), &bConeAngleAuthored);
 
 				// Default from UsdLuxShapingAPI
-				float UsdConeSoftness = 0.0f;
-				bool bConeSoftnessAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, ConeSoftnessToken, UsdConeSoftness);
+				bool bConeSoftnessAuthored = false;
+				float UsdConeSoftness = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*ConeSoftnessToken), UsdUtils::GetDefaultTimeCode(), &bConeSoftnessAuthored);
 
 				float InnerConeAngle = 0.0f;
 				float OuterConeAngle = 44.0f; // Default from the USpotLightComponent constructor
@@ -266,14 +285,18 @@ namespace UE::LuxLightSchemaHandler::Private
 			if (Prim.IsA(TEXT("RectLight")))
 			{
 				float WidthUE = 1.0f;
-				if (float WidthUsd = 1.0f; UsdUtils::GetAuthoredAttributeValue<float>(Prim, WidthToken, WidthUsd))
+				bool bWidthAuthored = false;
+				float WidthUsd = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*WidthToken), UsdUtils::GetDefaultTimeCode(), &bWidthAuthored);
+				if (bWidthAuthored)
 				{
 					WidthUE = UsdToUnreal::ConvertDistance(StageInfo, WidthUsd);
 					CastLightNode->SetCustomSourceWidth(WidthUE);
 				}
 
 				float HeightUE = 1.0f;
-				if (float HeightUsd = 1.0f; UsdUtils::GetAuthoredAttributeValue<float>(Prim, HeightToken, HeightUsd))
+				bool bHeightAuthored = false;
+				float HeightUsd = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*HeightToken), UsdUtils::GetDefaultTimeCode(), &bHeightAuthored); 
+				if (bHeightAuthored)
 				{
 					HeightUE = UsdToUnreal::ConvertDistance(StageInfo, HeightUsd);
 					CastLightNode->SetCustomSourceHeight(HeightUE);
@@ -285,7 +308,9 @@ namespace UE::LuxLightSchemaHandler::Private
 			else // DiskLight
 			{
 				float RadiusUE = 0.5f;
-				if (float RadiusUsd = 1.0f; UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, RadiusUsd))
+				bool bDiskRadiusAuthored = false;
+				float RadiusUsd = UsdUtils::GetLightAttrValueWithInputsFallback<float>(Prim.GetAttribute(*RadiusToken), UsdUtils::GetDefaultTimeCode(), &bDiskRadiusAuthored); 
+				if (bDiskRadiusAuthored)
 				{
 					RadiusUE = UsdToUnreal::ConvertDistance(StageInfo, RadiusUsd);
 					float SquareSideUE = UsdUtils::GetRectLightSideFromDiskLight(RadiusUE);
@@ -312,6 +337,15 @@ namespace UE::LuxLightSchemaHandler::Private
 			// Show some warning in case the file specifies a different DomeLight format, as we only support latlong
 			static const FString FormatToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFormat);
 			UE::FUsdAttribute FormatAttribute = Prim.GetAttribute(*FormatToken);
+			if (!FormatAttribute || !FormatAttribute.HasAuthoredValue())
+			{
+				static const FString UnprefixedFormatToken = TEXT("textureFormat");
+				UE::FUsdAttribute FallbackAttr = Prim.GetAttribute(*UnprefixedFormatToken);
+				if (FallbackAttr)
+				{
+					FormatAttribute = FallbackAttr;
+				}
+			}
 			FString Format;
 			if (FormatAttribute.HasAuthoredValue() &&
 				FormatAttribute.Get<FString>(Format) &&
@@ -331,6 +365,15 @@ namespace UE::LuxLightSchemaHandler::Private
 
 			static const FString FileToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFile);
 			UE::FUsdAttribute FileAttribute = Prim.GetAttribute(*FileToken);
+			if (!FileAttribute || !FileAttribute.HasAuthoredValue())
+			{
+				static const FString UnprefixedFileToken = TEXT("textureFile");
+				UE::FUsdAttribute FallbackAttr = Prim.GetAttribute(*UnprefixedFileToken);
+				if (FallbackAttr)
+				{
+					FileAttribute = FallbackAttr;
+				}
+			}
 			const FString ResolvedDomeTexturePath = UsdUtils::GetResolvedAssetPath(FileAttribute);
 
 			FString TextureCubeNodeUid = AddTextureCubeNode(ResolvedDomeTexturePath, AccumulatedInfo, NodeContainer);
@@ -360,7 +403,7 @@ namespace UE::LuxLightSchemaHandler::Private
 			}
 		}
 
-		if (bIntensityAuthored)
+		if (bIntensityAuthored || bExposureAuthored)
 		{
 			// This will end up being Nits for local lights (point, rect, disk, spot), lux for distant lights,
 			// and a simple multiplier without units for dome lights

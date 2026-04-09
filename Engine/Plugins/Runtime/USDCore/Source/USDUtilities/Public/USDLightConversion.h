@@ -22,6 +22,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 	class UsdLuxShapingAPI;
 	class UsdLuxSphereLight;
 
+	class UsdAttribute;
 	class UsdPrim;
 	class UsdStage;
 	template<typename T>
@@ -206,6 +207,21 @@ namespace UsdUtils
 
 	/** For a light with the provided SolidAngle and surface AreaInSqMeters, converts the Intensity value in Nits into the provided DestUnits */
 	USDUTILITIES_API float ConvertIntensityFromNits(float Intensity, float SolidAngle, float AreaInSqMeters, ELightUnits DestUnits);
+
+	/**
+	 * Reads the value of Attribute at the given time code. If the attribute has no authored opinion
+	 * and its name starts with "inputs:", strips the prefix and tries the unprefixed attribute.
+	 * This handles backwards compatibility with pre-21.05 USD scenes.
+	 *
+	 * If bOutIsAuthored is non-null, sets it to true if the value came from an authored opinion
+	 * (either on the original attribute or the fallback), false if it's only a schema default.
+	 */
+	template<typename T>
+	USDUTILITIES_API T GetLightAttrValueWithInputsFallback(
+		const pxr::UsdAttribute& Attribute,
+		double UsdTimeCode = UsdUtils::GetDefaultTimeCode(),
+		bool* bOutIsAuthored = nullptr
+	);
 }
 
 #endif	  // #if USE_USD_SDK
