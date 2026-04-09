@@ -322,8 +322,8 @@ void FVulkanCommandBuffer::SetUnusedGraphicsDynamicStates()
 		const float blendConstants[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 		VulkanRHI::vkCmdSetBlendConstants(CommandBufferHandle, blendConstants);
 
-		const VkSampleMask SampleMask = MAX_uint32;
-		VulkanRHI::vkCmdSetSampleMaskEXT(CommandBufferHandle, VK_SAMPLE_COUNT_1_BIT, &SampleMask);
+		const VkSampleMask SampleMask[] = { MAX_uint32, MAX_uint32 };
+		VulkanRHI::vkCmdSetSampleMaskEXT(CommandBufferHandle, VK_SAMPLE_COUNT_64_BIT, SampleMask);
 	}
 }
 
