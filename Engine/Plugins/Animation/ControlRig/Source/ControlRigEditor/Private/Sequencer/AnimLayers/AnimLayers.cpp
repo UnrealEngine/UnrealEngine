@@ -864,6 +864,39 @@ bool UAnimLayer::RemoveSelectedInSequencer()
 
 }
 
+void UAnimLayer::SelectWeightChannel(bool bClearSelection)
+{
+	TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset();
+	if (!SequencerPtr)
+	{
+		return;
+	}
+	if (bClearSelection)
+	{
+		SequencerPtr->EmptySelection();
+	}
+	const TArray<FName> WeightChannelNames = { FName("Weight") };
+	for (const TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayerItems)
+	{
+		if (!Pair.Key.IsValid())
+		{
+			continue;
+		}
+		for (const FAnimLayerSectionItem& SectionItem : Pair.Value.SectionItems)
+		{
+			if (!SectionItem.Section.IsValid())
+			{
+				continue;
+			}
+			UMovieSceneSection* Section = SectionItem.Section.Get();
+			if (Cast<UMovieSceneControlRigParameterSection>(Section) || Cast<UMovieScene3DTransformSection>(Section))
+			{
+				SequencerPtr->SelectByChannels(Section, WeightChannelNames, false, true);
+			}
+		}
+	}
+}
+
 void UAnimLayer::GetAnimLayerObjects(FAnimLayerObjects& InLayerObjects) const
 {
 	for (const TPair<TWeakObjectPtr<UObject>,FAnimLayerItem>& Pair : AnimLayerItems)
@@ -1345,9 +1378,10 @@ void UAnimLayerWeightProxy::PostEditChangeChainProperty(struct FPropertyChangedC
 	if (UAnimLayer* AnimLayer = GetTypedOuter<UAnimLayer>())
 	{
 		if (PropertyChangedEvent.Property && (
-			PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet ||
-			PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive ||
-			PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified)
+			(PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet) ||
+			(PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) ||
+			(PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault) ||
+			(PropertyChangedEvent.ChangeType & EPropertyChangeType::Unspecified))
 			)
 		{
 			//set values

@@ -281,6 +281,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "State")
 	bool RemoveSelectedInSequencer();
 
+	UFUNCTION(BlueprintCallable, Category = "State")
+	void SelectWeightChannel(bool bClearSelection);
+
 	int32 GetAnimLayerIndex() const { return LayerIndex; }
 	bool RemoveAnimLayerItem(UObject* InObject);
 	void SetSelectedInList(const FAnimLayersScopedSelection& ScopedSelection, bool bInValue);

@@ -104,6 +104,7 @@ public:
 	void DeleteAnimLayer() const;
 	void SetPassthroughKey() const;
 	void SetKey() const;
+	void SelectWeightChannel() const;
 
 	ECheckBoxState GetKeyed() const;
 	void SetKeyed();
@@ -263,6 +264,13 @@ void FAnimLayerSourceUIEntry::SetKey() const
 	}
 }
 
+void FAnimLayerSourceUIEntry::SelectWeightChannel() const
+{
+	if (AnimLayer)
+	{
+		AnimLayer->SelectWeightChannel(!(FSlateApplication::Get().GetModifierKeys().IsShiftDown()));
+	}
+}
 
 ECheckBoxState FAnimLayerSourceUIEntry::GetKeyed() const
 {
@@ -738,7 +746,7 @@ public:
 					.HAlign(EHorizontalAlignment::HAlign_Left)
 					[
 						SAssignNew(LayerNameTextBlock, SInlineEditableTextBlock)
-							.Justification(ETextJustify::Center)
+							.Justification(ETextJustify::Left)
 							.Text_Lambda([this]()
 								{
 									return EntryPtr->GetName();
@@ -789,6 +797,27 @@ public:
 						[
 							SNew(SImage)
 								.Image(FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.KeySpecial").GetIcon())
+								.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(1, 0)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+						.IsFocusable(false)
+						.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
+						.OnClicked_Lambda([this]()
+							{
+								EntryPtr->SelectWeightChannel();
+								return FReply::Handled();
+							})
+						.ContentPadding(1.f)
+						.ToolTipText(LOCTEXT("AnimLayerSelectWeightChannelTooltip", "Select the weight channel for this layer in the Sequencer"))
+						[
+							SNew(SImage)
+								.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "CurveEditor.CurveWeight.Small").GetIcon())
 								.ColorAndOpacity(FSlateColor::UseForeground())
 						]
 				];
@@ -1690,26 +1719,28 @@ void FAnimLayerSourcesView::OnSourceListSelectionChanged(FAnimLayerSourceUIEntry
 	using namespace UE::Sequencer;
 	if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
 	{
-		if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+		TArray<FAnimLayerSourceUIEntryPtr> Selected;
+		SourcesListView->GetSelectedItems(Selected);
+		GEditor->GetTimerManager()->SetTimerForNextTick([Selected, WeakSequencer = SequencerPtr.ToWeakPtr()]()
 		{
-			const FAnimLayersScopedSelection ScopedSelection(*AnimLayers);
-
-			TArray<FAnimLayerSourceUIEntryPtr> Selected;
-			SourcesListView->GetSelectedItems(Selected);
-			FSelectionEventSuppressor SuppressSelectionEvents = SequencerPtr->GetViewModel()->GetSelection()->SuppressEvents();
-
-			for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+			if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
 			{
-				AnimLayer->SetSelectedInList(ScopedSelection, false);
-			}
-			for (const FAnimLayerSourceUIEntryPtr& Item : Selected)
-			{
-				Item->SetSelectedInList(ScopedSelection, true);
-			}
+				if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+				{
+					const FAnimLayersScopedSelection ScopedSelection(*AnimLayers);
+					FSelectionEventSuppressor SuppressSelectionEvents = SequencerPtr->GetViewModel()->GetSelection()->SuppressEvents();
 
-			//refresh tree to rerun the filter
-			SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshTree);
-		}
+					for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+					{
+						AnimLayer->SetSelectedInList(ScopedSelection, false);
+					}
+					for (const FAnimLayerSourceUIEntryPtr& Item : Selected)
+					{
+						Item->SetSelectedInList(ScopedSelection, true);
+					}
+				}
+			}
+			});
 	}
 }
 
