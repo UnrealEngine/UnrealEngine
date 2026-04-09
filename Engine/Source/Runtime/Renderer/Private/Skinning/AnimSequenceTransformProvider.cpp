@@ -103,7 +103,7 @@ static TAutoConsoleVariable<int32> CVarAnimSequenceTransformProviderForceSampleR
 
 static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderHalfPrecision(
 	TEXT("r.AnimSequenceTransformProvider.HalfPrecision"),
-	true,
+	false,
 	TEXT("Pack sequence transforms as 16-bit floats. Halves sequence buffer memory with minor precision loss.\n")
 	TEXT("Read-only: must be set at startup. Requires shader recompile in editor, cook for client builds."),
 	ECVF_ReadOnly
@@ -140,7 +140,7 @@ uint32 FAnimSequenceTransformProvider::FSequence::GetSampleStep() const
 	return 1u << FMath::Clamp<uint32>(SampleRateLevel, CurrentSampleRateLevel, NumSampleRateLevels - 1);
 }
 
-void FAnimSequenceTransformProvider::FSequence::GetKeyIndicesFromTime(int32& OutKey0, int32& OutKey1, float& OutAlpha, float Time) const
+void FAnimSequenceTransformProvider::FSequence::GetKeyIndicesFromTime(int32& OutKey0, int32& OutKey1, float& OutAlpha, float Time, EAnimSequenceTrackLoopMode LoopMode) const
 {
 	const auto AlignDown = [] (int32 Value, int32 Alignment)
 	{
@@ -151,9 +151,15 @@ void FAnimSequenceTransformProvider::FSequence::GetKeyIndicesFromTime(int32& Out
 	const float ExactFrame = Time * NumFrames / PlayLength;
 	const int32 LastAlignedFrame = AlignDown((int32)NumFrames - 1, Step);
 
-	OutKey0  = FMath::Min(AlignDown((int32)ExactFrame, Step), LastAlignedFrame);
-	OutKey1  = FMath::Min(OutKey0 + Step, LastAlignedFrame);
-	OutAlpha = OutKey1 > OutKey0 ? (ExactFrame - (float)OutKey0) / (float)Step : 0.0f;
+	OutKey0 = FMath::Min(AlignDown((int32)ExactFrame, Step), LastAlignedFrame);
+	OutKey1 = OutKey0 + Step;
+
+	if (OutKey1 > LastAlignedFrame)
+	{
+		OutKey1 = (LoopMode == EAnimSequenceTrackLoopMode::Loop) ? 0 : LastAlignedFrame;
+	}
+
+	OutAlpha = (OutKey1 != OutKey0) ? (ExactFrame - (float)OutKey0) / (float)Step : 0.0f;
 }
 
 class FEvaluateConcatenateScatterCS : public FGlobalShader
@@ -1039,7 +1045,7 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 
 				int32 KeyIndex0, KeyIndex1;
 				float Alpha;
-				TrackData.Sequence.GetKeyIndicesFromTime(KeyIndex0, KeyIndex1, Alpha, TrackData.Position);
+				TrackData.Sequence.GetKeyIndicesFromTime(KeyIndex0, KeyIndex1, Alpha, TrackData.Position, TrackData.LoopMode);
 				NumTotalFramesRequested += TrackData.Sequence.RequestFrame(KeyIndex0);
 				NumTotalFramesRequested += TrackData.Sequence.RequestFrame(KeyIndex1);
 
@@ -1066,7 +1072,7 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 
 			int32 KeyIndex0, KeyIndex1;
 			float Alpha;
-			TrackData.Sequence.GetKeyIndicesFromTime(KeyIndex0, KeyIndex1, Alpha, TrackData.Position);
+			TrackData.Sequence.GetKeyIndicesFromTime(KeyIndex0, KeyIndex1, Alpha, TrackData.Position, TrackData.LoopMode);
 			NumTotalFramesRequested += TrackData.Sequence.RequestFrame(KeyIndex0);
 			NumTotalFramesRequested += TrackData.Sequence.RequestFrame(KeyIndex1);
 

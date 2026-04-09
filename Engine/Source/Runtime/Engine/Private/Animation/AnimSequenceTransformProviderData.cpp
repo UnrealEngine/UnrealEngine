@@ -186,42 +186,19 @@ void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Dat
 			Target.SetLoopMode(Data.GetLoopMode());
 		}
 	}
-	// Full struct replacement. Check if it's the same animation (position update) or a new one (transition).
 	else
 	{
-		if (Target.IsSameAnimation(Data))
+		if (Data.GetBlendTime() <= 0.0f || !bWasActive || !CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
 		{
-			if (Data.IsBlendSpace())
-			{
-				Target.UpdateBlendSpaceData(Data, WorldTime);
-				if (BlendWeight.GetFloat() <= 0.0f)
-				{
-					Source.UpdateBlendSpaceData(Data, WorldTime);
-				}
-			}
-			else
-			{
-				Target.SetData(Data);
-				if (BlendWeight.GetFloat() <= 0.0f)
-				{
-					Source.SetData(Data);
-				}
-			}
+			Source = Data;
 		}
-		else
+		else if (BlendWeight.GetFloat() > 0.0f)
 		{
-			if (Data.GetBlendTime() <= 0.0f || !bWasActive || !CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
-			{
-				Source = Data;
-			}
-			else if (BlendWeight.GetFloat() > 0.0f)
-			{
-				Source = Target;
-			}
+			Source = Target;
+		}
 
-			BlendWeight = FFloat16(0.0f);
-			Target = Data;
-		}
+		BlendWeight = FFloat16(0.0f);
+		Target = Data;
 	}
 
 	Source.ResetPatchFlags();
@@ -627,7 +604,7 @@ namespace AnimSequenceTrackTime
 			}
 			return GTimeCache.WorldTime;
 		}
-		return 0.0;
+		return FGameTime::GetTimeSinceAppStart().GetWorldTimeSeconds();
 	}
 }
 
@@ -1649,6 +1626,26 @@ int32 UAnimSequenceTransformProviderDataInstance::GetSequenceIndex(int32 TrackIn
 	return INDEX_NONE;
 }
 
+EAnimSequenceTrackMode UAnimSequenceTransformProviderDataInstance::GetTrackMode(int32 TrackIndex, int32 LayerIndex) const
+{
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		return EAnimSequenceTrackMode::Manual;
+	}
+
+	const FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
+
+	if (Data.IsBlendSpace())
+	{
+		return EAnimSequenceTrackMode::BlendSpace;
+	}
+	if (Data.IsAutoPlay())
+	{
+		return EAnimSequenceTrackMode::AutoPlay;
+	}
+	return EAnimSequenceTrackMode::Manual;
+}
+
 float UAnimSequenceTransformProviderDataInstance::GetPosition(int32 TrackIndex, int32 LayerIndex) const
 {
 	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
@@ -1683,6 +1680,50 @@ bool UAnimSequenceTransformProviderDataInstance::SetBlendSpaceData(int32 TrackIn
 	}
 
 	TrackPools[LayerIndex].UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(InData, GetWorldTime()));
+	MarkOwnerRenderStateDirty();
+	return true;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::SetBlendSpacePosition(int32 TrackIndex, int32 LayerIndex, FVector2f Position)
+{
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		return false;
+	}
+
+	FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
+	if (!Data.IsBlendSpace())
+	{
+		return false;
+	}
+
+	Data.SetBlendSpacePosition(Position);
+	TrackPools[LayerIndex].SetDirty(TrackIndex);
+	MarkOwnerRenderStateDirty();
+	return true;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::SetManualPosition(int32 TrackIndex, int32 LayerIndex, float Position)
+{
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		return false;
+	}
+
+	FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
+	if (!Data.IsManual())
+	{
+		return false;
+	}
+
+	const int32 SeqIndex = Data.GetSequenceIndex();
+	if (SeqIndex == INDEX_NONE || !Sequences.IsValidIndex(SeqIndex))
+	{
+		return false;
+	}
+
+	Data.SetManualPosition(FAnimSequenceTrackPackedData::WrapPosition(Data.GetLoopMode(), Position, GetSequencePlayLength(SeqIndex)));
+	TrackPools[LayerIndex].SetDirty(TrackIndex);
 	MarkOwnerRenderStateDirty();
 	return true;
 }

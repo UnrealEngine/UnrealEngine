@@ -40,6 +40,14 @@ enum class EAnimSequenceTrackLoopMode : uint8
 };
 
 UENUM(BlueprintType)
+enum class EAnimSequenceTrackMode : uint8
+{
+	AutoPlay,
+	Manual,
+	BlendSpace,
+};
+
+UENUM(BlueprintType)
 enum class EAnimSequenceTransformProviderLayerBlendMode : uint8
 {
 	// Replaces the accumulated result. Weight controls blend factor.
@@ -258,21 +266,17 @@ public:
 		return FVector2f(BlendSpace.BlendPosition[0].GetFloat(), BlendSpace.BlendPosition[1].GetFloat());
 	}
 
-	void UpdateBlendSpaceData(const FAnimSequenceTrackPackedData& Data, double WorldTime)
+	void SetBlendSpacePosition(FVector2f InPosition)
 	{
-		if (BlendSpace.PlayRate.Encoded != Data.BlendSpace.PlayRate.Encoded)
-		{
-			SetPlayRate(Data.BlendSpace.PlayRate.GetFloat(), WorldTime);
-		}
-		BlendSpace.BlendPosition[0] = Data.BlendSpace.BlendPosition[0];
-		BlendSpace.BlendPosition[1] = Data.BlendSpace.BlendPosition[1];
-		BlendSpace.Samples[0] = Data.BlendSpace.Samples[0];
-		BlendSpace.Samples[1] = Data.BlendSpace.Samples[1];
-		BlendSpace.Samples[2] = Data.BlendSpace.Samples[2];
-		BlendSpace.NumSamples = Data.BlendSpace.NumSamples;
-		LoopMode = Data.LoopMode;
-		BlendTime = Data.BlendTime;
+		BlendSpace.BlendPosition[0] = FFloat16(InPosition.X);
+		BlendSpace.BlendPosition[1] = FFloat16(InPosition.Y);
 	}
+
+	void SetManualPosition(float InPosition)
+	{
+		Manual.Position = InPosition;
+	}
+
 
 	uint32 GetNumSamples() const
 	{
@@ -332,21 +336,6 @@ public:
 		}
 
 		return (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate.GetFloat();
-	}
-
-	bool IsSameAnimation(const FAnimSequenceTrackPackedData& Other) const
-	{
-		if (bBlendSpace != Other.bBlendSpace)
-		{
-			return false;
-		}
-
-		if (bBlendSpace)
-		{
-			return BlendSpace.BlendSpaceIndex == Other.BlendSpace.BlendSpaceIndex;
-		}
-
-		return SequenceIndex == Other.SequenceIndex;
 	}
 
 	void SetLoopMode(EAnimSequenceTrackLoopMode NewLoopMode)
@@ -534,7 +523,7 @@ public:
 
 	bool IsBlending() const
 	{
-		return !Target.IsSameAnimation(Source) || BlendWeight.GetFloat() > 0.0f;
+		return BlendWeight.GetFloat() > 0.0f;
 	}
 
 	float GetBlendWeight(bool bPrevious = false) const
@@ -1037,6 +1026,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API bool SetBlendSpaceData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackBlendSpaceData& Data);
 
+	// Updates the blend space 2D position on a track layer without resetting the animation.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API bool SetBlendSpacePosition(int32 TrackIndex, int32 LayerIndex, FVector2f Position);
+
+	// Updates the manual position on a track layer without resetting the animation.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API bool SetManualPosition(int32 TrackIndex, int32 LayerIndex, float Position);
+
 	// Sets the play rate on a track layer. Works for auto-play and blend space modes.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API bool SetPlayRate(int32 TrackIndex, int32 LayerIndex, float PlayRate);
@@ -1064,6 +1061,10 @@ public:
 	// Returns the sequence index for a track layer. Returns INDEX_NONE for blend space mode.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API int32 GetSequenceIndex(int32 TrackIndex, int32 LayerIndex) const;
+
+	// Returns the current playback mode for a track layer.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API EAnimSequenceTrackMode GetTrackMode(int32 TrackIndex, int32 LayerIndex) const;
 
 private:
 	void MarkOwnerRenderStateDirty();

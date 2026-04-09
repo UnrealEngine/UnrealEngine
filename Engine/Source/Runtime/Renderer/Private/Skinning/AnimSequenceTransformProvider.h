@@ -225,7 +225,7 @@ private:
 
 		uint32 GetSampleStep() const;
 
-		void GetKeyIndicesFromTime(int32& OutKey0, int32& OutKey1, float& OutAlpha, float Time) const;
+		void GetKeyIndicesFromTime(int32& OutKey0, int32& OutKey1, float& OutAlpha, float Time, EAnimSequenceTrackLoopMode LoopMode) const;
 	};
 
 	struct FMapping
@@ -251,6 +251,7 @@ private:
 		FSequence& Sequence;
 		uint16 SequenceIndex;
 		float Position;
+		EAnimSequenceTrackLoopMode LoopMode;
 	};
 
 	class FProxyUserData : public FInstancedSkinningSceneExtensionProxyUserData
@@ -288,6 +289,7 @@ private:
 				, .Sequence = Sequence
 				, .SequenceIndex = InSequenceIndex
 				, .Position = WrappedPosition
+				, .LoopMode = LoopMode
 			};
 		}
 

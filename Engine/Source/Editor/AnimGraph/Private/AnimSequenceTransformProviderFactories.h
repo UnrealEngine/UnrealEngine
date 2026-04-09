@@ -24,3 +24,13 @@ public:
 	UAnimSequenceTransformProviderSequenceListFactory();
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };
+
+UCLASS()
+class UAnimSequenceTransformProviderBlendSpaceListFactory : public UFactory
+{
+	GENERATED_BODY()
+
+public:
+	UAnimSequenceTransformProviderBlendSpaceListFactory();
+	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+};
