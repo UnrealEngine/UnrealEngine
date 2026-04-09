@@ -19,14 +19,12 @@
 		{
 			"Name": "SemanticSearch",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64", "Mac" ]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "SemanticSearchEditorIntegrations",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [ "Win64", "Mac" ]
+			"LoadingPhase": "Default"
 		}
 	]
 }
