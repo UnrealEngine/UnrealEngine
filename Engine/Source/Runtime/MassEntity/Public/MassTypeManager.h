@@ -141,6 +141,29 @@ namespace UE::Mass
 	{
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnRegisterBuiltInTypes, FTypeManager& /*Instance*/);
 
+		/**
+		 * Move-only, ref-counted handle for a static type registration. The static registry tracks
+		 * how many handles reference each type — the entry is only removed when the last handle
+		 * for that type is destroyed. Already-initialized FTypeManager instances are unaffected.
+		 */
+		struct FStaticTypeRegistrationHandle
+		{
+			FStaticTypeRegistrationHandle() = default;
+			UE_API ~FStaticTypeRegistrationHandle();
+
+			UE_API FStaticTypeRegistrationHandle(FStaticTypeRegistrationHandle&& InOther);
+			UE_API FStaticTypeRegistrationHandle& operator=(FStaticTypeRegistrationHandle&& InOther);
+
+			FStaticTypeRegistrationHandle(const FStaticTypeRegistrationHandle&) = delete;
+			FStaticTypeRegistrationHandle& operator=(const FStaticTypeRegistrationHandle&) = delete;
+
+			bool IsValid() const;
+
+		private:
+			friend struct FTypeManager;
+			TObjectKey<const UStruct> RegisteredType;
+		};
+
 		UE_API explicit FTypeManager(FMassEntityManager& InEntityManager);
 
 		void RegisterBuiltInTypes();
@@ -202,6 +225,28 @@ namespace UE::Mass
 		 * register additional types that are supposed to be available from the very start.
 		 */
 		UE_API static FOnRegisterBuiltInTypes OnRegisterBuiltInTypes;
+
+		//---------------------------------------------------------------------
+		// Static type registration
+		// Types registered here are copied into every FTypeManager instance
+		// during RegisterBuiltInTypes(). Use for types whose lifetime spans
+		// multiple entity managers (engine subsystems, game instance subsystems).
+		//---------------------------------------------------------------------
+
+		/**
+		 * Register a type statically with an RAII handle. Destroying the returned handle removes
+		 * the type from the static registry (future TypeManager instances won't see it).
+		 */
+		UE_API static FStaticTypeRegistrationHandle RegisterStaticType(TNotNull<const UStruct*> InType, FSubsystemTypeTraits&& TypeTraits);
+		UE_API static FStaticTypeRegistrationHandle RegisterStaticType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&& TypeTraits);
+
+		/** RAII static registration for subsystem types. T must derive from USubsystem. */
+		template<CSubsystem T> 
+		static FStaticTypeRegistrationHandle RegisterStaticType();
+
+		/** RAII static registration for shared fragment types. T must satisfy CSharedFragment. */
+		template<CSharedFragment T>
+		static FStaticTypeRegistrationHandle RegisterStaticType();
 
 	private:
 		/** Register traits for given type */
@@ -304,10 +349,31 @@ namespace UE::Mass
 		return OuterEntityManager;
 	}
 
+	inline bool FTypeManager::FStaticTypeRegistrationHandle::IsValid() const
+	{
+		return RegisteredType != TObjectKey<const UStruct>();
+	}
+
 	inline FTypeHandle FTypeManager::MakeTypeHandle(TNotNull<const UStruct*> InTypeKey)
 	{
 		return FTypeHandle(InTypeKey);
 	}
+
+	//---------------------------------------------------------------------
+	// Static registration template inlines
+	//---------------------------------------------------------------------
+	template<CSubsystem T>
+	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType()
+	{
+		return RegisterStaticType(T::StaticClass(), FSubsystemTypeTraits::Make<T>());
+	}
+
+	template<CSharedFragment T>
+	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType()
+	{
+		return RegisterStaticType(T::StaticStruct(), FSharedFragmentTypeTraits::Make<T>());
+	}
+
 } // namespace UE::Mass
 
 #undef UE_API

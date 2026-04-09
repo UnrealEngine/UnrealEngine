@@ -6,10 +6,64 @@
 #include "Mass/EntityElementTypes.h"
 #include "MassEntityRelations.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/MTAccessDetector.h"
 
 
 namespace UE::Mass
 {
+	namespace Private
+	{
+		struct FStaticTypeEntry
+		{
+			FTypeInfo TypeInfo;
+			int32 RefCount = 0;
+		};
+
+		struct FStaticTypeRegistry
+		{
+			TMap<TObjectKey<const UStruct>, FStaticTypeEntry> Map;
+			UE_MT_DECLARE_RW_ACCESS_DETECTOR(MTAccessDetector);
+		};
+
+		/** Static registry of types that should be registered into every FTypeManager instance during RegisterBuiltInTypes(). */
+		FStaticTypeRegistry& GetStaticTypeRegistry()
+		{
+			static FStaticTypeRegistry Registry;
+			return Registry;
+		}
+
+		TObjectKey<const UStruct> AddToStaticRegistry(TNotNull<const UStruct*> InType, FTypeInfo&& TypeInfo)
+		{
+			TObjectKey<const UStruct> TypeKey(InType);
+
+			FStaticTypeRegistry& Registry = GetStaticTypeRegistry();
+			UE_MT_SCOPED_WRITE_ACCESS(Registry.MTAccessDetector);
+
+			FStaticTypeEntry* Existing = Registry.Map.Find(TypeKey);
+			if (Existing)
+			{
+				++Existing->RefCount;
+			}
+			else
+			{
+				Registry.Map.Add(TypeKey, FStaticTypeEntry{ MoveTemp(TypeInfo), 1 });
+			}
+			return TypeKey;
+		}
+
+		void UnregisterStaticTypeInternal(TObjectKey<const UStruct> TypeKey)
+		{
+			FStaticTypeRegistry& Registry = GetStaticTypeRegistry();
+			UE_MT_SCOPED_WRITE_ACCESS(Registry.MTAccessDetector);
+
+			FStaticTypeEntry* Entry = Registry.Map.Find(TypeKey);
+			if (Entry && --Entry->RefCount <= 0)
+			{
+				Registry.Map.Remove(TypeKey);
+			}
+		}
+	} // namespace Private
+
 	//-----------------------------------------------------------------------------
 	// FTypeHandle
 	//-----------------------------------------------------------------------------
@@ -31,6 +85,26 @@ namespace UE::Mass
 
 	void FTypeManager::RegisterBuiltInTypes()
 	{
+		if (!ensureMsgf(!bBuiltInTypesRegistered, TEXT("%hs: built-in types already registered!"), __FUNCTION__))
+		{
+			return;
+		}
+
+		// Drain statically registered types first, so delegate handlers can see/override them.
+		// We copy rather than move because the static registry is shared across all instances.
+		UE::Mass::Private::FStaticTypeRegistry& Registry = UE::Mass::Private::GetStaticTypeRegistry();
+		UE_MT_SCOPED_READ_ACCESS(Registry.MTAccessDetector);
+
+		for (TPair<TObjectKey<const UStruct>, UE::Mass::Private::FStaticTypeEntry>& Pair : Registry.Map)
+		{
+			const UStruct* ResolvedType = Pair.Key.ResolveObjectPtr();
+			if (ensureMsgf(ResolvedType, TEXT("Static type registration references a stale UStruct pointer")))
+			{
+				FTypeInfo TypeInfoCopy = Pair.Value.TypeInfo;
+				RegisterTypeInternal(ResolvedType, MoveTemp(TypeInfoCopy));
+			}
+		}
+
 		OnRegisterBuiltInTypes.Broadcast(*this);
 		bBuiltInTypesRegistered = true;
 	}
@@ -154,4 +228,67 @@ namespace UE::Mass
 	{
 		return UE::Mass::IsA<FMassRelation>(RelationOrElementType) && TypeDataMap.Contains(FTypeHandle(RelationOrElementType));
 	}
+
+	//-----------------------------------------------------------------------------
+	// FStaticTypeRegistrationHandle
+	//-----------------------------------------------------------------------------
+	FTypeManager::FStaticTypeRegistrationHandle::~FStaticTypeRegistrationHandle()
+	{
+		if (IsValid())
+		{
+			UE::Mass::Private::UnregisterStaticTypeInternal(this->RegisteredType);
+			this->RegisteredType = TObjectKey<const UStruct>();
+		}
+	}
+
+	FTypeManager::FStaticTypeRegistrationHandle::FStaticTypeRegistrationHandle(FStaticTypeRegistrationHandle&& InOther)
+		: RegisteredType(InOther.RegisteredType)
+	{
+		InOther.RegisteredType = TObjectKey<const UStruct>();
+	}
+
+	FTypeManager::FStaticTypeRegistrationHandle& FTypeManager::FStaticTypeRegistrationHandle::operator=(FStaticTypeRegistrationHandle&& InOther)
+	{
+		if (this != &InOther)
+		{
+			if (IsValid())
+			{
+				UE::Mass::Private::UnregisterStaticTypeInternal(this->RegisteredType);
+			}
+			this->RegisteredType = InOther.RegisteredType;
+			InOther.RegisteredType = TObjectKey<const UStruct>();
+		}
+		return *this;
+	}
+
+	//-----------------------------------------------------------------------------
+	// Static type registration (handle-based)
+	//-----------------------------------------------------------------------------
+	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType(TNotNull<const UStruct*> InType, FSubsystemTypeTraits&& TypeTraits)
+	{
+		FTypeInfo TypeInfo;
+		TypeInfo.TypeName = InType->GetFName();
+		TypeInfo.Traits.Set<FSubsystemTypeTraits>(MoveTemp(TypeTraits));
+
+		FStaticTypeRegistrationHandle Handle;
+		Handle.RegisteredType = UE::Mass::Private::AddToStaticRegistry(InType, MoveTemp(TypeInfo));
+		return Handle;
+	}
+
+	FTypeManager::FStaticTypeRegistrationHandle FTypeManager::RegisterStaticType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&& TypeTraits)
+	{
+		if (!ensureMsgf(UE::Mass::IsA<FMassSharedFragment>(InType), TEXT("%s is not a valid shared fragment type"), *InType->GetName()))
+		{
+			return FStaticTypeRegistrationHandle();
+		}
+
+		FTypeInfo TypeInfo;
+		TypeInfo.TypeName = InType->GetFName();
+		TypeInfo.Traits.Set<FSharedFragmentTypeTraits>(MoveTemp(TypeTraits));
+
+		FStaticTypeRegistrationHandle Handle;
+		Handle.RegisteredType = UE::Mass::Private::AddToStaticRegistry(InType, MoveTemp(TypeInfo));
+		return Handle;
+	}
+
 } // namespace UE::Mass
