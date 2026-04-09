@@ -456,12 +456,15 @@ bool FTraceAuxiliaryImpl::EnableChannel(ChannelType ChannelIdentifier, const FTr
 	// It is not possible to change read only channels once trace is initialized.
 	if (bReadOnlyChannelsFrozen && Channel->IsReadOnly())
 	{
-		UE_LOG_REF(
-			LogCategory,
-			Error,
-			TEXT("Channel '%s' is read only. It is not allowed to manually enable this channel."),
-			ChannelName.ToString()
-		);
+		if (!Channel->IsEnabled())
+		{
+			UE_LOG_REF(
+				LogCategory,
+				Error,
+				TEXT("Channel '%s' is read only. It is not allowed to manually enable this channel."),
+				ChannelName.ToString()
+			);
+		}
 		return Channel->IsEnabled();
 	}
 
