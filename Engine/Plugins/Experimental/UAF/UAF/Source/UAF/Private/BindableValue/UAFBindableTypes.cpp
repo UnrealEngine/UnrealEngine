@@ -847,3 +847,69 @@ IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableStruct)
 IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableObject)
 
 #undef IMPLEMENT_BINDABLE_TEXT_SERIALIZATION
+
+//------------------------------------------------------------------------------
+// Per-type Identical implementations (WithIdentical)
+//
+// Delta serialization compares each struct property against defaults to decide
+// whether to write a property tag. Without WithIdentical, the comparison only
+// checks UPROPERTYs and misses the non-UPROPERTY Binding. When ConstantValue
+// is at its default, the struct appears "identical" and the property tag is
+// skipped -- silently dropping the binding on save.
+//------------------------------------------------------------------------------
+
+bool FBindableValueBase::BindingsIdentical(const FBindableValueBase* Other, const UScriptStruct* ConcreteStruct, uint32 PortFlags) const
+{
+	if (!Other)
+	{
+		return false;
+	}
+
+	// Compare binding presence
+	if (HasBinding() != Other->HasBinding())
+	{
+		return false;
+	}
+
+	// Compare binding contents
+	if (HasBinding())
+	{
+		if (!FUAFPropertyBinding::StaticStruct()->CompareScriptStruct(Binding.Get(), Other->Binding.Get(), PortFlags))
+		{
+			return false;
+		}
+	}
+
+	// Compare all UPROPERTYs (ConstantValue, EnumClass, StructClass, etc.)
+	for (TFieldIterator<FProperty> It(ConcreteStruct); It; ++It)
+	{
+		if (!It->Identical_InContainer(this, Other, 0, PortFlags))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+#define IMPLEMENT_BINDABLE_IDENTICAL(StructType) \
+	bool StructType::Identical(const StructType* Other, uint32 PortFlags) const \
+	{ \
+		return BindingsIdentical(Other, StructType::StaticStruct(), PortFlags); \
+	}
+
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableBool)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableFloat)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableDouble)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableInt32)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableInt64)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableByte)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableName)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableVector)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableQuat)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableTransform)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableEnum)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableStruct)
+IMPLEMENT_BINDABLE_IDENTICAL(FBindableObject)
+
+#undef IMPLEMENT_BINDABLE_IDENTICAL
