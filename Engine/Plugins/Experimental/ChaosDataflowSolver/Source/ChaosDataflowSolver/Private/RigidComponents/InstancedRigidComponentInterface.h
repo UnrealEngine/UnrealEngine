@@ -24,7 +24,7 @@ class InstancedRigidComponentInterface
 		using namespace Chaos;
 		AActor* Owner = Component->GetOwner();
 
-		const TArray<FBodyInstance*>& OriginalBodies = Component->InstanceBodies;
+		const TArray<FBodyInstance*>& OriginalBodies = Component->GetInstanceBodies();
 	
 		for (int i = 0; i < OriginalBodies.Num(); i++)
 		{
