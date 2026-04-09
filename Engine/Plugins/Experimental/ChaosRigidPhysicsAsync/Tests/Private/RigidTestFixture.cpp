@@ -45,6 +45,14 @@ namespace Chaos::LowLevelTest
 				Context->DestroyGeometryCollection(GCHandle.Pin(Context));
 			}
 		}
+		for (FMaterialHandle& MaterialHandle : MaterialHandles)
+		{
+			FPhysicalMaterialManager::Get().Destroy(MaterialHandle.GetMaterialHandle());
+		}
+		for (FMaterialMaskHandle& MaterialMaskHandle : MaterialMaskHandles)
+		{
+			FPhysicalMaterialManager::Get().Destroy(MaterialMaskHandle.GetMaterialMaskHandle());
+		}
 		Factory.DestroyScene(SceneHandle);
 	}
 
@@ -60,6 +68,26 @@ namespace Chaos::LowLevelTest
 		// Note: This isn't 100% identical to checking the context, but it's effectively the same and there's no other way to write this.
 		CHECK(SceneHandle.GetScene());
 		return SceneHandle.LockRW();
+	}
+
+	FMaterialHandle FRigidTestFixture::CreateMaterial(bool bAutoCleanup)
+	{
+		FMaterialHandle MaterialHandle(FPhysicalMaterialManager::Get().Create());
+		if (bAutoCleanup)
+		{
+			MaterialHandles.Add(MaterialHandle);
+		}
+		return MaterialHandle;
+	}
+
+	FMaterialMaskHandle FRigidTestFixture::CreateMaterialMask(bool bAutoCleanup)
+	{
+		FMaterialMaskHandle MaterialMaskHandle(FPhysicalMaterialManager::Get().CreateMask());
+		if (bAutoCleanup)
+		{
+			MaterialMaskHandles.Add(MaterialMaskHandle);
+		}
+		return MaterialMaskHandle;
 	}
 
 	void FRigidTestFixture::AutoCleanup(FJointConstraintHandle Handle)

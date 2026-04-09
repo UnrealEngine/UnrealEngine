@@ -607,6 +607,199 @@ namespace Chaos::LowLevelTest
 			});
 	}
 
+	TEST_CASE("ShapeInstance: Materials", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+
+		TArray<FMaterialHandle> Materials
+		{
+			Fixture.CreateMaterial(),
+		};
+
+		FTriangleMeshGeometry Geometry(UE::Physics::MakeQuadTriangleGeometrySetup());
+		FRigidShapeInstanceSetup Setup(Geometry);
+		Setup.Materials = Materials;
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		auto CheckMaterialData = [ShapeInstanceHandle, &Materials]<typename ContextType>(const ContextType& Context)
+		{
+			TRigidShapeInstancePtr<ContextType> ShapeInstance = ShapeInstanceHandle.Pin(Context);
+			REQUIRE(ShapeInstance.IsValid());
+			REQUIRE(Materials.Num() == ShapeInstance->GetNumMaterials());
+			for (int32 I = 0; I < Materials.Num(); ++I)
+			{
+				CHECK(Materials[I] == ShapeInstance->GetMaterial(I));
+			}
+		};
+
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			CheckMaterialData(Context);
+		}
+		Fixture.RunPTCallback(CheckMaterialData);
+
+		// Now check the setter
+		Materials = TArray<FMaterialHandle>
+		{
+			Fixture.CreateMaterial(),
+			Fixture.CreateMaterial(),
+		};
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstance = ShapeInstanceHandle.Pin(Context);
+			ShapeInstance->SetMaterials(TArray(Materials));
+		}
+
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			CheckMaterialData(Context);
+		}
+		Fixture.RunPTCallback(CheckMaterialData);
+	}
+
+	TEST_CASE("ShapeInstance: MaterialMasks", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+
+		TArray<FMaterialMaskHandle> MaterialMasks
+		{
+			Fixture.CreateMaterialMask(),
+		};
+
+		FTriangleMeshGeometry Geometry(UE::Physics::MakeQuadTriangleGeometrySetup());
+		FRigidShapeInstanceSetup Setup(Geometry);
+		Setup.MaterialMaskHandles = MaterialMasks;
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		auto CheckMaterialMaskData = [ShapeInstanceHandle, &MaterialMasks]<typename ContextType>(const ContextType& Context)
+		{
+			TRigidShapeInstancePtr<ContextType> ShapeInstance = ShapeInstanceHandle.Pin(Context);
+			REQUIRE(ShapeInstance.IsValid());
+			REQUIRE(MaterialMasks.Num() == ShapeInstance->GetNumMaterialMasks());
+			for (int32 I = 0; I < MaterialMasks.Num(); ++I)
+			{
+				CHECK(MaterialMasks[I] == ShapeInstance->GetMaterialMask(I));
+			}
+		};
+
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			CheckMaterialMaskData(Context);
+		}
+		Fixture.RunPTCallback(CheckMaterialMaskData);
+
+		// Now check the setter
+		MaterialMasks = TArray<FMaterialMaskHandle>
+		{
+			Fixture.CreateMaterialMask(),
+			Fixture.CreateMaterialMask(),
+		};
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstance = ShapeInstanceHandle.Pin(Context);
+			ShapeInstance->SetMaterialMasks(TArray(MaterialMasks));
+		}
+
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			CheckMaterialMaskData(Context);
+		}
+		Fixture.RunPTCallback(CheckMaterialMaskData);
+	}
+
+	TEST_CASE("ShapeInstance: MaterialMaskMaps", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+
+		TArray<uint32> MaterialMaskMaps{ 1, 2 };
+
+		FTriangleMeshGeometry Geometry(UE::Physics::MakeQuadTriangleGeometrySetup());
+		FRigidShapeInstanceSetup Setup(Geometry);
+		Setup.MaterialMaskMaps = MaterialMaskMaps;
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		auto CheckMaterialMaskMapData = [ShapeInstanceHandle, &MaterialMaskMaps]<typename ContextType>(const ContextType& Context)
+		{
+			TRigidShapeInstancePtr<ContextType> ShapeInstance = ShapeInstanceHandle.Pin(Context);
+			REQUIRE(ShapeInstance.IsValid());
+			REQUIRE(MaterialMaskMaps.Num() == ShapeInstance->GetNumMaterialMaskMaps());
+			for (int32 I = 0; I < MaterialMaskMaps.Num(); ++I)
+			{
+				CHECK(MaterialMaskMaps[I] == ShapeInstance->GetMaterialMaskMap(I));
+			}
+		};
+
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			CheckMaterialMaskMapData(Context);
+		}
+		Fixture.RunPTCallback(CheckMaterialMaskMapData);
+
+		// Now check the setter
+		MaterialMaskMaps = TArray<uint32>{ 3, 4, 5 };
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstance = ShapeInstanceHandle.Pin(Context);
+			ShapeInstance->SetMaterialMaskMaps(TArray(MaterialMaskMaps));
+		}
+
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			CheckMaterialMaskMapData(Context);
+		}
+		Fixture.RunPTCallback(CheckMaterialMaskMapData);
+	}
+
+	TEST_CASE("ShapeInstance: MaterialMaskMapMaterials", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+
+		TArray<FMaterialHandle> MaterialMaskMapMaterials
+		{
+			Fixture.CreateMaterial(),
+		};
+
+		FTriangleMeshGeometry Geometry(UE::Physics::MakeQuadTriangleGeometrySetup());
+		FRigidShapeInstanceSetup Setup(Geometry);
+		Setup.MaterialMaskMapMaterials = MaterialMaskMapMaterials;
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		auto CheckMaterialMaskMapMaterialData = [ShapeInstanceHandle, &MaterialMaskMapMaterials]<typename ContextType>(const ContextType& Context)
+		{
+			TRigidShapeInstancePtr<ContextType> ShapeInstance = ShapeInstanceHandle.Pin(Context);
+			REQUIRE(ShapeInstance.IsValid());
+			REQUIRE(MaterialMaskMapMaterials.Num() == ShapeInstance->GetNumMaterialMaskMapMaterials());
+			for (int32 I = 0; I < MaterialMaskMapMaterials.Num(); ++I)
+			{
+				CHECK(MaterialMaskMapMaterials[I] == ShapeInstance->GetMaterialMaskMapMaterial(I));
+			}
+		};
+
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			CheckMaterialMaskMapMaterialData(Context);
+		}
+		Fixture.RunPTCallback(CheckMaterialMaskMapMaterialData);
+
+		// Now check the setter
+		MaterialMaskMapMaterials = TArray<FMaterialHandle>
+		{
+			Fixture.CreateMaterial(),
+			Fixture.CreateMaterial(),
+		};
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstance = ShapeInstanceHandle.Pin(Context);
+			ShapeInstance->SetMaterialMaskMapMaterials(TArray(MaterialMaskMapMaterials));
+		}
+
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			CheckMaterialMaskMapMaterialData(Context);
+		}
+		Fixture.RunPTCallback(CheckMaterialMaskMapMaterialData);
+	}
+
 	TEST_CASE("ShapeInstance: UserData", "[Chaos][API][ShapeInstance][unit]")
 	{
 		FShapeInstanceTestFixture Fixture;

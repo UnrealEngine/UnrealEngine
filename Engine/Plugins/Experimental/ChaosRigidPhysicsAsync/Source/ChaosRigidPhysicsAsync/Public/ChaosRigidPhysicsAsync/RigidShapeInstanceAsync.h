@@ -44,6 +44,22 @@ namespace Chaos::Rigids::Async
 
 		UE_INTERNAL virtual Chaos::Filter::FInstanceData GetFilterInstanceData() const override final;
 		UE_INTERNAL virtual void SetFilterInstanceData(const Chaos::Filter::FInstanceData& InInstanceData) override final;
+		
+		UE_INTERNAL virtual int32 GetNumMaterials() const override final;
+		UE_INTERNAL virtual UE::Physics::FMaterialHandle GetMaterial(const int32 InIndex) const override final;
+		UE_INTERNAL virtual void SetMaterials(TArray<UE::Physics::FMaterialHandle>&& InMaterials) override final;
+
+		UE_INTERNAL virtual int32 GetNumMaterialMasks() const override final;
+		UE_INTERNAL virtual UE::Physics::FMaterialMaskHandle GetMaterialMask(const int32 InIndex) const override final;
+		UE_INTERNAL virtual void SetMaterialMasks(TArray<UE::Physics::FMaterialMaskHandle>&& InMaterialMasks) override final;
+
+		UE_INTERNAL virtual int32 GetNumMaterialMaskMaps() const override final;
+		UE_INTERNAL virtual uint32 GetMaterialMaskMap(const int32 InIndex) const override final;
+		UE_INTERNAL virtual void SetMaterialMaskMaps(TArray<uint32>&& InMaterialMaskMaps) override final;
+
+		UE_INTERNAL virtual int32 GetNumMaterialMaskMapMaterials() const override final;
+		UE_INTERNAL virtual UE::Physics::FMaterialHandle GetMaterialMaskMapMaterial(const int32 InIndex) const override final;
+		UE_INTERNAL virtual void SetMaterialMaskMapMaterials(TArray<UE::Physics::FMaterialHandle>&& InMaterialMaskMapMaterials) override final;
 
 		UE_INTERNAL virtual void* GetUserData() const override final;
 		UE_INTERNAL virtual void SetUserData(void* InUserData) override final;

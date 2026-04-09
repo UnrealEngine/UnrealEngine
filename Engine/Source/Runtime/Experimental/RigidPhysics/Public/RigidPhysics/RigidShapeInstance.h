@@ -130,6 +130,66 @@ namespace UE::Physics
 		{
 			ShapeInstanceRaw->SetFilterInstanceData(InInstanceData);
 		}
+		
+		int32 GetNumMaterials() const
+		{
+			return ShapeInstanceRaw->GetNumMaterials();
+		}
+
+		FMaterialHandle GetMaterial(const int32 InIndex) const
+		{
+			return ShapeInstanceRaw->GetMaterial(InIndex);
+		}
+
+		void SetMaterials(TArray<FMaterialHandle>&& InMaterials) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetMaterials(MoveTemp(InMaterials));
+		}
+
+		int32 GetNumMaterialMasks() const
+		{
+			return ShapeInstanceRaw->GetNumMaterialMasks();
+		}
+
+		FMaterialMaskHandle GetMaterialMask(const int32 InIndex) const
+		{
+			return ShapeInstanceRaw->GetMaterialMask(InIndex);
+		}
+
+		void SetMaterialMasks(TArray<FMaterialMaskHandle>&& InMaterialMasks) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetMaterialMasks(MoveTemp(InMaterialMasks));
+		}
+
+		int32 GetNumMaterialMaskMaps() const
+		{
+			return ShapeInstanceRaw->GetNumMaterialMaskMaps();
+		}
+
+		uint32 GetMaterialMaskMap(const int32 InIndex) const
+		{
+			return ShapeInstanceRaw->GetMaterialMaskMap(InIndex);
+		}
+
+		void SetMaterialMaskMaps(TArray<uint32>&& InMaterialMaskMaps) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetMaterialMaskMaps(MoveTemp(InMaterialMaskMaps));
+		}
+
+		int32 GetNumMaterialMaskMapMaterials() const
+		{
+			return ShapeInstanceRaw->GetNumMaterialMaskMapMaterials();
+		}
+
+		FMaterialHandle GetMaterialMaskMapMaterial(const int32 InIndex) const
+		{
+			return ShapeInstanceRaw->GetMaterialMaskMapMaterial(InIndex);
+		}
+
+		void SetMaterialMaskMapMaterials(TArray<FMaterialHandle>&& InMaterialMaskMapMaterials) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetMaterialMaskMapMaterials(MoveTemp(InMaterialMaskMapMaterials));
+		}
 
 		void* GetUserData() const
 		{

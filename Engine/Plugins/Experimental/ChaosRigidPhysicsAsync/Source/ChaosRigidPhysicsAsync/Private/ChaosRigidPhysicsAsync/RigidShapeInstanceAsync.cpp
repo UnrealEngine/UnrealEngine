@@ -233,6 +233,25 @@ namespace Chaos::Rigids::Async
 			return nullptr;
 		}
 
+		TArray<Chaos::FMaterialHandle> MaterialHandles;
+		MaterialHandles.Reserve(InSetup.Materials.Num());
+		for (const UE::Physics::FMaterialHandle& Handle : InSetup.Materials)
+		{
+			MaterialHandles.Add(Handle.GetMaterialHandle());
+		}
+		TArray<Chaos::FMaterialMaskHandle> MaskHandles;
+		MaskHandles.Reserve(InSetup.MaterialMaskHandles.Num());
+		for (const UE::Physics::FMaterialMaskHandle& Handle : InSetup.MaterialMaskHandles)
+		{
+			MaskHandles.Add(Handle.GetMaterialMaskHandle());
+		}
+		TArray<Chaos::FMaterialHandle> MaskMapMaterialHandles;
+		MaskMapMaterialHandles.Reserve(InSetup.MaterialMaskMapMaterials.Num());
+		for (const UE::Physics::FMaterialHandle& Handle : InSetup.MaterialMaskMapMaterials)
+		{
+			MaskMapMaterialHandles.Add(Handle.GetMaterialHandle());
+		}
+
 		TUniquePtr<Chaos::FPerShapeData> NewShape = Chaos::FShapeInstanceProxy::Make(0, ImplicitPtr);
 		Chaos::FPerShapeData* PerShapeData = NewShape.Release();
 
@@ -243,8 +262,11 @@ namespace Chaos::Rigids::Async
 		PerShapeData->SetFilterInstanceData(InSetup.FilterInstanceData);
 		PerShapeData->SetCollisionTraceType(ConvertCollisionTraceFlag(InSetup.CollisionTraceType));
 		// TODO: UpdateShapeBounds?
+		PerShapeData->SetMaterials(MoveTemp(MaterialHandles));
+		PerShapeData->SetMaterialMasks(MoveTemp(MaskHandles));
+		PerShapeData->SetMaterialMaskMaps(InSetup.MaterialMaskMaps);
+		PerShapeData->SetMaterialMaskMapMaterials(MoveTemp(MaskMapMaterialHandles));
 		PerShapeData->SetUserData(InSetup.UserData);
-		// TODO: Materials
 
 		return PerShapeData;
 	}
@@ -426,6 +448,84 @@ namespace Chaos::Rigids::Async
 	void FRigidShapeInstanceAsync::SetFilterInstanceData(const Chaos::Filter::FInstanceData& InInstanceData)
 	{
 		PerShapeData->SetFilterInstanceData(InInstanceData);
+	}
+	
+	int32 FRigidShapeInstanceAsync::GetNumMaterials() const
+	{
+		return PerShapeData->NumMaterials();
+	}
+
+	UE::Physics::FMaterialHandle FRigidShapeInstanceAsync::GetMaterial(const int32 InIndex) const
+	{
+		return UE::Physics::FMaterialHandle(PerShapeData->GetMaterial(InIndex));
+	}
+
+	void FRigidShapeInstanceAsync::SetMaterials(TArray<UE::Physics::FMaterialHandle>&& InMaterials)
+	{
+		TArray<Chaos::FMaterialHandle> MaterialHandles;
+		MaterialHandles.Reserve(InMaterials.Num());
+		for (const UE::Physics::FMaterialHandle& MaterialHandle : InMaterials)
+		{
+			MaterialHandles.Add(MaterialHandle.GetMaterialHandle());
+		}
+		PerShapeData->SetMaterials(MoveTemp(MaterialHandles));
+	}
+
+	int32 FRigidShapeInstanceAsync::GetNumMaterialMasks() const
+	{
+		return PerShapeData->GetMaterialMasks().Num();
+	}
+
+	UE::Physics::FMaterialMaskHandle FRigidShapeInstanceAsync::GetMaterialMask(const int32 InIndex) const
+	{
+		return UE::Physics::FMaterialMaskHandle(PerShapeData->GetMaterialMasks()[InIndex]);
+	}
+
+	void FRigidShapeInstanceAsync::SetMaterialMasks(TArray<UE::Physics::FMaterialMaskHandle>&& InMaterialMasks)
+	{
+		TArray<Chaos::FMaterialMaskHandle> MaskHandles;
+		MaskHandles.Reserve(InMaterialMasks.Num());
+		for (const UE::Physics::FMaterialMaskHandle& MaterialMaskHandle : InMaterialMasks)
+		{
+			MaskHandles.Add(MaterialMaskHandle.GetMaterialMaskHandle());
+		}
+		PerShapeData->SetMaterialMasks(MoveTemp(MaskHandles));
+	}
+
+	int32 FRigidShapeInstanceAsync::GetNumMaterialMaskMaps() const
+	{
+		return PerShapeData->GetMaterialMaskMaps().Num();
+	}
+
+	uint32 FRigidShapeInstanceAsync::GetMaterialMaskMap(const int32 InIndex) const
+	{
+		return PerShapeData->GetMaterialMaskMaps()[InIndex];
+	}
+
+	void FRigidShapeInstanceAsync::SetMaterialMaskMaps(TArray<uint32>&& InMaterialMaskMaps)
+	{
+		PerShapeData->SetMaterialMaskMaps(MoveTemp(InMaterialMaskMaps));
+	}
+
+	int32 FRigidShapeInstanceAsync::GetNumMaterialMaskMapMaterials() const
+	{
+		return PerShapeData->GetMaterialMaskMapMaterials().Num();
+	}
+
+	UE::Physics::FMaterialHandle FRigidShapeInstanceAsync::GetMaterialMaskMapMaterial(const int32 InIndex) const
+	{
+		return UE::Physics::FMaterialHandle(PerShapeData->GetMaterialMaskMapMaterials()[InIndex]);
+	}
+
+	void FRigidShapeInstanceAsync::SetMaterialMaskMapMaterials(TArray<UE::Physics::FMaterialHandle>&& InMaterialMaskMapMaterials)
+	{
+		TArray<Chaos::FMaterialHandle> MaskMapMaterialHandles;
+		MaskMapMaterialHandles.Reserve(InMaterialMaskMapMaterials.Num());
+		for (const UE::Physics::FMaterialHandle& MaterialHandle : InMaterialMaskMapMaterials)
+		{
+			MaskMapMaterialHandles.Add(MaterialHandle.GetMaterialHandle());
+		}
+		PerShapeData->SetMaterialMaskMapMaterials(MoveTemp(MaskMapMaterialHandles));
 	}
 
 	void* FRigidShapeInstanceAsync::GetUserData() const

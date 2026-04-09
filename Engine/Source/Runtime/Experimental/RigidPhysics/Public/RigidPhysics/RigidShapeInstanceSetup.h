@@ -6,6 +6,7 @@
 #if UE_RIGIDPHYSICS_API_ENABLED
 #include "Math/Transform.h"
 #include "RigidPhysics/Geometry/AnyGeometry.h"
+#include "RigidPhysics/RigidMaterials.h"
 #include "BodySetupEnums.h"
 
 UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
@@ -21,6 +22,10 @@ namespace UE::Physics
 		Chaos::Filter::FShapeFilterData ShapeFilterData;
 		Chaos::Filter::FInstanceData FilterInstanceData;
 		ECollisionTraceFlag CollisionTraceType = ECollisionTraceFlag::CTF_UseDefault;
+		TArray<FMaterialHandle> Materials;
+		TArray<FMaterialMaskHandle> MaterialMaskHandles;
+		TArray<uint32> MaterialMaskMaps;
+		TArray<FMaterialHandle> MaterialMaskMapMaterials;
 		bool bEnableSim = true;
 		bool bEnableQuery = true;
 		bool bEnableProbe = false;
