@@ -16,6 +16,7 @@
 
 #define UE_API ADVANCEDPREVIEWSCENE_API
 
+class FEditorViewportClient;
 class FViewport;
 class UAssetViewerSettings;
 class UMaterialInstanceConstant;
@@ -107,6 +108,9 @@ public:
 	/** Sets the floor mesh scale */
 	UE_API void SetFloorMeshScale(const FVector& InScale);
 
+	/** Register sky rotation and light rotation viewport interactions on the given behavior source. */
+	UE_API static void AddPreviewSceneInteractions(class UViewportInteractionsBehaviorSource* InBehaviorSource);
+
 protected:
 	/** Create and map the command list. */
 	UE_API virtual void BindCommands();
@@ -117,6 +121,8 @@ protected:
 	/** Handle refreshing the scene when settings change */
 	UE_API void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
 	
+	UE_API bool UsesViewportInteractions(const FEditorViewportClient* InViewportClient) const;
+
 	/** Navigate to the next or previous profile */
 	enum class ENavigationDirection : uint8
 	{

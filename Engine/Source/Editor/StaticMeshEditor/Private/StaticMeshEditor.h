@@ -71,6 +71,7 @@ private:
 	void InitEditorForStaticMesh(UStaticMesh* ObjectToEdit);
 
 	virtual void PostInitAssetEditor() override;
+	virtual void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source) override;
 
 public:
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;

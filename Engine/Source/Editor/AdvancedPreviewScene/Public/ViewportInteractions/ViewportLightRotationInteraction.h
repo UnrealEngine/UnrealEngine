@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ViewportInteractions/ViewportDragInteraction.h"
+#include "ViewportInteractions/ViewportInteractionBindings.h"
+
+#include "ViewportLightRotationInteraction.generated.h"
+
+class FAdvancedPreviewScene;
+class IToolsContextRenderAPI;
+
+/**
+ * Viewport interaction that rotates the directional light.
+ * Used in editors with an FAdvancedPreviewScene (e.g., Static Mesh Editor, Persona).
+ */
+UCLASS(MinimalAPI, Transient)
+class UViewportLightRotationInteraction : public UViewportDragInteraction
+{
+	GENERATED_BODY()
+
+public:
+	ADVANCEDPREVIEWSCENE_API UViewportLightRotationInteraction();
+
+	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
+
+	virtual bool CanBeActivated() const override;
+	virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
+
+private:
+	FAdvancedPreviewScene* GetAdvancedPreviewScene() const;
+};

@@ -53,6 +53,8 @@ public class StaticMeshEditor : ModuleRules
 				"StatusBar",
 				"WorkspaceMenuStructure",
 				"PhysicsUtilities",
+				"EditorInteractiveToolsFramework",
+				"InteractiveToolsFramework"
 			}
 		);
 

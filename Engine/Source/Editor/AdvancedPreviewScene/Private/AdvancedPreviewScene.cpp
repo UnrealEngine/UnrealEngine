@@ -19,6 +19,13 @@
 #include "Components/SphereReflectionCaptureComponent.h"
 
 #include "AssetViewerSettings.h"
+#include "EditorModeManager.h"
+#include "EditorViewportClient.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportLightRotationInteraction.h"
+#include "ViewportInteractions/ViewportSkyRotationInteraction.h"
 
 #include "Engine/StaticMesh.h"
 #include "AdvancedPreviewSceneCommands.h"
@@ -325,28 +332,34 @@ const bool FAdvancedPreviewScene::HandleViewportInput(FViewport* InViewport, FIn
 {
 	bool bResult = false;
 	const bool bMouseButtonDown = InViewport->KeyState(EKeys::LeftMouseButton) || InViewport->KeyState(EKeys::MiddleMouseButton) || InViewport->KeyState(EKeys::RightMouseButton);
-	
+
 	const bool bSkyMove = InViewport->KeyState(EKeys::K);
 	const bool bLightMoveDown = InViewport->KeyState(EKeys::L);
-	
+
 	// Look at which axis is being dragged and by how much
-	const float DragX = (Key == EKeys::MouseX) ? Delta : 0.f;	
+	const float DragX = (Key == EKeys::MouseX) ? Delta : 0.f;
 	const float DragY = (Key == EKeys::MouseY) ? Delta : 0.f;
 
-	// Move the sky around if K is down and the mouse has moved on the X-axis
-	if (bSkyMove && bMouseButtonDown)
-	{
-		static const float SkyRotationSpeed = 0.22f;
-		float SkyRotation = GetSkyRotation();
-		SkyRotation += -DragX * SkyRotationSpeed;
-		SetSkyRotation(SkyRotation);
-		bResult = true;
-	}
+	// Skip legacy input handling when ITF viewport interactions are enabled — the interactions handle it.
+	bool bUsesViewportInteractions = UsesViewportInteractions(static_cast<FEditorViewportClient*>(InViewport->GetClient()));
 
-	if (bLightMoveDown && (!FMath::IsNearlyZero(DragX) || !FMath::IsNearlyZero(DragY)))
+	if (!bUsesViewportInteractions)
 	{
-		// Save light rotation
-		DefaultSettings->Profiles[CurrentProfileIndex].DirectionalLightRotation = GetLightDirection();
+		// Move the sky around if K is down and the mouse has moved on the X-axis
+		if (bSkyMove && bMouseButtonDown)
+		{
+			static constexpr float SkyRotationSpeed = 0.22f;
+			float SkyRotation = GetSkyRotation();
+			SkyRotation += -DragX * SkyRotationSpeed;
+			SetSkyRotation(SkyRotation);
+			bResult = true;
+		}
+
+		if (bLightMoveDown && (!FMath::IsNearlyZero(DragX) || !FMath::IsNearlyZero(DragY)))
+		{
+			// Save light rotation
+			DefaultSettings->Profiles[CurrentProfileIndex].DirectionalLightRotation = GetLightDirection();
+		}
 	}
 
 	return bResult;
@@ -620,6 +633,27 @@ void FAdvancedPreviewScene::OnAssetViewerSettingsRefresh(const FName& InProperty
 	}
 }
 
+bool FAdvancedPreviewScene::UsesViewportInteractions(const FEditorViewportClient* InViewportClient) const
+{
+	if (!ensure(InViewportClient))
+	{
+		return false;
+	}
+
+	FEditorModeTools* ModeTools = InViewportClient->GetModeTools();
+	if (!ModeTools)
+	{
+		return false;
+	}
+
+	if (const UModeManagerInteractiveToolsContext* ITFContext = ModeTools->GetInteractiveToolsContext())
+	{
+		return ITFContext->UsesViewportInteractions();
+	}
+
+	return false;
+}
+
 void FAdvancedPreviewScene::NavigateProfile(ENavigationDirection InDirection)
 {
 	const bool bMoveForward = InDirection == ENavigationDirection::Forward;
@@ -638,6 +672,15 @@ void FAdvancedPreviewScene::NavigateProfile(ENavigationDirection InDirection)
 	FNotificationInfo Info(FText::Format(LOCTEXT("NavigateAdvancedPreviewSceneProfile", "Applying scene profile: {0}"), FText::FromString(DefaultSettings->Profiles[NewProfileIndex].ProfileName)));
 	Info.ExpireDuration = 4.f;
 	NotificationManager.AddNotification(Info);
+}
+
+void FAdvancedPreviewScene::AddPreviewSceneInteractions(UViewportInteractionsBehaviorSource* InBehaviorSource)
+{
+	if (InBehaviorSource)
+	{
+		InBehaviorSource->AddInteraction<UViewportSkyRotationInteraction>();
+		InBehaviorSource->AddInteraction<UViewportLightRotationInteraction>();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -5346,7 +5346,8 @@ bool FEditorViewportClient::Internal_InputAxis(FViewport* InViewport, FInputDevi
 	const float DragX = (Key == EKeys::MouseX) ? Delta : 0.f;
 	const float DragY = (Key == EKeys::MouseY) ? Delta : 0.f;
 
-	if( bLightMoveDown && bMouseButtonDown && PreviewScene )
+	static FName LightRotationViewportInteractionName("LightRotation");
+	if( bLightMoveDown && bMouseButtonDown && PreviewScene && !IsViewportInteractionActive(ModeTools.Get(), LightRotationViewportInteractionName) )
 	{
 		// Adjust the preview light direction
 		FRotator LightDir = PreviewScene->GetLightDirection();

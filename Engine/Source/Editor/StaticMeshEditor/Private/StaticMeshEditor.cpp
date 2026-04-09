@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StaticMeshEditor.h"
+#include "StaticMeshEditorEdMode.h"
+#include "AdvancedPreviewScene.h"
+#include "EditorInteractiveGizmoManager.h"
+#include "EditorGizmos/TransformGizmo.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 #include "AssetRegistry/AssetData.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
@@ -61,8 +66,8 @@
 #include "UnrealExporter.h"
 #include "Exporters/Exporter.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "AssetEditorModeManager.h"
 #include "StaticMeshEditorViewportClient.h"
+#include "Engine/StaticMeshSocket.h"
 #include "AdvancedPreviewScene.h"
 #include "SnappingUtils.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -369,6 +374,11 @@ void FStaticMeshEditor::InitStaticMeshEditor( const EToolkitMode::Type Mode, con
 	const bool bCreateDefaultToolbar = true;
 	FAssetEditorToolkit::InitAssetEditor( Mode, InitToolkitHost, StaticMeshEditorAppIdentifier, StandaloneDefaultLayout, bCreateDefaultToolbar, bCreateDefaultStandaloneMenu, ObjectToEdit );
 
+	GetEditorModeManager().SetDefaultMode(FStaticMeshEditorEdMode::Id);
+	GetEditorModeManager().ActivateDefaultMode();
+
+	GetEditorModeManager().SetSupportsViewportITF(true);
+
 	if (UModeManagerInteractiveToolsContext* ToolsContext = GetEditorModeManager().GetInteractiveToolsContext())
 	{
 		ToolsContext->SetViewportInteractionsEnabled(true);
@@ -382,7 +392,6 @@ void FStaticMeshEditor::InitStaticMeshEditor( const EToolkitMode::Type Mode, con
 	TSharedPtr<class IToolkitHost> PinnedToolkitHost = ToolkitHost.Pin();
 	check(PinnedToolkitHost.IsValid());
 	ModeUILayer = MakeShareable(new FStaticMeshEditorModeUILayer(PinnedToolkitHost.Get()));
-
 
 	ExtendMenu();
 	ExtendToolBar();
@@ -403,6 +412,12 @@ void FStaticMeshEditor::PostInitAssetEditor()
 
 	// Static mesh editor code generally assumes the SocketManager exists, so make sure it does (in case the tab manager / sockets window hasn't already done so)
 	InitSocketManager();
+}
+
+void FStaticMeshEditor::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
+{
+	FAssetEditorToolkit::OnBuildViewportInteractions(Source);
+	FAdvancedPreviewScene::AddPreviewSceneInteractions(Source);
 }
 
 void FStaticMeshEditor::GenerateSecondaryToolbar()
