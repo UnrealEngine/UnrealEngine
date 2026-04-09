@@ -35,7 +35,7 @@
     <ProjectReference Include="..\Apple\Apple.Automation.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="System.Resources.Extensions" Version="4.7.1" PrivateAssets="all" />
+    <PackageReference Include="System.Resources.Extensions" Version="10.0.5" PrivateAssets="all" />
     <PackageReference Include="Portable.BouncyCastle" Version="1.8.10" PrivateAssets="all" />
   </ItemGroup>
 </Project>
