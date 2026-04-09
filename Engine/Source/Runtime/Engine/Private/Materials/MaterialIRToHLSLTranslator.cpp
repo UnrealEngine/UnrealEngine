@@ -1831,7 +1831,7 @@ struct FEntryPointCodeGen
 		// Assign a local to the call result
 		InstrToLocalIndex.Add(Call, NumLocals++);
 	}
-
+	
 	void LowerCallOutput(const MIR::FCallParameterOutput* CallOutput)
 	{
 		const MIR::FCall* Call = CallOutput->Call->As<MIR::FCall>();
@@ -1848,7 +1848,7 @@ struct FEntryPointCodeGen
 
 		Printer << TEXT('_') << ParamIndex;
 	}
-	
+
 	// Returns the name of the material uniform buffer for the current stage.
 	const TCHAR* GetMaterialUBName() const
 	{
@@ -2594,7 +2594,8 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMater
 	OutEnvironment.SetDefine(TEXT("USES_TRANSFORM_VECTOR"), false);
 	OutEnvironment.SetDefine(TEXT("WANT_PIXEL_DEPTH_OFFSET"), CompilationOutput.bUsesPixelDepthOffset);
 	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_WORLD_POSITION_OFFSET"), (bool)CompilationOutput.bUsesWorldPositionOffset);
-	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_DISPLACEMENT"), false);
+	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_DISPLACEMENT"), (bool)CompilationOutput.bUsesDisplacement);
+	OutEnvironment.SetDefineAndCompileArgument(TEXT("SHADER_SUPPORTS_MATERIAL_VS_UB"), !CompilationOutput.bUsesDisplacement);
 	OutEnvironment.SetDefine(TEXT("USES_EMISSIVE_COLOR"), false);
 	OutEnvironment.SetDefine(TEXT("USES_DISTORTION"), Material->IsDistorted());
 	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENCY_FOGGING"), Material->ShouldApplyFogging());
