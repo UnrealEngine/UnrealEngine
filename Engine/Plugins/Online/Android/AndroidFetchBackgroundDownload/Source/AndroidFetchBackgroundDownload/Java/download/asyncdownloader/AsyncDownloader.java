@@ -298,7 +298,6 @@ public class AsyncDownloader {
 			Entry.State = EState.RUNNING;
 			Entry.bResponseReceived = false;
 			Entry.DownloadedSoFar = CurrentLen;
-			Entry.Listener.OnStart(Entry.Request.Id);
 
 			Call Call = Client.newCall(Request);
 			Entry.currentCall = Call;
@@ -312,6 +311,7 @@ public class AsyncDownloader {
 				@Override public void onResponse(@NonNull Call Call, @NonNull Response Response) {
 					//Log.debug("onResponse: begin downloading | Id=" + Entry.Request.Id);
 					Entry.bResponseReceived = true;
+					Entry.Listener.OnStart(Entry.Request.Id);
 					try (Response response = Response) {
 						int Code = response.code();
 						if (!response.isSuccessful()) {
