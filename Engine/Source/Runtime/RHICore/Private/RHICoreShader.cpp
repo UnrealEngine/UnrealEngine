@@ -79,24 +79,6 @@ void UE::RHICore::SetupShaderCodeValidationData(FRHIShader* RHIShader, FShaderCo
 #endif
 }
 
-void UE::RHICore::SetupSpecializationConstantData(FRHIShader* RHIShader, FShaderCodeReader& ShaderCodeReader)
-{
-#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
-	if (RHIShader)
-	{
-		int32 SpecializationConstantValidationSize = 0;
-		const uint8* SpecializationConstantValidationData = ShaderCodeReader.FindOptionalDataAndSize(EShaderOptionalDataKey::SpecializationConstant, SpecializationConstantValidationSize);
-		if (SpecializationConstantValidationData && SpecializationConstantValidationSize > 0)
-		{
-			FBufferReader ArValidationExtensionData((void*)SpecializationConstantValidationData, SpecializationConstantValidationSize, false);
-			FSpecializationConstantData SpecializationConstantData;
-			ArValidationExtensionData << SpecializationConstantData;
-			RHIShader->SetSpecializationExclusions(MoveTemp(SpecializationConstantData.SpecializationConstantExclusions));
-		}
-	}
-#endif
-}
-
 void UE::RHICore::DispatchShaderBundleEmulation(
 	FRHIComputeCommandList& InRHICmdList,
 	FRHIShaderBundle* ShaderBundle,

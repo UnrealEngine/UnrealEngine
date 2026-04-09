@@ -55,8 +55,6 @@ static void ReadShaderOptionalData(FShaderCodeReader& ShaderCode, ShaderType* RH
 	RHIShader->Debug.ShaderName = ShaderCode.FindOptionalData(FShaderCodeName::Key);
 	UE::RHICore::SetupShaderCodeValidationData(RHIShader, ShaderCode);
 #endif
-
-	UE::RHICore::SetupSpecializationConstantData(RHIShader, ShaderCode);
 }
 
 static VkPipeline CreatePreRasterShaderLibrary(FVulkanDevice* Device, FVulkanShader* Shader, VkShaderStageFlagBits StageFlag)
@@ -290,7 +288,8 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 
 				if (FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(GMaxRHIShaderPlatform))
 				{
-					RetShader->SetSpecializationConstants(RetShader->GetCodeHeader().SpecializationCount > 0);
+					RetShader->SetSpecializationConstants(RetShader->GetCodeHeader().SpecializationConstantData.Values.Num() > 0);
+					RetShader->SetSpecializationExclusions(RetShader->GetCodeHeader().SpecializationConstantData.GetExclusionMap());
 				}
 
 				if (Device->SupportsShaderObjects())

@@ -922,23 +922,51 @@ struct FShaderCodeVendorExtension
 
 };
 
-
 struct FSpecializationConstantData
 {
-	// for FindOptionalData() and AddOptionalData()
-	static constexpr EShaderOptionalDataKey Key = EShaderOptionalDataKey::SpecializationConstant;
-	static constexpr uint16 StaticVersion = 0;
+	// Possible values for the specialization constants
+	TArray<TArray<int32>> Values;
 
-	TMap<uint32, TArray<uint32>> SpecializationConstantExclusions;
-	uint16 Version = StaticVersion;
+	// Pairs of SpecializationHash -> ArrayOfResourceExclusions
+	TArray<TPair<uint32, TArray<uint32>>> Exclusions;
 
-	friend FArchive& operator<<(FArchive& Ar, FSpecializationConstantData& Extension)
+	void Sort()
 	{
-		Ar << Extension.Version;
-		Ar << Extension.SpecializationConstantExclusions;
-		return Ar;
+		for (TArray<int32>& Array : Values)
+		{
+			Array.Sort();
+		}
+
+		for (TPair<uint32, TArray<uint32>>& Pair : Exclusions)
+		{
+			Pair.Value.Sort();
+		}
+		Exclusions.Sort([](const TPair<uint32, TArray<uint32>>& PairA, const TPair<uint32, TArray<uint32>>& PairB) { return PairA.Key < PairB.Key; });
+	}
+
+	TMap<uint32, TArray<uint32>> GetExclusionMap() const
+	{
+		TMap<uint32, TArray<uint32>> ExclusionMap;
+		for (const TPair<uint32, TArray<uint32>>& Pair : Exclusions)
+		{
+			ExclusionMap.Add(Pair);
+		}
+		return ExclusionMap;
+	}
+
+	void SetExclusionMap(TMap<uint32, TArray<uint32>>&& ExclusionMap)
+	{
+		for (TPair<uint32, TArray<uint32>>& Pair : ExclusionMap)
+		{
+			Exclusions.Emplace(Pair.Key, MoveTemp(Pair.Value));
+		}
 	}
 };
+
+inline FArchive& operator<<(FArchive& Ar, FSpecializationConstantData& SpecializationConstantData)
+{
+	return Ar << SpecializationConstantData.Values << SpecializationConstantData.Exclusions;
+}
 
 
 inline FArchive& operator<<(FArchive& Ar, FShaderCodeValidationStride& ShaderCodeValidationStride)

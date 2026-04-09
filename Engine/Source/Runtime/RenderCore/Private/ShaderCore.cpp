@@ -1585,20 +1585,6 @@ void FShaderCompilerOutput::SerializeShaderCodeValidation()
 	}
 }
 
-void FShaderCompilerOutput::SerializeSpecializationConstantData()
-{
-	if (SpecializationConstantExclusions.Num() > 0)
-	{
-		FSpecializationConstantData SpecializationConstantData;
-		SpecializationConstantData.SpecializationConstantExclusions = SpecializationConstantExclusions;
-
-		TArray<uint8> WriterBytes;
-		FMemoryWriter Writer(WriterBytes);
-		Writer << SpecializationConstantData;
-		ShaderCode.AddOptionalData(FSpecializationConstantData::Key, WriterBytes.GetData(), WriterBytes.Num());
-	}
-}
-
 void FShaderCompilerOutput::SerializeShaderDiagnosticData()
 {
 	if (ShaderDiagnosticDatas.Num() > 0)

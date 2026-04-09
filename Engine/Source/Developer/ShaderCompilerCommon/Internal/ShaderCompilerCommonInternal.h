@@ -41,7 +41,7 @@ namespace UE::ShaderCompilerCommon
 	extern SHADERCOMPILERCOMMON_API IMalloc* GetDxcMalloc();
 #endif
 
-	extern SHADERCOMPILERCOMMON_API int32 ProcessSpirvSpecializationConstants(
+	extern SHADERCOMPILERCOMMON_API FSpecializationConstantData ProcessSpirvSpecializationConstants(
 		const FShaderCompilerInput& Input,
 		CrossCompiler::FShaderConductorContext& CompilerContext,
 		spv_reflect::ShaderModule& Reflection,

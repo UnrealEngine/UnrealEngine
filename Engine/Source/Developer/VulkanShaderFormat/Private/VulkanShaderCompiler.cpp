@@ -371,7 +371,6 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 	}
 
 	Output.SerializeShaderCodeValidation();
-	Output.SerializeSpecializationConstantData();
 
 	ShaderParameterParser.ValidateShaderParameterTypes(Input, InternalState.IsMobileES31(), Output);
 	

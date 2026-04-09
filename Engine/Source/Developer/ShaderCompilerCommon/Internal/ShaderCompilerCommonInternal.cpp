@@ -139,7 +139,7 @@ IMalloc* GetDxcMalloc()
 
 // Go through the specialization constants in the SPIRV to match them to what was expected in the build env.
 // Evaluate all the different combinations of the spec consts to find the resources that are conditional on specific values.
-int32 ProcessSpirvSpecializationConstants(
+FSpecializationConstantData ProcessSpirvSpecializationConstants(
 	const FShaderCompilerInput& Input, 
 	CrossCompiler::FShaderConductorContext& CompilerContext,
 	spv_reflect::ShaderModule& Reflection,
@@ -152,7 +152,7 @@ int32 ProcessSpirvSpecializationConstants(
 	// Bail if specialization constants aren't used
 	if (TotalSpecializationCount <= 0)
 	{
-		return 0;
+		return FSpecializationConstantData();
 	}
 
 	// Put the total count of spec constants
@@ -381,17 +381,22 @@ int32 ProcessSpirvSpecializationConstants(
 	//   Run GatherSpirvReflectionBindings and compare the resources
 	//     Mark the unused ones in the Parameter map
 
-	auto& ParameterMap = Output.ParameterMap.ParameterMap;
+	FSpecializationConstantData SpecializationConstantData;
+	SpecializationConstantData.Values = Input.Environment.SpecializationConstantValues;
+
+	TMap<uint32, TArray<uint32>> ExclusionMap;
+	const TMap<FString, FParameterAllocation>& ParameterMap = Output.ParameterMap.ParameterMap;
 	for (auto& Pair : ExcludedResources)
 	{
-		if (FParameterAllocation* Param = ParameterMap.Find(Pair.Key))
+		if (const FParameterAllocation* Param = ParameterMap.Find(Pair.Key))
 		{
-			TArray<uint32>& Hashes = Output.SpecializationConstantExclusions.FindOrAdd(Param->BaseIndex);
+			TArray<uint32>& Hashes = ExclusionMap.FindOrAdd(Param->BaseIndex);
 			Hashes = MoveTemp(Pair.Value);
 		}
 	}
-
-	return TotalSpecializationCount;
+	SpecializationConstantData.SetExclusionMap(MoveTemp(ExclusionMap));
+	SpecializationConstantData.Sort();
+	return SpecializationConstantData;
 }
 
 } // UE::ShaderCompilerCommon

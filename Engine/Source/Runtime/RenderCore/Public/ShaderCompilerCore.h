@@ -543,8 +543,6 @@ struct FShaderCompilerOutput
 	TArray<FShaderCodeValidationType> ParametersUAVTypeToValidate;
 	TArray<FShaderCodeValidationUBSize> ParametersUBSizeToValidate;
 
-	TMap<uint32, TArray<uint32>> SpecializationConstantExclusions;
-
 	TArray<FShaderDiagnosticData> ShaderDiagnosticDatas;
 
 	/** Use this field to store the shader source code if it's modified as part of the shader format's compilation process. This should only be set when 
@@ -569,9 +567,6 @@ struct FShaderCompilerOutput
 
 	/** Add optional data in ShaderCode to perform additional shader input validation at runtime*/
 	RENDERCORE_API void SerializeShaderCodeValidation();
-
-	/** Add specialization constant related data*/
-	RENDERCORE_API void SerializeSpecializationConstantData();
 
 	/** Add optional diagnostic data in ShaderCode to perform assert translation at runtime*/
 	RENDERCORE_API void SerializeShaderDiagnosticData();
