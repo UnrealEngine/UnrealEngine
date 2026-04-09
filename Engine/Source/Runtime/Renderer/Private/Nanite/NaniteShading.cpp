@@ -143,6 +143,14 @@ static FAutoConsoleVariableRef CVarNaniteFastTileClearDynResOpt(
 );
 
 
+static int32 GNaniteValidateShadingBinUB = 0;
+static FAutoConsoleVariableRef CVarNaniteValidateShadingBinUB(
+	TEXT("r.Nanite.Debug.ValidateShadingBinUB"),
+	GNaniteValidateShadingBinUB,
+	TEXT("Validate that all Nanite shading pipeline MaterialUB pointers are up-to-date at dispatch time."),
+	ECVF_RenderThreadSafe
+);
+
 static int32 GNaniteFastTileVis = INDEX_NONE;
 static FAutoConsoleVariableRef CVarNaniteFastTileVis(
 	TEXT("r.Nanite.FastTileVis"),
@@ -954,6 +962,7 @@ bool LoadBasePassPipeline(
 		ShadingPipeline.MaterialUB = MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
 		FRHIDescriptorHandle Handle = ShadingPipeline.MaterialUB->GetBindlessHandle();
 		ShadingPipeline.MaterialCBIndex = Handle.IsValid() ? Handle.GetIndex() : 0xFFFFFFFFu;
+		ShadingPipeline.MaterialUBSerialNumber = MaterialProxy->GetExpressionCacheSerialNumber();
 	}
 
 	return bLoaded;
@@ -1451,6 +1460,27 @@ void DispatchBasePass(
 	if (ShadingCommands.NumCommands == 0u)
 	{
 		return;
+	}
+
+	// Validate that all shading pipelines have up-to-date MaterialUB pointers.
+	if (GNaniteValidateShadingBinUB && ShadingCommands.bBindless)
+	{
+		const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
+		for (const FNaniteShadingCommand& ShadingCommand : ShadingCommands.Commands)
+		{
+			if (ShadingCommand.PipelineGroup)
+			{
+				for (const auto& Pipeline : ShadingCommand.PipelineGroup->Pipelines)
+				{
+					FRHIUniformBuffer* CachedUB = Pipeline->MaterialUB;
+					FRHIUniformBuffer* CurrentUB = Pipeline->MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+					ensureMsgf(CachedUB == CurrentUB,
+						TEXT("Nanite shading pipeline has stale MaterialUB for material '%s'. Cached=%p, Current=%p. SerialNumber at capture: %d, current: %d"),
+						*Pipeline->MaterialProxy->GetMaterialName(), CachedUB, CurrentUB,
+						Pipeline->MaterialUBSerialNumber, Pipeline->MaterialProxy->GetExpressionCacheSerialNumber());
+				}
+			}
+		}
 	}
 
 	FShaderBundleRHIRef ShaderBundle = ShadingCommands.ShaderBundle;
@@ -2744,6 +2774,14 @@ FNaniteShadingBin FNaniteShadingPipelines::Register(const FNaniteShadingPipeline
 	if(bBindless)
 	{
 		FNaniteShadingGroupEntry& ShadingGroupEntry = PipelineGroupMap.GetByElementId(ShadingEntry.GroupId).Value;
+
+		checkf(ShadingGroupEntry.ShadingPipelineGroup->ComputeShader == InShadingPipeline.ComputeShader
+			&& ShadingGroupEntry.ShadingPipelineGroup->WorkGraphShader == InShadingPipeline.WorkGraphShader,
+			TEXT("Nanite shading pipeline shader mismatch with group for material '%s'. Pipeline CS=%p, Group CS=%p, Pipeline WG=%p, Group WG=%p"),
+			InShadingPipeline.MaterialProxy ? *InShadingPipeline.MaterialProxy->GetMaterialName() : TEXT("unknown"),
+			InShadingPipeline.ComputeShader, ShadingGroupEntry.ShadingPipelineGroup->ComputeShader,
+			InShadingPipeline.WorkGraphShader, ShadingGroupEntry.ShadingPipelineGroup->WorkGraphShader);
+
 		ShadingGroupEntry.ShadingPipelineGroup->Pipelines.Add(ShadingEntry.ShadingPipeline);
 		ShadingGroupEntry.ShadingPipelineGroup->PipelineShadingBins.Add(ShadingEntry.BinIndex);
 	}

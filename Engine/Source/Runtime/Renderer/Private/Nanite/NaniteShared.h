@@ -859,6 +859,7 @@ struct FNaniteShadingPipeline
 	FRHIComputeShader* ComputeShader = nullptr;
 	FRHIWorkGraphShader* WorkGraphShader = nullptr;
 	FRHIUniformBuffer* MaterialUB = nullptr;
+	int32 MaterialUBSerialNumber = 0;
 
 #if WITH_DEBUG_VIEW_MODES
 	uint32 InstructionCount = 0;
@@ -892,6 +893,11 @@ struct FNaniteShadingPipeline
 		// Higher bits are more significant in 64 bit builds.
 		uint64 PipelineHash = uint64(reinterpret_cast<UPTRINT>(MaterialProxy) >> 4);
 
+		// Combine with shader and UB pointers so recompiled shaders / recreated UBs create new entries
+		PipelineHash = CityHash128to64({ PipelineHash, reinterpret_cast<UPTRINT>(ComputeShader) });
+		PipelineHash = CityHash128to64({ PipelineHash, reinterpret_cast<UPTRINT>(WorkGraphShader) });
+		PipelineHash = CityHash128to64({ PipelineHash, reinterpret_cast<UPTRINT>(MaterialUB) });
+
 		// Combine shader flags hash and material hash
 		PipelineHash = CityHash128to64({ PipelineHash, ShadingFlagsHash });
 
@@ -924,7 +930,14 @@ struct FNaniteShadingEntryKeyFuncs : TDefaultMapHashableKeyFuncs<FNaniteShadingP
 {
 	static inline bool Matches(KeyInitType A, KeyInitType B)
 	{
-		return A.GetPipelineHash() == B.GetPipelineHash() && A.MaterialProxy == B.MaterialProxy;
+		return A.MaterialProxy == B.MaterialProxy
+			&& A.ComputeShader == B.ComputeShader
+			&& A.WorkGraphShader == B.WorkGraphShader
+			&& A.MaterialUB == B.MaterialUB
+			&& A.ShadingFlagsHash == B.ShadingFlagsHash
+			&& A.BoundTargetMask == B.BoundTargetMask
+			&& A.ShaderBindingsHash == B.ShaderBindingsHash
+			&& A.ShaderBindings->MatchesForDynamicInstancing(*B.ShaderBindings);
 	}
 
 	static inline uint32 GetKeyHash(KeyInitType Key)
