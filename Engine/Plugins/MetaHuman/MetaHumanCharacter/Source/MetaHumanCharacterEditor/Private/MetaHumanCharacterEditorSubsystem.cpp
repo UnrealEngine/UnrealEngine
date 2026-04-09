@@ -1512,6 +1512,8 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 	AActor* SpawnedActor = InWorld->SpawnActor(ActorClass, nullptr, nullptr, SpawnParameters);
 	check(SpawnedActor);
 
+	SpawnedActor->SetActorLabel(FString::Format(TEXT("{0}_PreviewActor"), { InCharacter->GetName() }));
+
 	TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface = SpawnedActor;
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];

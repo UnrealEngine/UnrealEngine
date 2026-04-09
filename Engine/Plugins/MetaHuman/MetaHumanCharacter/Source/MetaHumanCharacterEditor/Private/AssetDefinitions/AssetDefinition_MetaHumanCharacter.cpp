@@ -25,14 +25,6 @@
 
 namespace MenuExtension_MetaHumanCharacter
 {
-	static TAutoConsoleVariable<bool> CVarEnableSpawnActorAction
-	{
-		TEXT("mh.Character.EnableSpawnActorAction"),
-		false,
-		TEXT("Set to true to enable the Spawn Actor action in the MetaHuman Character Asset context menu."),
-		ECVF_Default
-	};
-
 	static void ExecuteRemoveTexturesAndRigs(const UContentBrowserAssetContextMenuContext* InCBContext)
 	{
 		if (InCBContext)
@@ -213,18 +205,11 @@ namespace MenuExtension_MetaHumanCharacter
 										);
 										Section.AddMenuEntry(TEXT("MetaHumanCharacter_RemoveUnusedWardrobeItems"), Label, Tooltip, Icon, UIAction);
 									}
-
 									{
-										const FText Label = LOCTEXT("SpawnActor", "Spawn Actor");
+										const FText Label = LOCTEXT("MetaHumanCharacter_SpawnActor", "Spawn Preview Actor");
 										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
 										const FUIAction UIAction = FUIAction(
-											FExecuteAction::CreateStatic(&ExecuteSpawnActor, Context),
-											FCanExecuteAction(),
-											FIsActionChecked(),
-											FIsActionButtonVisible::CreateLambda([]
-											{
-												return CVarEnableSpawnActorAction.GetValueOnAnyThread();
-											})
+											FExecuteAction::CreateStatic(&ExecuteSpawnActor, Context)
 										);
 										Section.AddMenuEntry(TEXT("MetaHumanCharacter_SpawnActor"), Label, FText::GetEmpty(), Icon, UIAction);
 									}
