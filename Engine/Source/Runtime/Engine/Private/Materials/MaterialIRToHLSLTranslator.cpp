@@ -1839,16 +1839,9 @@ struct FEntryPointCodeGen
 	void LowerCallOutput(const MIR::FCallParameterOutput* CallOutput)
 	{
 		const MIR::FCall* Call = CallOutput->Call->As<MIR::FCall>();
-		int32 ParamIndex = InstrToLocalIndex[Call];
-
-		// Void functions don't use a local
-		if (!Call->Function->ReturnType.IsVoid())
-		{
-			ParamIndex -= 1;
-		}
-
+		const int32 NumOutputParams = Call->Function->GetNumOutputParameters();
 		// Compute the index of the local that stores the additional output parameter 
-		ParamIndex = ParamIndex - Call->Function->NumInputAndOutputParams + Call->Function->NumInputOnlyParams + CallOutput->Index;
+		const int32 ParamIndex = InstrToLocalIndex[Call] - NumOutputParams + CallOutput->Index;
 
 		Printer << TEXT('_') << ParamIndex;
 	}
