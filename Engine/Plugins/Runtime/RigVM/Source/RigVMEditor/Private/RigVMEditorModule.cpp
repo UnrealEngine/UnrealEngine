@@ -199,6 +199,7 @@ void FRigVMEditorModule::StartupModuleCommon()
 	PropertiesToUnregisterOnShutdown.Add(FRigVMPythonSettings::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRigVMPythonLogDetails::MakeInstance));
 
+	AssetsPreDeleteDelegate = FEditorDelegates::OnAssetsPreDelete.AddStatic(&FRigVMEditorModule::HandleAssetsPreDelete);
 }
 
 void FRigVMEditorModule::ShutdownModule()
@@ -249,6 +250,8 @@ void FRigVMEditorModule::ShutdownModuleCommon()
 
 	// Unregister to fixup newly created BPs
 	FKismetEditorUtilities::UnregisterAutoBlueprintNodeCreation(this);
+	
+	FEditorDelegates::OnAssetsPreDelete.Remove(AssetsPreDeleteDelegate);
 }
 
 void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBlueprint, FBlueprintActionDatabaseRegistrar& ActionRegistrar)
@@ -2717,6 +2720,17 @@ bool FRigVMEditorModule::IsRigVMEditorModuleBase() const
 		return true;
 	}
 	return false;
+}
+
+void FRigVMEditorModule::HandleAssetsPreDelete(const TArray<UObject*>& InAssetsToDelete)
+{
+	for (UObject* AssetToDelete : InAssetsToDelete)
+	{
+		if (URigVMRuntimeAsset* Asset = Cast<URigVMRuntimeAsset>(AssetToDelete))
+		{
+			Asset->MarkInstancesAsGarbage();
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

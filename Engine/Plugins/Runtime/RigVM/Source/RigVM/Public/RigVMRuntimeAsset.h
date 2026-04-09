@@ -111,6 +111,8 @@ protected:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	
+	UE_API virtual void MarkInstancesAsGarbage();
 
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	virtual UClass* GetRigVMHostClass() const override { return URigVMHost::StaticClass(); }
@@ -295,6 +297,7 @@ protected:
 	friend class FRigVMAssetVariablesChangeScope;
 	friend struct FControlRigAssetStrongReference;
 	friend class URigVMEditorAsset;
+	friend class FRigVMEditorModule;
 };
 
 #if WITH_EDITOR

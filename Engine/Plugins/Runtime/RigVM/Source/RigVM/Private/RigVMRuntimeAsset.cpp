@@ -140,6 +140,20 @@ void URigVMRuntimeAsset::PostDuplicate(bool bDuplicateForPIE)
 #endif
 }
 
+void URigVMRuntimeAsset::MarkInstancesAsGarbage()
+{
+	// Clean up archetype instances before destroying the asset
+	TArray<UObject*> InstancesToDestroy = GetArchetypeInstances(false);
+	for (UObject* Instance : InstancesToDestroy)
+	{
+		if (IsValid(Instance))
+		{
+			Instance->MarkAsGarbage();
+		}
+	}
+	ArchetypeInstances.Empty();
+}
+
 TArray<FRigVMExternalVariable> URigVMRuntimeAsset::GetExternalVariables() 
 {
 	TArray<FRigVMExternalVariable> ExternalVariables;

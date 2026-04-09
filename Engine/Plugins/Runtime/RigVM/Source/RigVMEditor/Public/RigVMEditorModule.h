@@ -216,6 +216,9 @@ private:
 
 	/** Event broadcast when finding references for a node is requested */
 	static UE::RigVMEditor::FRigVMEditorOnRequestFindNodeReferencesDelegate OnRequestFindNodeReferences;
+	
+	FDelegateHandle AssetsPreDeleteDelegate;
+	static void HandleAssetsPreDelete(const TArray<UObject*>& InAssetsToDelete);
 
 	friend class URigVMEdGraphNode;
 };
