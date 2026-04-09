@@ -314,6 +314,7 @@ void FPackImportWorkflow::CreateDownloadNotification()
 	// Create the notification info
 	FNotificationInfo Info(FText::FromString("Downloading..."));
 
+	TWeakPtr<FFabDownloadRequest> WeakRequest = DownloadRequest;
 	ProgressWidget = SNew(SNotificationProgressWidget)
 		.ProgressText(FText::FromString("Downloading " + AssetName))
 		.HasButton(true)
@@ -321,17 +322,12 @@ void FPackImportWorkflow::CreateDownloadNotification()
 		.ButtonToolTip(FText::FromString("Cancel Pack Import"))
 		.OnButtonClicked(
 			FOnClicked::CreateLambda(
-				[this]()
+				[WeakRequest]()
 				{
 					FAB_LOG("Import Cancelled");
-					if (ProgressWidget.IsValid())
+					if (TSharedPtr<FFabDownloadRequest> PinnedRequest = WeakRequest.Pin())
 					{
-						FAB_LOG("Disabling cancel button");
-						ProgressWidget->DisableCancel();
-					}	
-					if (DownloadRequest)
-					{
-						DownloadRequest->Cancel();
+						PinnedRequest->Cancel();
 					}
 					return FReply::Handled();
 				}

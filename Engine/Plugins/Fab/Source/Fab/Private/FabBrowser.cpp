@@ -693,6 +693,12 @@ bool FFabBrowser::InterceptNavigation(const FString& CurrentUrl, const FString& 
 		return false;
 	}
 
+	// Don't remap 3D previewer URLs
+	if (CurrentUrl.Contains(TEXT("/dope/"), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
 	// Remap Fab web URL to plugin URL
 	const FString Remapped = BuildFabPluginUrl(CurrentUrl, BaseUrl);
 	if (!Remapped.Equals(CurrentUrl, ESearchCase::CaseSensitive))
