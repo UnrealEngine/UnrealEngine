@@ -107,15 +107,15 @@ public:
 
 		int32 RangeEndIndex = ItemsSourceRef.Find( InRangeSelectionEnd );
 
-		RangeStartIndex = FMath::Clamp(RangeStartIndex, 0, ItemsSourceRef.Num());
-		RangeEndIndex = FMath::Clamp(RangeEndIndex, 0, ItemsSourceRef.Num());
+		RangeStartIndex = FMath::Clamp(RangeStartIndex, 0, ItemsSourceRef.Num()-1);
+		RangeEndIndex = FMath::Clamp(RangeEndIndex, 0, ItemsSourceRef.Num()-1);
 
 		if (RangeEndIndex < RangeStartIndex)
 		{
 			Swap( RangeStartIndex, RangeEndIndex );
 		}
 
-		for( int32 ItemIndex = RangeStartIndex; ItemIndex < RangeEndIndex; ++ItemIndex )
+		for( int32 ItemIndex = RangeStartIndex; ItemIndex <= RangeEndIndex; ++ItemIndex )
 		{
 			// check if this item can actually be selected
 			if(Private_CanItemBeSelected(ItemsSourceRef[ItemIndex]))
