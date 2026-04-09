@@ -4,6 +4,10 @@
 
 #include "INetworkServiceDiscoveryPlatform.h"
 
+#if PLATFORM_ANDROID
+
+#include <jni.h>
+
 /**
  * Android implementation of network service discovery using NsdManager via JNI.
  */
@@ -61,3 +65,5 @@ private:
 
 	static FNetworkServiceDiscoveryAndroid* Instance;
 };
+
+#endif // PLATFORM_ANDROID
