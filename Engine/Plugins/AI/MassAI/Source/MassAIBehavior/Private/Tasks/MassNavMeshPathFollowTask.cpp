@@ -109,6 +109,11 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 			
 			CachedPathFragment.Corridor->BuildFromPath(*CachedPathFragment.NavPath, NavQueryFilter, CorridorParams);
 
+			if (InstanceData.OffsetCornersFromBoundaries > 0.f)
+			{
+				CachedPathFragment.Corridor->OffsetPathLocationsFromWalls(InstanceData.OffsetCornersFromBoundaries);
+			}
+
 			// Update short path
 			FMassNavMeshShortPathFragment& ShortPathFragment = Context.GetExternalData(ShortPathHandle);
 			ShortPathFragment.RequestShortPath(CachedPathFragment.Corridor, /*NavCorridorStartIndex*/0, /*NumLeadingPoints*/0, InstanceData.EndDistanceThreshold);

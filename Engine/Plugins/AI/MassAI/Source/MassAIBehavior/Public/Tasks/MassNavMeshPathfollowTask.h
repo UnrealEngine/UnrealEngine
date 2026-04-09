@@ -41,6 +41,11 @@ struct FMassNavMeshPathFollowTaskInstanceData
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	float OffsetFromBoundaries = 10.f;
 
+	/** Offset applied at path corners that touch corridor walls. Unlike OffsetFromBoundaries
+	 *  (global string-pull bias), this only pushes corner points inward along their portal. */
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (ClampMin = "0.0"))
+	float OffsetCornersFromBoundaries = 0.f;
+
 	/** Distance from the end of path used to confirm that the destination is reached. */
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	float EndDistanceThreshold = 20.f;
