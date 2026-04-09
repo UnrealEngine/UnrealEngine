@@ -26,7 +26,8 @@ enum class ETypeKind : uint8
 	Texture2DArray,			// A 2D texture array object.
 	TextureCubeArray,		// A cube texture array object.
 	Texture3D,				// A 3D (volume) texture object.
-	RuntimeVirtualTexture,	// A runtime virtual texture object.
+	VirtualTexture,			// A virtual texture object (UTexture - MCT_TextureVirtual).
+	RuntimeVirtualTexture,	// A runtime virtual texture object (URuntimeVirtualTexture).
 	ParameterCollection,	// Material parameter collection object.
 	SubstrateData,			// Substrate-specific data structure.
 	VTPageTableResult,		// A virtual texture page table lookup result.
@@ -208,6 +209,9 @@ struct FType
 	// Returns the Texture3D object type.
 	static FType MakeTexture3D();
 
+	// Returns the VirtualTexture object type (for MCT_TextureVirtual, backed by UTexture).
+	static FType MakeVirtualTexture();
+
 	// Returns the RuntimeVirtualTexture object type.
 	static FType MakeRuntimeVirtualTexture();
 	
@@ -271,8 +275,11 @@ struct FType
 	// Returns true if the given type is a matrix primitive.
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
 
-	// Returns whether this type is any non-virtual texture object.
-	bool IsTexture() const { return Kind == ETypeKind::Texture2D || Kind == ETypeKind::TextureCube || Kind == ETypeKind::Texture2DArray || Kind == ETypeKind::TextureCubeArray || Kind == ETypeKind::Texture3D; }
+	// Returns whether this type is any texture object stored in FTextureUniform (includes virtual textures, excludes RuntimeVirtualTexture).
+	bool IsTexture() const { return Kind == ETypeKind::Texture2D || Kind == ETypeKind::TextureCube || Kind == ETypeKind::Texture2DArray || Kind == ETypeKind::TextureCubeArray || Kind == ETypeKind::Texture3D || Kind == ETypeKind::VirtualTexture; }
+
+	// Returns whether this type is a VirtualTexture object (MCT_TextureVirtual, backed by UTexture).
+	bool IsVirtualTexture() const { return Kind == ETypeKind::VirtualTexture; }
 
 	// Returns whether this type is a RuntimeVirtualTexture object.
 	bool IsRuntimeVirtualTexture() const { return Kind == ETypeKind::RuntimeVirtualTexture; }

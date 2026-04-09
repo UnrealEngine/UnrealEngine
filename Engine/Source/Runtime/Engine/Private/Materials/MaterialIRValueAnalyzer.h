@@ -83,6 +83,9 @@ struct FMaterialIRValueAnalyzer
 		TextureAddress AddressV{ TA_MAX };
 		MIR::FValue* MipValue{};
 		ETextureMipValueMode MipValueMode{ TMVM_None };
+		bool bIsAdaptive{};
+		float AspectRatio{ 1.0f };
+		int32 PreallocatedStackTextureIndex{ INDEX_NONE };
 	};
 
 	// VT stack entries during analysis. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.

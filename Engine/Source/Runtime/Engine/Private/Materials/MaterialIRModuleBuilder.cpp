@@ -1261,14 +1261,15 @@ struct FMaterialIRModuleBuilderImpl
 		// NumUsedUVScalars
 		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumInterpolatedTexCoords * 2;
 
-		// NumVirtualTextureFeedbackRequests
+		// NumVirtualTextureFeedbackRequests / EstimatedNumVirtualTextureLookups
 		int32 NumVirtualTextureFeedbackRequests = 0;
 		for (const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack : ValueAnalyzer.VTStacks)
 		{
 			NumVirtualTextureFeedbackRequests += VTStack.bGenerateFeedback ? 1 : 0;
 		}
-		Module->CompilationOutput.NumVirtualTextureFeedbackRequests = NumVirtualTextureFeedbackRequests;
-		
+		CompilationOutput.NumVirtualTextureFeedbackRequests = NumVirtualTextureFeedbackRequests;
+		CompilationOutput.EstimatedNumVirtualTextureLookups = ValueAnalyzer.VTStacks.Num();
+
 		// Simple on/off flags depending on whether a non-default value is set to some material property
 		CompilationOutput.bUsesWorldPositionOffset  = MaterialPropertyHasNonZeroValue(MP_WorldPositionOffset);
 		CompilationOutput.bUsesPixelDepthOffset     = MaterialPropertyHasNonZeroValue(MP_PixelDepthOffset);

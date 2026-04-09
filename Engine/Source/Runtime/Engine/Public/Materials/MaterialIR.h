@@ -906,6 +906,10 @@ struct FVTPageTableRead : TInstruction<VK_VTPageTableRead, 5>
 
 	// Determines whether adaptive or regular VT page table loads will be emitted, i.e. TextureLoadVirtualPageTable*() or TextureLoadVirtualPageTableAdaptive*().
 	bool bIsAdaptive : 1;
+
+	// Aspect ratio (width/height) of the source texture. Used to prevent merging VTs with different aspect ratios into the same stack.
+	// Defaults to 1.0f for RVTs and texture parameters with no default texture assigned.
+	float AspectRatio = 1.0f;
 };
 
 // Utility value for selecting a different value based on the execution stage.

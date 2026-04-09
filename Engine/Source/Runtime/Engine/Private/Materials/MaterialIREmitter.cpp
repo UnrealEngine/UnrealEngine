@@ -1180,7 +1180,14 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSampl
 		return Poison();
 	}
 
-	FTextureUniform Proto = MakePrototype<FTextureUniform>(FType::FromMaterialValueType(Texture->GetMaterialType()));
+	// When virtual texturing is disabled we need to fall back to texture 2D.
+	FType TextureType = FType::FromMaterialValueType(Texture->GetMaterialType());
+	if (TextureType.IsVirtualTexture() && !UseVirtualTexturing(GetShaderPlatform()))
+	{
+		TextureType = FType::MakeTexture2D();
+	}
+
+	FTextureUniform Proto = MakePrototype<FTextureUniform>(TextureType);
 	Proto.Name = FScriptName{ Name };
 	Proto.Texture = Texture;
 	Proto.SamplerType = SamplerType;
@@ -3617,7 +3624,7 @@ FValueRef FEmitter::Nop(FValueRef Arg)
 	return EmitPrototype(*this, Prototype);
 }
 
-static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMaterialSamplerType InSamplerType)
+static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMaterialSamplerType InSamplerType, EShaderPlatform ShaderPlatform)
 {
 	// Can't sample with virtual texturing if input texture is not a virtual texture
 	if (InSamplerType == SAMPLERTYPE_MAX)
@@ -3631,7 +3638,9 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMa
 			InSamplerType = SAMPLERTYPE_VirtualMasks;
 		}
 	}
-	return As<FVirtualTextureUniform>(TextureValue) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
+
+	const bool bIsVirtualTexture = TextureValue->Type.IsRuntimeVirtualTexture() || TextureValue->Type.IsVirtualTexture();
+	return (bIsVirtualTexture && UseVirtualTexturing(ShaderPlatform)) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
 }
 
 static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Texture, const FTextureSampleAttributes& BaseAttributes, FValueRef TexCoord,
@@ -3655,6 +3664,18 @@ static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Textur
 	Prototype.MipValueMode = MipValueMode;
 	Prototype.bEnableFeedback = BaseAttributes.bEnableFeedback;
 	Prototype.bIsAdaptive = BaseAttributes.bIsAdaptive;
+
+	float AspectRatio = 1.0f;
+	if (UTexture* TextureObj = Cast<UTexture>(Texture->GetTextureObject()))
+	{
+		const int32 SizeX = TextureObj->Source.GetSizeX();
+		const int32 SizeY = TextureObj->Source.GetSizeY();
+		if (SizeX > 0 && SizeY > 0)
+		{
+			AspectRatio = (float)SizeX / (float)SizeY;
+		}
+	}
+	Prototype.AspectRatio = AspectRatio;
 
 	return EmitPrototype(Em, Prototype);
 }
@@ -3690,7 +3711,7 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 		return Poison();
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureUniform = Texture;
@@ -3717,7 +3738,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 		return Poison();
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypePixel.TextureUniform = Texture;
@@ -3771,7 +3792,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 		return Poison();
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureUniform = Texture;
@@ -3809,7 +3830,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 		MipBias = Operator(BO_Add, MipBias, Builtin(EBuiltin::TextureMipBias));
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypePixel.TextureUniform = Texture;
@@ -3850,7 +3871,7 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 		return Poison();
 	}
 
-	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType);
+	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
 
 	FTextureRead Prototype = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	Prototype.TextureUniform = Texture;

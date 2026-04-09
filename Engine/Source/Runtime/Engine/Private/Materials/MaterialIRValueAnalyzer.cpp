@@ -84,19 +84,28 @@ static void Extern_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FExte
 	Extern->AnalyzeInStage(Context, Stage);
 }
 
-static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, bool bGenerateFeedback)
+static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead& VTPageTableRead, bool bGenerateFeedback, int32 TextureUniformIndex, int32 PreallocatedStackTextureIndex = INDEX_NONE)
 {
-	// Try to find matching VT stack entry
+	// Try to find matching VT stack entry, ignoring bGenerateFeedback to share stacks
 	for (int32 VTStackIndex = 0; VTStackIndex < Analyzer.VTStacks.Num(); ++VTStackIndex)
 	{
-		const FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackIndex];
-		if (VTStack.TexCoord == VTPageTableRead.TexCoord &&
-			VTStack.bGenerateFeedback == bGenerateFeedback &&
+		FMaterialIRValueAnalyzer::FVTStackEntry& VTStack = Analyzer.VTStacks[VTStackIndex];
+
+		// Don't reuse a full stack unless this texture is already a layer in it
+		const FMaterialVirtualTextureStack& VTStackData = Analyzer.CompilationOutput->UniformExpressionSet.GetVTStack(VTStackIndex);
+		const bool bStackIsFull = VTStackData.AreLayersFull() && VTStackData.FindLayer(TextureUniformIndex) == INDEX_NONE;
+
+		if (!bStackIsFull &&
+			VTStack.TexCoord == VTPageTableRead.TexCoord &&
 			VTStack.AddressU == VTPageTableRead.AddressU &&
 			VTStack.AddressV == VTPageTableRead.AddressV &&
 			VTStack.MipValue == VTPageTableRead.MipValue &&
-			VTStack.MipValueMode == VTPageTableRead.MipValueMode)
+			VTStack.MipValueMode == VTPageTableRead.MipValueMode &&
+			VTStack.bIsAdaptive == VTPageTableRead.bIsAdaptive &&
+			VTStack.AspectRatio == VTPageTableRead.AspectRatio &&
+			VTStack.PreallocatedStackTextureIndex == PreallocatedStackTextureIndex)
 		{
+			VTStack.bGenerateFeedback |= bGenerateFeedback;
 			return VTStackIndex;
 		}
 	}
@@ -109,41 +118,65 @@ static int32 AcquireVTStackIndex(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPag
 	VTStack.AddressV = VTPageTableRead.AddressV;
 	VTStack.MipValue = VTPageTableRead.MipValue;
 	VTStack.MipValueMode = VTPageTableRead.MipValueMode;
+	VTStack.bIsAdaptive = VTPageTableRead.bIsAdaptive;
+	VTStack.AspectRatio = VTPageTableRead.AspectRatio;
+	VTStack.PreallocatedStackTextureIndex = PreallocatedStackTextureIndex;
 
-	return Analyzer.CompilationOutput->UniformExpressionSet.AddVTStack(INDEX_NONE);
+	return Analyzer.CompilationOutput->UniformExpressionSet.AddVTStack(PreallocatedStackTextureIndex);
 }
 
 static void VTPageTableRead_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FVTPageTableRead* VTPageTableRead, MIR::EStage Stage)
 {
-	const MIR::FVirtualTextureUniform* VirtualTextureUniform = MIR::As<MIR::FVirtualTextureUniform>(VTPageTableRead->VirtualTextureUniform);
-	check(VirtualTextureUniform);
+	// The VirtualTextureUniform can be either an RVT (URuntimeVirtualTexture) or a VT (UTexture2D)
+	int32 TextureUniformIndex = INDEX_NONE;
+	int32 VTLayerIndex = INDEX_NONE;
+	uint16 VTPageTableIndex = 0;
+	int32 PreallocatedStackTextureIndex = INDEX_NONE;
 
-	const int32 TextureUniformIndex = VirtualTextureUniform->Analysis_UniformIndex;
+	if (const MIR::FVirtualTextureUniform* VTUniform = MIR::As<MIR::FVirtualTextureUniform>(VTPageTableRead->VirtualTextureUniform))
+	{
+		TextureUniformIndex = VTUniform->Analysis_UniformIndex;
+		VTLayerIndex = VTUniform->VTLayerIndex;
+		VTPageTableIndex = VTUniform->VTPageTableIndex;
+
+		// RVTs have a pre-baked VT layer index (set by the asset), which means they use preallocated VT stacks.
+		if (VTUniform->VTLayerIndex != INDEX_NONE)
+		{
+			PreallocatedStackTextureIndex = Analyzer.MaterialInterface->GetDefaultTextureIdx(VTUniform->VirtualTexture);
+			check(PreallocatedStackTextureIndex != INDEX_NONE);
+		}
+	}
+	else
+	{
+		const MIR::FTextureUniform* TexUniform = MIR::As<MIR::FTextureUniform>(VTPageTableRead->VirtualTextureUniform);
+		checkf(TexUniform && TexUniform->Type.IsVirtualTexture(), TEXT("VTPageTableRead's VirtualTextureUniform must be FVirtualTextureUniform or a VirtualTexture FTextureUniform"));
+		TextureUniformIndex = TexUniform->Analysis_UniformIndex;
+	}
+
 	check(TextureUniformIndex >= 0);
 
 	// Only support GPU feedback from pixel shader
 	const bool bGenerateFeedback = VTPageTableRead->bEnableFeedback && Stage == MIR::Stage_Pixel;
 
-	const int32 VTStackIndex = AcquireVTStackIndex(Analyzer, *VTPageTableRead, bGenerateFeedback);
+	const int32 VTStackIndex = AcquireVTStackIndex(Analyzer, *VTPageTableRead, bGenerateFeedback, TextureUniformIndex, PreallocatedStackTextureIndex);
 
 	VTPageTableRead->VTStackIndex = VTStackIndex;
 
 	// Check if VT layer is already known. Otherwise, acquire VT layer
-	int32 VTLayerIndex = VirtualTextureUniform->VTLayerIndex;
 	if (VTLayerIndex != INDEX_NONE)
 	{
 		// The layer index in the VT stack is already known, so fetch the page table from the texture object and assign it to the VT stack
-		VTPageTableRead->VTPageTableIndex = VirtualTextureUniform->VTPageTableIndex;
+		VTPageTableRead->VTPageTableIndex = VTPageTableIndex;
 		Analyzer.CompilationOutput->UniformExpressionSet.SetVTLayer(VTStackIndex, VTLayerIndex, TextureUniformIndex);
 	}
 	else
 	{
-		VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.GetVTStack(VTStackIndex).FindLayer(TextureUniformIndex);
-		if (VTLayerIndex == INDEX_NONE)
+		int32 AcquiredVTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.GetVTStack(VTStackIndex).FindLayer(TextureUniformIndex);
+		if (AcquiredVTLayerIndex == INDEX_NONE)
 		{
-			VTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.AddVTLayer(VTStackIndex, TextureUniformIndex);
+			AcquiredVTLayerIndex = Analyzer.CompilationOutput->UniformExpressionSet.AddVTLayer(VTStackIndex, TextureUniformIndex);
 		}
-		VTPageTableRead->VTPageTableIndex = VTLayerIndex;
+		VTPageTableRead->VTPageTableIndex = AcquiredVTLayerIndex;
 	}
 }
 
@@ -267,7 +300,13 @@ static int32 RegisterTextureUniform(FMaterialIRValueAnalyzer& Analyzer, FName Na
 
 static void TextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureUniform* TextureUniform)
 {
-	TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, TextureUniform->Texture->GetMaterialType(), UINT8_MAX);
+	// We need to handle downgrading virtual texture to texture 2D when virtual texturing is disabled in the project setting
+	EMaterialValueType TextureValueType = TextureUniform->Texture->GetMaterialType();
+	if (TextureValueType == MCT_TextureVirtual && !TextureUniform->Type.IsVirtualTexture())
+	{
+		TextureValueType = MCT_Texture2D;
+	}
+	TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, TextureValueType, UINT8_MAX);
 }
 
 static void VirtualTextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FVirtualTextureUniform* VirtualTextureUniform)
