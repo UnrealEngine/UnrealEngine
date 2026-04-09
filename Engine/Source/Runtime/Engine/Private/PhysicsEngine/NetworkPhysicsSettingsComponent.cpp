@@ -16,6 +16,7 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
+#include "GameFramework/Pawn.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkPhysicsSettingsComponent)
 
@@ -125,6 +126,13 @@ void UNetworkPhysicsSettingsComponent::OnUnregister()
 		}
 	}
 
+	// Unbind from pawn controller change delegate and unregister focal particle
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		OwnerPawn->ReceiveControllerChangedDelegate.RemoveDynamic(this, &ThisClass::OnControllerChanged);
+	}
+	UnregisterFromPhysicsReplicationLOD();
+
 	if (SettingsDataAsset)
 	{
 		SettingsDataAsset->MarkUninitialized();
@@ -167,6 +175,12 @@ void UNetworkPhysicsSettingsComponent::BeginPlay()
 		}
 	}
 	RegisterInPhysicsReplicationLOD();
+
+	// Bind to pawn controller change delegate to register/unregister focal particle on possession changes
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		OwnerPawn->ReceiveControllerChangedDelegate.AddUniqueDynamic(this, &ThisClass::OnControllerChanged);
+	}
 }
 
 void UNetworkPhysicsSettingsComponent::OnComponentPhysicsStateChanged(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange)
@@ -204,6 +218,37 @@ void UNetworkPhysicsSettingsComponent::RegisterInPhysicsReplicationLOD()
 		{
 			Owner->RegisterAsFocalPointInPhysicsReplicationLOD();
 		}
+	}
+}
+
+void UNetworkPhysicsSettingsComponent::UnregisterFromPhysicsReplicationLOD()
+{
+	if (AActor* Owner = GetOwner())
+	{
+		Owner->UnregisterAsFocalPointInPhysicsReplicationLOD();
+	}
+}
+
+void UNetworkPhysicsSettingsComponent::OnControllerChanged(APawn* InPawn, AController* OldController, AController* NewController)
+{
+	if (!GetSettings().GeneralSettings.bFocalParticleInPhysicsReplicationLOD)
+	{
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return;
+	}
+
+	if (NewController != nullptr && Owner->GetLocalRole() == ENetRole::ROLE_AutonomousProxy)
+	{
+		Owner->RegisterAsFocalPointInPhysicsReplicationLOD();
+	}
+	else
+	{
+		UnregisterFromPhysicsReplicationLOD();
 	}
 }
 

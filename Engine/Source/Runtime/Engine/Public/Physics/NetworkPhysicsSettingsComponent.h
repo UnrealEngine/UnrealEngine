@@ -813,6 +813,13 @@ private:
 	/** Perform logic to register this actor into physics replication LOD, depending on settings */
 	void RegisterInPhysicsReplicationLOD();
 
+	/** Unregister this actor from physics replication LOD */
+	void UnregisterFromPhysicsReplicationLOD();
+
+	/** Callback for pawn controller changes to register/unregister as focal particle */
+	UFUNCTION()
+	void OnControllerChanged(APawn* InPawn, AController* OldController, AController* NewController);
+
 public:
 	/** Get the settings, on the game thread */
 	const FNetworkPhysicsSettingsData& GetSettings() const { return SettingsDataAsset ? SettingsDataAsset->GetSettings_External() : SettingsNetworkPhysicsData_Default; }
