@@ -1301,6 +1301,9 @@ public:
 	ENGINE_API void UnlockAIResources(bool bUnlockMovement, bool UnlockAILogic);
 	//--- AI communication end ---//
 
+	UFUNCTION(BlueprintCallable, Category = "Animation|Synchronization")
+	ENGINE_API void ResetSync();
+
 	UFUNCTION(BlueprintCallable, Category = "Animation|Synchronization", meta=(BlueprintThreadSafe))
 	ENGINE_API bool GetTimeToClosestMarker(FName SyncGroup, FName MarkerName, float& OutMarkerTime) const;
 
