@@ -59,7 +59,6 @@ void FPhysicsAssetEditorEditMode::Enter()
 
 	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
 	{
-		Context->SetViewportInteractionsEnabled(true);
 		Context->OnBuildViewportInteractions().AddSPLambda(this, [this](UViewportInteractionsBehaviorSource* Source)
 		{
 			UPhysicsAssetSimInteraction* NewSimInteraction = Source->AddInteraction<UPhysicsAssetSimInteraction>(true);

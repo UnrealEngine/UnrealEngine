@@ -305,16 +305,16 @@ void FPhysicsAssetEditor::InitPhysicsAssetEditor(const EToolkitMode::Type Mode, 
 	const bool bCreateDefaultToolbar = true;
 	FAssetEditorToolkit::InitAssetEditor(Mode, InitToolkitHost, PhysicsAssetEditorAppIdentifier, FTabManager::FLayout::NullLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, ObjectToEdit);
 
-	PhysicsAssetEditor::CVarUseITFViewportInteractions->OnChangedDelegate().AddSPLambda(this, [ModeTools = TWeakPtr<FEditorModeTools>(GetEditorModeManager().AsShared())](IConsoleVariable*)
+	PhysicsAssetEditor::CVarUseITFViewportInteractions->OnChangedDelegate().AddSPLambda(this, [WeakModeTools = TWeakPtr<FEditorModeTools>(GetEditorModeManager().AsShared())](IConsoleVariable*)
 	{
-		if (TSharedPtr<FEditorModeTools> ModeToolsPin = ModeTools.Pin())
+		if (TSharedPtr<FEditorModeTools> StrongModeTools = WeakModeTools.Pin())
 		{
 			const bool bEnabled = PhysicsAssetEditor::CVarUseITFViewportInteractions->GetBool();
-			if (UModeManagerInteractiveToolsContext* ToolsContext = ModeToolsPin->GetInteractiveToolsContext())
+			if (UModeManagerInteractiveToolsContext* ToolsContext = StrongModeTools->GetInteractiveToolsContext())
 			{
 				ToolsContext->SetViewportInteractionsEnabled(bEnabled);
 			}
-			ModeToolsPin->SetSupportsViewportITF(bEnabled);
+			StrongModeTools->SetSupportsViewportITF(bEnabled);
 		}
 	});
 
