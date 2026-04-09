@@ -1079,14 +1079,19 @@ namespace PerfSummaries
 			{
 				return true;
 			}
+			bool hasRealValue = false;
 			foreach(double value in doubleValues)
 			{
-				if ( value > threshold && value != double.MaxValue)
+				if (value != double.MaxValue)
 				{
-					return true;
+					if (value <= threshold)
+					{
+						return false;
+					}
+					hasRealValue = true;
 				}
 			}
-			return false;
+			return hasRealValue;
 		}
 
 		public void SetStringValue(int index, string value)
