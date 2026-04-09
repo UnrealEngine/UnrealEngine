@@ -235,6 +235,30 @@ void UTransformGizmoEditorSettings::SetTransformGizmoSize(float InTransformGizmo
 	}
 }
 
+void UTransformGizmoEditorSettings::SetTransformGizmoAxisMultiplier(float InAxisMultiplier, bool bInteractive)
+{
+	if (GizmosParameters.Style.AxisSizeMultiplier != InAxisMultiplier)
+	{
+		GizmosParameters.Style.AxisSizeMultiplier = InAxisMultiplier;
+		BroadcastGizmosParametersChange();
+		if (GEditor)
+		{
+			GEditor->RedrawAllViewports();
+		}
+	}
+
+	// Always save when non-interactive
+	if (!bInteractive)
+	{
+		SaveConfig();
+	}
+}
+
+float UTransformGizmoEditorSettings::GetTransformGizmoAxisMultiplier() const
+{
+	return GizmosParameters.Style.AxisSizeMultiplier;
+}
+
 void UTransformGizmoEditorSettings::BroadcastNewTRSGizmoChange() const
 {
 	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().Broadcast(!UsesLegacyGizmo());

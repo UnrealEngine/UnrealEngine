@@ -739,6 +739,122 @@ bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 	}
 }
 
+void AddGizmoSizeSlider(FToolMenuSection& InMenuSection)
+{
+	const FSlateIcon WidgetIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.GizmoScale");
+
+	// Helper struct, used by both Legacy and New Gizmo scale sliders to specify their lambdas
+	struct FWidgetLambdas
+	{
+		TFunction<FText()> Tooltip = []() { return FText::GetEmpty(); };
+		TFunction<float()> Value = []() { return 0.0f; };
+		TFunction<void(float)> OnValueChanged = [](float) {};
+		TFunction<void(float, ETextCommit::Type)> OnCommit = TFunction<void(float, ETextCommit::Type)>();
+	};
+
+	// Creates a gizmo scale widget with a slider using the lambdas specified by InWidgetLambdas
+	auto MakeGizmoScaleWidget = [](float InMin, float InMax, FWidgetLambdas InWidgetLambdas)
+	{
+		// Commit lambda is not set, so we use OnValueChanged for that too
+		if (!InWidgetLambdas.OnCommit)
+		{
+			InWidgetLambdas.OnCommit = [OnValueChanged = InWidgetLambdas.OnValueChanged](float InValue, ETextCommit::Type)
+			{
+				OnValueChanged(InValue);
+			};
+		}
+
+		// clang-format off
+		return SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			.WidthOverride(100.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+				.Padding(FMargin(1.0f))
+				[
+					SNew(SSpinBox<float>)
+					.Style(&FAppStyle::Get(), "Menu.SpinBox")
+					.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+					.MinValue(InMin)
+					.MaxValue(InMax)
+					.ToolTipText_Lambda(MoveTemp(InWidgetLambdas.Tooltip))
+					.Value_Lambda(MoveTemp(InWidgetLambdas.Value))
+					.OnValueChanged_Lambda(MoveTemp(InWidgetLambdas.OnValueChanged))
+					.OnValueCommitted_Lambda(MoveTemp(InWidgetLambdas.OnCommit))
+				]
+			]
+		];
+		// clang-format on
+	};
+
+	// Legacy Gizmo Scale widget
+	{
+		FWidgetLambdas LegacyWidgetLambdas;
+		LegacyWidgetLambdas.Tooltip = []()
+		{
+			return FText::AsNumber(GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize);
+		};
+		LegacyWidgetLambdas.Value = []()
+		{
+			return GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
+		};
+		LegacyWidgetLambdas.OnValueChanged = [](float InValue)
+		{
+			UTransformGizmoEditorSettings* ViewportSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+			ViewportSettings->SetTransformGizmoSize(InValue);
+		};
+
+		TSharedRef<SWidget> LegacyGizmoScaleWidget = MakeGizmoScaleWidget(-10.0f,150.0f, LegacyWidgetLambdas);
+
+		FToolMenuEntry& GizmoScaleEntry = InMenuSection.AddEntry(FToolMenuEntry::InitWidget("LegacyGizmoScale", LegacyGizmoScaleWidget, LOCTEXT("LegacyGizmoScaleLabel", "Gizmo Scale")));
+		GizmoScaleEntry.Icon = WidgetIcon;
+		GizmoScaleEntry.Visibility = TAttribute<bool>::CreateLambda([]
+		{
+			// Legacy only
+			return UEditorInteractiveGizmoManager::GetTransformGizmoVersion() == 0;
+		});
+	}
+
+	// New Gizmo Scale widget
+	{
+		FWidgetLambdas WidgetLambdas;
+		WidgetLambdas.Tooltip = []()
+		{
+			return FText::AsNumber(GetDefault<UTransformGizmoEditorSettings>()->GetTransformGizmoAxisMultiplier());
+		};
+		WidgetLambdas.Value = []()
+		{
+			return GetDefault<UTransformGizmoEditorSettings>()->GetTransformGizmoAxisMultiplier();
+		};
+		WidgetLambdas.OnValueChanged = [](float InValue)
+		{
+			// Interactive: SetTransformGizmoAxisMultiplier will not store the new value in config.
+			// Grants better performance while dragging the slider
+			constexpr bool bInteractive = true;
+			UTransformGizmoEditorSettings* ViewportSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+			ViewportSettings->SetTransformGizmoAxisMultiplier(InValue, bInteractive);
+		};
+		WidgetLambdas.OnCommit = [](float InValue, ETextCommit::Type)
+		{
+			UTransformGizmoEditorSettings* ViewportSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+			ViewportSettings->SetTransformGizmoAxisMultiplier(InValue);
+		};
+
+		TSharedRef<SWidget> GizmoScaleWidget = MakeGizmoScaleWidget(0.1f,10.0f, WidgetLambdas);
+
+		FToolMenuEntry& GizmoScaleEntry = InMenuSection.AddEntry(FToolMenuEntry::InitWidget("GizmoScale", GizmoScaleWidget, LOCTEXT("GizmoScaleLabel", "Gizmo Scale")));
+		GizmoScaleEntry.Icon = WidgetIcon;
+		GizmoScaleEntry.Visibility = TAttribute<bool>::CreateLambda([]
+		{
+			return UEditorInteractiveGizmoManager::GetTransformGizmoVersion() >= 1;
+		});
+	}
+}
+
 class SOrthographicViewPlaneSlider : public SCompoundWidget
 {
 public:
@@ -1199,66 +1315,7 @@ FToolMenuEntry CreateTransformsSubmenu()
 				{
 					FToolMenuSection& GizmoSection = Submenu->FindOrAddSection("Gizmo", LOCTEXT("GizmoLabel", "Gizmo"));
 
-					{
-						FUIAction Action;
-						Action.ExecuteAction = FExecuteAction::CreateLambda(
-							[]()
-							{
-								UEditorInteractiveGizmoManager::SetUsesNewTRSGizmos(
-									!UEditorInteractiveGizmoManager::UsesNewTRSGizmos()
-								);
-							}
-						);
-						Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
-							[]() -> ECheckBoxState
-							{
-								return UEditorInteractiveGizmoManager::UsesNewTRSGizmos() ? ECheckBoxState::Checked
-																						  : ECheckBoxState::Unchecked;
-							}
-						);
-					}
-
-					
-					TSharedRef<SWidget> GizmoScaleWidget =
-						// clang-format off
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.FillWidth(0.9f)
-						[
-							SNew(SSpinBox<int32>)
-								.MinValue(-10.0f)
-								.MaxValue(150.0f)
-								.ToolTipText_Lambda(
-									[]() -> FText
-									{
-										return FText::AsNumber(
-											GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize
-										);
-									}
-								)
-								.Value_Lambda(
-									[]() -> float
-									{
-										return GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
-									}
-								)
-								.OnValueChanged_Lambda(
-									[](float InValue)
-									{
-										UTransformGizmoEditorSettings* ViewportSettings =
-											GetMutableDefault<UTransformGizmoEditorSettings>();
-										ViewportSettings->SetTransformGizmoSize(InValue);
-									}
-								)
-						]
-						+ SHorizontalBox::Slot()
-						.FillWidth(0.1f);
-					// clang-format on
-
-					FToolMenuEntry& GizmoScaleEntry = GizmoSection.AddEntry(FToolMenuEntry::InitWidget(
-						"GizmoScale", GizmoScaleWidget, LOCTEXT("GizmoScaleLabel", "Gizmo Scale")
-					));
-					GizmoScaleEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.GizmoScale");
+					Private::AddGizmoSizeSlider(GizmoSection);
 
 					{
 						FUIAction PreserveNonUniformScaleAction;

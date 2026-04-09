@@ -174,15 +174,7 @@ float FTransformGizmoStyle::GetModifiedAxisSizeMultiplier(const TOptional<TUniqu
 		return InModifierOverride.GetValue()(AxisSizeMultiplier);
 	}
 
-	/** Adjustment for TransformGizmoSize to apply to AxisSizeMultiplier. */
-	constexpr float TransformGizmoSizeToMultiplierDivisor = 0.25f;
-
-	const UTransformGizmoEditorSettings* TransformGizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
-
-	constexpr float MinSizeMultiplier = 0.1f;
-
-	// Legacy Gizmo Size is an offset (0-based, default 1), in world units. New is a multiplier, so we need to compensate (1.0 based), such that scaling is in TransformGizmoSizeToMultiplierDivisor increments.
-	return FMath::Max(MinSizeMultiplier, AxisSizeMultiplier * (1.0f + (TransformGizmoSettings->TransformGizmoSize - 1.0f) * TransformGizmoSizeToMultiplierDivisor));
+	return GetDefault<UTransformGizmoEditorSettings>()->GetTransformGizmoAxisMultiplier();
 }
 
 bool FTransformGizmoInteraction::IsCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem) const

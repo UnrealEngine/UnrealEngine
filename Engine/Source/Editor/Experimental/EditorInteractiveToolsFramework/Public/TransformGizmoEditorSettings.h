@@ -78,6 +78,16 @@ public:
 	UE_API bool UsesNewTRSGizmo() const;
 
 	UE_API void SetGizmosParameters(const FGizmosParameters& InGizmosParameters);
+
+	/** 
+	 * Updates gizmo axis size multiplier. 
+	 * bInteractive set to true means the new value will not be saved to current configuration.
+	 * Useful to get good performance while the value is being interactively changed, e.g. through a UI slider.
+	 */
+	UE_API void SetTransformGizmoAxisMultiplier(float InAxisMultiplier, bool bInteractive = false);
+	UE_API float GetTransformGizmoAxisMultiplier() const;
+
+	/** Use this for legacy gizmos */
 	UE_API void SetTransformGizmoSize(float InTransformGizmoSize);
 
 private:
