@@ -158,12 +158,16 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Viewport", meta = (ClampMin = "1", ClampMax = "5"))
 	int32 TextureStreamingBoost = 5;
 
-	UPROPERTY(Config, BlueprintReadWrite, EditAnywhere, Category = "Viewport", meta = (GetAssetFilter="CustomLightPresetAssetsFilter"))
+	UPROPERTY(Config, BlueprintReadWrite, EditAnywhere, Category = "Lighting Environments", meta = (GetAssetFilter="CustomLightPresetAssetsFilter"))
 	TMap<FString, TSoftObjectPtr<UWorld>> CustomLightPresets;
 
 	/** When enabled, automatically opens the duplicated Custom Light Preset level in the Level Editor after creation */
-	UPROPERTY(Config, EditAnywhere, Category = "Viewport")
+	UPROPERTY(Config, EditAnywhere, Category = "Lighting Environments")
 	bool bOpenCustomLightPresetInLevelEditor = true;
+
+	/** When enabled, automatically spawns the MetaHuman preview actor when the Custom Light Preset level is opened */
+	UPROPERTY(Config, EditAnywhere, Category = "Lighting Environments", meta = (EditCondition = "bOpenCustomLightPresetInLevelEditor"))
+	bool bAutoSpawnPreviewActor = true;
 
 	UPROPERTY(Config)
 	int32 CameraSpeed_DEPRECATED = 2;

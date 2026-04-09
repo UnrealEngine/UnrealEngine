@@ -292,9 +292,15 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 									UMetaHumanCharacterEditorSubsystem::Get()->NotifyLightingEnvironmentChanged(MetaHumanCharacter);
 									MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
 
-									if (MetaHumanEditorSettings->bOpenCustomLightPresetInLevelEditor && GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(DuplicatedAsset))
+									if (MetaHumanEditorSettings->bOpenCustomLightPresetInLevelEditor)
 									{
-										UMetaHumanCharacterEditorSubsystem::Get()->SpawnMetaHumanActor(MetaHumanCharacter, /*bKeepTransient=*/true);
+										GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(DuplicatedAsset);
+
+										if (MetaHumanEditorSettings->bAutoSpawnPreviewActor)
+										{
+											const bool bKeepTransient = true;
+											UMetaHumanCharacterEditorSubsystem::Get()->SpawnMetaHumanActor(MetaHumanCharacter, bKeepTransient);
+										}
 									}
 								}
 							}
