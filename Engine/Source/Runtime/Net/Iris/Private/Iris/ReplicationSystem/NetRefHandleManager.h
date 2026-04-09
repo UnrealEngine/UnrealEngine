@@ -136,6 +136,7 @@ public:
 		uint16 bIsDebugObject : 1U = 0;
 		uint16 bNetObjectIsPendingDestroy : 1U = 0;
 		uint16 bIsDestructionInfo : 1U = 0;
+		uint16 bIsLocal : 1U = 0;
 
 		/** The factory responsible for instantiating this object */
 		FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
@@ -495,6 +496,11 @@ public:
 	};
 
 private:
+	enum class EStateBufferType : unsigned
+	{
+		Outgoing,
+		Incoming,
+	};
 
 	void InitNetBitArray(FNetBitArray* NetBitArray);
 
@@ -530,6 +536,8 @@ private:
 
 	/** Deal with the increase to the max index and tell other systems about it */
 	void MaxInternalNetRefIndexIncreased(uint32 NewBitCount);
+
+	static uint8* AllocateStateBuffer(EStateBufferType BufferType, const FReplicationProtocol* Protocol);
 
 private:
 
@@ -729,7 +737,7 @@ bool FNetRefHandleManager::IsNetRefHandleAssigned(FNetRefHandle Handle) const
 
 bool FNetRefHandleManager::IsLocal(FInternalNetRefIndex InternalIndex) const
 {
-	return (InternalIndex != InvalidInternalNetRefIndex) && (ReplicatedObjectStateBuffers[InternalIndex] != nullptr);
+	return GetReplicatedObjectDataNoCheck(InternalIndex).bIsLocal;
 }
 
 bool FNetRefHandleManager::IsLocalNetRefHandle(FNetRefHandle Handle) const
@@ -741,8 +749,7 @@ bool FNetRefHandleManager::IsRemoteNetRefHandle(FNetRefHandle Handle) const
 {
 	if (const uint32 InternalIndex = GetInternalIndex(Handle))
 	{
-		// For the time being only replicated objects owned by this peer has a state buffer
-		return ReplicatedObjectStateBuffers[InternalIndex] == nullptr;
+		return !IsLocal(InternalIndex);
 	}
 
 	return false;
