@@ -79,9 +79,20 @@ const FString* FTraceQueryCpuProfilerProvider::LookupTimerName(uint32 TimerId) c
 	return nullptr;
 }
 
+const FString* FTraceQueryCpuProfilerProvider::LookupThreadName(uint32 ThreadId) const
+{
+	return ThreadNames.Find(ThreadId);
+}
+
+void FTraceQueryCpuProfilerProvider::SetThreadName(uint32 ThreadId, const FString& Name)
+{
+	ThreadNames.Add(ThreadId, Name);
+}
+
 void FTraceQueryCpuProfilerProvider::AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority)
 {
-	// Ensure thread exists in our map
+	// Note: Name is always nullptr here — the CpuProfiler analyzer calls AddThread for fault
+	// tolerance but doesn't have thread names. Real names arrive via FJsonTraceAnalyzer::OnThreadInfo.
 	if (!Threads.Contains(Id))
 	{
 		Threads.Add(Id, MakeUnique<FThread>(Id, this));
@@ -377,6 +388,20 @@ void FJsonTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	// not by this analyzer. See TraceQuery.cpp for the wiring.
 }
 
+void FJsonTraceAnalyzer::OnThreadInfo(const FThreadInfo& ThreadInfo)
+{
+	// Feed thread names from the trace's Diagnostics.Thread events into our CpuProfiler provider
+	if (CpuProfilerProvider)
+	{
+		uint32 ThreadId = ThreadInfo.GetId();
+		FString Name = ThreadInfo.GetName();
+		if (!Name.IsEmpty())
+		{
+			CpuProfilerProvider->SetThreadName(ThreadId, Name);
+		}
+	}
+}
+
 void FJsonTraceAnalyzer::OnAnalysisEnd()
 {
 	// Flush buffered frame groups as grouped JSONL
@@ -460,9 +485,21 @@ void FJsonTraceAnalyzer::OnAnalysisEnd()
 		}
 		DataArray += TEXT("]");
 
+		// Resolve thread name via the CpuProfiler provider
+		FString ThreadName;
+		if (CpuProfilerProvider)
+		{
+			const FString* Name = CpuProfilerProvider->LookupThreadName(Key.ThreadId);
+			ThreadName = Name ? *Name : FString::Printf(TEXT("Thread_%u"), Key.ThreadId);
+		}
+		else
+		{
+			ThreadName = FString::Printf(TEXT("Thread_%u"), Key.ThreadId);
+		}
+
 		FString Line = FString::Printf(
-			TEXT("{\"type\":\"cpu_scope\",\"thread\":%u,\"specId\":%u,\"name\":\"%s\",\"count\":%d,\"data\":%s}"),
-			Key.ThreadId, Key.SpecId, *JsonEscape(TimerName), Points.Num(), *DataArray);
+			TEXT("{\"type\":\"cpu_scope\",\"thread\":%u,\"threadName\":\"%s\",\"specId\":%u,\"name\":\"%s\",\"count\":%d,\"data\":%s}"),
+			Key.ThreadId, *JsonEscape(ThreadName), Key.SpecId, *JsonEscape(TimerName), Points.Num(), *DataArray);
 		EmitJsonLine(TCHAR_TO_UTF8(*Line));
 	}
 

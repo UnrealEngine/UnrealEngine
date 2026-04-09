@@ -65,6 +65,12 @@ public:
 	// Resolve a TimerIndex (which may be a ~MetadataId) to its scope name, or nullptr
 	const FString* LookupTimerName(uint32 TimerId) const;
 
+	// Resolve a ThreadId to its human-readable name (e.g. "GameThread"), or nullptr
+	const FString* LookupThreadName(uint32 ThreadId) const;
+
+	// Store a thread name (called by FJsonTraceAnalyzer::OnThreadInfo)
+	void SetThreadName(uint32 ThreadId, const FString& Name);
+
 private:
 	struct FScopeEnter
 	{
@@ -108,6 +114,7 @@ private:
 	uint32 AddTimerInternal(FStringView Name);
 
 	TArray<TOptional<FString>> TimerNames;
+	TMap<uint32, FString> ThreadNames;
 	TMap<uint32, TUniquePtr<FThread>> Threads;
 	TArray<FMetadata> Metadatas;
 };
@@ -203,13 +210,14 @@ public:
 	uint64 NumCpuEvents = 0;
 	uint64 NumTotalEvents = 0;
 
-	// Set by TraceQuery.cpp to enable timer name resolution in OnAnalysisEnd
-	const FTraceQueryCpuProfilerProvider* CpuProfilerProvider = nullptr;
+	// Set by TraceQuery.cpp to enable timer/thread name resolution in OnAnalysisEnd
+	FTraceQueryCpuProfilerProvider* CpuProfilerProvider = nullptr;
 
 private:
 	// IAnalyzer interface
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 	virtual void OnAnalysisEnd() override;
+	virtual void OnThreadInfo(const FThreadInfo& ThreadInfo) override;
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
 	// Stats decode (kept — no factory exists for Stats)
