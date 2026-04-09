@@ -483,7 +483,7 @@ TFuture<TOnlineResult<FUpdateSessionSettings>> FSessionsOSSAdapter::UpdateSessio
 	check(SessionUpdate.SessionSettingsChanges.IsSet());
 	UpdatedV2Settings += SessionUpdate.SessionSettingsChanges.GetValue();
 
-	FOnlineSessionSettings UpdatedV1Settings = BuildV1SettingsForUpdate(Params.LocalAccountId, FoundSession);
+	FOnlineSessionSettings UpdatedV1Settings = BuildV1SettingsForUpdate(Params.LocalAccountId, FoundSession, UpdatedV2Settings);
 
 	SessionsInterface->UpdateSession(Params.SessionName, UpdatedV1Settings);
 
@@ -1048,28 +1048,28 @@ FOnlineSessionSettings FSessionsOSSAdapter::BuildV1SettingsForCreate(const FCrea
 	return Result;
 }
 
-FOnlineSessionSettings FSessionsOSSAdapter::BuildV1SettingsForUpdate(const FAccountId& LocalAccountId, const TSharedRef<ISession>& Session) const
+FOnlineSessionSettings FSessionsOSSAdapter::BuildV1SettingsForUpdate(const FAccountId& LocalAccountId, const TSharedRef<ISession>& Session, const FSessionSettings& SessionSettings) const
 {
 	FOnlineSessionSettings Result;
 
-	Result.bAllowInvites = Session->GetSessionSettings().bAllowNewMembers;
-	Result.bAllowJoinInProgress = Session->GetSessionSettings().bAllowNewMembers;
-	Result.bAllowJoinViaPresence = Session->GetSessionSettings().bAllowNewMembers;
-	Result.bAllowJoinViaPresenceFriendsOnly = Session->GetSessionSettings().bAllowNewMembers;
+	Result.bAllowInvites = SessionSettings.bAllowNewMembers;
+	Result.bAllowJoinInProgress = SessionSettings.bAllowNewMembers;
+	Result.bAllowJoinViaPresence = SessionSettings.bAllowNewMembers;
+	Result.bAllowJoinViaPresenceFriendsOnly = SessionSettings.bAllowNewMembers;
 	Result.Settings.Add(OSS_ADAPTER_SESSIONS_ALLOW_SANCTIONED_PLAYERS, Session->GetSessionInfo().bAllowSanctionedPlayers);
 	Result.bAntiCheatProtected = Session->GetSessionInfo().bAntiCheatProtected;
 	Result.bIsDedicated = Session->GetSessionInfo().bIsDedicatedServerSession;
 	Result.bIsLANMatch = Session->GetSessionInfo().bIsLANSession;
-	Result.bShouldAdvertise = Session->GetSessionSettings().bAllowNewMembers;
-	if (const FCustomSessionSetting* BuildUniqueId = Session->GetSessionSettings().CustomSettings.Find(OSS_ADAPTER_SESSIONS_BUILD_UNIQUE_ID))
+	Result.bShouldAdvertise = SessionSettings.bAllowNewMembers;
+	if (const FCustomSessionSetting* BuildUniqueId = SessionSettings.CustomSettings.Find(OSS_ADAPTER_SESSIONS_BUILD_UNIQUE_ID))
 	{
 		Result.BuildUniqueId = BuildUniqueId->Data.GetInt64();
 	}
-	if (const FCustomSessionSetting* BuildUniqueId = Session->GetSessionSettings().CustomSettings.Find(OSS_ADAPTER_SESSIONS_USE_LOBBIES_IF_AVAILABLE))
+	if (const FCustomSessionSetting* BuildUniqueId = SessionSettings.CustomSettings.Find(OSS_ADAPTER_SESSIONS_USE_LOBBIES_IF_AVAILABLE))
 	{
 		Result.bUseLobbiesIfAvailable = BuildUniqueId->Data.GetBoolean();
 	}
-	if (const FCustomSessionSetting* BuildUniqueId = Session->GetSessionSettings().CustomSettings.Find(OSS_ADAPTER_SESSIONS_USE_LOBBIES_VOICE_CHAT_IF_AVAILABLE))
+	if (const FCustomSessionSetting* BuildUniqueId = SessionSettings.CustomSettings.Find(OSS_ADAPTER_SESSIONS_USE_LOBBIES_VOICE_CHAT_IF_AVAILABLE))
 	{
 		Result.bUseLobbiesVoiceChatIfAvailable = BuildUniqueId->Data.GetBoolean();
 	}
@@ -1081,17 +1081,17 @@ FOnlineSessionSettings FSessionsOSSAdapter::BuildV1SettingsForUpdate(const FAcco
 		Result.bUsesPresence = IsPresenceSessionResult.GetOkValue().bIsPresenceSession;
 	}
 
-	if (const FCustomSessionSetting* BuildUniqueId = Session->GetSessionSettings().CustomSettings.Find(OSS_ADAPTER_SESSIONS_USES_STATS))
+	if (const FCustomSessionSetting* BuildUniqueId = SessionSettings.CustomSettings.Find(OSS_ADAPTER_SESSIONS_USES_STATS))
 	{
 		Result.bUsesStats = BuildUniqueId->Data.GetBoolean();
 	}
-	Result.NumPrivateConnections = Session->GetSessionSettings().NumMaxConnections;
-	Result.NumPublicConnections = Session->GetSessionSettings().NumMaxConnections;
+	Result.NumPrivateConnections = SessionSettings.NumMaxConnections;
+	Result.NumPublicConnections = SessionSettings.NumMaxConnections;
 	Result.SessionIdOverride = Session->GetSessionInfo().SessionIdOverride;
 
-	Result.Settings = GetV1SessionSettings(Session->GetSessionSettings().CustomSettings);
-	Result.Settings.Add(OSS_ADAPTER_SESSIONS_SCHEMA_NAME, Session->GetSessionSettings().SchemaName.ToString());
-	Result.Settings.Add(SETTING_SESSION_TEMPLATE_NAME, Session->GetSessionSettings().SchemaName.ToString());
+	Result.Settings = GetV1SessionSettings(SessionSettings.CustomSettings);
+	Result.Settings.Add(OSS_ADAPTER_SESSIONS_SCHEMA_NAME, SessionSettings.SchemaName.ToString());
+	Result.Settings.Add(SETTING_SESSION_TEMPLATE_NAME, SessionSettings.SchemaName.ToString());
 	
 	FOnlineServicesOSSAdapter& ServicesOSSAdapter = static_cast<FOnlineServicesOSSAdapter&>(Services);
 
@@ -1155,7 +1155,16 @@ TSharedRef<FSessionCommon> FSessionsOSSAdapter::BuildV2Session(const FNamedOnlin
 
 	TSharedRef<FSessionOSSAdapter> Session = MakeShared<FSessionOSSAdapter>(*InSession, GetSessionIdRegistry().FindOrAddHandle(InSession->SessionInfo->GetSessionId().AsShared()));
 
-	Session->OwnerAccountId = ServicesOSSAdapter.GetAccountIdRegistry().FindOrAddHandle(InSession->LocalOwnerId->AsShared());
+	// Prefer LocalOwnerId (set by EOS, GDK, Steam), fall back to OwningUserId (set by all V1 subsystems including Null)
+	if (InSession->LocalOwnerId)
+	{
+		Session->OwnerAccountId = ServicesOSSAdapter.GetAccountIdRegistry().FindOrAddHandle(InSession->LocalOwnerId->AsShared());
+	}
+	else if (InSession->OwningUserId)
+	{
+		Session->OwnerAccountId = ServicesOSSAdapter.GetAccountIdRegistry().FindOrAddHandle(InSession->OwningUserId->AsShared());
+	}
+
 	WriteV2SessionSettingsFromV1NamedSession(InSession, Session);
 
 	return Session;
