@@ -32,6 +32,8 @@ class SRigVMFunctionPicker : public SCompoundWidget
 	SLATE_BEGIN_ARGS(SRigVMFunctionPicker)
 		: _AllowNew(true)
 		, _AllowClear(true)
+		, _ContentOnly(false)
+		, _IsContextSensitive(true)
 	{}
 
 	// The 'current' asset, used for accessing private functions
