@@ -56,24 +56,6 @@ namespace Metasound
 			/** Return the configuration for this graph. */
 			UE_API virtual TSharedPtr<const IOperatorData> GetOperatorData() const override;
 
-			/** Set the vertex interface. If the vertex was successfully changed, returns true. 
-			 *
-			 * @param InInterface - New interface for node. 
-			 *
-			 * @return True on success, false otherwise.
-			 */
-			UE_DEPRECATED(5.6, "FGraphs can only set their interface by adding inputs and outputs.")
-			UE_API virtual bool SetVertexInterface(const FVertexInterface& InInterface) override;
-
-			/** Expresses whether a specific vertex interface is supported.
-			 *
-			 * @param InInterface - New interface. 
-			 *
-			 * @return True if the interface is supported, false otherwise. 
-			 */
-			UE_DEPRECATED(5.6, "This function no longer serves a purpose.")
-			UE_API virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override;
-
 			/** Get vertices which contain input parameters. */
 			UE_API virtual const FInputDataDestinationCollection& GetInputDataDestinations() const override;
 
@@ -263,6 +245,11 @@ namespace Metasound
 			FGuid InstanceID;
 
 			FNodeClassMetadata Metadata;
+
+			// Mutable vertex interface used for graph input/output mutations.
+			// Initialized from Metadata.DefaultInterface
+			FVertexInterface GraphInterface;
+
 			TSharedPtr<const IOperatorData> OperatorData;
 
 			TArray<FDataEdge> Edges;
@@ -290,7 +277,7 @@ namespace Metasound
 				INode* GetMutableNode() const;
 
 			private:
-				INode* MutableNode;
+				INode* MutableNode = nullptr;
 				TSharedPtr<const INode> Storage;
 			};
 

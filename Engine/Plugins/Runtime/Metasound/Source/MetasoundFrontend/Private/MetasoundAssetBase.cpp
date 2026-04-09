@@ -94,7 +94,6 @@ namespace Metasound
 
 				virtual ~FDocumentNodeRegistryEntryForSerialization() = default;
 
-				virtual TUniquePtr<INode> CreateNode(const FNodeInitData&) const override { return nullptr; }
 				virtual TUniquePtr<INode> CreateNode(FNodeData) const override { return nullptr; }
 
 				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
@@ -113,6 +112,12 @@ namespace Metasound
 					return CreateDefaultVertexInterfaceFromClassNoProxy(FrontendClass);
 				}
 
+				virtual const FClassInterface& GetClassInterface() const override
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("ClassInterfaces for assets are not available during cook. Cannot create interface for %s"), *FrontendClass.Metadata.GetClassName().ToString())
+					return InvalidClassInterface;
+				}
+
 				virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override
 				{
 					// Document nodes do not currently support node configuration.
@@ -129,7 +134,11 @@ namespace Metasound
 				TSet<FMetasoundFrontendVersion> Interfaces;
 				FMetasoundFrontendClass FrontendClass;
 				FTopLevelAssetPath AssetPath;
+				static const FClassInterface InvalidClassInterface;
 			};
+
+			const FClassInterface FDocumentNodeRegistryEntryForSerialization::InvalidClassInterface;
+
 		} // namespace AssetBasePrivate
 
 		FConsoleVariableMulticastDelegate CVarMetaSoundBlockRateChanged;

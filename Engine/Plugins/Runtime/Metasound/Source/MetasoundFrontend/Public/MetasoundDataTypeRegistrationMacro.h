@@ -495,19 +495,6 @@ namespace Metasound::Frontend
 					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				}
 
-				UE_DEPRECATED(5.6, "Create input nodes using FNodeData")
-				virtual TUniquePtr<INode> CreateInputNode(FInputNodeConstructorParams&& InParams) const override
-				{
-					if constexpr (bIsParsable)
-					{
-						return MakeUnique<TInputNode<TDataType, EVertexAccessType::Reference>>(MoveTemp(InParams));
-					}
-					else
-					{
-						return TUniquePtr<INode>(nullptr);
-					}
-				}
-
 				virtual TUniquePtr<INode> CreateInputNode(FNodeData InNodeData) const override
 				{
 					if constexpr (bIsParsable)
@@ -523,19 +510,6 @@ namespace Metasound::Frontend
 						}
 					}
 					return TUniquePtr<INode>(nullptr);
-				}
-
-				UE_DEPRECATED(5.6, "Create constructor input nodes using FNodeData")
-				virtual TUniquePtr<INode> CreateConstructorInputNode(FInputNodeConstructorParams&& InParams) const override
-				{
-					if constexpr (bIsParsable && bIsConstructorType)
-					{
-						return MakeUnique<TInputNode<TDataType, EVertexAccessType::Value>>(MoveTemp(InParams));
-					}
-					else
-					{
-						return TUniquePtr<INode>(nullptr);
-					}
 				}
 
 				virtual TUniquePtr<INode> CreateConstructorInputNode(FNodeData InNodeData) const override
@@ -555,37 +529,6 @@ namespace Metasound::Frontend
 					return TUniquePtr<INode>(nullptr);
 				}
 
-				using FDataTypeRegistryEntryBase::CreateOutputNode; // Unhide override
-
-				UE_DEPRECATED(5.6, "Create output nodes using FNodeData")
-				virtual TUniquePtr<INode> CreateOutputNode(FOutputNodeConstructorParams&& InParams) const override
-				{
-					if constexpr (bIsParsable)
-					{
-						return MakeUnique<TOutputNode<TDataType, EVertexAccessType::Reference>>(InParams.NodeName, InParams.InstanceID, InParams.VertexName);
-					}
-					else
-					{
-						return TUniquePtr<INode>(nullptr);
-					}
-				}
-
-				using FDataTypeRegistryEntryBase::CreateConstructorOutputNode; // Unhide override
-																			   
-				UE_DEPRECATED(5.6, "Create constructor output nodes using FNodeData")
-				virtual TUniquePtr<INode> CreateConstructorOutputNode(FOutputNodeConstructorParams&& InParams) const override
-				{
-					if constexpr (bIsParsable && bIsConstructorType)
-					{
-						return MakeUnique<TOutputNode<TDataType, EVertexAccessType::Value>>(InParams.NodeName, InParams.InstanceID, InParams.VertexName);
-					}
-					else
-					{
-						return TUniquePtr<INode>(nullptr);
-					}
-				}
-
-
 				UE_DEPRECATED(5.6, "Direct creation of literal nodes will no longer be supported")
 				virtual TUniquePtr<INode> CreateLiteralNode(FLiteralNodeConstructorParams&& InParams) const override
 				{
@@ -604,20 +547,9 @@ namespace Metasound::Frontend
 				{
 					if constexpr (bIsParsable)
 					{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						return MakeUnique<TReceiveNode<TDataType>>(InParams);
-					}
-					else
-					{
-						return TUniquePtr<INode>(nullptr);
-					}
-				}
-
-				UE_DEPRECATED(5.6, "Create variable nodes using FNodeData")
-				virtual TUniquePtr<INode> CreateVariableNode(FVariableNodeConstructorParams&& InParams) const override
-				{
-					if constexpr (bIsParsable)
-					{
-						return MakeUnique<TVariableNode<TDataType>>(InParams.NodeName, InParams.InstanceID, MoveTemp(InParams.Literal));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
@@ -637,19 +569,6 @@ namespace Metasound::Frontend
 					return TUniquePtr<INode>(nullptr);
 				}
  
-				UE_DEPRECATED(5.6, "Create variable mutator nodes using FNodeData")
-				virtual TUniquePtr<INode> CreateVariableMutatorNode(const FNodeInitData& InParams) const override
-				{
-					if constexpr (bIsParsable)
-					{
-						return MakeUnique<TVariableMutatorNode<TDataType>>(InParams);
-					}
-					else
-					{
-						return TUniquePtr<INode>(nullptr);
-					}
-				}
-
 				virtual TUniquePtr<INode> CreateVariableMutatorNode(FNodeData InNodeData) const override
 				{
 					if constexpr (bIsParsable)
@@ -660,19 +579,6 @@ namespace Metasound::Frontend
 						}
 					}
 					return TUniquePtr<INode>(nullptr);
-				}
-
-				UE_DEPRECATED(5.6, "Create variable accessor nodes using FNodeData")
-				virtual TUniquePtr<INode> CreateVariableAccessorNode(const FNodeInitData& InParams) const override
-				{
-					if constexpr (bIsParsable)
-					{
-						return MakeUnique<TVariableAccessorNode<TDataType>>(InParams);
-					}
-					else
-					{
-						return TUniquePtr<INode>(nullptr);
-					}
 				}
 
 				virtual TUniquePtr<INode> CreateVariableAccessorNode(FNodeData InNodeData) const override
@@ -687,26 +593,13 @@ namespace Metasound::Frontend
 					return TUniquePtr<INode>(nullptr);
 				}
 
-				UE_DEPRECATED(5.6, "Create variable deferred accessor nodes using FNodeData")
-				virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const FNodeInitData& InParams) const override
-				{
-					if constexpr (bIsParsable)
-					{
-						return MakeUnique<TVariableDeferredAccessorNode<TDataType>>(InParams);
-					}
-					else
-					{
-						return TUniquePtr<INode>(nullptr);
-					}
-				}
-
 				virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(FNodeData InNodeData) const override
 				{
 					if constexpr (bIsParsable)
 					{
-						if (VariableAccessorClassMetadata)
+						if (VariableDeferredAccessorClassMetadata)
 						{
-							return MakeUnique<TVariableDeferredAccessorNode<TDataType>>(MoveTemp(InNodeData), VariableAccessorClassMetadata.ToSharedRef());
+							return MakeUnique<TVariableDeferredAccessorNode<TDataType>>(MoveTemp(InNodeData), VariableDeferredAccessorClassMetadata.ToSharedRef());
 						}
 					}
 					return TUniquePtr<INode>(nullptr);

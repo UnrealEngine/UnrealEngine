@@ -160,10 +160,6 @@ namespace Metasound
 
 		UE_API virtual const FVertexInterface& GetVertexInterface() const override;
 
-		UE_API virtual bool SetVertexInterface(const FVertexInterface& InInterface) override;
-
-		UE_API virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override;
-
 		UE_API virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override;
 
 	private:
