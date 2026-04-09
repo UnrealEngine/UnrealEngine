@@ -811,6 +811,13 @@ namespace UnrealBuildTool
 			if (Target.WindowsPlatform.bEnableInstrumentation)
 			{
 				AddDefinition(Arguments, "USING_INSTRUMENTATION=1");
+
+				// When AutoRTFM is also active, verse-clang-cl handles instrumentation
+				// via -fepictsan instead of using instr-clang-cl.exe.
+				if (Target.WindowsPlatform.Compiler == WindowsCompiler.ClangRTFM)
+				{
+					Arguments.Add("-fepictsan");
+				}
 			}
 
 			// Address sanitizer

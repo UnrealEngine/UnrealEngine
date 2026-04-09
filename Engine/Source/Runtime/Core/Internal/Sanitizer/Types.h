@@ -15,14 +15,14 @@
 #include "Hash/CityHash.h"
 
 #define INSTRUMENTATION_ENUM_CLASS_FLAGS(Enum) \
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES           Enum& operator|=(Enum& Lhs, Enum Rhs) { return Lhs = (Enum)((__underlying_type(Enum))Lhs | (__underlying_type(Enum))Rhs); } \
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES           Enum& operator&=(Enum& Lhs, Enum Rhs) { return Lhs = (Enum)((__underlying_type(Enum))Lhs & (__underlying_type(Enum))Rhs); } \
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES           Enum& operator^=(Enum& Lhs, Enum Rhs) { return Lhs = (Enum)((__underlying_type(Enum))Lhs ^ (__underlying_type(Enum))Rhs); } \
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr Enum  operator| (Enum  Lhs, Enum Rhs) { return (Enum)((__underlying_type(Enum))Lhs | (__underlying_type(Enum))Rhs); } \
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr Enum  operator& (Enum  Lhs, Enum Rhs) { return (Enum)((__underlying_type(Enum))Lhs & (__underlying_type(Enum))Rhs); } \
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr Enum  operator^ (Enum  Lhs, Enum Rhs) { return (Enum)((__underlying_type(Enum))Lhs ^ (__underlying_type(Enum))Rhs); } \
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr bool  operator! (Enum  E)             { return !(__underlying_type(Enum))E; } \
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr Enum  operator~ (Enum  E)             { return (Enum)~(__underlying_type(Enum))E; }
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE           Enum& operator|=(Enum& Lhs, Enum Rhs) { return Lhs = (Enum)((__underlying_type(Enum))Lhs | (__underlying_type(Enum))Rhs); } \
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE           Enum& operator&=(Enum& Lhs, Enum Rhs) { return Lhs = (Enum)((__underlying_type(Enum))Lhs & (__underlying_type(Enum))Rhs); } \
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE           Enum& operator^=(Enum& Lhs, Enum Rhs) { return Lhs = (Enum)((__underlying_type(Enum))Lhs ^ (__underlying_type(Enum))Rhs); } \
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE constexpr Enum  operator| (Enum  Lhs, Enum Rhs) { return (Enum)((__underlying_type(Enum))Lhs | (__underlying_type(Enum))Rhs); } \
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE constexpr Enum  operator& (Enum  Lhs, Enum Rhs) { return (Enum)((__underlying_type(Enum))Lhs & (__underlying_type(Enum))Rhs); } \
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE constexpr Enum  operator^ (Enum  Lhs, Enum Rhs) { return (Enum)((__underlying_type(Enum))Lhs ^ (__underlying_type(Enum))Rhs); } \
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE constexpr bool  operator! (Enum  E)             { return !(__underlying_type(Enum))E; } \
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE constexpr Enum  operator~ (Enum  E)             { return (Enum)~(__underlying_type(Enum))E; }
 
 namespace UE::Sanitizer {
 
@@ -161,7 +161,7 @@ namespace UE::Sanitizer {
 				// we end up decoding inline frames for what comes after we return from the function, which doesn't make sense.
 				// By using Frame - 1, we make sure that we actually point inside the chunk of assembly that represents the function call and it is enough
 				// to make symbol decode correct since we only need to point inside a valid range of a symbol entry, not directly at the start of it.
-				FPlatformStackWalk::EnumerateSymbolInfosForProgramCounter(Frame - 1, bIncludeInlineFrames, 
+				FPlatformStackWalk::EnumerateSymbolInfosForProgramCounter(Frame - 1, bIncludeInlineFrames,
 					[&Loc, Frame](FProgramCounterSymbolInfo& SymbolInfo) INSTRUMENTATION_FUNCTION_ATTRIBUTES
 					{
 						Loc.Locations.Emplace(FString(SymbolInfo.ModuleName), FString(SymbolInfo.FunctionName), FString(SymbolInfo.Filename), SymbolInfo.LineNumber, Frame);

@@ -17,11 +17,11 @@
 #if PLATFORM_WINDOWS
 class FInstrumentationSafeWinAllocator {
 public:
-	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void* Alloc(SIZE_T Size);
-	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void Free(void* Data);
-	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void* AllocWithGuards(SIZE_T Size);
-	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void FreeWithGuards(void* Data);
-	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void* Realloc(void* Data, SIZE_T Size, SIZE_T PreviousSize);
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES static void* Alloc(SIZE_T Size);
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES static void Free(void* Data);
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES static void* AllocWithGuards(SIZE_T Size);
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES static void FreeWithGuards(void* Data);
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES static void* Realloc(void* Data, SIZE_T Size, SIZE_T PreviousSize);
 };
 
 using TInstrumentationSafeBaseAllocator = FInstrumentationSafeWinAllocator;
@@ -90,7 +90,7 @@ public:
 		 * Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
 		 * @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 		 */
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void MoveToEmpty(ForAnyElementType& Other)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void MoveToEmpty(ForAnyElementType& Other)
 		{
 			if (Data)
 			{
@@ -102,7 +102,7 @@ public:
 		}
 
 		/** Destructor. */
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES ~ForAnyElementType()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE ~ForAnyElementType()
 		{
 			if (Data)
 			{
@@ -111,7 +111,7 @@ public:
 		}
 
 		// FContainerAllocatorInterface
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void* GetAllocation() const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void* GetAllocation() const
 		{
 			return Data;
 		}
@@ -141,27 +141,27 @@ public:
 				}
 			}
 		}
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES SizeType CalculateSlackReserve(SizeType NumElements, SIZE_T NumBytesPerElement) const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE SizeType CalculateSlackReserve(SizeType NumElements, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackReserve(NumElements, NumBytesPerElement, true);
 		}
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES SizeType CalculateSlackReserve(SizeType NumElements, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE SizeType CalculateSlackReserve(SizeType NumElements, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackReserve(NumElements, NumBytesPerElement, true, (uint32)AlignmentOfElement);
 		}
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES SizeType CalculateSlackShrink(SizeType NumElements, SizeType NumAllocatedElements, SIZE_T NumBytesPerElement) const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE SizeType CalculateSlackShrink(SizeType NumElements, SizeType NumAllocatedElements, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackShrink(NumElements, NumAllocatedElements, NumBytesPerElement, true);
 		}
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES SizeType CalculateSlackShrink(SizeType NumElements, SizeType NumAllocatedElements, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE SizeType CalculateSlackShrink(SizeType NumElements, SizeType NumAllocatedElements, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackShrink(NumElements, NumAllocatedElements, NumBytesPerElement, true, (uint32)AlignmentOfElement);
 		}
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES SizeType CalculateSlackGrow(SizeType NumElements, SizeType NumAllocatedElements, SIZE_T NumBytesPerElement) const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE SizeType CalculateSlackGrow(SizeType NumElements, SizeType NumAllocatedElements, SIZE_T NumBytesPerElement) const
 		{
 			return DefaultCalculateSlackGrow(NumElements, NumAllocatedElements, NumBytesPerElement, true);
 		}
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES SizeType CalculateSlackGrow(SizeType NumElements, SizeType NumAllocatedElements, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE SizeType CalculateSlackGrow(SizeType NumElements, SizeType NumAllocatedElements, SIZE_T NumBytesPerElement, uint32 AlignmentOfElement) const
 		{
 			return DefaultCalculateSlackGrow(NumElements, NumAllocatedElements, NumBytesPerElement, true, (uint32)AlignmentOfElement);
 		}
@@ -198,7 +198,7 @@ public:
 		{
 		}
 
-		FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES ElementType* GetAllocation() const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE ElementType* GetAllocation() const
 		{
 			return (ElementType*)ForAnyElementType::GetAllocation();
 		}
@@ -222,7 +222,7 @@ class TInstrumentationSafeSparseSetAllocator
 public:
 
 	/** Computes the number of hash buckets to use for a given number of elements. */
-	static FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES uint32 GetNumberOfHashBuckets(uint32 NumHashedElements)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES static FORCEINLINE uint32 GetNumberOfHashBuckets(uint32 NumHashedElements)
 	{
 		if (NumHashedElements >= MinNumberOfHashedElements)
 		{

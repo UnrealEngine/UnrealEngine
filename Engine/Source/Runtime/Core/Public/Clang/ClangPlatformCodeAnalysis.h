@@ -144,14 +144,22 @@
 #endif
 
 	// Thread-sanitiser annotation functions.
+	#if defined(__AUTORTFM) && __AUTORTFM
+		// both open and closed code call directly, no closed variant or trampoline generated.
+		#include "AutoRTFM/Constants.h"
+		#define ANNOTATE_FUNC_ATTRIBUTES __attribute__((autortfm(autortfm_mode_internal)))
+	#else
+		#define ANNOTATE_FUNC_ATTRIBUTES
+	#endif
 	#ifdef __cplusplus
 	extern "C" {
 	#endif
-		void AnnotateHappensBefore(const char *f, int l, void *addr);
-		void AnnotateHappensAfter(const char *f, int l, void *addr);
+		ANNOTATE_FUNC_ATTRIBUTES void AnnotateHappensBefore(const char *f, int l, void *addr);
+		ANNOTATE_FUNC_ATTRIBUTES void AnnotateHappensAfter(const char *f, int l, void *addr);
 	#ifdef __cplusplus
 	}
 	#endif
+	#undef ANNOTATE_FUNC_ATTRIBUTES
 
 	// Annotate that previous load/stores occur before addr 
 	#define TSAN_BEFORE(addr) AnnotateHappensBefore(__FILE__, __LINE__, (void*)(addr))

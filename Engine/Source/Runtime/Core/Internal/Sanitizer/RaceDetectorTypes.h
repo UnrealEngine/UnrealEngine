@@ -564,7 +564,7 @@ namespace UE::Sanitizer::RaceDetector {
 			EmplaceEntry<FHistoryEntryFunctionExit>();
 		}
 
-		inline INSTRUMENTATION_FUNCTION_ATTRIBUTES bool ResolveAccess(struct FContext& Context, const void* InAlignedPointer, FMemoryAccess InAccess, FCallstackLocation& OutLocation, FClockRange& OutClockRange);
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES inline bool ResolveAccess(struct FContext& Context, const void* InAlignedPointer, FMemoryAccess InAccess, FCallstackLocation& OutLocation, FClockRange& OutClockRange);
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetOffset() const
 		{
@@ -740,7 +740,7 @@ namespace UE::Sanitizer::RaceDetector {
 		return false;
 	}
 
-	CORE_API extern FContext* GetThreadContext();
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES CORE_API extern FContext* GetThreadContext();
 
 	struct FInstrumentationScope
 	{

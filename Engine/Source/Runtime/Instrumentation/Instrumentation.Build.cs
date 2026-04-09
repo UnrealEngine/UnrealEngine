@@ -14,5 +14,9 @@ public class Instrumentation : ModuleRules
 		PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 		
 		bDisableAutoRTFMInstrumentation = true;
+
+		// Instrumentation symbols (__Thunk__*) must be exported even with merged modules,
+		// since they are dllimport'd by PerModuleInline.inl in every other module/DLL.
+		ModuleSymbolVisibility = SymbolVisibility.VisibileForDll;
 	}
 }

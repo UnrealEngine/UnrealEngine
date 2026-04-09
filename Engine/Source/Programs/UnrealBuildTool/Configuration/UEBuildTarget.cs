@@ -4432,6 +4432,12 @@ namespace UnrealBuildTool
 			List<UEBuildModuleCPP> engineModules = [];
 			HashSet<UEBuildModuleCPP> excludedModules = [];
 
+			// Exclude the Instrumentation module from merging so it stays as its own small DLL.
+			// Its symbols are dllimport'd by PerModuleInline.inl in every other DLL, so it needs
+			// a standalone import library. Combined with ModuleSymbolVisibility = VisibileForDll
+			// in Instrumentation.Build.cs to ensure DLLEXPORT even with bMergeModules.
+			allModules.RemoveWhere(m => m.Name == "Instrumentation");
+
 			// Collect engine modules and find the ones that are explicitly moved to common
 			foreach (UEBuildModuleCPP m in allModules)
 			{
@@ -6771,7 +6777,8 @@ namespace UnrealBuildTool
 			}
 
 			// If compiling with the AutoRTFM compiler, implicitly depend on the AutoRTFM runtime.
-			if (Rules.bUseAutoRTFMCompiler && ModuleName != "AutoRTFM")
+			// Exclude Instrumentation to avoid circular dependency (Instrumentation -> AutoRTFM -> Instrumentation).
+			if (Rules.bUseAutoRTFMCompiler && ModuleName != "AutoRTFM" && ModuleName != "Instrumentation")
 			{
 				RulesObject.PrivateDependencyModuleNames.Add("AutoRTFM");
 			}

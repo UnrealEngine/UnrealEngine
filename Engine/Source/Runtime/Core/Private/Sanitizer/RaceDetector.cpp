@@ -171,12 +171,12 @@ namespace UE::Sanitizer::RaceDetector {
 		return !!RaceDetectorActive && !Context.WinInstrumentationDepth && !Context.InstrumentationDepth && !bIsResettingShadow;
 	}
 
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void* GetTlsValueFast(uint32 Value)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void* GetTlsValueFast(uint32 Value)
 	{
 		return (void*)__readgsqword(Value);
 	}
 
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES FContext* GetThreadContext()
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FContext* GetThreadContext()
 	{
 		return (FContext*)GetTlsValueFast(ContextTLSValue);
 	}
@@ -194,12 +194,12 @@ namespace UE::Sanitizer::RaceDetector {
 	// ------------------------------------------------------------------------------
 	// Callstack management.
 	// ------------------------------------------------------------------------------
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES FCallstackLocation GetCurrentCallstackLocation(FContext& Context)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FCallstackLocation GetCurrentCallstackLocation(FContext& Context)
 	{
 		return FCallstackLocation(Context.CurrentCallstack, Context.CurrentCallstackSize);
 	}
 
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void AddCallstackFrame(FContext& Context, void* ReturnAddress)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void AddCallstackFrame(FContext& Context, void* ReturnAddress)
 	{
 		// History tracing needs to come first since initializing a new history chunk
 		// needs to copy the current stack and we don't want the current stack
@@ -214,7 +214,7 @@ namespace UE::Sanitizer::RaceDetector {
 		Context.CurrentCallstack[Context.CurrentCallstackSize++] = ReturnAddress;
 	}
 
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void RemoveCallstackFrame(FContext& Context)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void RemoveCallstackFrame(FContext& Context)
 	{
 		// History tracing needs to come first since initializing a new history chunk
 		// needs to copy the current stack before applying the exit.
@@ -321,17 +321,17 @@ namespace UE::Sanitizer::RaceDetector {
 		return nullptr;
 	}
 
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT GetAlignedAddress(UPTRINT Ptr)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE UPTRINT GetAlignedAddress(UPTRINT Ptr)
 	{
 		return UPTRINT(Ptr) & ~UPTRINT(0b111);
 	}
 
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void* GetAlignedPointer(void* Ptr)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void* GetAlignedPointer(void* Ptr)
 	{
 		return (void*)GetAlignedAddress((UPTRINT)Ptr);
 	}
 
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT GetShadowMemoryAddress(UPTRINT Ptr)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE UPTRINT GetShadowMemoryAddress(UPTRINT Ptr)
 	{
 		static_assert(sizeof(FShadowMemory) <= sizeof(UPTRINT) * 4);
 
@@ -359,7 +359,7 @@ namespace UE::Sanitizer::RaceDetector {
 		return (FShadowMemory*)ShadowMemoryAddress;
 	}
 	
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT GetShadowClockBankMemoryAddress(UPTRINT Ptr)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE UPTRINT GetShadowClockBankMemoryAddress(UPTRINT Ptr)
 	{
 		static_assert(sizeof(FShadowClockBankSlot) <= sizeof(UPTRINT));
 
@@ -454,14 +454,14 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	}
 	
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES uint8 GetOffsetInBytes(void* Ptr)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE uint8 GetOffsetInBytes(void* Ptr)
 	{
 		UPTRINT OriginalAddr = (UPTRINT)Ptr;
 		UPTRINT FinalAddr = OriginalAddr & ~UPTRINT(0b111);
 		return (uint8)(OriginalAddr - FinalAddr);
 	}
 
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void ResetShadowMemory()
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void ResetShadowMemory()
 	{
 		Platform::UnmapShadowMemory();
 	}
@@ -669,12 +669,12 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void SetRaceCallbackFn(TRaceCallbackFn CallbackFn)
+	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void SetRaceCallbackFn(TRaceCallbackFn CallbackFn)
 	{
 		RaceCallbackFn = CallbackFn;
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ResetRaceCallbackFn()
+	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void ResetRaceCallbackFn()
 	{
 		RaceCallbackFn.Reset();
 	}
@@ -788,7 +788,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 			// Check if there is any overlap with the previous access
 			// Each bit in Access represets 1-byte in memory so we can just
-			// AND both access to know if we have common bytes being accessed. 
+			// AND both access to know if we have common bytes being accessed.
 			if (!(CurrentAccess.Access & PreviousAccess.Access))
 			{
 				continue;
@@ -934,7 +934,7 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void DumpContext()
+	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void DumpContext()
 	{
 		FInstrumentationScope InstrumentationScope;
 		FContext& Context = EnsureCurrentContext();
@@ -957,7 +957,7 @@ namespace UE::Sanitizer::RaceDetector {
 			*OtherClocks.ToString());
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void DumpContextDetailed()
+	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void DumpContextDetailed()
 	{
 		FInstrumentationScope InstrumentationScope;
 		FContext& Context = EnsureCurrentContext();
@@ -1163,14 +1163,14 @@ namespace UE::Sanitizer::RaceDetector {
 		HandleReports();
 	}
 	
-	namespace Platform { extern void ThrottleMemoryAccessesDuringShadowReset(); }
+	namespace Platform { INSTRUMENTATION_FUNCTION_ATTRIBUTES extern void ThrottleMemoryAccessesDuringShadowReset(); }
 
 	/**
 	 * FMalloc proxy removes instrumentation for allocators 
 	 * and free the shadow range to avoid detecting races in freed
 	 * memory.
 	 */
-	class FMallocInstrumentation : public FMalloc
+	class AUTORTFM_DISABLE FMallocInstrumentation : public FMalloc
 	{
 	private:
 		/** Malloc we're based on, aka using under the hood */
@@ -1619,12 +1619,12 @@ namespace UE::Sanitizer::RaceDetector {
 		ToggleRaceDetectionInternal(true, .0f, Timeout);
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ToggleRaceDetection(bool bEnable, float GracePeriodSeconds)
+	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void ToggleRaceDetection(bool bEnable, float GracePeriodSeconds)
 	{
 		ToggleRaceDetectionInternal(bEnable, GracePeriodSeconds);
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ToggleThreadDetailedLog(bool bEnabled)
+	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void ToggleThreadDetailedLog(bool bEnabled)
 	{
 		FContext& Context = EnsureCurrentContext();
 		if (bEnabled)
@@ -1637,12 +1637,12 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ToggleGlobalDetailedLog(bool bEnabled)
+	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void ToggleGlobalDetailedLog(bool bEnabled)
 	{
 		bDetailedLogGlobal = bEnabled;
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ToggleFilterDetailedLogOnAddress(void* Address)
+	INSTRUMENTATION_ENTRYPOINT_ATTRIBUTES void ToggleFilterDetailedLogOnAddress(void* Address)
 	{
 		DetailedLogAddress = Address;
 	}
@@ -1667,7 +1667,7 @@ using namespace UE::Sanitizer::RaceDetector;
 #define FINISH_HANDLE_INSTRUMENTATION() \
 	Context.InstrumentationDepth--;
 
-#define INSTRUMENTATION_CORE_FUNCTION_PREFIX CORE_API INSTRUMENTATION_FUNCTION_ATTRIBUTES
+#define INSTRUMENTATION_CORE_FUNCTION_PREFIX INSTRUMENTATION_FUNCTION_ATTRIBUTES CORE_API
 
 extern "C" {
 
@@ -1817,7 +1817,7 @@ extern "C" {
 }
 
 template <typename AtomicType>
-FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicLoad(AtomicType* Atomic, FAtomicMemoryOrder Order)
+INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE AtomicType InstrumentAtomicLoad(AtomicType* Atomic, FAtomicMemoryOrder Order)
 {
 	AtomicType Ret;
 	auto AtomicOp = [Atomic, &Ret]() INSTRUMENTATION_FUNCTION_ATTRIBUTES {
@@ -1836,7 +1836,7 @@ FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicLoad(
 }
 
 template <typename AtomicType>
-FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentAtomicStore(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
+INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void InstrumentAtomicStore(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
 {
 	auto AtomicOp = [Atomic, Val]() INSTRUMENTATION_FUNCTION_ATTRIBUTES {
 		UE::Core::Private::Atomic::Store(Atomic, Val);
@@ -1853,7 +1853,7 @@ FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentAtomicStore(Atomi
 }
 
 template <typename AtomicType>
-FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicExchange(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
+INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE AtomicType InstrumentAtomicExchange(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
 {
 	AtomicType Ret;
 	auto AtomicOp = [Atomic, Val, &Ret]() INSTRUMENTATION_FUNCTION_ATTRIBUTES {
@@ -1872,7 +1872,7 @@ FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicExcha
 }
 
 template <typename AtomicType>
-FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicCompareExchange(AtomicType* Atomic, AtomicType* Expected, AtomicType Val, FAtomicMemoryOrder SuccessOrder, FAtomicMemoryOrder FailureOrder)
+INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE AtomicType InstrumentAtomicCompareExchange(AtomicType* Atomic, AtomicType* Expected, AtomicType Val, FAtomicMemoryOrder SuccessOrder, FAtomicMemoryOrder FailureOrder)
 {
 	AtomicType Ret;
 	auto AtomicOp = [Atomic, Expected, Val, &Ret]() INSTRUMENTATION_FUNCTION_ATTRIBUTES -> bool {
@@ -1897,7 +1897,7 @@ FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicCompa
 }
 
 template <typename AtomicType>
-FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicFetchAdd(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
+INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE AtomicType InstrumentAtomicFetchAdd(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
 {
 	AtomicType Ret;
 	auto AtomicOp = [Atomic, Val, &Ret]() INSTRUMENTATION_FUNCTION_ATTRIBUTES {
@@ -1916,7 +1916,7 @@ FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicFetch
 }
 
 template <typename AtomicType>
-FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicFetchSub(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
+INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE AtomicType InstrumentAtomicFetchSub(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
 {
 	AtomicType Ret;
 	auto AtomicOp = [Atomic, Val, &Ret]() INSTRUMENTATION_FUNCTION_ATTRIBUTES {
@@ -1935,7 +1935,7 @@ FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicFetch
 }
 
 template <typename AtomicType>
-FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicFetchOr(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
+INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE AtomicType InstrumentAtomicFetchOr(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
 {
 	AtomicType Ret;
 	auto AtomicOp = [Atomic, Val, &Ret]() INSTRUMENTATION_FUNCTION_ATTRIBUTES {
@@ -1954,7 +1954,7 @@ FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicFetch
 }
 
 template <typename AtomicType>
-FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicFetchXor(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
+INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE AtomicType InstrumentAtomicFetchXor(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
 {
 	AtomicType Ret;
 	auto AtomicOp = [Atomic, Val, &Ret]() INSTRUMENTATION_FUNCTION_ATTRIBUTES {
@@ -1973,7 +1973,7 @@ FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicFetch
 }
 
 template <typename AtomicType>
-FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES AtomicType InstrumentAtomicFetchAnd(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
+INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE AtomicType InstrumentAtomicFetchAnd(AtomicType* Atomic, AtomicType Val, FAtomicMemoryOrder Order)
 {
 	AtomicType Ret;
 	auto AtomicOp = [Atomic, Val, &Ret]() INSTRUMENTATION_FUNCTION_ATTRIBUTES {

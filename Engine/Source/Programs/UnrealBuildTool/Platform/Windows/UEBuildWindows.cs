@@ -1331,7 +1331,7 @@ namespace UnrealBuildTool
 				Target.WindowsPlatform.Compiler = WindowsCompiler.Default;
 			}
 
-			if (Target.WindowsPlatform.bEnableInstrumentation)
+			if (Target.WindowsPlatform.bEnableInstrumentation && !Target.bUseAutoRTFMCompiler)
 			{
 				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangInstrument;
 

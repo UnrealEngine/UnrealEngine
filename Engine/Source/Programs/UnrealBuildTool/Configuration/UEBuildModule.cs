@@ -760,7 +760,8 @@ namespace UnrealBuildTool
 				{
 					ApiDefinitionIndex = 2;
 				}
-				else if (!(!Binary.bAllowExports || Rules.Target.bMergeModules))
+				else if (!(!Binary.bAllowExports || Rules.Target.bMergeModules)
+					|| (Rules.Target.bMergeModules && Rules.ModuleSymbolVisibility == ModuleRules.SymbolVisibility.VisibileForDll))
 				{
 					ApiDefinitionIndex = 1;
 				}
