@@ -80,13 +80,21 @@ UMovieSceneRootMotionSettingsDecoration::UMovieSceneRootMotionSettingsDecoration
 	// Invalidate root motion caches whenever this decoration is modified.
 	// This covers channel default edits (which only call Modify(), not
 	// PostEditChangeProperty) as well as property edits and undo.
-	OnSignatureChanged().AddWeakLambda(this, [this]()
+	auto InvalidateCacheLambda = [this]()
 	{
 		if (UMovieSceneAnimationMixerTrack* MixerTrack = GetTypedOuter<UMovieSceneAnimationMixerTrack>())
 		{
 			MixerTrack->InvalidateAccumulatedOffsetCache();
 		}
-	});
+	};
+
+	OnSignatureChanged().AddWeakLambda(this, InvalidateCacheLambda);
+
+	// Also invalidate when the owning section's properties change.
+	if (UMovieSceneSection* OwnerSection = GetTypedOuter<UMovieSceneSection>())
+	{
+		OwnerSection->OnSignatureChanged().AddWeakLambda(this, InvalidateCacheLambda);
+	}
 }
 
 void UMovieSceneRootMotionSettingsDecoration::OnDecorationAdded(UMovieSceneSection* Section)
@@ -116,6 +124,55 @@ void UMovieSceneRootMotionSettingsDecoration::OnDecorationAdded(UMovieSceneTrack
 			}
 		}
 	}
+}
+
+TOptional<FFrameTime> UMovieSceneRootMotionSettingsDecoration::GetFirstLoopBoundary(const FFrameRate& TickResolution) const
+{
+	UMovieSceneSection* OwnerSection = GetTypedOuter<UMovieSceneSection>();
+	auto* SkelAnimSection = OwnerSection ? Cast<UMovieSceneSkeletalAnimationSection>(OwnerSection) : nullptr;
+	if (!SkelAnimSection || !OwnerSection->HasStartFrame() || !OwnerSection->HasEndFrame())
+	{
+		return {};
+	}
+
+	const float SequenceLength = SkelAnimSection->Params.GetSequenceLength();
+	if (SequenceLength <= KINDA_SMALL_NUMBER)
+	{
+		return {};
+	}
+
+	// Use the section's timing transform to find the actual loop boundary.
+	// Manual frame arithmetic with FloorToFrame() loses sub-frames, which causes
+	// the boundary to land before the timing system's actual loop wrap point.
+	FMovieSceneSequenceTransform Transform = SkelAnimSection->Params.MakeTransform(
+		TickResolution, OwnerSection->GetRange());
+
+	TOptional<FFrameTime> FirstBoundary;
+	Transform.ExtractBoundariesWithinRange(
+		FFrameTime(OwnerSection->GetInclusiveStartFrame()),
+		FFrameTime(OwnerSection->GetExclusiveEndFrame()),
+		[&FirstBoundary](FFrameTime Boundary) -> bool
+		{
+			FirstBoundary = Boundary;
+			return false; // stop after first
+		});
+
+	return FirstBoundary;
+}
+
+FTransform UMovieSceneRootMotionSettingsDecoration::GetInitialRootTransformAtTime(FFrameTime Time, const FFrameRate& TickResolution) const
+{
+	if (!bInitialRootTransformValid)
+	{
+		return FTransform::Identity;
+	}
+
+	TOptional<FFrameTime> FirstLoop = GetFirstLoopBoundary(TickResolution);
+	if (FirstLoop.IsSet() && Time >= FirstLoop.GetValue())
+	{
+		return LoopStartRootTransform;
+	}
+	return InitialRootTransform;
 }
 
 EMovieSceneRootMotionTransformMode UMovieSceneRootMotionSettingsDecoration::GetRootTransformMode() const
@@ -1617,6 +1674,26 @@ void UMovieSceneAnimationMixerTrack::RebuildDirtyAccumulatedOffsetCache(
 					Linker, InstanceHandle, this, SectionStart, Filter);
 
 				Settings->InitialRootTransform = Result.RootMotionTransform;
+
+				// Compute the root transform at the animation's natural start for
+				// post-first-loop iterations. When the section starts mid-animation
+				// (extended left), the first loop wraps back to anim frame 0 which
+				// has a different root than the section start.
+				{
+					const FFrameRate TickResolution = GetTypedOuter<UMovieScene>()->GetTickResolution();
+					TOptional<FFrameTime> FirstLoopBoundary = Settings->GetFirstLoopBoundary(TickResolution);
+					if (FirstLoopBoundary.IsSet())
+					{
+						FBakeResult LoopResult = EvaluateAtTime(
+							Linker, InstanceHandle, this, FirstLoopBoundary.GetValue(), Filter);
+						Settings->LoopStartRootTransform = LoopResult.RootMotionTransform;
+					}
+					else
+					{
+						Settings->LoopStartRootTransform = Result.RootMotionTransform;
+					}
+				}
+
 				Settings->bInitialRootTransformValid = true;
 			}
 

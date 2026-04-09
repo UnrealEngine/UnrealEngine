@@ -166,23 +166,23 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 				{
 					if (auto* RootMotionSection = TargetDecoration->GetRootMotionSection())
 					{
-						FFrameTime SectionStart(OwnerSection->HasStartFrame()
+						// Use the current evaluation time so loop boundary cache entries
+						// within a section are picked up correctly.
+						FFrameTime AccumLookupTime(OwnerSection->HasStartFrame()
 							? OwnerSection->GetInclusiveStartFrame() : FFrameNumber(0));
-						FFrameNumber StartFrame = SectionStart.FloorToFrame();
-
-						for (const FRootMotionAccumulatedOffset& Offset : RootMotionSection->AccumulatedOffsetCache)
+						if (Context.Linker && MixerEntry.InstanceHandle.IsValid())
 						{
-							if (Offset.StartFrame <= StartFrame)
-							{
-								bUseAccumulatedOffset = true;
-							}
+							const FMovieSceneContext& MovieContext = Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle);
+							AccumLookupTime = MovieContext.GetTime();
 						}
+						bUseAccumulatedOffset = !RootMotionSection->AccumulatedOffsetCache.IsEmpty()
+							&& RootMotionSection->AccumulatedOffsetCache[0].StartFrame <= AccumLookupTime;
 
 						if (bUseAccumulatedOffset)
 						{
 							Conversion |= ESpaceConversions::AccumulatedOffset;
 							ResolvedAccumulatedTransform =
-								RootMotionSection->GetAccumulatedOffsetAt(SectionStart);
+								RootMotionSection->GetAccumulatedOffsetAt(AccumLookupTime);
 						}
 					}
 				}
@@ -191,9 +191,11 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 				{
 					if (auto* Settings = OwnerSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
 					{
-						if (Settings->bInitialRootTransformValid)
+						if (Settings->bInitialRootTransformValid && Context.Linker && MixerEntry.InstanceHandle.IsValid())
 						{
-							ResolvedInitialRootTransform = Settings->InitialRootTransform;
+							const FMovieSceneContext& MovieContext = Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle);
+							ResolvedInitialRootTransform = Settings->GetInitialRootTransformAtTime(
+								MovieContext.GetTime(), MovieContext.GetFrameRate());
 						}
 					}
 				}

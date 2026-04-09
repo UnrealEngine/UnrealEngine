@@ -133,6 +133,16 @@ public:
 	MOVIESCENEANIMMIXER_API EMovieSceneRootMotionTransformMode GetRootTransformMode() const;
 	MOVIESCENEANIMMIXER_API EMovieSceneRootMotionSource GetRootMotionSource() const;
 
+	// Returns the first loop boundary time for the owning section, or TOptional empty
+	// if the section doesn't loop. Uses the section's timing transform to find the
+	// actual loop wrap point (preserving sub-frames).
+	MOVIESCENEANIMMIXER_API TOptional<FFrameTime> GetFirstLoopBoundary(const FFrameRate& TickResolution) const;
+
+	// Returns the appropriate initial root transform for the given time - either
+	// InitialRootTransform for the first loop iteration, or LoopStartRootTransform
+	// for subsequent iterations.
+	MOVIESCENEANIMMIXER_API FTransform GetInitialRootTransformAtTime(FFrameTime Time, const FFrameRate& TickResolution) const;
+
 	virtual EMovieSceneChannelProxyType PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData) override;
 	virtual void ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 
@@ -202,6 +212,13 @@ public:
 	// delta from the animation's starting position.
 	UPROPERTY()
 	FTransform InitialRootTransform = FTransform::Identity;
+
+	// Root transform at the animation's natural start (frame 0). When the section
+	// is extended left, the first loop starts mid-animation so InitialRootTransform
+	// differs from the animation start. After the first loop wraps, all subsequent
+	// iterations start from this transform instead.
+	UPROPERTY()
+	FTransform LoopStartRootTransform = FTransform::Identity;
 
 	UPROPERTY()
 	bool bInitialRootTransformValid = false;

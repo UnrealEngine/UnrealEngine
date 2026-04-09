@@ -45,9 +45,9 @@ struct FRootMotionAccumulatedOffset
 {
 	GENERATED_BODY()
 
-	/** Frame at which this accumulated offset takes effect */
+	/** Time at which this accumulated offset takes effect */
 	UPROPERTY()
-	FFrameNumber StartFrame;
+	FFrameTime StartFrame;
 
 	/** The accumulated transform offset at this point (world space) */
 	UPROPERTY()
