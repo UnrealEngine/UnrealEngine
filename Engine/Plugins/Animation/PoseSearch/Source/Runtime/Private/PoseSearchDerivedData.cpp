@@ -406,7 +406,7 @@ public:
 
 typedef TArray<FFloatRange, TInlineAllocator<32>> FValidRanges;
 
-static void FindValidRanges(const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset, const FVector& BlendParameters, const FFloatInterval& ExcludeFromDatabaseParameters, FValidRanges& ValidRanges)
+static bool FindValidRanges(const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset, const FVector& BlendParameters, const FFloatInterval& ExcludeFromDatabaseParameters, FValidRanges& ValidRanges)
 {
 	check(DatabaseAsset);
 
@@ -425,6 +425,9 @@ static void FindValidRanges(const FPoseSearchDatabaseAnimationAssetBase* Databas
 	ValidRanges.Reset();
 	ValidRanges.Add(EffectiveSamplingRange);
 
+	bool bAnyExclusionNotifyStateFound = false;
+	bool bAnySamplingRangeNotifyStateFound = false;
+
 	for (int32 RoleIndex = 0; RoleIndex < DatabaseAsset->GetNumRoles(); ++RoleIndex)
 	{
 		const FRole Role = DatabaseAsset->GetRole(RoleIndex);
@@ -432,14 +435,22 @@ static void FindValidRanges(const FPoseSearchDatabaseAnimationAssetBase* Databas
 		{
 			FAnimNotifyContext NotifyContext;
 			SequenceBase->GetAnimNotifies(0.0f, PlayLength, NotifyContext);
-
+			
 			for (const FAnimNotifyEventReference& EventReference : NotifyContext.ActiveNotifies)
 			{
 				if (const FAnimNotifyEvent* NotifyEvent = EventReference.GetNotify())
 				{
 					if (const UAnimNotifyState_PoseSearchExcludeFromDatabase* ExclusionNotifyState = Cast<const UAnimNotifyState_PoseSearchExcludeFromDatabase>(NotifyEvent->NotifyStateClass))
 					{
-						FFloatRange ExclusionRange = FFloatRange::Inclusive(NotifyEvent->GetTime(), NotifyEvent->GetTime() + NotifyEvent->GetDuration());
+						if (bAnySamplingRangeNotifyStateFound)
+						{
+							UE_LOGF(LogPoseSearch, Error, "FindValidRanges conflicting UAnimNotifyState_PoseSearchExcludeFromDatabase and UAnimNotifyState_PoseSearchSamplingRange found in '%ls'.", *DatabaseAsset->GetAnimationAsset()->GetName());
+							ValidRanges.Reset();
+							return false;
+						}
+
+						bAnyExclusionNotifyStateFound = true;
+						const FFloatRange ExclusionRange = FFloatRange::Inclusive(NotifyEvent->GetTime(), NotifyEvent->GetTime() + NotifyEvent->GetDuration());
 
 						// Split every valid range based on the exclusion range just found. Because this might increase the 
 						// number of ranges in ValidRanges, the algorithm iterates from end to start.
@@ -452,10 +463,47 @@ static void FindValidRanges(const FPoseSearchDatabaseAnimationAssetBase* Databas
 							ValidRanges.Append(Diff);
 						}
 					}
+					else if (const UAnimNotifyState_PoseSearchSamplingRange* SamplingRangeNotifyState = Cast<const UAnimNotifyState_PoseSearchSamplingRange>(NotifyEvent->NotifyStateClass))
+					{
+						if (bAnyExclusionNotifyStateFound)
+						{
+							UE_LOGF(LogPoseSearch, Error, "FindValidRanges conflicting UAnimNotifyState_PoseSearchExcludeFromDatabase and UAnimNotifyState_PoseSearchSamplingRange found in '%ls'.", *DatabaseAsset->GetAnimationAsset()->GetName());
+							ValidRanges.Reset();
+							return false;
+						}
+
+						FFloatRange InclusionRange = FFloatRange::Inclusive(NotifyEvent->GetTime(), NotifyEvent->GetTime() + NotifyEvent->GetDuration());
+						if (!bAnySamplingRangeNotifyStateFound)
+						{
+							ValidRanges.Reset();
+							ValidRanges.Add(InclusionRange);
+							bAnySamplingRangeNotifyStateFound = true;
+						}
+						else
+						{
+							for (int32 RangeIdx = ValidRanges.Num() - 1; RangeIdx >= 0; --RangeIdx)
+							{
+								const FFloatRange EvaluatedRange = ValidRanges[RangeIdx];
+								if (InclusionRange.Contiguous(EvaluatedRange))
+								{
+									ValidRanges.RemoveAt(RangeIdx);
+									const TArray<FFloatRange> Union = FFloatRange::Union(InclusionRange, EvaluatedRange);
+									if (ensure(Union.Num() == 1))
+									{
+										InclusionRange = Union[0];
+									}
+								}
+							}
+
+							ValidRanges.Add(InclusionRange);
+						}
+					}
 				}
 			}
 		}
 	}
+	
+	return true;
 }
 
 // returns false in case of errors
@@ -546,49 +594,55 @@ static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSear
 			}
 
 			DatabaseAsset->IterateOverSamplingParameter(
-				[DatabaseAsset, ExcludeFromDatabaseParameters, &ValidRanges, Schema, bAddUnmirrored, bAddMirrored, bIsLooping, bIsBlendSpace, bDisableReselection, AnimationAssetIndex, &TotalPoses, &SearchIndex]
+				[DatabaseAsset, ExcludeFromDatabaseParameters, &ValidRanges, Schema, bAddUnmirrored, bAddMirrored, 
+				bIsLooping, bIsBlendSpace, bDisableReselection, AnimationAssetIndex, &TotalPoses, &SearchIndex, &bAnyErrors]
 				(const FVector& BlendParameters)
 				{
-					FindValidRanges(DatabaseAsset, BlendParameters, ExcludeFromDatabaseParameters, ValidRanges);
-
-					for (const FFloatRange& Range : ValidRanges)
+					if (FindValidRanges(DatabaseAsset, BlendParameters, ExcludeFromDatabaseParameters, ValidRanges))
 					{
-						for (int32 PermutationIdx = 0; PermutationIdx < Schema->NumberOfPermutations; ++PermutationIdx)
+						for (const FFloatRange& Range : ValidRanges)
 						{
-							const FFloatInterval RangeInterval(Range.GetLowerBoundValue(), Range.GetUpperBoundValue());
-
-							float ToRealTimeFactor = 1.f;
-							if (bIsBlendSpace)
+							for (int32 PermutationIdx = 0; PermutationIdx < Schema->NumberOfPermutations; ++PermutationIdx)
 							{
-								const float PlayLength = DatabaseAsset->GetPlayLength(BlendParameters);
-								if (PlayLength > UE_KINDA_SMALL_NUMBER)
+								const FFloatInterval RangeInterval(Range.GetLowerBoundValue(), Range.GetUpperBoundValue());
+
+								float ToRealTimeFactor = 1.f;
+								if (bIsBlendSpace)
 								{
-									ToRealTimeFactor = PlayLength;
+									const float PlayLength = DatabaseAsset->GetPlayLength(BlendParameters);
+									if (PlayLength > UE_KINDA_SMALL_NUMBER)
+									{
+										ToRealTimeFactor = PlayLength;
+									}
 								}
-							}
 
-							if (bAddUnmirrored)
-							{
-								const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, false, bIsLooping,
-									bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters, ToRealTimeFactor);
-								if (PoseSearchIndexAsset.GetNumPoses() > 0)
+								if (bAddUnmirrored)
 								{
-									SearchIndex.Assets.Add(PoseSearchIndexAsset);
-									TotalPoses += PoseSearchIndexAsset.GetNumPoses();
+									const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, false, bIsLooping,
+										bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters, ToRealTimeFactor);
+									if (PoseSearchIndexAsset.GetNumPoses() > 0)
+									{
+										SearchIndex.Assets.Add(PoseSearchIndexAsset);
+										TotalPoses += PoseSearchIndexAsset.GetNumPoses();
+									}
 								}
-							}
 
-							if (bAddMirrored)
-							{
-								const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, true, bIsLooping,
-									bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters, ToRealTimeFactor);
-								if (PoseSearchIndexAsset.GetNumPoses() > 0)
+								if (bAddMirrored)
 								{
-									SearchIndex.Assets.Add(PoseSearchIndexAsset);
-									TotalPoses += PoseSearchIndexAsset.GetNumPoses();
+									const FSearchIndexAsset PoseSearchIndexAsset(AnimationAssetIndex, TotalPoses, true, bIsLooping,
+										bDisableReselection, RangeInterval, Schema->SampleRate, PermutationIdx, BlendParameters, ToRealTimeFactor);
+									if (PoseSearchIndexAsset.GetNumPoses() > 0)
+									{
+										SearchIndex.Assets.Add(PoseSearchIndexAsset);
+										TotalPoses += PoseSearchIndexAsset.GetNumPoses();
+									}
 								}
 							}
 						}
+					}
+					else
+					{
+						bAnyErrors = true;
 					}
 				});
 		}

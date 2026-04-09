@@ -20,9 +20,17 @@ class UAnimNotifyState_PoseSearchBase : public UAnimNotifyState
 };
 
 // Use this notify state to remove animation segments from the database completely, they will never play or return from
-// a search result
+// a search result. PSD indexing will report errors in case the sampled animation asset contains conflicting UAnimNotifyState_PoseSearchSamplingRange(s)
 UCLASS(MinimalAPI, Blueprintable, meta = (DisplayName = "Pose Search: Exclude From Database"))
 class UAnimNotifyState_PoseSearchExcludeFromDatabase : public UAnimNotifyState_PoseSearchBase
+{
+	GENERATED_BODY()
+};
+
+// Use this notify state to include animation segments into the database, whatever excluded will never play or return from
+// a search result. PSD indexing will report errors in case the sampled animation asset contains conflicting UAnimNotifyState_PoseSearchExcludeFromDatabase(s)
+UCLASS(MinimalAPI, Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Sampling Range"))
+class UAnimNotifyState_PoseSearchSamplingRange : public UAnimNotifyState_PoseSearchBase
 {
 	GENERATED_BODY()
 };
