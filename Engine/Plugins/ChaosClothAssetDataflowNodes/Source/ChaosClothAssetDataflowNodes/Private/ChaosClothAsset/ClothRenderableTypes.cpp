@@ -26,6 +26,8 @@
 
 #include "Materials/Material.h"
 
+#define LOCTEXT_NAMESPACE "ClothRenderableTypes"
+
 namespace UE::Chaos::ClothAsset
 {
 	namespace Private
@@ -747,5 +749,16 @@ namespace UE::Chaos::ClothAsset
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FClothSimSurfaceRenderableType);
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FClothRenderSurfaceRenderableType);
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FClothSimPatternRenderableType);
+
+
+		static const FName ClothCategoryName(TEXT("Cloth"));
+
+		UDataflowRenderableTypeSettings::RegisterSection(
+			UDataflowClothSimRenderSettings::StaticClass(),
+			"Cloth", LOCTEXT("Cloth", "Cloth"),
+			{ ClothCategoryName }
+		);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE 
