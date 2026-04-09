@@ -54,6 +54,8 @@ public:
 		const bool bEnableAsync = true;
 		bool bForceFullUpload = false;
 		bool bDefragging = false;
+
+		friend FSkinningSceneExtension;
 	};
 
 	class FRenderer : public ISceneExtensionRenderer
@@ -124,6 +126,8 @@ private:
 		uint32 HierarchyBufferCount              = 0;
 		uint32 TransformBufferOffset             = INDEX_NONE;
 		uint32 TransformBufferCount              = 0;
+		uint32 PreviousTransformBufferOffset     = INDEX_NONE;
+		uint32 PreviousTransformBufferCount      = 0;
 		uint32 UniqueAnimationCount              = 1;
 		uint16 MaxTransformCount                 = 0;
 		uint16 MaxBoneMapCount                   = 0;
