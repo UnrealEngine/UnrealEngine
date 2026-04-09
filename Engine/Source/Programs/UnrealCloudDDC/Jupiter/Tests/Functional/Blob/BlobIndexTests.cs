@@ -193,7 +193,7 @@ namespace Jupiter.FunctionalTests.Storage
 			}
 
 			// verify that the blob can no longer be found
-			await Assert.ThrowsExceptionAsync<BlobNotFoundException>(async () =>
+			await Assert.ThrowsExactlyAsync<BlobNotFoundException>(async () =>
 			{
 				await index.GetBlobRegionsAsync(_testNamespaceName, contentHash);
 			});

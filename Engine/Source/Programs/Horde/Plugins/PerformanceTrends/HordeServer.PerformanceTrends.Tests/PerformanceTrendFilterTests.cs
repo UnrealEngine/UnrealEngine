@@ -64,6 +64,7 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 		}
 
 		[TestMethod]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MSTEST0032:Assertion condition is always true", Justification = "")]
 		public void MaximumRecordCount_Is10000()
 		{
 			// Assert

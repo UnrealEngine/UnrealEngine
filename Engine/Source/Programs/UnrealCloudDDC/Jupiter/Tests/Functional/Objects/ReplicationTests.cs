@@ -227,7 +227,7 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/replication-log/incremental/{TestNamespace}", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 
 				string s = await result.Content.ReadAsStringAsync();
 				ReplicationLogEvents? events = JsonSerializer.Deserialize<ReplicationLogEvents>(s, JsonTestUtils.DefaultJsonSerializerSettings);
@@ -282,7 +282,7 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/replication-log/incremental/{TestNamespace}?lastBucket={eventBucket}&lastEvent={eventId}", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 
 				ReplicationLogEvents? events = await result.Content.ReadFromJsonAsync<ReplicationLogEvents>(JsonTestUtils.DefaultJsonSerializerSettings);
 				Assert.IsNotNull(events);
@@ -339,7 +339,7 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/replication-log/blobs/{TestNamespace}/{eventBucket}", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 
 				BlobReplicationLogEvents? events = await result.Content.ReadFromJsonAsync<BlobReplicationLogEvents>(JsonTestUtils.DefaultJsonSerializerSettings);
 				Assert.IsNotNull(events);
@@ -364,7 +364,7 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/replication-log/blobs/{TestNamespace}/{eventBucket2}", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 
 				BlobReplicationLogEvents? events = await result.Content.ReadFromJsonAsync<BlobReplicationLogEvents>(JsonTestUtils.DefaultJsonSerializerSettings);
 				Assert.IsNotNull(events);
@@ -412,7 +412,7 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/replication-log/incremental/{TestNamespace}?lastBucket={eventBucket}&lastEvent={eventId}", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 
 				ReplicationLogEvents? events = await result.Content.ReadFromJsonAsync<ReplicationLogEvents>(JsonTestUtils.DefaultJsonSerializerSettings);
 				Assert.IsNotNull(events);
@@ -472,7 +472,7 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/replication-log/incremental/{TestNamespace}?lastBucket={eventBucket}&lastEvent={eventId}&count={EventsToFetch}", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 
 				ReplicationLogEvents? events = await result.Content.ReadFromJsonAsync<ReplicationLogEvents>(JsonTestUtils.DefaultJsonSerializerSettings);
 				Assert.IsNotNull(events);
@@ -728,7 +728,7 @@ namespace Jupiter.FunctionalTests.References
 			{
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/replication-log/snapshots/{TestNamespace}", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 
 				ReplicationLogSnapshots? snapshots = await result.Content.ReadFromJsonAsync<ReplicationLogSnapshots>();
 				Assert.IsNotNull(snapshots);
@@ -792,7 +792,7 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/replication-log/incremental/{TestNamespace}?lastBucket={snapshot.LastBucket}&lastEvent={snapshot.LastEvent}", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 
 				ReplicationLogEvents? events = await result.Content.ReadFromJsonAsync<ReplicationLogEvents>(JsonTestUtils.DefaultJsonSerializerSettings);
 				Assert.IsNotNull(events);

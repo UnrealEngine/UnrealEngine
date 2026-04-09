@@ -119,7 +119,7 @@ namespace Jupiter.FunctionalTests.Storage
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{S3FileContentHash}", UriKind.Relative), requestContent);
 			if (!putResponse.IsSuccessStatusCode)
 			{
-				Assert.Fail("Non-success status code ({0}) with body: {1}", putResponse.StatusCode, await putResponse.Content.ReadAsStringAsync());
+				Assert.Fail($"Non-success status code ({putResponse.StatusCode}) with body: {await putResponse.Content.ReadAsStringAsync()}");
 			}
 			await putResponse.EnsureSuccessStatusCodeWithMessageAsync();
 			BlobUploadResponse? response = await putResponse.Content.ReadFromJsonAsync<BlobUploadResponse>();

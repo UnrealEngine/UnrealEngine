@@ -96,8 +96,8 @@ namespace Jupiter.UnitTests
 			Assert.AreEqual("onlyFirstUniqueNs", BlobToString(await _chained.GetObjectAsync(NsOnlyFirst, _onlyFirstUniqueNsId)));
 			Assert.AreEqual("onlySecondUniqueNs", BlobToString(await _chained.GetObjectAsync(NsOnlySecond, _onlySecondUniqueNsId)));
 			Assert.AreEqual("allContent", BlobToString(await _chained.GetObjectAsync(Ns, _allId)));
-			await Assert.ThrowsExceptionAsync<BlobNotFoundException>(() => _chained.GetObjectAsync(Ns, _nonExisting));
-			await Assert.ThrowsExceptionAsync<BlobNotFoundException>(() => _chained.GetObjectAsync(new NamespaceId("non-existing-ns"), _nonExisting));
+			await Assert.ThrowsExactlyAsync<BlobNotFoundException>(() => _chained.GetObjectAsync(Ns, _nonExisting));
+			await Assert.ThrowsExactlyAsync<BlobNotFoundException>(() => _chained.GetObjectAsync(new NamespaceId("non-existing-ns"), _nonExisting));
 
 			// verify that the objects have propagated
 			Assert.AreEqual(3, _first.GetIdentifiers(Ns).Count());
@@ -154,13 +154,13 @@ namespace Jupiter.UnitTests
 		[TestMethod]
 		public async Task DeleteNamespaceAsync()
 		{
-			await Assert.ThrowsExceptionAsync<NamespaceNotFoundException>(() => _chained.DeleteNamespaceAsync(NsnonExistingNs));
+			await Assert.ThrowsExactlyAsync<NamespaceNotFoundException>(() => _chained.DeleteNamespaceAsync(NsnonExistingNs));
 
 			Assert.IsTrue(await _first.ExistsAsync(Ns, _allId));
 			Assert.IsTrue(await _second.ExistsAsync(Ns, _allId));
 			await _chained.DeleteNamespaceAsync(Ns);
-			await Assert.ThrowsExceptionAsync<NamespaceNotFoundException>(() => _first.DeleteNamespaceAsync(Ns));
-			await Assert.ThrowsExceptionAsync<NamespaceNotFoundException>(() => _second.DeleteNamespaceAsync(Ns));
+			await Assert.ThrowsExactlyAsync<NamespaceNotFoundException>(() => _first.DeleteNamespaceAsync(Ns));
+			await Assert.ThrowsExactlyAsync<NamespaceNotFoundException>(() => _second.DeleteNamespaceAsync(Ns));
 		}
 
 		private static string BlobToString(BlobContents contents)

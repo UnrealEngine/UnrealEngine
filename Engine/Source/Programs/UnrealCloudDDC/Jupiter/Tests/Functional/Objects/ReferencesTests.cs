@@ -924,7 +924,7 @@ namespace Jupiter.FunctionalTests.References
 				HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/refs/{TestNamespace}/bucket/{key}.uecb", UriKind.Relative), requestContent);
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+				Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 				// check that one blobs is missing
 				await using MemoryStream ms = new MemoryStream();
 				await result.Content.CopyToAsync(ms);
@@ -1107,7 +1107,7 @@ namespace Jupiter.FunctionalTests.References
 
 			// check the response
 			{
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+				Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 				// check that no blobs are missing
 				await using MemoryStream ms = new MemoryStream();
 				await result.Content.CopyToAsync(ms);
@@ -1265,7 +1265,7 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				{
-					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+					Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 					await using MemoryStream ms = new MemoryStream();
 					await result.Content.CopyToAsync(ms);
 					byte[] roundTrippedBuffer = ms.ToArray();
@@ -1287,7 +1287,7 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				{
-					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+					Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 					await using MemoryStream ms = new MemoryStream();
 					await result.Content.CopyToAsync(ms);
 					byte[] roundTrippedBuffer = ms.ToArray();
@@ -1338,7 +1338,7 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				{
-					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+					Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 					await using MemoryStream ms = new MemoryStream();
 					await result.Content.CopyToAsync(ms);
 					byte[] roundTrippedBuffer = ms.ToArray();
@@ -1362,7 +1362,7 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				{
-					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+					Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 					await using MemoryStream ms = new MemoryStream();
 					await result.Content.CopyToAsync(ms);
 					byte[] roundTrippedBuffer = ms.ToArray();
@@ -1410,7 +1410,7 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				{
-					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+					Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 					await using MemoryStream ms = new MemoryStream();
 					await result.Content.CopyToAsync(ms);
 					byte[] roundTrippedBuffer = ms.ToArray();
@@ -1473,7 +1473,7 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				{
-					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+					Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 					await using MemoryStream ms = new MemoryStream();
 					await result.Content.CopyToAsync(ms);
 					byte[] roundTrippedBuffer = ms.ToArray();
@@ -1510,7 +1510,7 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				{
-					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+					Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 					await using MemoryStream ms = new MemoryStream();
 					await result.Content.CopyToAsync(ms);
 					byte[] roundTrippedBuffer = ms.ToArray();
@@ -1581,7 +1581,7 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				{
-					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+					Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 					await using MemoryStream ms = new MemoryStream();
 					await result.Content.CopyToAsync(ms);
 					byte[] roundTrippedBuffer = ms.ToArray();
@@ -1608,7 +1608,7 @@ namespace Jupiter.FunctionalTests.References
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 
 				{
-					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+					Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 					await using MemoryStream ms = new MemoryStream();
 					await result.Content.CopyToAsync(ms);
 					byte[] roundTrippedBuffer = ms.ToArray();
@@ -1645,7 +1645,7 @@ namespace Jupiter.FunctionalTests.References
 				requestContent.Headers.Add(CommonHeaders.HashHeaderName, objectHashOther.ToString());
 
 				HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/refs/{TestNamespaceNoOverwrite}/bucket/{key}.uecb", UriKind.Relative), requestContent);
-				Assert.AreEqual(result.StatusCode, HttpStatusCode.Conflict);
+				Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
 			}
 		}
 
@@ -2124,7 +2124,7 @@ namespace Jupiter.FunctionalTests.References
 			{
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/refs", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 				GetNamespacesResponse? response = await result.Content.ReadFromJsonAsync<GetNamespacesResponse>();
 				Assert.IsNotNull(response);
 				CollectionAssert.DoesNotContain(response.Namespaces, NamespaceToBeDeleted);
@@ -2152,7 +2152,7 @@ namespace Jupiter.FunctionalTests.References
 			{
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/refs", UriKind.Relative));
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 				GetNamespacesResponse? response = await result.Content.ReadFromJsonAsync<GetNamespacesResponse>();
 				Assert.IsNotNull(response);
 				Assert.IsTrue(response.Namespaces.Contains(TestNamespace));

@@ -205,7 +205,7 @@ namespace Jupiter.FunctionalTests.Replication
 			using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(Server!.Services, replicatorSettings, clusterSettings, httpClientFactory);
 			replicator.SetRefState(previousReplicationBucket);
 
-			await Assert.ThrowsExceptionAsync<NamespaceNotFoundException>( async () =>
+			await Assert.ThrowsExactlyAsync<NamespaceNotFoundException>( async () =>
 			{
 				await replicator.TriggerNewReplicationsAsync();
 			});

@@ -3144,7 +3144,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 				GetNamespacesResponse? response = await result.Content.ReadFromJsonAsync<GetNamespacesResponse>();
 				Assert.IsNotNull(response);
 				Assert.IsTrue(response.Namespaces.Contains(TestNamespace));
@@ -3156,7 +3156,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+				Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 				GetNamespacesResponse? response = await result.Content.ReadAsCompactBinaryAsync<GetNamespacesResponse>();
 				Assert.IsNotNull(response);
 				Assert.IsTrue(response.Namespaces.Contains(TestNamespace));
@@ -3168,7 +3168,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
 				HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, MediaTypeNames.Application.Json);
+				Assert.AreEqual(MediaTypeNames.Application.Json, result!.Content.Headers.ContentType!.MediaType);
 				GetBucketsResponse? response = await result.Content.ReadFromJsonAsync<GetBucketsResponse>();
 				Assert.IsNotNull(response);
 				Assert.IsTrue(response.Buckets.Contains(BucketId));
@@ -3180,7 +3180,7 @@ namespace Jupiter.FunctionalTests.Builds
 				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
 				HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
-				Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+				Assert.AreEqual(CustomMediaTypeNames.UnrealCompactBinary, result!.Content.Headers.ContentType!.MediaType);
 				GetBucketsResponse? response = await result.Content.ReadAsCompactBinaryAsync<GetBucketsResponse>();
 				Assert.IsNotNull(response);
 				Assert.IsTrue(response.Buckets.Contains(BucketId));
