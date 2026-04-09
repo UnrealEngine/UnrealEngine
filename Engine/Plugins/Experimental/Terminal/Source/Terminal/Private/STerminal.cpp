@@ -1249,6 +1249,16 @@ void STerminal::InitializeTerminal()
 			const FUtf8String ErrorUtf8(TEXT("\r\nError: Failed to create terminal session. Check the output log for details.\r\n"));
 			Parser.Parse(reinterpret_cast<const uint8*>(*ErrorUtf8), ErrorUtf8.Len());
 		}
+		else if (Settings)
+		{
+			for (const FString& StartupCommand : Settings->StartupCommands)
+			{
+				if (!StartupCommand.IsEmpty())
+				{
+					ExecuteCommand(StartupCommand);
+				}
+			}
+		}
 	}
 
 	bInitialized = true;

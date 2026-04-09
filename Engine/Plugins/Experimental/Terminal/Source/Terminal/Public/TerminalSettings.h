@@ -32,4 +32,8 @@ public:
 	/** Name of the color scheme to use. Must match a JSON file in Config/ColorSchemes/. */
 	UPROPERTY(Config, EditAnywhere, Category="Terminal")
 	FString ColorSchemeName = TEXT("Default");
+
+	/** Commands to execute automatically when a new terminal window is created. Each entry is sent as a separate command. */
+	UPROPERTY(Config, EditAnywhere, Category="Terminal")
+	TArray<FString> StartupCommands;
 };
