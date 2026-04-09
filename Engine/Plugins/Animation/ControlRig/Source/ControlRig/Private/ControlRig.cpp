@@ -1729,16 +1729,12 @@ bool UControlRig::Execute(const FName& InEventName)
 	{
 		bInteractionJustBegan = false;
 	}
-	
-	if(bIsConstructionEvent)
-	{
-		RemoveRunOnceEvent(FRigUnit_PrepareForExecution::EventName);
-	}
-	if(bIsPostConstructionEvent)
-	{
-		RemoveRunOnceEvent(FRigUnit_PostPrepareForExecution::EventName);
-	}
 
+	if (IsRunOnceEvent(InEventName))
+	{
+		RemoveRunOnceEvent(InEventName);
+	}
+	
 	return bSuccess;
 }
 
