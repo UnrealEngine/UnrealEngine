@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "Containers/LruCache.h"
 #include "CoreMinimal.h"
 #include "Misc/EnumRange.h"
 #include "Stats/Stats.h"
@@ -1051,4 +1052,6 @@ private:
 	GAMEPLAYTAGS_API const static FName NAME_GameplayTagFilter;
 
 	friend class UGameplayTagsManagerIncrementalCookFunctions;
+
+	mutable TLruCache<FGameplayTag, FGameplayTagContainer> ChildNodesCache;
 };

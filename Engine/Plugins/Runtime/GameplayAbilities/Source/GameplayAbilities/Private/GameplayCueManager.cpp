@@ -773,11 +773,15 @@ TArray<FString> UGameplayCueManager::GetAlwaysLoadedGameplayCuePaths()
 void UGameplayCueManager::AddGameplayCueNotifyPath(const FString& InPath, const bool bShouldRescanCueAssets /* = true */)
 {
 	UAbilitySystemGlobals::Get().AddGameplayCueNotifyPath(InPath);
-	const int32 NumAdded = RuntimeGameplayCueObjectLibrary.Paths.AddUnique(InPath);
-	
-	if(bShouldRescanCueAssets && NumAdded != INDEX_NONE)
+	const bool bAlreadyExists = RuntimeGameplayCueObjectLibrary.Paths.Find(InPath) != INDEX_NONE;
+	if (!bAlreadyExists)
 	{
-		InitializeRuntimeObjectLibrary();		
+		RuntimeGameplayCueObjectLibrary.Paths.Add(InPath);
+
+		if(bShouldRescanCueAssets)
+		{
+			InitializeRuntimeObjectLibrary();
+		}
 	}
 }
 
@@ -935,7 +939,7 @@ TSharedPtr<FStreamableHandle> UGameplayCueManager::InitObjectLibrary(FGameplayCu
 
 static FAutoConsoleVariable CVarGameplyCueAddToGlobalSetDebug(TEXT("GameplayCue.AddToGlobalSet.DebugTag"), TEXT(""), TEXT("Debug Tag adding to global set"), ECVF_Default	);
 
-void UGameplayCueManager::BuildCuesToAddToGlobalSet(const TArray<FAssetData>& AssetDataList, FName TagPropertyName, TArray<FGameplayCueReferencePair>& OutCuesToAdd, TArray<FSoftObjectPath>& OutAssetsToLoad, FShouldLoadGCNotifyDelegate ShouldLoad)
+void UGameplayCueManager::BuildCuesToAddToGlobalSet(TConstArrayView<FAssetData> AssetDataList, FName TagPropertyName, TArray<FGameplayCueReferencePair>& OutCuesToAdd, TArray<FSoftObjectPath>& OutAssetsToLoad, FShouldLoadGCNotifyDelegate ShouldLoad)
 {
 	UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
 

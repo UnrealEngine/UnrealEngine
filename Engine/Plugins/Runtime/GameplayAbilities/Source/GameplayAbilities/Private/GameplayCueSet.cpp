@@ -8,7 +8,9 @@
 #include "GameplayCueNotify_Actor.h"
 #include "GameplayCueNotify_Static.h"
 #include "GameplayCueManager.h"
+#include "Misc/CoreMiscDefines.h"
 #include "NativeGameplayTags.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayCueSet)
 
@@ -94,29 +96,36 @@ void UGameplayCueSet::AddCues(const TArray<FGameplayCueReferencePair>& CuesToAdd
 {
 	if (CuesToAdd.Num() > 0)
 	{
+		GameplayCueData.Reserve(GameplayCueData.Num() + CuesToAdd.Num());
+		GameplayCueDataMap.Reserve(GameplayCueDataMap.Num() + CuesToAdd.Num());
 		for (const FGameplayCueReferencePair& CueRefPair : CuesToAdd)
 		{
 			const FGameplayTag& GameplayCueTag = CueRefPair.GameplayCueTag;
 			const FSoftObjectPath& StringRef = CueRefPair.StringRef;
 
-			// Check for duplicates: we may want to remove this eventually (allow multiple GC notifies to handle same event)
-			bool bDupe = false;
-			for (FGameplayCueNotifyData& Data : GameplayCueData)
+			const int32* ExistingId = GameplayCueDataMap.Find(GameplayCueTag);
+			if (ExistingId && *ExistingId != INDEX_NONE)
 			{
-				if (Data.GameplayCueTag == GameplayCueTag)
+				const FGameplayCueNotifyData& ExistingData = GameplayCueData[*ExistingId];
+				// GameplayCueDataMap also have a redirection for child tags, but we allow to override those
+				if (ExistingData.GameplayCueTag == GameplayCueTag)
 				{
-					if (StringRef.ToString() != Data.GameplayCueNotifyObj.ToString())
+					TStringBuilder<256> AddingCueName;
+					TStringBuilder<256> ExistingCueName;
+					StringRef.ToString(AddingCueName);
+					ExistingData.GameplayCueNotifyObj.ToString(ExistingCueName);
+					if (AddingCueName.ToView() != ExistingCueName.ToView())
 					{
-						ABILITY_LOG(Warning, TEXT("Multiple gameplay cues are triggered using tag '%s'. No two gameplay cues may be triggered by the same tag. Cue '%s' and '%s' are triggered on this tag. Skipping."), *GameplayCueTag.ToString(), *Data.GameplayCueNotifyObj.ToString(), *StringRef.ToString());
+						ABILITY_LOG(Warning, 
+							TEXT("Multiple gameplay cues are triggered using tag '%s'. ")
+							TEXT("No two gameplay cues may be triggered by the same tag. ")
+							TEXT("Cue '%s' and '%s' are triggered on this tag. Skipping."), 
+							*GameplayCueTag.ToString(), 
+							*ExistingCueName, 
+							*AddingCueName);
 					}
-					bDupe = true;
-					break;
+					continue;
 				}
-			}
-
-			if (bDupe)
-			{
-				continue;
 			}
 
 			FGameplayCueNotifyData NewData;
@@ -124,6 +133,11 @@ void UGameplayCueSet::AddCues(const TArray<FGameplayCueReferencePair>& CuesToAdd
 			NewData.GameplayCueTag = GameplayCueTag;
 
 			GameplayCueData.Add(NewData);
+
+			// GameplayCueDataMap will be rebuilt after the loop,
+			// so it does not matter if child tags incorrectly point to the parent.
+			// We will use the map only as a duplicate lookup during the loop.
+			GameplayCueDataMap.Add(GameplayCueTag, GameplayCueData.Num() - 1);
 		}
 
 		BuildAccelerationMap_Internal();
@@ -132,6 +146,19 @@ void UGameplayCueSet::AddCues(const TArray<FGameplayCueReferencePair>& CuesToAdd
 
 void UGameplayCueSet::RemoveCuesByTags(const FGameplayTagContainer& TagsToRemove)
 {
+	bool bAnyRemoved = false;
+	for (auto It = GameplayCueData.CreateIterator(); It; ++It)
+	{
+		if (TagsToRemove.HasAnyExact(FGameplayTagContainer{It->GameplayCueTag}))
+		{
+			bAnyRemoved = true;
+			It.RemoveCurrentSwap();
+		}
+	}
+	if (bAnyRemoved)
+	{
+		BuildAccelerationMap_Internal();
+	}
 }
 
 void UGameplayCueSet::RemoveCuesByStringRefs(const TArray<FSoftObjectPath>& CuesToRemove)
@@ -244,10 +271,14 @@ void UGameplayCueSet::PrintCues() const
 
 	for (FGameplayTag ThisGameplayCueTag : AllGameplayCueTags)
 	{
-		int32 idx = GameplayCueDataMap.FindChecked(ThisGameplayCueTag);
-		if (idx != INDEX_NONE)
+		const int32* idx = GameplayCueDataMap.Find(ThisGameplayCueTag);
+		if (!idx)
 		{
-			ABILITY_LOG(Warning, TEXT("   %s -> %d"), *ThisGameplayCueTag.ToString(), idx);
+			ABILITY_LOG(Warning, TEXT("   %s -> index not found"), *ThisGameplayCueTag.ToString());
+		}
+		else if (*idx != INDEX_NONE)
+		{
+			ABILITY_LOG(Warning, TEXT("   %s -> %d"), *ThisGameplayCueTag.ToString(), *idx);
 		}
 		else
 		{
@@ -365,13 +396,14 @@ bool UGameplayCueSet::HandleGameplayCueNotify_Internal(AActor* TargetActor, int3
 
 void UGameplayCueSet::BuildAccelerationMap_Internal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UGameplayCueSet_BuildAccelerationMap);
 	// ---------------------------------------------------------
 	//	Build up the rest of the acceleration map: every GameplayCue tag should have an entry in the map that points to the index into GameplayCueData to use when it is invoked.
 	//	(or to -1 if no GameplayCueNotify is associated with that tag)
 	// 
 	// ---------------------------------------------------------
 
-	GameplayCueDataMap.Empty();
+	GameplayCueDataMap.Reset();
 	GameplayCueDataMap.Add(BaseGameplayCueTag()) = INDEX_NONE;
 
 	for (int32 idx = 0; idx < GameplayCueData.Num(); ++idx)
@@ -396,6 +428,7 @@ void UGameplayCueSet::BuildAccelerationMap_Internal()
 		int32 ParentValue = GameplayCueDataMap.FindChecked(Parent);
 		GameplayCueDataMap.Add(ThisGameplayCueTag, ParentValue);
 	}
+	GameplayCueDataMap.Shrink();
 
 
 	// Build up parentIdx on each item in GameplayCUeData

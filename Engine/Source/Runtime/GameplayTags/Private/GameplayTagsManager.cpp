@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameplayTagsManager.h"
+#include "Containers/AllowShrinking.h"
+#include "Containers/Array.h"
 #include "Engine/Engine.h"
 #include "GameplayTagContainer.h"
 #include "HAL/PlatformFileManager.h"
@@ -9,6 +11,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Stats/StatsMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/UObjectArray.h"
@@ -98,6 +101,12 @@ static FAutoConsoleCommand CMD_DumpGameplayTagSources(
 	})
 );
 #endif
+
+static TAutoConsoleVariable<int32> CVarGameplayTagsLruCacheSize(
+	TEXT("GameplayTags.LruCacheSize"),
+	3,
+	TEXT("Accelerate consequent RequestGameplayTagChildren searches at the cost of the memory usage.")
+);
 
 struct FCompareFGameplayTagNodeByTag
 {
@@ -1195,6 +1204,8 @@ UE_AUTORTFM_ALWAYS_OPEN void UGameplayTagsManager::InitializeManager()
 	SingletonManager = NewObject<UGameplayTagsManager>(GetTransientPackage(), NAME_None);
 	SingletonManager->AddToRoot();
 
+	SingletonManager->ChildNodesCache.Empty(CVarGameplayTagsLruCacheSize.GetValueOnAnyThread());
+
 	//This is always going to be a synchronous load this early in init, so save some time by not attempting anything async
 	SingletonManager->LoadGameplayTagTables(false);
 	SingletonManager->ConstructGameplayTagTree();
@@ -1467,6 +1478,8 @@ void UGameplayTagsManager::DestroyGameplayTagTree()
 	{
 		Pair.Value.bWasAddedToTree = false;
 	}
+
+	ChildNodesCache.Empty(ChildNodesCache.Max());
 }
 
 int32 UGameplayTagsManager::InsertTagIntoNodeArray(FName Tag, FName FullTag, TSharedPtr<FGameplayTagNode> ParentNode, TArray< TSharedPtr<FGameplayTagNode> >& NodeArray, FName SourceName, const FString& DevComment, bool bIsExplicitTag, bool bIsRestrictedTag, bool bAllowNonRestrictedChildren)
@@ -1541,6 +1554,9 @@ int32 UGameplayTagsManager::InsertTagIntoNodeArray(FName Tag, FName FullTag, TSh
 			// This function is not generically threadsafe.
 			UE::TConditionalScopeLock Lock(GameplayTagMapCritical, !bIsConstructingGameplayTagTree);
 			GameplayTagNodeMap.Add(GameplayTag, TagNode);
+
+			// Invalidate the cache behind the lock
+			ChildNodesCache.Empty(ChildNodesCache.Max());
 		}
 	}
 
@@ -2830,12 +2846,26 @@ void UGameplayTagsManager::RequestAllGameplayTags(FGameplayTagContainer& TagCont
 
 FGameplayTagContainer UGameplayTagsManager::RequestGameplayTagChildren(const FGameplayTag& GameplayTag) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UGameplayTagsManager_RequestGameplayTagChildren);
+	UE::TScopeLock Lock(GameplayTagMapCritical);
+
 	FGameplayTagContainer TagContainer;
 	// Note this purposefully does not include the passed in GameplayTag in the container.
 	TSharedPtr<FGameplayTagNode> GameplayTagNode = FindTagNode(GameplayTag);
 	if (GameplayTagNode.IsValid())
 	{
+		if (FGameplayTagContainer* Cached = ChildNodesCache.FindAndTouch(GameplayTag))
+		{
+			return *Cached;
+		}
+
 		AddChildrenTags(TagContainer, GameplayTagNode, true, false);
+
+		ChildNodesCache.SetMaxNumElements(CVarGameplayTagsLruCacheSize.GetValueOnAnyThread());
+		if (ChildNodesCache.Max() > 0)
+		{
+			ChildNodesCache.Add(GameplayTag, TagContainer);
+		}
 	}
 	return TagContainer;
 }
@@ -2856,35 +2886,41 @@ FGameplayTag UGameplayTagsManager::RequestGameplayTagDirectParent(const FGamepla
 
 void UGameplayTagsManager::AddChildrenTags(FGameplayTagContainer& TagContainer, TSharedPtr<FGameplayTagNode> GameplayTagNode, bool RecurseAll, bool OnlyIncludeDictionaryTags) const
 {
-	if (GameplayTagNode.IsValid())
+	TRACE_CPUPROFILER_EVENT_SCOPE(UGameplayTagsManager_AddChildrenTags);
+
+	TArray<FGameplayTag> TagsToAdd;
+	TArray<TSharedPtr<FGameplayTagNode>> Queue;
+	Queue.Push(GameplayTagNode);
+	bool bFirstOne = true;
+	while (!Queue.IsEmpty())
 	{
-		TArray< TSharedPtr<FGameplayTagNode> >& ChildrenNodes = GameplayTagNode->GetChildTagNodes();
-		for (TSharedPtr<FGameplayTagNode> ChildNode : ChildrenNodes)
+		TSharedPtr<FGameplayTagNode> CurrentNode = Queue.Pop(EAllowShrinking::No);
+		if (CurrentNode.IsValid())
 		{
-			if (ChildNode.IsValid())
-			{
-				bool bShouldInclude = true;
+			bool bShouldInclude = !bFirstOne;
 
 #if WITH_EDITORONLY_DATA
-				if (OnlyIncludeDictionaryTags && !ChildNode->IsExplicitTag())
-				{
-					// Only have info to do this in editor builds
-					bShouldInclude = false;
-				}
-#endif	
-				if (bShouldInclude)
-				{
-					TagContainer.AddTag(ChildNode->GetCompleteTag());
-				}
+			if (OnlyIncludeDictionaryTags && !CurrentNode->IsExplicitTag())
+			{
+				// Only have info to do this in editor builds
+				bShouldInclude = false;
+			}
+#endif
 
-				if (RecurseAll)
-				{
-					AddChildrenTags(TagContainer, ChildNode, true, OnlyIncludeDictionaryTags);
-				}
+			if (bShouldInclude)
+			{
+				TagsToAdd.Add(CurrentNode->GetCompleteTag());
 			}
 
+			if (bFirstOne || RecurseAll)
+			{
+				Queue.Append(CurrentNode->GetChildTagNodes());
+			}
+
+			bFirstOne = false;
 		}
 	}
+	TagContainer.AppendTags(FGameplayTagContainer::CreateFromArray(TagsToAdd));
 }
 
 void UGameplayTagsManager::SplitGameplayTagFName(const FGameplayTag& Tag, TArray<FName>& OutNames) const
