@@ -31,12 +31,19 @@ struct FSubsequenceDuplicationData
 	FString RelativePath;
 
 	/** The name to use for the duplicated subsequence (if the mode is DuplicateOriginal) */
-	FString SubsequenceName;
+	FString DuplicateName;
 };
 
 /** An item in the subsequence tree view, associating a subsequence with its duplication data and child subsequences */
 struct FSequenceTreeItem
 {
+	/**
+	 * The assembly that owns this tree item. This could be null if this item is not managed by a CineAssembly
+	 * For SubAssembly items, this is the assembly that manages this item in its SubAssemblies list.
+	 * For Associated Asset items, this is the assembly that manages this item in its AssociatedAssets list.
+	 */
+	TWeakObjectPtr<UCineAssembly> OwningAssembly;
+
 	/** The SubSection in the MovieScene of the Duplicate Assembly (or one of its SubAssemblies) */
 	UMovieSceneSubSection* SubSection = nullptr;
 
@@ -45,6 +52,9 @@ struct FSequenceTreeItem
 
 	/** The duplication data associated with this subsequence */
 	FSubsequenceDuplicationData DuplicationData;
+
+	/** The ID of the associated asset in the owning assembly's AssociatedAssets array. Invalid for SubSequence item types. */
+	FGuid AssociatedAssetID;
 
 	/** Child subsequence tree items */
 	TArray<TSharedPtr<FSequenceTreeItem>> Children;
@@ -78,6 +88,15 @@ private:
 	TSharedRef<SWidget> MakeDuplicationModeWidget();
 	TSharedRef<SWidget> MakeDuplicateNameWidget();
 
+	/** Returns the icon brush for the original name column */
+	const FSlateBrush* GetOriginalNameIcon() const;
+
+	/** Returns the display name for the original name column */
+	FText GetOriginalDisplayName() const;
+
+	/** Returns the display name for the duplicate name column (varies by duplication mode) */
+	FText GetDuplicateDisplayName() const;
+
 	/** Updates the duplication mode for the input tree item, and potentially its children */
 	void SetDuplicationModeRecursive(TSharedPtr<FSequenceTreeItem> InItem, ECineAssemblyDuplicationMode Mode);
 
@@ -102,6 +121,9 @@ private:
 
 	/** Naming Token filter properties */
 	FNamingTokenFilterArgs FilterArgs;
+
+	/** Cached item class */
+	UClass* ItemClass = nullptr;
 };
 
 /** A window to configure how a Cine Assembly asset should be duplicated */
@@ -156,6 +178,9 @@ private:
 
 	/** Recursively removes the set of tracks from the input folders (or child folders) */
 	void RemoveTracksFromFoldersRecursive(TArrayView<UMovieSceneFolder* const> Folders, const TArray<UMovieSceneTrack*>& TracksToRemove);
+
+	/** Recursively handles duplication, maintaining, or clearing of the associated assets based on the duplication mode */
+	void ProcessAssociatedAssets(const TSharedPtr<FSequenceTreeItem>& InItem);
 
 	/** Converts the subsequence tree into a map of subsequences to their associated duplication data */
 	void BuildDuplicationMapRecursive(const TSharedPtr<FSequenceTreeItem> InTreeItem);

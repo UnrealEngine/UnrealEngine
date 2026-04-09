@@ -2,6 +2,7 @@
 
 #include "SDuplicateAssemblyWindow.h"
 
+#include "Algo/Find.h"
 #include "AssetToolsModule.h"
 #include "CineAssemblyFactory.h"
 #include "CineAssemblyNamingTokens.h"
@@ -16,6 +17,7 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
 #include "SNamingTokensEditableTextBox.h"
+#include "Styling/SlateIconFinder.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -296,6 +298,12 @@ FReply SDuplicateAssemblyWindow::OnDuplicateClicked()
 	// Duplicate the remaining subsequences (those that are not Assemblies) that are set to DuplicateOriginal
 	DuplicateSubsequencesRecursive(DuplicateAssembly.Get());
 
+	// Duplicate, maintain, or clear the associated assets
+	for (TSharedPtr<FSequenceTreeItem>& Item : TreeItems)
+	{
+		ProcessAssociatedAssets(Item);
+	}
+
 	// Remove any subsequences that are set to Remove
 	RemoveSubsequencesRecursive(DuplicateAssembly.Get());
 
@@ -327,6 +335,8 @@ void SDuplicateAssemblyWindow::PopulateSubsequenceTreeRecursive(UMovieSceneSeque
 		return;
 	}
 
+	UCineAssembly* OwningAssembly = Cast<UCineAssembly>(InSequence);
+
 	// Loop through all of the sections to find every subsequence in the input sequence
 	for (UMovieSceneSection* Section : MovieScene->GetAllSections())
 	{
@@ -339,12 +349,11 @@ void SDuplicateAssemblyWindow::PopulateSubsequenceTreeRecursive(UMovieSceneSeque
 				NewItem->OriginalSequence = Subsequence;
 				NewItem->Parent = InItem;
 
-				NewItem->DuplicationData.SubsequenceName = Subsequence->IsA<UCineAssembly>() ? Cast<UCineAssembly>(Subsequence)->AssemblyName.Template : Subsequence->GetDisplayName().ToString();
+				NewItem->DuplicationData.DuplicateName = Subsequence->IsA<UCineAssembly>() ? Cast<UCineAssembly>(Subsequence)->AssemblyName.Template : Subsequence->GetDisplayName().ToString();
 
 				InItem ? InItem->Children.Add(NewItem) : TreeItems.Add(NewItem);
 
-				// We handle managed SubAssemblies differently than other Subsequences found in the input Sequence's MovieScene 
-				UCineAssembly* OwningAssembly = Cast<UCineAssembly>(InSequence);
+				// We handle managed SubAssemblies differently than other Subsequences found in the input Sequence's MovieScene
 				if (OwningAssembly && OwningAssembly->SubAssemblies.Contains(SubSection))
 				{
 					// Pre-duplicate this SubAssembly such that it can be configured by the user before assets are created
@@ -356,6 +365,7 @@ void SDuplicateAssemblyWindow::PopulateSubsequenceTreeRecursive(UMovieSceneSeque
 
 					FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubAssembly);
 
+					NewItem->OwningAssembly = OwningAssembly;
 					NewItem->bIsManagedSubAssembly = true;
 					NewItem->DuplicationData.DuplicationMode = GetDuplicationPreference(DuplicateSubAssembly->AssemblyName.Template);
 				}
@@ -384,6 +394,26 @@ void SDuplicateAssemblyWindow::PopulateSubsequenceTreeRecursive(UMovieSceneSeque
 					SubSequenceMovieScene->SetReadOnly(bMovieSceneIsReadOnly);
 				}
 			}
+		}
+	}
+
+	// Add associated asset items for any assembly that has created assets
+	if (OwningAssembly)
+	{
+		for (const FAssemblyAssociatedAssetDesc& AssetDesc : OwningAssembly->AssociatedAssets)
+		{
+			if (AssetDesc.CreatedAsset.IsNull())
+			{
+				continue;
+			}
+
+			TSharedPtr<FSequenceTreeItem> NewItem = MakeShared<FSequenceTreeItem>();
+			NewItem->AssociatedAssetID = AssetDesc.AssetID;
+			NewItem->OwningAssembly = OwningAssembly;
+			NewItem->DuplicationData.DuplicateName = AssetDesc.AssetName.Template;
+			NewItem->Parent = InItem;
+
+			InItem ? InItem->Children.Add(NewItem) : TreeItems.Add(NewItem);
 		}
 	}
 }
@@ -416,7 +446,7 @@ void SDuplicateAssemblyWindow::DuplicateSubsequencesRecursive(UMovieSceneSequenc
 				{
 					if (DuplicationData->DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
 					{
-						const FString ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(DuplicationData->SubsequenceName, DuplicateAssembly.Get()).ToString();
+						const FString ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(DuplicationData->DuplicateName, DuplicateAssembly.Get()).ToString();
 
 						// Use the current parent sequence's path as the base, so that subsequences inside a renamed SubAssembly are placed relative to the SubAssembly's new folder
 						const FString ParentAssetPath = FPaths::GetPath(InSequence->GetPathName());
@@ -543,8 +573,9 @@ void SDuplicateAssemblyWindow::RestoreOriginalSubAssembliesRecursive(const TShar
 void SDuplicateAssemblyWindow::BuildDuplicationMapRecursive(const TSharedPtr<FSequenceTreeItem> InItem)
 {
 	// SubAssemblies have already been duplicated so they should not be added to the map to avoid being duplicated again
+	// Associated assets are also handled separately and don't belong in the subsequence duplication map
 	const bool bIsAlreadyDuplicated = InItem->bIsManagedSubAssembly && (InItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal);
-	if (!bIsAlreadyDuplicated)
+	if (!bIsAlreadyDuplicated && !InItem->AssociatedAssetID.IsValid())
 	{
 		SubsequenceDuplicationData.Add(InItem->OriginalSequence, InItem->DuplicationData);
 	}
@@ -619,15 +650,70 @@ ECineAssemblyDuplicationMode SDuplicateAssemblyWindow::GetDuplicationPreference(
 	return ECineAssemblyDuplicationMode::DuplicateOriginal;
 }
 
+void SDuplicateAssemblyWindow::ProcessAssociatedAssets(const TSharedPtr<FSequenceTreeItem>& InItem)
+{
+	if (InItem->AssociatedAssetID.IsValid())
+	{
+		UCineAssembly* Assembly = InItem->OwningAssembly.Get();
+		if (!Assembly)
+		{
+			return;
+		}
+
+		FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, InItem->AssociatedAssetID, &FAssemblyAssociatedAssetDesc::AssetID);
+		if (!AssetDesc)
+		{
+			return;
+		}
+
+		switch (InItem->DuplicationData.DuplicationMode)
+		{
+		case ECineAssemblyDuplicationMode::DuplicateOriginal:
+			// Update the AssetDesc name to match the value of the Item
+			AssetDesc->AssetName.Template = InItem->DuplicationData.DuplicateName;
+			UCineAssemblyFactory::DuplicateAssociatedAsset(Assembly, *AssetDesc);
+			break;
+
+		case ECineAssemblyDuplicationMode::MaintainReference:
+			// No-op: keep the existing CreatedAsset reference
+			break;
+
+		case ECineAssemblyDuplicationMode::Remove:
+			AssetDesc->CreatedAsset = nullptr;
+			break;
+
+		default:
+			checkNoEntry();
+		}
+	}
+
+	for (const TSharedPtr<FSequenceTreeItem>& Child : InItem->Children)
+	{
+		ProcessAssociatedAssets(Child);
+	}
+}
+
 void SSubsequenceDuplicationRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FSequenceTreeItem>& InTreeItem, UCineAssembly* DuplicateAssembly)
 {
 	TreeItem = InTreeItem;
+
+	if (TreeItem->AssociatedAssetID.IsValid() && TreeItem->OwningAssembly.IsValid())
+	{
+		if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(TreeItem->OwningAssembly->AssociatedAssets, TreeItem->AssociatedAssetID, &FAssemblyAssociatedAssetDesc::AssetID))
+		{
+			ItemClass = AssetDesc->AssetClass.LoadSynchronous();
+		}
+	}
 
 	NamingTokenContext = TStrongObjectPtr<UCineAssemblyNamingTokensContext>(NewObject<UCineAssemblyNamingTokensContext>());
 
 	if (UCineAssembly* DuplicateSubAssembly = TreeItem->GetDuplicateSubAssembly())
 	{
 		NamingTokenContext->Assembly = DuplicateSubAssembly;
+	}
+	else if (TreeItem->AssociatedAssetID.IsValid())
+	{
+		NamingTokenContext->Assembly = TreeItem->OwningAssembly.Get();
 	}
 	else
 	{
@@ -677,14 +763,14 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeOriginalNameWidget()
 		.VAlign(VAlign_Center)
 		.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 		[
-			SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"))
+			SNew(SImage).Image(this, &SSubsequenceDuplicationRow::GetOriginalNameIcon)
 		]
 
 		+ SHorizontalBox::Slot()
 		.VAlign(VAlign_Center)
 		.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 		[
-			SNew(STextBlock).Text(TreeItem->OriginalSequence->GetDisplayName())
+			SNew(STextBlock).Text(this, &SSubsequenceDuplicationRow::GetOriginalDisplayName)
 		];
 }
 
@@ -756,14 +842,7 @@ TSharedRef<SWidget> SSubsequenceDuplicationRow::MakeDuplicateNameWidget()
 					{
 						return (TreeItem->DuplicationData.DuplicationMode != ECineAssemblyDuplicationMode::Remove) ? EVisibility::Visible : EVisibility::Hidden;
 					})
-				.Text_Lambda([this]()
-					{
-						if (TreeItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
-						{
-							return FText::FromString(TreeItem->DuplicationData.SubsequenceName);
-						}
-						return TreeItem->OriginalSequence->GetDisplayName();
-					})
+				.Text(this, &SSubsequenceDuplicationRow::GetDuplicateDisplayName)
 				.OnTextCommitted(this, &SSubsequenceDuplicationRow::OnSubsequenceNameCommitted)
 				.OnTokenizedTextEvaluated(this, &SSubsequenceDuplicationRow::OnSubsequenceTokenTextEvaluated)
 				.OnValidateTokenizedText(this, &SSubsequenceDuplicationRow::ValidateSubsequenceName)
@@ -799,9 +878,61 @@ void SSubsequenceDuplicationRow::SetDuplicationModeRecursive(TSharedPtr<FSequenc
 	}
 }
 
+const FSlateBrush* SSubsequenceDuplicationRow::GetOriginalNameIcon() const
+{
+	if (ItemClass)
+	{
+		return FSlateIconFinder::FindIconBrushForClass(ItemClass);
+	}
+	return FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer");
+}
+
+FText SSubsequenceDuplicationRow::GetOriginalDisplayName() const
+{
+	if (TreeItem->AssociatedAssetID.IsValid() && TreeItem->OwningAssembly.IsValid())
+	{
+		if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(TreeItem->OwningAssembly->AssociatedAssets, TreeItem->AssociatedAssetID, &FAssemblyAssociatedAssetDesc::AssetID))
+		{
+			return FText::FromString(AssetDesc->CreatedAsset.GetAssetName());
+		}
+		return FText::GetEmpty();
+	}
+
+	if (TreeItem->OriginalSequence)
+	{
+		return TreeItem->OriginalSequence->GetDisplayName();
+	}
+
+	return FText::GetEmpty();
+}
+
+FText SSubsequenceDuplicationRow::GetDuplicateDisplayName() const
+{
+	if (TreeItem->DuplicationData.DuplicationMode == ECineAssemblyDuplicationMode::DuplicateOriginal)
+	{
+		return FText::FromString(TreeItem->DuplicationData.DuplicateName);
+	}
+
+	if (TreeItem->AssociatedAssetID.IsValid() && TreeItem->OwningAssembly.IsValid())
+	{
+		if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(TreeItem->OwningAssembly->AssociatedAssets, TreeItem->AssociatedAssetID, &FAssemblyAssociatedAssetDesc::AssetID))
+		{
+			return FText::FromString(AssetDesc->AssetName.Template);
+		}
+		return FText::GetEmpty();
+	}
+
+	if (TreeItem->OriginalSequence)
+	{
+		return TreeItem->OriginalSequence->GetDisplayName();
+	}
+
+	return FText::GetEmpty();
+}
+
 void SSubsequenceDuplicationRow::OnSubsequenceNameCommitted(const FText& InText, ETextCommit::Type InCommitType)
 {
-	TreeItem->DuplicationData.SubsequenceName = InText.ToString();
+	TreeItem->DuplicationData.DuplicateName = InText.ToString();
 
 	if (UCineAssembly* DuplicateSubAssembly = TreeItem->GetDuplicateSubAssembly())
 	{

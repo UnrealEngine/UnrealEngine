@@ -381,6 +381,41 @@ void UCineAssemblyFactory::CreateAssociatedAssets(UCineAssembly* ConfiguredAssem
 	}
 }
 
+void UCineAssemblyFactory::DuplicateAssociatedAsset(UCineAssembly* DuplicatedAssembly, FAssemblyAssociatedAssetDesc& AssetDesc)
+{
+	if (!DuplicatedAssembly)
+	{
+		return;
+	}
+
+	UObject* OriginalAsset = AssetDesc.CreatedAsset.LoadSynchronous();
+	if (!OriginalAsset)
+	{
+		return;
+	}
+
+	FString AssetPath;
+	FString RootFolder;
+	DuplicatedAssembly->GetAssetPathAndRootFolder(AssetPath, RootFolder);
+
+	const FText ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.AssetName.Template, DuplicatedAssembly);
+	const FText ResolvedPath = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.RelativePath.Template, DuplicatedAssembly);
+
+	const FString DestinationPath = RootFolder / ResolvedPath.ToString();
+
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+	FString UniquePackageName;
+	FString UniqueAssetName;
+	AssetTools.CreateUniqueAssetName(DestinationPath / ResolvedName.ToString(), FString(), UniquePackageName, UniqueAssetName);
+
+	UObject* DuplicateAsset = AssetTools.DuplicateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), OriginalAsset);
+	if (DuplicateAsset)
+	{
+		AssetDesc.CreatedAsset = DuplicateAsset;
+	}
+}
+
 void UCineAssemblyFactory::DuplicateAssociatedAssets(UCineAssembly* DuplicatedAssembly)
 {
 	if (!DuplicatedAssembly)
@@ -392,35 +427,9 @@ void UCineAssemblyFactory::DuplicateAssociatedAssets(UCineAssembly* DuplicatedAs
 	// Assemblies created fresh from a Schema have their assets created by CreateAssociatedAssets instead.
 	if (!DuplicatedAssembly->SourceAssemblyPath.IsEmpty())
 	{
-		FString AssetPath;
-		FString AssemblyRootFolder;
-		DuplicatedAssembly->GetAssetPathAndRootFolder(AssetPath, AssemblyRootFolder);
-
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
 		for (FAssemblyAssociatedAssetDesc& AssetDesc : DuplicatedAssembly->AssociatedAssets)
 		{
-			// Only duplicate if the associated asset definition already references a real asset
-			UObject* OriginalAsset = AssetDesc.CreatedAsset.LoadSynchronous();
-			if (!OriginalAsset)
-			{
-				continue;
-			}
-
-			const FText ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.AssetName.Template, DuplicatedAssembly);
-			const FText ResolvedPath = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.RelativePath.Template, DuplicatedAssembly);
-
-			const FString DestinationPath = AssemblyRootFolder / ResolvedPath.ToString();
-
-			FString UniquePackageName;
-			FString UniqueAssetName;
-			AssetTools.CreateUniqueAssetName(DestinationPath / ResolvedName.ToString(), FString(), UniquePackageName, UniqueAssetName);
-
-			UObject* DuplicateAsset = AssetTools.DuplicateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), OriginalAsset);
-			if (DuplicateAsset)
-			{
-				AssetDesc.CreatedAsset = DuplicateAsset;
-			}
+			DuplicateAssociatedAsset(DuplicatedAssembly, AssetDesc);
 		}
 	}
 

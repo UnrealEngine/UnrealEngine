@@ -43,6 +43,9 @@ public:
 	/** Create new assets for each associated asset definition on the input Assembly */
 	static void CreateAssociatedAssets(UCineAssembly* ConfiguredAssembly);
 
+	/** Duplicate the input asset associated with the duplicated assembly */
+	static void DuplicateAssociatedAsset(UCineAssembly* DuplicatedAssembly, FAssemblyAssociatedAssetDesc& AssetDesc);
+
 	/** Duplicate the associated assets of a duplicated assembly, updating each definition's CreatedAsset to point to the duplicate */
 	static void DuplicateAssociatedAssets(UCineAssembly* DuplicatedAssembly);
 
