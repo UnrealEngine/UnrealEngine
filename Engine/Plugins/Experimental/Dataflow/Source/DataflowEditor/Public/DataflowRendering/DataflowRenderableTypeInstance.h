@@ -29,7 +29,7 @@ namespace UE::Dataflow
 	{
 	public:
 		/** find all renderable instances for a specific node and a specific view mode */
-		static void GetRenderableInstancesForNode(FContext& Context, const IDataflowConstructionViewMode& ViewMode, const FDataflowNode& Node, TArray<FRenderableTypeInstance>& OutRenderableInstances);
+		static void GetRenderableInstancesForNode(FContext& Context, const IDataflowConstructionViewMode& ViewMode, const FDataflowNode& Node, bool bEvaluateOutputs, TArray<FRenderableTypeInstance>& OutRenderableInstances);
 
 		/** Whether this instance can render */
 		bool CanRender() const;
@@ -103,7 +103,7 @@ namespace UE::Dataflow
 			{
 				if (const FDataflowOutput* Output = Node->FindOutput(Name))
 				{
-					if (EvaluationContext.IsThreaded())
+					if (EvaluationContext.IsThreaded() || !bEvaluateOutputs)
 					{
 						return Output->ReadValue<T>(EvaluationContext, Default);
 					}
@@ -157,11 +157,12 @@ namespace UE::Dataflow
 
 		UE_API static bool HasMetadata(const FDataflowOutput& Output, FName Metadata);
 
-		FRenderableTypeInstance(FContext& InContext, const TSharedPtr<const FDataflowNode>& InNode, const FName InOutputName, const IRenderableType* InRenderableType)
+		FRenderableTypeInstance(FContext& InContext, const TSharedPtr<const FDataflowNode>& InNode, const FName InOutputName, const IRenderableType* InRenderableType, bool bEvaluateOutputsIn)
 			: EvaluationContext(InContext)
 			, Node(InNode)
 			, OutputName(InOutputName)
 			, RenderableType(InRenderableType)
+			, bEvaluateOutputs(bEvaluateOutputsIn)
 		{}
 
 	private:
@@ -169,6 +170,7 @@ namespace UE::Dataflow
 		TSharedPtr<const FDataflowNode> Node;
 		const FName OutputName;
 		const IRenderableType* RenderableType;
+		bool bEvaluateOutputs;
 	};
 }
 

@@ -37,7 +37,7 @@ namespace UE::Dataflow
 		}
 	}
 
-	/* static */ void FRenderableTypeInstance::GetRenderableInstancesForNode(FContext& Context, const IDataflowConstructionViewMode& ViewMode, const FDataflowNode& Node, TArray<FRenderableTypeInstance>& OutRenderableTypeInstances)
+	/* static */ void FRenderableTypeInstance::GetRenderableInstancesForNode(FContext& Context, const IDataflowConstructionViewMode& ViewMode, const FDataflowNode& Node, bool bEvaluateOutputs, TArray<FRenderableTypeInstance>& OutRenderableTypeInstances)
 	{
 		OutRenderableTypeInstances.Reset();
 
@@ -57,7 +57,7 @@ namespace UE::Dataflow
 				{
 					if (RenderableType  && RenderableType->IsViewModeSupported(ViewMode))
 					{
-						FRenderableTypeInstance RenderableTypeInstance(Context, Node.AsShared(), Output->GetName(), RenderableType);
+						FRenderableTypeInstance RenderableTypeInstance(Context, Node.AsShared(), Output->GetName(), RenderableType, bEvaluateOutputs);
 						if (RenderableTypeInstance.CanRender())
 						{
 							if (Private::IsVisibleRenderGroup(RenderableType->GetRenderGroup(), *Output))

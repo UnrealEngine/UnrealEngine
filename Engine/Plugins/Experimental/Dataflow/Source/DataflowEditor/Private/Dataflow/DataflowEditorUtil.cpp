@@ -149,7 +149,7 @@ namespace UE::Dataflow
 
 				// check the component based rendering system (new)
 				TArray<FRenderableTypeInstance> RenderableInstances;
-				FRenderableTypeInstance::GetRenderableInstancesForNode(*Context, ViewMode, *DataflowNode, RenderableInstances);
+				FRenderableTypeInstance::GetRenderableInstancesForNode(*Context, ViewMode, *DataflowNode, /*bEvaluateOutputs*/false, RenderableInstances);
 				if (RenderableInstances.Num() > 0)
 				{
 					return true;

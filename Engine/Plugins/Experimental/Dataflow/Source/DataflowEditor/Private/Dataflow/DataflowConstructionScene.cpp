@@ -678,7 +678,7 @@ void FDataflowConstructionScene::UpdateComponentsFromNode(const UDataflowEdNode*
 				{
 					if (TSharedPtr<const FDataflowNode> DataflowNode = EdNode->GetDataflowNode())
 					{
-						UE::Dataflow::FRenderableTypeInstance::GetRenderableInstancesForNode(*DataflowContext, *ConstructionViewMode, *DataflowNode, NodeRenderableTypeInstances);
+						UE::Dataflow::FRenderableTypeInstance::GetRenderableInstancesForNode(*DataflowContext, *ConstructionViewMode, *DataflowNode, bEvaluateOutputs, NodeRenderableTypeInstances);
 					}
 				}
 				RenderableTypeInstances.Append(NodeRenderableTypeInstances);
