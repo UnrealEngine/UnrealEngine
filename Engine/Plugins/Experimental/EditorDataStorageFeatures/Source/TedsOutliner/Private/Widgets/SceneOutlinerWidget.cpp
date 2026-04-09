@@ -315,7 +315,9 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 			Select()
 			.Where()
 			.None<FActorComponentTypeTag>()
-			.Compile())
+			.Compile()), 
+		true,
+		true
 		));
 
 	// Hide Unloaded Actors

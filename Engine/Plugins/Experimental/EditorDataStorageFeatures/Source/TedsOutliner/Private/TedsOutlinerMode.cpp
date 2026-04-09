@@ -19,6 +19,7 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "LevelEditorViewport.h"
 #include "SceneOutlinerFilters.h"
+#include "TedsOutlinerModeSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
 
@@ -47,7 +48,22 @@ namespace UE::Editor::Outliner
 
 FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	: ISceneOutlinerMode(InParams.SceneOutliner)
-{	
+{
+	UTedsOutlinerConfig::Initialize();
+	UTedsOutlinerConfig::Get()->LoadEditorConfig();
+
+	// Get a MutableConfig here to force create a config for the current outliner if it doesn't exist
+	const FTedsOutlinerModeConfig* SavedSettings = GetMutableConfig();
+
+	// Create a local struct to use the default values if this outliner doesn't want to save configs
+	FTedsOutlinerModeConfig LocalSettings;
+
+	// If this outliner doesn't want to save config (OutlinerIdentifier is empty, use the defaults)
+	if (SavedSettings)
+	{
+		LocalSettings = *SavedSettings;
+	}
+		
 	TedsOutlinerImpl = MakeShared<FTedsOutlinerImpl>(InParams, this, false /* bHybridMode */);
 	TedsOutlinerImpl->Init();
 	TedsOutlinerImpl->OnSelectionChanged().AddRaw(this, &FTedsOutlinerMode::OnSelectionChanged);
@@ -59,17 +75,34 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 		if (ShowFilter)
 		{
 			ShowFilter->SetSceneOutlinerImpl(TedsOutlinerImpl);
+			const FName ShowFilterName = FName(*ShowFilter->GetName());
+			bool bSettingActive = ShowFilter->IsActiveByDefault();
+			if (const bool* bSettingActivePtr = LocalSettings.ShowSettingsActive.Find(ShowFilterName))
+			{
+				if (const bool bSavedSettingActive = *bSettingActivePtr; bSettingActive != bSavedSettingActive)
+				{
+					bSettingActive = bSavedSettingActive;
+					ShowFilter->ActiveStateChanged(bSavedSettingActive);
+				}
+			}
+			
 			FSceneOutlinerFilterInfo SceneOutlinerFilterInfo(ShowFilter->GetDisplayName(),
-				ShowFilter->GetToolTipText(), ShowFilter->IsActive(),
+				ShowFilter->GetToolTipText(), bSettingActive,
 				FCreateSceneOutlinerFilter::CreateLambda([]()
 				{
 					return MakeShared<TSceneOutlinerFilter<const ISceneOutlinerTreeItem>>(FSceneOutlinerFilter::EDefaultBehaviour::Pass);
 				}));
-			SceneOutlinerFilterInfo.OnToggle().AddLambda([ShowFilter](bool bIsActive)
+
+			SceneOutlinerFilterInfo.OnToggle().AddLambda([this, ShowFilter, ShowFilterName](bool bIsActive)
+			{
+				ShowFilter->ActiveStateChanged(bIsActive);
+				if (FTedsOutlinerModeConfig* Settings = GetMutableConfig())
 				{
-					ShowFilter->ActiveStateChanged(bIsActive);
-				});
-			FilterInfoMap.Add(FName(ShowFilter->GetName()), SceneOutlinerFilterInfo);
+					Settings->ShowSettingsActive.FindOrAdd(ShowFilterName) = bIsActive;
+					SaveConfig();
+				}
+			});
+			FilterInfoMap.Add(ShowFilterName, SceneOutlinerFilterInfo);
 		}
 	}
 	OnInitializeViewMenuExtender = InParams.OnInitializeViewMenuExtender;
@@ -353,6 +386,36 @@ bool FTedsOutlinerMode::ShowFilterOptions() const
 	// Use the same bool as ShowViewButton so we can have any show filters appear in the settings menu, it is better
 	// to give an empty ShowOptionsFilters in the params if you do not want to show any settings.
 	return bShowViewButton;
+}
+
+struct FTedsOutlinerModeConfig* FTedsOutlinerMode::GetMutableConfig()
+{
+	FName OutlinerIdentifier = SceneOutliner->GetOutlinerIdentifier();
+
+	if (OutlinerIdentifier.IsNone())
+	{
+		return nullptr;
+	}
+
+	return &UTedsOutlinerConfig::Get()->TedsOutliners.FindOrAdd(OutlinerIdentifier);
+}
+
+
+const FTedsOutlinerModeConfig* FTedsOutlinerMode::GetConstConfig() const
+{
+	FName OutlinerIdentifier = SceneOutliner->GetOutlinerIdentifier();
+
+	if (OutlinerIdentifier.IsNone())
+	{
+		return nullptr;
+	}
+
+	return UTedsOutlinerConfig::Get()->TedsOutliners.Find(OutlinerIdentifier);
+}
+
+void FTedsOutlinerMode::SaveConfig()
+{
+	UTedsOutlinerConfig::Get()->SaveEditorConfig();
 }
 	
 } // namespace UE::Editor::Outliner

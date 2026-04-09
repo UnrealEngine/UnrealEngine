@@ -30,9 +30,10 @@ namespace UE::Editor::Outliner
 		 * @param InCategory Group to place the filter in the Add Filter Menu
 		 * @param InFilterQuery QueryHandle of a registered query to filter for (must be the same syntax as the Outliner Query)
 		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
 		 */
 		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName, 
-			const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery, const bool bInteractiveFilter = true);
+			const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery, const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
 
 		/**
 		 * Constructor for a TEDS Outliner Filter
@@ -40,9 +41,10 @@ namespace UE::Editor::Outliner
 		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
 		 * @param InFilterQuery QueryHandle of a registered query to filter for (must be the same syntax as the Outliner Query)
 		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
 		 */
 		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery,
-			const bool bInteractiveFilter = true);
+			const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
 
 		/**
 		 * Constructor for a TEDS Outliner Filter
@@ -53,9 +55,10 @@ namespace UE::Editor::Outliner
 		 * @param InCategory Group to place the filter in the Add Filter Menu
 		 * @param InFilterQuery QueryFunction to filter for, Batching should be used for improved performance if possible
 		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
 		 */
 		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, const TConstQueryFunction<bool>& InFilterQuery, const bool bInteractiveFilter = true);
+			const TSharedPtr<FFilterCategory>& InCategory, const TConstQueryFunction<bool>& InFilterQuery, const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
 
 		/**
 		 * Constructor for a TEDS Outliner Filter
@@ -63,9 +66,10 @@ namespace UE::Editor::Outliner
 		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
 		 * @param InFilterQuery QueryFunction to filter for, Batching should be used for improved performance if possible
 		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
 		 */
 		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const TConstQueryFunction<bool>& InFilterQuery,
-			const bool bInteractiveFilter = true);
+			const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
 		
 		/**
 		 * Constructor for a TEDS Outliner Filter
@@ -78,12 +82,13 @@ namespace UE::Editor::Outliner
 		 * @param InCategory Group to place the filter in the Add Filter Menu
 		 * @param InFilterQuery Function callback that checks the value of a column(s) and returns a bool of whether that row passes the filter
 		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
 		FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, FilterFunction&& InFilterQuery, const bool bInteractiveFilter = true)
+			const TSharedPtr<FFilterCategory>& InCategory, FilterFunction&& InFilterQuery, const bool bInteractiveFilter = true, const bool bActiveByDefault = false)
 			: FTedsOutlinerFilter(
 				InFilterName, 
 				InFilterDisplayName, 
@@ -91,7 +96,8 @@ namespace UE::Editor::Outliner
 				InFilterIconName, 
 				InCategory,
 				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
-				bInteractiveFilter)
+				bInteractiveFilter,
+				bActiveByDefault)
 		{}
 
 		/**
@@ -102,12 +108,13 @@ namespace UE::Editor::Outliner
 		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
 		 * @param InFilterQuery Function callback that checks the value of a column(s) and returns a bool of whether that row passes the filter
 		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
 		FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, FilterFunction&& InFilterQuery,
-			const bool bInteractiveFilter = true)
+			const bool bInteractiveFilter = true, const bool bActiveByDefault = false)
 			: FTedsOutlinerFilter(
 				InFilterName, 
 				InFilterDisplayName, 
@@ -115,7 +122,8 @@ namespace UE::Editor::Outliner
 				FName(), 
 				nullptr,
 				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
-				bInteractiveFilter)
+				bInteractiveFilter,
+				bActiveByDefault)
 		{}
 
 		/**
@@ -123,8 +131,10 @@ namespace UE::Editor::Outliner
 		 * @param InClass UClass to filter for on the TypeInfo Column
 		 * @param InCategory Group to place the filter in the Add Filter Menu
 		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
+		 * @param bActiveByDefault Whether this filter should be active by default and turned on when the SceneOutliner is Init
 		 */
-		TEDSOUTLINER_API FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory = nullptr, const bool bInteractiveFilter = true);
+		TEDSOUTLINER_API FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory = nullptr,
+			const bool bInteractiveFilter = true, const bool bActiveByDefault = false);
 
 		bool IsInteractiveFilter() const { return bInteractiveFilter; }
 
@@ -139,7 +149,7 @@ namespace UE::Editor::Outliner
 		void SetSceneOutlinerImpl(const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl);
 		
 		const bool bInteractiveFilter;
-
+		
 		TWeakPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 	};
 } // namespace UE::Editor::Outliner

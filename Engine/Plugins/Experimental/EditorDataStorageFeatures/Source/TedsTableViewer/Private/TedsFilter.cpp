@@ -11,6 +11,10 @@ namespace UE::Editor::DataStorage
 	void FTedsFilter::SetTedsFilterBar(const TSharedPtr<STedsFilterBar>& InTedsFilterBar)
 	{
 		TedsFilterBar = InTedsFilterBar;
+		if(IsActiveByDefault())
+		{
+			ActiveStateChanged(true);
+		}
 	}
 
 	void FTedsFilter::ActiveStateChanged(bool bActive)

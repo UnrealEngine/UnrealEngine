@@ -43,17 +43,19 @@ namespace UE::Editor::DataStorage
 		 * @param InFilterIconName Name of an icon in the App Style Set to display in the Add Filter Menu
 		 * @param InCategory Group to place the filter in the Add Filter Menu
 		 * @param InFilterQuery QueryHandle of a registered query to filter for (must be the same syntax as any other Query used in the viewer)
+		 * @param bActiveByDefault Whether this filter should be active by default and can be implemented per-inherited filter type
 		 */
 		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName, 
-			const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery);
+			const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery, const bool bActiveByDefault = false);
 
 		/**
 		 * Constructor for a TEDS Filter
 		 * @param InFilterName FName Identifier of the Filter
 		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
 		 * @param InFilterQuery QueryHandle of a registered query to filter for (must be the same syntax as any other Query used in the viewer)
+		 * @param bActiveByDefault Whether this filter should be active by default and can be implemented per-inherited filter type
 		 */
-		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery);
+		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery, const bool bActiveByDefault = false);
 
 		/**
 		 * Constructor for a TEDS Filter
@@ -63,17 +65,20 @@ namespace UE::Editor::DataStorage
 		 * @param InFilterIconName Name of an icon in the App Style Set to display in the Add Filter Menu
 		 * @param InCategory Group to place the filter in the Add Filter Menu
 		 * @param InFilterQuery QueryFunction to filter for, Batching should be used for improved performance if possible
+		 * @param bActiveByDefault Whether this filter should be active by default and can be implemented per-inherited filter type
 		 */
 		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, const Queries::TConstQueryFunction<bool>& InFilterQuery);
+			const TSharedPtr<FFilterCategory>& InCategory, const Queries::TConstQueryFunction<bool>& InFilterQuery, const bool bActiveByDefault = false);
 
 		/**
 		 * Constructor for a TEDS Filter
 		 * @param InFilterName FName Identifier of the Filter
 		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
 		 * @param InFilterQuery QueryFunction to filter for, Batching should be used for improved performance if possible
+		 * @param bActiveByDefault Whether this filter should be active by default and can be implemented per-inherited filter type
 		 */
-		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TConstQueryFunction<bool>& InFilterQuery);
+		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TConstQueryFunction<bool>& InFilterQuery,
+			const bool bActiveByDefault = false);
 		
 		/**
 		 * Constructor for a TEDS Filter
@@ -85,19 +90,21 @@ namespace UE::Editor::DataStorage
 		 * @param InFilterIconName Name of an icon in the App Style Set to display in the Add Filter Menu
 		 * @param InCategory Group to place the filter in the Add Filter Menu
 		 * @param InFilterQuery Function callback that checks the value of a column(s) and returns a bool of whether that row passes the filter
+		 * @param bActiveByDefault Whether this filter should be active by default and can be implemented per-inherited filter type
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
 		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, FilterFunction&& InFilterQuery)
+			const TSharedPtr<FFilterCategory>& InCategory, FilterFunction&& InFilterQuery, const bool bActiveByDefault = false)
 			: FTedsFilterBase(
 				InFilterName, 
 				InFilterDisplayName, 
 				InFilterToolTip, 
 				InFilterIconName, 
 				InCategory,
-				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
+				bActiveByDefault)
 		{}
 
 		/**
@@ -107,32 +114,37 @@ namespace UE::Editor::DataStorage
 		 * @param InFilterName FName Identifier of the Filter
 		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
 		 * @param InFilterQuery Function callback that checks the value of a column(s) and returns a bool of whether that row passes the filter
+		 * @param bActiveByDefault Whether this filter should be active by default and can be implemented per-inherited filter type
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
-		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, FilterFunction&& InFilterQuery)
+		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, FilterFunction&& InFilterQuery, const bool bActiveByDefault = false)
 			: FTedsFilterBase(
 				InFilterName, 
 				InFilterDisplayName, 
 				FText::FromString(InFilterName.ToString()), 
 				FName(), 
 				nullptr,
-				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
+				bActiveByDefault)
 		{}
 
 		/**
 		 * Constructor for a TEDS Class Filter
 		 * @param InClass UClass to filter for on the TypeInfo Column
 		 * @param InCategory Group to place the filter in the Add Filter Menu
+		 * @param bActiveByDefault Whether this filter should be active by default and can be implemented per-inherited filter type
 		 */
-		FTedsFilterBase(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory = nullptr);
+		FTedsFilterBase(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory = nullptr, const bool bActiveByDefault = false);
 
 		virtual ~FTedsFilterBase() override = default;
 		
 		void SetCategory(const TSharedPtr<FFilterCategory>& InCategory);
         
 		bool IsClassFilter() const { return bIsClassFilter; }
+
+		bool IsActiveByDefault() const { return bActiveByDefault; }
 		
 		FName GetIdentifier() const { return FilterName; }
 
@@ -170,56 +182,62 @@ namespace UE::Editor::DataStorage
 		FName FilterIconName;
 
 		const bool bIsClassFilter;
+		const bool bActiveByDefault;
 
 		TVariant<QueryHandle, Queries::TConstQueryFunction<bool>> FilterQuery;
 	};
 
 	template<typename FilterType>
 	FTedsFilterBase<FilterType>::FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName, 
-		const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery)
+		const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery, const bool bActiveByDefault)
 		: FFilterBase<FilterType>(InCategory)
 		, FilterName(InFilterName)
 		, FilterDisplayName(InFilterDisplayName)
 		, FilterToolTip(InFilterToolTip)
 		, FilterIconName(InFilterIconName)
 		, bIsClassFilter(false)
+		, bActiveByDefault(bActiveByDefault)
 	{
 		FilterQuery.Set<QueryHandle>(CheckValidFilterQueryHandle(InFilterQuery) ? InFilterQuery : InvalidQueryHandle);
 	}
 
 	template<typename FilterType>
-	FTedsFilterBase<FilterType>::FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery)
+	FTedsFilterBase<FilterType>::FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery, const bool bActiveByDefault)
 		: FTedsFilterBase(InFilterName, InFilterDisplayName, FText::FromString(InFilterName.ToString()), FName(), 
-			nullptr, InFilterQuery)
+			nullptr, InFilterQuery, bActiveByDefault)
 	{}
 
 	template<typename FilterType>
 	FTedsFilterBase<FilterType>::FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, 
-		const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const Queries::TConstQueryFunction<bool>& InFilterQuery)
+		const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const Queries::TConstQueryFunction<bool>& InFilterQuery,
+		const bool bActiveByDefault)
 		: FFilterBase<FilterType>(InCategory)
 		, FilterName(InFilterName)
 		, FilterDisplayName(InFilterDisplayName)
 		, FilterToolTip(InFilterToolTip)
 		, FilterIconName(InFilterIconName)
 		, bIsClassFilter(false)
+		, bActiveByDefault(bActiveByDefault)
 	{
 		FilterQuery.Set<Queries::TConstQueryFunction<bool>>(InFilterQuery);
 	}
 
 	template<typename FilterType>
-	FTedsFilterBase<FilterType>::FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TConstQueryFunction<bool>& InFilterQuery)
+	FTedsFilterBase<FilterType>::FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TConstQueryFunction<bool>& InFilterQuery,
+		const bool bActiveByDefault)
 		: FTedsFilterBase(InFilterName, InFilterDisplayName, FText::FromString(InFilterName.ToString()), FName(), 
-			nullptr, InFilterQuery)
+			nullptr, InFilterQuery, bActiveByDefault)
 	{}
 
 	template<typename FilterType>
-	FTedsFilterBase<FilterType>::FTedsFilterBase(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory)
+	FTedsFilterBase<FilterType>::FTedsFilterBase(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory, const bool bActiveByDefault)
 		: FFilterBase<FilterType>(InCategory)
 		, FilterName(InClass->GetFName())
 		, FilterDisplayName(InClass->GetDisplayNameText())
 		, FilterToolTip(FText::Format(LOCTEXT("FilterClassTooltip", "Filter by {0}"), InClass->GetDisplayNameText()))
 		, FilterIconName(FSlateIconFinder::FindIconForClass(InClass).GetStyleName())
 		, bIsClassFilter(true)
+		, bActiveByDefault(bActiveByDefault)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 		FilterQuery.Set<TConstQueryFunction<bool>>(

@@ -15,38 +15,42 @@
 namespace UE::Editor::Outliner
 {
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName, 
-	const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery, const bool bInteractiveFilter)
-	: FTedsFilterBase(InFilterName, InFilterDisplayName, InFilterToolTip, InFilterIconName, InCategory, InFilterQuery)
+	const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery, const bool bInteractiveFilter, const bool bActiveByDefault)
+	: FTedsFilterBase(InFilterName, InFilterDisplayName, InFilterToolTip, InFilterIconName, InCategory, InFilterQuery, bActiveByDefault)
 	, bInteractiveFilter(bInteractiveFilter)
 {}
 
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery,
-	const bool bInteractiveFilter)
+	const bool bInteractiveFilter, const bool bActiveByDefault)
 	: FTedsOutlinerFilter(InFilterName, InFilterDisplayName, FText::FromString(InFilterName.ToString()), FName(), 
-		nullptr, InFilterQuery, bInteractiveFilter)
+		nullptr, InFilterQuery, bInteractiveFilter, bActiveByDefault)
 {}
 
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, 
 	const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const TConstQueryFunction<bool>& InFilterQuery,
-	const bool bInteractiveFilter)
-	: FTedsFilterBase(InFilterName, InFilterDisplayName, InFilterToolTip, InFilterIconName, InCategory, InFilterQuery)
+	const bool bInteractiveFilter, const bool bActiveByDefault)
+	: FTedsFilterBase(InFilterName, InFilterDisplayName, InFilterToolTip, InFilterIconName, InCategory, InFilterQuery, bActiveByDefault)
 	, bInteractiveFilter(bInteractiveFilter)
 {}
 
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const TConstQueryFunction<bool>& InFilterQuery,
-	const bool bInteractiveFilter)
+	const bool bInteractiveFilter, const bool bActiveByDefault)
 	: FTedsOutlinerFilter(InFilterName, InFilterDisplayName, FText::FromString(InFilterName.ToString()), FName(), 
-		nullptr, InFilterQuery, bInteractiveFilter)
+		nullptr, InFilterQuery, bInteractiveFilter, bActiveByDefault)
 {}
 
-FTedsOutlinerFilter::FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory, const bool bInteractiveFilter)
-	: FTedsFilterBase(InClass, InCategory)
+FTedsOutlinerFilter::FTedsOutlinerFilter(const UClass* InClass, const TSharedPtr<FFilterCategory>& InCategory, const bool bInteractiveFilter, const bool bActiveByDefault)
+	: FTedsFilterBase(InClass, InCategory, bActiveByDefault)
 	, bInteractiveFilter(bInteractiveFilter)
 {}
 
 void FTedsOutlinerFilter::SetSceneOutlinerImpl(const TSharedPtr<FTedsOutlinerImpl>& InTedsOutlinerImpl)
 {
 	TedsOutlinerImpl = InTedsOutlinerImpl;
+	if(IsActiveByDefault())
+	{
+		ActiveStateChanged(true);
+	}
 }
 
 void FTedsOutlinerFilter::ActiveStateChanged(bool bActive)

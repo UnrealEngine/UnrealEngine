@@ -12,6 +12,8 @@
 
 #define UE_API TEDSOUTLINER_API
 
+struct FTedsOutlinerModeConfig;
+
 namespace UE::Editor::Outliner
 {
 /*
@@ -48,6 +50,24 @@ protected:
 	UE_API virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// Called by TedsOutlinerImpl when the selection in TEDS changes
 	UE_API void OnSelectionChanged();
+
+private:
+	/**
+	 * Get a mutable version of the TedsOutliner config for setting values.
+	 * @returns		The config for this TedsOutliner.
+	 * @note		If OutlinerIdentifier is not set for this outliner, it is not possible to store settings.
+	 */
+	struct FTedsOutlinerModeConfig* GetMutableConfig();
+
+	/**
+	 * Get a const version of the TedsOutliner config for getting values.
+	 * @returns		The config for this TedsOutliner.
+	 * @note		If OutlinerIdentifier is not set for this outliner, it is not possible to store settings.
+	 */
+	const FTedsOutlinerModeConfig* GetConstConfig() const;
+
+	/** Save the config for this TedsOutliner */
+	void SaveConfig();
 
 protected:
 	bool bShowViewButton = false;

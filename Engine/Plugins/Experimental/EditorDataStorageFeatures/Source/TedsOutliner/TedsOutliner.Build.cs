@@ -21,6 +21,7 @@ public class TedsOutliner : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
+					"EditorConfig",
 					"EditorFramework",
 					"Engine",
 					"SceneOutliner",
