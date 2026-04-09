@@ -1495,13 +1495,13 @@ void UMaterialInstance::ValidateTextureOverrides(ERHIFeatureLevel::Type InFeatur
 
 void UMaterialInstance::ValidateTextureOverrides(EShaderPlatform InShaderPlatform) const
 {
-	if (!(IsInGameThread() || IsAsyncLoading()))
+	if (!(IsInGameThread() || IsAsyncLoading() || UE::IsSavingPackage()))
 	{
 		// Fatal to call getmaterial in a non-game thread or async loading
 		return;
 	}
 
-	const UMaterial* Material = GetMaterial();
+	const UMaterial* Material = GetMaterial_Concurrent();
 	const FMaterialResource* CurrentResource = Material->GetMaterialResource(InShaderPlatform);
 	const bool bShouldValidateVTUsage = UseVirtualTexturing(GMaxRHIShaderPlatform);
 
@@ -5469,7 +5469,7 @@ int32 UMaterialInstance::CompilePropertyEx( class FMaterialCompiler* Compiler, c
 bool UMaterialInstance::TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures)
 {
 	OutTextures.Empty();
-	const UMaterial* BaseMaterial = GetMaterial();
+	const UMaterial* BaseMaterial = GetMaterial_Concurrent();
 
 	if (!BaseMaterial || BaseMaterial->IsDefaultMaterial())
 	{

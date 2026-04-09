@@ -932,11 +932,9 @@ void FMaterialCachedExpressionData::Validate(const UMaterialInterface& Material)
 		}
 		FMaterialLayersFunctions::Validate(MaterialLayers, EditorOnlyData->MaterialLayers);
 
+		TArray<FShaderCompilerError> Errors;
 		if (!FPlatformProperties::RequiresCookedData() && AllowShaderCompiling())
 		{
-			// Mute log errors created by GetShaderSourceFilePath during include path validation
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogShaders, ELogVerbosity::Fatal);
-
 			for (auto PathIt = EditorOnlyData->ExpressionIncludeFilePaths.CreateIterator(); PathIt; ++PathIt)
 			{
 				const FString& IncludeFilePath = *PathIt;
@@ -944,7 +942,12 @@ void FMaterialCachedExpressionData::Validate(const UMaterialInterface& Material)
 
 				if (!IncludeFilePath.IsEmpty())
 				{
-					FString ValidatedPath = GetShaderSourceFilePath(IncludeFilePath);
+					// Mute log errors by using the variant that gives use the errors instead of logging them.
+					FString ValidatedPath = GetShaderSourceFilePath(IncludeFilePath, &Errors);
+
+					// Keep the array small during the loop since we don't care about errors.
+					Errors.Reset();
+
 					if (!ValidatedPath.IsEmpty())
 					{
 						ValidatedPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*ValidatedPath);
