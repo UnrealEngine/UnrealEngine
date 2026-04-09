@@ -20,7 +20,10 @@ enum class ESlateGesture : uint8
 	Magnify,
 	Swipe,
 	Rotate,
-	LongPress
+	LongPress,
+	Pan,
+	Tap,
+	Flick
 };
 
 /** A structure which captures the application's modifier key states (shift, alt, ctrl, etc.) */

@@ -947,6 +947,24 @@ bool UGameViewportClient::InputMotion(FViewport* InViewport, const FInputDeviceI
 	return bResult;
 }
 
+bool UGameViewportClient::InputGesture(FViewport* InViewport, const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp)
+{
+	if (IgnoreInput())
+	{
+		return false;
+	}
+
+	bool bResult = false;
+
+	ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, DeviceId);
+	if (TargetPlayer && TargetPlayer->PlayerController)
+	{
+		bResult = TargetPlayer->PlayerController->InputGesture(DeviceId, GestureType, GesturePhase, GestureDelta, bIsDirectionInvertedFromDevice, Timestamp);
+	}
+
+	return bResult;
+}
+
 void UGameViewportClient::SetIsSimulateInEditorViewport(bool bInIsSimulateInEditorViewport)
 {
 	if (FPlatformMisc::DesktopTouchScreen() && GetUseMouseForTouch())

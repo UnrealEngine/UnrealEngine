@@ -2610,6 +2610,38 @@ bool APlayerController::InputMotion(const FInputDeviceId DeviceId, const FVector
 	return bResult;
 }
 
+bool APlayerController::InputGesture(const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp)
+{
+	bool bResult = false;
+
+	if (PlayerInput)
+	{
+		FKey GestureKey;
+		switch (GestureType)
+		{
+		case EGestureEvent::Pan:      GestureKey = EKeys::Gesture_Pan; break;
+		case EGestureEvent::Magnify:  GestureKey = EKeys::Gesture_Pinch; break;
+		case EGestureEvent::Rotate:   GestureKey = EKeys::Gesture_Rotate; break;
+		case EGestureEvent::Tap:      GestureKey = EKeys::Gesture_Tap; break;
+		case EGestureEvent::LongPress: GestureKey = EKeys::Gesture_LongPress; break;
+		case EGestureEvent::Flick:    GestureKey = EKeys::Gesture_Flick; break;
+		default: return false;
+		}
+
+		EInputEvent InputEvent;
+		switch (GesturePhase)
+		{
+		case EGesturePhase::Started: InputEvent = IE_Pressed; break;
+		case EGesturePhase::Update:  InputEvent = IE_Repeat; break;
+		case EGesturePhase::Ended:   InputEvent = IE_Released; break;
+		default: return false;
+		}
+		bResult = PlayerInput->InputGesture(FInputKeyEventArgs(DeviceId, GestureKey, InputEvent, GestureDelta, Timestamp));
+	}
+
+	return bResult;
+}
+
 void APlayerController::SetMotionControlsEnabled(bool bEnabled)
 {
 	bEnableMotionControls = bEnabled;

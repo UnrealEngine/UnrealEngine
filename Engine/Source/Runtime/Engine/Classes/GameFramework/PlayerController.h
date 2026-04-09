@@ -53,6 +53,8 @@ struct FForceFeedbackEffectHistoryEntry;
 struct FInputKeyParams;
 struct FPlatformUserId;
 class UAsyncPhysicsInputComponent;
+enum class EGestureEvent : uint8;
+enum class EGesturePhase : uint8;
 
 /** Default delegate that provides an implementation for those that don't have special needs other than a toggle */
 DECLARE_DELEGATE_RetVal(bool, FCanUnpause);
@@ -1824,6 +1826,9 @@ public:
 
 	/** Handles motion control */
 	ENGINE_API virtual bool InputMotion(const FInputDeviceId DeviceId, const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, const uint64 Timestamp);
+
+	/** Handles a gesture input event, maps EGestureEvent to FKey and forwards to PlayerInput */
+	ENGINE_API virtual bool InputGesture(const FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice, const uint64 Timestamp);
 
 	/** Associate a new UPlayer with this PlayerController. */
 	ENGINE_API virtual void SetPlayer(UPlayer* InPlayer);

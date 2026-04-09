@@ -74,6 +74,15 @@ struct TouchInput
 	float Force;
 };
 
+struct GestureInput
+{
+    EGestureEvent Type;
+    FVector2D     Delta;       // gesture delta (pan offset, swipe direction)
+    float         Value;       // scalar value (pinch scale, rotation radians)
+    bool          bIsStart;    // UIGestureRecognizerStateBegan
+    bool          bIsEnd;      // UIGestureRecognizerStateEnded/Cancelled
+};
+
 enum class EIOSEventType : int32
 {
     Invalid = 0,
@@ -125,6 +134,7 @@ public:
 	virtual void SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &values) override;
 
 	static APPLICATIONCORE_API void QueueTouchInput(const TArray<TouchInput>& InTouchEvents);
+	static APPLICATIONCORE_API void QueueGestureInput(const TArray<GestureInput>& InGestureInputs);
 
 	void SetGamepadsAllowed(bool bAllowed) { bAllowControllers = bAllowed; }
 	void SetGamepadsBlockDeviceFeedback(bool bBlock) { bControllersBlockDeviceFeedback = bBlock; }
@@ -181,6 +191,8 @@ private:
 
 private:
 	void ProcessTouchesAndKeys(uint32 ControllerId, const TArray<TouchInput>& InTouchInputStack);
+
+	void ProcessGestures(uint32 ControllerId, const TArray<GestureInput>& InGestureInputStack);
 	
 	// can the remote be rotated to landscape
 	bool bAllowRemoteRotation;

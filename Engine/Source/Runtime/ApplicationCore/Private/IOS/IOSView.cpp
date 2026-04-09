@@ -232,6 +232,10 @@ MTL::Device* GMetalDevice = nullptr;
 	
 #endif
 
+#if !PLATFORM_TVOS
+	[self SetupGestureRecognizers];
+#endif
+
 	return self;
 }
 
@@ -1111,6 +1115,179 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 #endif
 }
 
+#if !PLATFORM_TVOS
+- (void)SetupGestureRecognizers
+{
+    // Pan — continuous single-finger drag
+    UIPanGestureRecognizer* Pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(HandlePanGesture:)];
+    Pan.minimumNumberOfTouches = 1;
+    Pan.maximumNumberOfTouches = 1;
+    Pan.delegate = self;
+    [self addGestureRecognizer:Pan];
+    [Pan release];
+
+    // Pinch — two-finger scale
+    UIPinchGestureRecognizer* Pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(HandlePinchGesture:)];
+    Pinch.delegate = self;
+    [self addGestureRecognizer:Pinch];
+    [Pinch release];
+
+    // Rotate — two-finger rotation
+    UIRotationGestureRecognizer* Rotation = [[UIRotationGestureRecognizer alloc] initWithTarget:self action:@selector(HandleRotateGesture:)];
+    Rotation.delegate = self;
+    [self addGestureRecognizer:Rotation];
+    [Rotation release];
+
+    // Tap — single tap
+    UITapGestureRecognizer* Tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(HandleTapGesture:)];
+    Tap.numberOfTapsRequired = 1;
+    Tap.delegate = self;
+    [self addGestureRecognizer:Tap];
+    [Tap release];
+
+    // Long Press — continuous (Began → Changed → Ended)
+    UILongPressGestureRecognizer* LongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(HandleLongPressGesture:)];
+    LongPress.delegate = self;
+    [self addGestureRecognizer:LongPress];
+    [LongPress release];
+
+}
+
+// Allow gesture recognizers to work simultaneously with raw touches
+- (BOOL)gestureRecognizer:(UIGestureRecognizer*)gestureRecognizer
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer*)otherGestureRecognizer
+{
+    return YES;
+}
+
+- (void)HandlePanGesture:(UIPanGestureRecognizer*)Recognizer
+{
+    CGPoint Translation = [Recognizer translationInView:self];
+    // Apply same view size scaling as touch events
+    CGPoint ViewSizeModifier = CGPointMake(_ViewSize.width / self.frame.size.width,
+                                           _ViewSize.height / self.frame.size.height);
+
+    TArray<GestureInput> Gestures;
+    GestureInput G;
+    G.Type = EGestureEvent::Pan;
+    G.Delta = FVector2D(Translation.x * ViewSizeModifier.x, Translation.y * ViewSizeModifier.y);
+    G.Value = 0.0f;
+    G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
+    G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
+                  Recognizer.state == UIGestureRecognizerStateCancelled);
+    Gestures.Add(G);
+
+    // Detect flick: if pan ended with sufficient velocity, emit a one-shot Flick gesture.
+    // Angle convention matches FGestureRecognizer: right=0, up=90, left=180, down=270.
+    if (G.bIsEnd)
+    {
+        CGPoint Velocity = [Recognizer velocityInView:self];
+        CGFloat SpeedSq = Velocity.x * Velocity.x + Velocity.y * Velocity.y;
+        const CGFloat FlickThresholdSq = 500.0 * 500.0; // 500 pts/s
+        if (SpeedSq > FlickThresholdSq)
+        {
+            float Angle = (float)FRotator::ClampAxis(FMath::RadiansToDegrees(FMath::Atan2(-Velocity.y, Velocity.x)));
+
+            GestureInput Flick;
+            Flick.Type = EGestureEvent::Flick;
+            Flick.Delta = FVector2D(Velocity.x * ViewSizeModifier.x, Velocity.y * ViewSizeModifier.y);
+            Flick.Value = Angle;
+            Flick.bIsStart = true;
+            Flick.bIsEnd = false;
+            Gestures.Add(Flick);
+        }
+    }
+
+    FIOSInputInterface::QueueGestureInput(Gestures);
+
+    // Reset translation so delta is per-callback, not cumulative
+    [Recognizer setTranslation:CGPointZero inView:self];
+}
+
+- (void)HandlePinchGesture:(UIPinchGestureRecognizer*)Recognizer
+{
+    TArray<GestureInput> Gestures;
+    GestureInput G;
+    G.Type = EGestureEvent::Magnify;
+    float ScaleDelta = (float)(Recognizer.scale - 1.0);  // Convert from 1-centered scale to 0-centered delta to match Mac's magnification values
+    G.Delta = FVector2D(ScaleDelta, 0.0f);
+    G.Value = ScaleDelta;
+    G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
+    G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
+                  Recognizer.state == UIGestureRecognizerStateCancelled);
+    Gestures.Add(G);
+    FIOSInputInterface::QueueGestureInput(Gestures);
+
+    // Reset scale for delta-based reporting
+    Recognizer.scale = 1.0;
+}
+
+- (void)HandleRotateGesture:(UIRotationGestureRecognizer*)Recognizer
+{
+    TArray<GestureInput> Gestures;
+    GestureInput G;
+    G.Type = EGestureEvent::Rotate;
+    G.Delta = FVector2D((float)Recognizer.rotation, 0.0f);  // Encode rotation in Delta.X so it survives Slate routing
+    G.Value = (float)Recognizer.rotation;  // radians, positive = counter-clockwise
+    G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
+    G.bIsEnd   = (Recognizer.state == UIGestureRecognizerStateEnded ||
+                  Recognizer.state == UIGestureRecognizerStateCancelled);
+    Gestures.Add(G);
+    FIOSInputInterface::QueueGestureInput(Gestures);
+
+    // Reset rotation for delta-based reporting
+    Recognizer.rotation = 0.0;
+}
+
+- (void)HandleTapGesture:(UITapGestureRecognizer*)Recognizer
+{
+	// UITapGestureRecognizer is discrete — it only fires once at StateRecognized.
+	// We queue only the press here; ProcessGestures() defers the release to the
+	// next frame so EvaluateKeyMapState has one tick to read the non-zero value.
+	if (Recognizer.state != UIGestureRecognizerStateRecognized)
+	{
+		return;
+	}
+
+	CGPoint Location = [Recognizer locationInView:self];
+	CGPoint ViewSizeModifier = CGPointMake(_ViewSize.width / self.frame.size.width,
+										   _ViewSize.height / self.frame.size.height);
+	FVector2D ScreenLocation(Location.x * ViewSizeModifier.x, Location.y * ViewSizeModifier.y);
+
+	GestureInput Tap;
+	Tap.Type = EGestureEvent::Tap;
+	Tap.Delta = ScreenLocation;
+	Tap.Value = 0.0f;
+	Tap.bIsStart = true;
+	Tap.bIsEnd = false;
+
+	TArray<GestureInput> Gestures;
+	Gestures.Add(Tap);
+	FIOSInputInterface::QueueGestureInput(Gestures);
+}
+
+- (void)HandleLongPressGesture:(UILongPressGestureRecognizer*)Recognizer
+{
+	CGPoint Location = [Recognizer locationInView:self];
+	CGPoint ViewSizeModifier = CGPointMake(_ViewSize.width / self.frame.size.width,
+										   _ViewSize.height / self.frame.size.height);
+	FVector2D ScreenLocation(Location.x * ViewSizeModifier.x, Location.y * ViewSizeModifier.y);
+
+	bool bIsEnd = (Recognizer.state == UIGestureRecognizerStateEnded ||
+				  Recognizer.state == UIGestureRecognizerStateCancelled);
+
+	GestureInput G;
+	G.Type = EGestureEvent::LongPress;
+	G.Delta = bIsEnd ? FVector2D::ZeroVector : ScreenLocation;
+	G.Value = 0.0f;
+	G.bIsStart = (Recognizer.state == UIGestureRecognizerStateBegan);
+	G.bIsEnd = bIsEnd;
+
+	TArray<GestureInput> Gestures;
+	Gestures.Add(G);
+	FIOSInputInterface::QueueGestureInput(Gestures);
+}
+#endif // !PLATFORM_TVOS
 
 @end
 

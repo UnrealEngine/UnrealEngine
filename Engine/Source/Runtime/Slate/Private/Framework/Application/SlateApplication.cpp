@@ -1714,9 +1714,13 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 		bSynthesizedCursorMove = bSynthesizedCursorMoveThisFrame;
 
 		// Generate any simulated gestures that we've detected.
-		ForEachUser([this](FSlateUser& User) {
-			User.GetGestureDetector().GenerateGestures(*this, SimulateGestures);
-		});
+		// Skip the software gesture detector when native platform gesture recognizers are active.
+		if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+		{
+			ForEachUser([this](FSlateUser& User) {
+				User.GetGestureDetector().GenerateGestures(*this, SimulateGestures);
+			});
+		}
 	}
 }
 
@@ -6176,7 +6180,9 @@ bool FSlateApplication::ProcessMouseWheelOrGestureEvent( const FPointerEvent& In
 			bShouldProcessEvent = true;
 			break;
 		default:
-			bShouldProcessEvent = InGestureEvent->GetGestureDelta() != FVector2f::ZeroVector;
+			bShouldProcessEvent = (InGestureEvent->GetGestureDelta() != FVector2f::ZeroVector) ||
+				(InGestureEvent->GetGesturePhase() == EGesturePhase::Started) ||
+				(InGestureEvent->GetGesturePhase() == EGesturePhase::Ended);
 			break;
 		}
 	}
@@ -6673,31 +6679,56 @@ bool FSlateApplication::OnControllerButtonReleased(FGamepadKeyNames::Type KeyNam
 	return false;
 }
 
-bool FSlateApplication::OnTouchGesture( EGestureEvent GestureType, const FVector2D &Delta, const float MouseWheelDelta, bool bIsDirectionInvertedFromDevice )
+bool FSlateApplication::HandleTouchGesture( FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice )
 {
 	const FVector2f CurrentCursorPosition = GetCursorPos();
-	
+
 	FPointerEvent GestureEvent(
+		DeviceId,
 		CurrentCursorPosition,
 		CurrentCursorPosition,
 		PressedMouseButtons,
 		PlatformApplication->GetModifierKeys(),
 		GestureType,
+		GesturePhase,
 		Delta,
 		bIsDirectionInvertedFromDevice
 	);
 	
 	FPointerEvent MouseWheelEvent(
+		DeviceId,
 		CursorPointerIndex,
 		CurrentCursorPosition,
 		CurrentCursorPosition,
 		PressedMouseButtons,
 		EKeys::Invalid,
-		MouseWheelDelta,
+		Value,
 		PlatformApplication->GetModifierKeys()
 	);
 	
 	return ProcessMouseWheelOrGestureEvent( MouseWheelEvent, &GestureEvent );
+}
+
+bool FSlateApplication::OnTouchGesture( EGestureEvent GestureType, const FVector2D &Delta, const float MouseWheelDelta, bool bIsDirectionInvertedFromDevice )
+{
+	// Software gesture path (e.g. Mac trackpad via GestureRecognizer) has no device ID.
+	// Use device 0 to preserve the original UserIndex=0 routing behavior.
+	return HandleTouchGesture(FInputDeviceId::CreateFromInternalId(0), GestureType, EGesturePhase::Update, Delta, MouseWheelDelta, bIsDirectionInvertedFromDevice);
+}
+
+bool FSlateApplication::OnNativeGestureBegin(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	return HandleTouchGesture(DeviceId, GestureType, EGesturePhase::Started, Delta, Value, bIsDirectionInvertedFromDevice);
+}
+
+bool FSlateApplication::OnNativeGestureUpdate(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	return HandleTouchGesture(DeviceId, GestureType, EGesturePhase::Update, Delta, Value, bIsDirectionInvertedFromDevice);
+}
+
+bool FSlateApplication::OnNativeGestureEnd(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+{
+	return HandleTouchGesture(DeviceId, GestureType, EGesturePhase::Ended, Delta, Value, bIsDirectionInvertedFromDevice);
 }
 
 bool ValidateTouchIndex(int32 TouchIndex)

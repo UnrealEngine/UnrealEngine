@@ -665,6 +665,9 @@ public:
 		const float Value,
 		const uint64 Timestamp);
 
+	/** Handles a gesture input event with 2D value (e.g. pan delta). Returns true. */
+	ENGINE_API bool InputGesture(const FInputKeyEventArgs& Params);
+
 	/** Manually update the GestureRecognizer AnchorDistance using the current locations of the touches */
 	ENGINE_API void UpdatePinchStartDistance();
 

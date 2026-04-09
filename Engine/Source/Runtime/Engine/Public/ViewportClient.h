@@ -14,6 +14,7 @@ class FWindowActivateEvent;
 class SWidget;
 enum class EFocusCause : uint8;
 enum class EGestureEvent : uint8;
+enum class EGesturePhase : uint8;
 struct FInputKeyEventArgs;
 struct FKey;
 struct FStatHitchesData;
@@ -122,6 +123,7 @@ public:
 	 * @param	Viewport - The viewport on which the gesture was performed.
 	 * @param	DeviceId - The input device on which the gesture was performed.
 	 * @param	GestureType - The type of the gesture.
+	 * @param	GesturePhase - The phase of the gesture.
 	 * @param	GestureDelta - Delta values of this gesture from the previous instance of it.
 	 * @param	Timestamp - The timestamp of when this input event was originally polled in the form of CPU cycles.
 	 * @return	True to consume the gesture event, false to pass it on.
@@ -130,6 +132,7 @@ public:
 		FViewport* Viewport,
 		const FInputDeviceId DeviceId,
 		EGestureEvent GestureType,
+		EGesturePhase GesturePhase,
 		const FVector2D& GestureDelta,
 		bool bIsDirectionInvertedFromDevice,
 		const uint64 Timestamp)

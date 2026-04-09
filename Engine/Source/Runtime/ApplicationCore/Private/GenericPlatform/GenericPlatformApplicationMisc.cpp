@@ -40,6 +40,18 @@ FAutoConsoleVariableRef FGenericPlatformApplicationMisc::CVarAllowVirtualKeyboar
 	ECVF_Default
 );
 
+TAutoConsoleVariable<bool> FGenericPlatformApplicationMisc::CVarEnableNativeGestureRecognition(
+	TEXT("Input.EnableNativeGestureRecognition"),
+	false,
+	TEXT("Use native platform gesture recognizers instead of the software gesture detection. Enabled via platform ini on supported platforms."),
+	ECVF_Default
+);
+
+bool FGenericPlatformApplicationMisc::AreNativeGesturesEnabled()
+{
+	return CVarEnableNativeGestureRecognition.GetValueOnAnyThread();
+}
+
 void FGenericPlatformApplicationMisc::PreInit()
 {
 }

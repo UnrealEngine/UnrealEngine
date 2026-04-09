@@ -146,6 +146,14 @@ namespace EDropEffect
 }
 
 
+enum class EGesturePhase : uint8
+{
+	None,
+	Update,
+	Started,
+	Ended
+};
+
 enum class EGestureEvent : uint8
 {
 	None,
@@ -154,6 +162,9 @@ enum class EGestureEvent : uint8
 	Swipe,
 	Rotate,
 	LongPress,
+	Pan,
+	Tap,
+	Flick,
 	Count
 };
 
@@ -348,6 +359,21 @@ public:
     virtual void OnEndGesture()
     {
     }
+
+	virtual bool OnNativeGestureBegin(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+	{
+		return false;
+	}
+
+	virtual bool OnNativeGestureUpdate(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+	{
+		return false;
+	}
+
+	virtual bool OnNativeGestureEnd(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
+	{
+		return false;
+	}
 
 	virtual bool OnTouchStarted( const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId )
 	{

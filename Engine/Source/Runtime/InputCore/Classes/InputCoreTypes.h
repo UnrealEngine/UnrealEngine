@@ -547,6 +547,9 @@ struct EKeys
 	static INPUTCORE_API const FKey Gesture_Pinch;
 	static INPUTCORE_API const FKey Gesture_Flick;
 	static INPUTCORE_API const FKey Gesture_Rotate;
+	static INPUTCORE_API const FKey Gesture_Pan;
+	static INPUTCORE_API const FKey Gesture_Tap;
+	static INPUTCORE_API const FKey Gesture_LongPress;
 
 	// Steam Controller Specific
 	static INPUTCORE_API const FKey Steam_Touch_0;

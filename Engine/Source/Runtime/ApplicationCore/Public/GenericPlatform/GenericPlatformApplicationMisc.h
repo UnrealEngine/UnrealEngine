@@ -388,6 +388,8 @@ struct FGenericPlatformApplicationMisc
 		return false;
 	}
 
+	/** Returns true when native platform gesture recognizers should be used instead of software gesture detection. */
+	static APPLICATIONCORE_API bool AreNativeGesturesEnabled();
 
 protected:
 	static APPLICATIONCORE_API bool CachedPhysicalScreenData;
@@ -400,4 +402,6 @@ protected:
 	static APPLICATIONCORE_API FVector2f CachedPhysicalScreenDimensions;
 	static APPLICATIONCORE_API float CachedPhysicalScreenSize;
 
+private:
+	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarEnableNativeGestureRecognition;
 };

@@ -6,6 +6,7 @@
 
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/PlayerInputDebugging.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "GlobalRenderResources.h"
@@ -647,6 +648,26 @@ bool UPlayerInput::InputGesture(
 
 	KeyState.Value.X = KeyState.RawValue.X = KeyState.RawValueAccumulator.X = Value;
 	KeyState.EventAccumulator[Event].Add(++EventCount);
+
+	return true;
+}
+
+bool UPlayerInput::InputGesture(const FInputKeyEventArgs& Params)
+{
+	FKeyState& KeyState = KeyStateMap.FindOrAdd(Params.Key);
+
+	KeyState.Value.X = KeyState.RawValue.X = KeyState.RawValueAccumulator.X = Params.AmountDepressed2D.X;
+	KeyState.Value.Y = KeyState.RawValue.Y = KeyState.RawValueAccumulator.Y = Params.AmountDepressed2D.Y;
+	KeyState.EventAccumulator[Params.Event].Add(++EventCount);
+
+	UE_LOG(LogPlayerInput, VeryVerbose, TEXT("[%hs] Frame: %llu %s (outer: %s) received gesture: Key: %s Value: %s Event:  %s"),
+		__func__,
+		GFrameCounter,
+		*GetNameSafe(this),
+		*GetNameSafe(GetOuter()),
+		*Params.Key.GetFName().ToString(),
+		*Params.AmountDepressed2D.ToString(),
+		UE::Input::LexToString(Params.Event));
 
 	return true;
 }
@@ -2357,8 +2378,12 @@ void UPlayerInput::Tick(float DeltaTime)
 
 	if (GetDefault<UInputSettings>()->bEnableGestureRecognizer)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_PC_GestureRecognition);
-		GestureRecognizer.DetectGestures(TouchStates, this, DeltaTime);
+		// Skip the software gesture recognizer when native platform gesture recognizers are active.
+		if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+		{
+			SCOPE_CYCLE_COUNTER(STAT_PC_GestureRecognition);
+			GestureRecognizer.DetectGestures(TouchStates, this, DeltaTime);
+		}
 	}
 }
 

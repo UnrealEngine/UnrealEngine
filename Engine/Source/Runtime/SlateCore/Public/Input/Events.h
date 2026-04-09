@@ -710,6 +710,7 @@ public:
 		, Force(1.0f)
 		, bIsTouchEvent(false)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, 0)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(false)
@@ -737,6 +738,7 @@ public:
 		, Force(1.0f)
 		, bIsTouchEvent(false)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, InWheelDelta)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(false)
@@ -764,6 +766,7 @@ public:
 		, Force(1.0f)
 		, bIsTouchEvent(false)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, InWheelDelta)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(false)
@@ -792,6 +795,7 @@ public:
 		, Force(1.0f)
 		, bIsTouchEvent(false)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, InWheelDelta)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(false)
@@ -822,6 +826,7 @@ public:
 		, Force(1.0f)
 		, bIsTouchEvent(false)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, 0.0f)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(false)
@@ -847,6 +852,7 @@ public:
 		, Force(1.0f)
 		, bIsTouchEvent(false)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, 0.0f)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(false)
@@ -877,6 +883,7 @@ public:
 		, Force(InForce)
 		, bIsTouchEvent(true)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, 0.0f)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(bInIsForceChanged)
@@ -971,6 +978,7 @@ public:
 		, Force(InForce)
 		, bIsTouchEvent(true)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, 0.0f)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(bInIsForceChanged)
@@ -989,6 +997,7 @@ public:
 		const TSet<FKey>& InPressedButtons,
 		const FModifierKeysState& InModifierKeys,
 		EGestureEvent InGestureType,
+		EGesturePhase InGesturePhase,
 		const UE::Slate::FDeprecateVector2DParameter& InGestureDelta,
 		bool bInIsDirectionInvertedFromDevice
 	)
@@ -1002,6 +1011,36 @@ public:
 		, Force(1.0f)
 		, bIsTouchEvent(InGestureType != EGestureEvent::None)
 		, GestureType(InGestureType)
+		, GesturePhase(InGesturePhase)
+		, WheelOrGestureDelta(InGestureDelta)
+		, bIsDirectionInvertedFromDevice(bInIsDirectionInvertedFromDevice)
+		, bIsTouchForceChanged(false)
+		, bIsTouchFirstMove(false)
+	{ }
+
+	/** A constructor for gesture events with a specific input device */
+	FPointerEvent(
+		FInputDeviceId InDeviceId,
+		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
+		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const TSet<FKey>& InPressedButtons,
+		const FModifierKeysState& InModifierKeys,
+		EGestureEvent InGestureType,
+		EGesturePhase InGesturePhase,
+		const UE::Slate::FDeprecateVector2DParameter& InGestureDelta,
+		bool bInIsDirectionInvertedFromDevice
+	)
+		: FInputEvent(InModifierKeys, InDeviceId, false)
+		, ScreenSpacePosition(InScreenSpacePosition)
+		, LastScreenSpacePosition(InLastScreenSpacePosition)
+		, CursorDelta(FVector2f(LastScreenSpacePosition) - FVector2f(ScreenSpacePosition))
+		, PressedButtons(InPressedButtons)
+		, PointerIndex(0)
+		, TouchpadIndex(0)
+		, Force(1.0f)
+		, bIsTouchEvent(InGestureType != EGestureEvent::None)
+		, GestureType(InGestureType)
+		, GesturePhase(InGesturePhase)
 		, WheelOrGestureDelta(InGestureDelta)
 		, bIsDirectionInvertedFromDevice(bInIsDirectionInvertedFromDevice)
 		, bIsTouchForceChanged(false)
@@ -1062,6 +1101,9 @@ public:
 	/** Returns the type of touch gesture */
 	EGestureEvent GetGestureType() const { return GestureType; }
 
+	/** Returns the phase of the gesture (Started, Update, Ended) */
+	EGesturePhase GetGesturePhase() const { return GesturePhase; }
+
 	/** Returns the change in gesture value since the last gesture event of the same type. */
 	const UE::Slate::FDeprecateVector2DResult& GetGestureDelta() const { return WheelOrGestureDelta; }
 
@@ -1097,6 +1139,7 @@ private:
 	float Force;
 	bool bIsTouchEvent;
 	EGestureEvent GestureType;
+	EGesturePhase GesturePhase;
 	UE::Slate::FDeprecateVector2DResult WheelOrGestureDelta;
 	bool bIsDirectionInvertedFromDevice;
 	bool bIsTouchForceChanged;

@@ -4,6 +4,7 @@
 
 #include "Engine/EngineBaseTypes.h"
 #include "InputCoreTypes.h"
+#include "Math/Vector2D.h"
 
 class FViewport;
 
@@ -104,7 +105,34 @@ public:
 		DeltaTime = InDeltaTime;
 		NumSamples = InNumSamples;
 	}
-	
+
+	/**
+	 * Construct a FInputKeyEventArgs for a 2D gesture input event.
+	 *
+	 * @param InInputDevice		The input device that triggered this event
+	 * @param InKey				The gesture key (e.g. EKeys::Gesture_Pan)
+	 * @param InEvent			The input event type (IE_Pressed, IE_Repeat, IE_Released)
+	 * @param InAmountDepressed2D	The 2D gesture delta value
+	 * @param InEventTimestamp	The timestamp of when this input event was originally polled
+	 */
+	FInputKeyEventArgs(
+		const FInputDeviceId InInputDevice,
+		const FKey& InKey,
+		const EInputEvent InEvent,
+		const FVector2D& InAmountDepressed2D,
+		const uint64 InEventTimestamp)
+		: FInputKeyEventArgs(
+			/*Viewport*/ nullptr,
+			InInputDevice,
+			InKey,
+			InEvent,
+			/*AmountDepressed*/ 0.0f,
+			/*bIsTouchEvent*/ false,
+			InEventTimestamp)
+	{
+		AmountDepressed2D = InAmountDepressed2D;
+	}
+
 	static ENGINE_API FInputKeyEventArgs CreateSimulated(
 		const FKey& InKey,
 		const EInputEvent InEvent,
@@ -159,10 +187,16 @@ public:
 	
 	/**
 	 * The value that this input event represents.
-	 * 
+	 *
 	 * For analog keys, the depression percent.
 	 */
 	float AmountDepressed;
+
+	/**
+	 * 2D value for this input event (e.g. gesture pan delta).
+	 * When set, this takes precedence over AmountDepressed for 2D input.
+	 */
+	FVector2D AmountDepressed2D = FVector2D::ZeroVector;
 
 	/** The time between the previous frame and the current one */
 	float DeltaTime = 1.0f / 60.f;

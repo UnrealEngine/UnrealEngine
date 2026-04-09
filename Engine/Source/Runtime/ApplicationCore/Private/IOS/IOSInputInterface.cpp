@@ -3,6 +3,8 @@
 #include "IOS/IOSInputInterface.h"
 #include "IOS/IOSAppDelegate.h"
 #include "IOS/IOSApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
@@ -14,8 +16,6 @@
 #include "Apple/AppleControllerInterface.h"
 #include "Apple/AppleMouseController.h"
 #include "IOS/IOSInputDefinitions.h"
-
-DECLARE_LOG_CATEGORY_EXTERN(LogIOSInput, Log, All);
 
 #define APPLE_CONTROLLER_DEBUG 0
 
@@ -29,6 +29,8 @@ constexpr EIOSEventType operator+(EIOSEventType type, int Index) { return (EIOSE
 // protects the input stack used on 2 threads
 static FCriticalSection CriticalSection;
 static TArray<TouchInput> TouchInputStack;
+static TArray<GestureInput> GestureInputStack;
+static TArray<GestureInput> PendingDiscreteGestureReleases;
 
 FName FIOSInputInterface::InputClassName_DefaultMobileTouch;
 FString FIOSInputInterface::HardwareDeviceIdentifier_DefaultMobileTouch;
@@ -227,6 +229,58 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 }
 
+void FIOSInputInterface::ProcessGestures(uint32 ControllerId, const TArray<GestureInput>& InGestureInputStack)
+{
+	// Remap the controller ID to FInputDeviceId, matching ProcessTouchesAndKeys.
+	FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(ControllerId);
+	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+	IPlatformInputDeviceMapper::Get().RemapControllerIdToPlatformUserAndDevice(ControllerId, UserId, DeviceId);
+
+	// Inject deferred releases for discrete gestures (Tap, Flick) from the previous
+	// frame so EvaluateKeyMapState had one full tick to read the non-zero press value.
+	for (const GestureInput& Release : PendingDiscreteGestureReleases)
+	{
+		MessageHandler->OnNativeGestureEnd(Release.Type, Release.Delta, Release.Value, false, UserId, DeviceId);
+	}
+	PendingDiscreteGestureReleases.Reset();
+
+	for (const GestureInput& Gesture : InGestureInputStack)
+	{
+		if (Gesture.bIsStart)
+		{
+			if (Gesture.bIsEnd)
+			{
+				NSLog(@"Warning: Gesture event (type %d) has both bIsStart and bIsEnd set; treating as Begin.", (int)Gesture.Type);
+			}
+			MessageHandler->OnNativeGestureBegin(Gesture.Type, Gesture.Delta, Gesture.Value, false, UserId, DeviceId);
+		}
+		else if (Gesture.bIsEnd)
+		{
+			MessageHandler->OnNativeGestureEnd(Gesture.Type, Gesture.Delta, Gesture.Value, false, UserId, DeviceId);
+		}
+		else
+		{
+			// Treat gesture events with false values of bIsStart and bIsEnd as Update.
+			MessageHandler->OnNativeGestureUpdate(Gesture.Type, Gesture.Delta, Gesture.Value, false, UserId, DeviceId);
+		}
+
+		// For discrete (one-shot) gestures, defer the release to next frame.
+		// The press sets RawValue to the gesture value; the deferred release
+		// clears it after EvaluateKeyMapState has had one tick to read it.
+		const bool bIsDiscreteGesture = (Gesture.Type == EGestureEvent::Tap || Gesture.Type == EGestureEvent::Flick);
+		if (bIsDiscreteGesture && Gesture.bIsStart)
+		{
+			GestureInput DeferredRelease;
+			DeferredRelease.Type = Gesture.Type;
+			DeferredRelease.Delta = FVector2D::ZeroVector;
+			DeferredRelease.Value = 0.0f;
+			DeferredRelease.bIsStart = false;
+			DeferredRelease.bIsEnd = true;
+			PendingDiscreteGestureReleases.Add(DeferredRelease);
+		}
+	}
+}
+
 void FIOSInputInterface::SendControllerEvents()
 {
 	KeyboardController->SendControllerEvents();
@@ -243,6 +297,15 @@ void FIOSInputInterface::SendControllerEvents()
     ProcessTouchesAndKeys(0, LocalTouchInputStack);
 #endif
 
+	// Not sure if I should put TVOS as an exception for gesture handling.
+	// It won't be harmful to keep TVOS in the list - If without gesture support, anyways the input stack will be empty.
+	TArray<GestureInput> LocalGestureInputStack;
+    {
+        FScopeLock Lock(&CriticalSection);
+		Exchange(LocalGestureInputStack, GestureInputStack);
+    }
+	// On iOS, gestures always go to player 0, matching touch input above.
+	ProcessGestures(0, LocalGestureInputStack);
     
 #if !PLATFORM_TVOS // @todo tvos: This needs to come from the Microcontroller rotation
     if (!bPauseMotion)
@@ -349,6 +412,17 @@ void FIOSInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEvents
     FScopeLock Lock(&CriticalSection);
     
     TouchInputStack.Append(InTouchEvents);
+}
+
+void FIOSInputInterface::QueueGestureInput(const TArray<GestureInput>& InGestureInputs)
+{
+	if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	{
+		return;
+	}
+
+	FScopeLock Lock(&CriticalSection);
+	GestureInputStack.Append(InGestureInputs);
 }
 
 void FIOSInputInterface::EnableMotionData(bool bEnable)

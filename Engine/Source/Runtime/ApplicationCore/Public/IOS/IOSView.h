@@ -42,7 +42,11 @@ namespace MTL
 #ifndef SWIFT_IMPORT
 APPLICATIONCORE_API
 #endif
+#if !PLATFORM_TVOS
+@interface FIOSView : UIView  <UIKeyInput, UITextInput, UIGestureRecognizerDelegate>
+#else
 @interface FIOSView : UIView  <UIKeyInput, UITextInput>
+#endif
 {
 @public
 	// are we initialized?
@@ -126,6 +130,18 @@ APPLICATIONCORE_API
 #if BUILD_EMBEDDED_APP
 // startup UE before we have a view - so that we don't need block on Metal device creation, which can take .5-1.5 seconds!
 +(void)StartupEmbeddedUnreal;
+#endif
+
+#if !PLATFORM_TVOS
+// Gesture recognizer setup (called during view init)
+- (void)SetupGestureRecognizers;
+
+// Gesture callbacks
+- (void)HandlePanGesture:(UIPanGestureRecognizer*)Recognizer;
+- (void)HandlePinchGesture:(UIPinchGestureRecognizer*)Recognizer;
+- (void)HandleRotateGesture:(UIRotationGestureRecognizer*)Recognizer;
+- (void)HandleTapGesture:(UITapGestureRecognizer*)Recognizer;
+- (void)HandleLongPressGesture:(UILongPressGestureRecognizer*)Recognizer;
 #endif
 
 @end
