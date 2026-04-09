@@ -178,7 +178,6 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Main entry point. Parses any global options and initializes the logging system, then invokes the appropriate command.
-		/// NB: That the entry point is deliberately NOT async, since we have a single-instance mutex that cannot be disposed from a different thread.
 		/// </summary>
 		/// <param name="ArgumentsArray">Command line arguments</param>
 		/// <returns>Zero on success, non-zero on error</returns>
@@ -187,7 +186,7 @@ namespace UnrealBuildTool
 			ToolModeOptions ModeOptions = ToolModeOptions.None;
 			FileReference? RunFile = null;
 			DirectoryReference? TempDirectory = null;
-			GlobalSingleInstanceMutex? Mutex = null;
+			IDisposable? Mutex = null;
 
 			ILogger Logger = Log.Logger;
 
@@ -449,7 +448,7 @@ namespace UnrealBuildTool
 					using (GlobalTracer.Instance.BuildSpan("SingleInstanceMutex.Acquire()").StartActive())
 					{
 						string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex", FileReference.FromString(Assembly.GetExecutingAssembly().Location));
-						Mutex = new GlobalSingleInstanceMutex(MutexName, Options.WaitMutex);
+						Mutex = Options.WaitMutex ? SingleInstanceMutex.Acquire(MutexName) : GlobalSingleInstanceMutex.AcquireNowOrThrow(MutexName);
 					}
 				}
 

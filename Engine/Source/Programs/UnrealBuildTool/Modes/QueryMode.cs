@@ -277,7 +277,7 @@ namespace UnrealBuildTool
 
 								// Prevent multiple conflicting processes building TargetRules at the same time
 								string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_QueryMode_UEBuildTarget-Create", Unreal.RootDirectory);
-								using (new GlobalSingleInstanceMutex(MutexName, true))
+								using (await SingleInstanceMutex.AcquireAsync(MutexName))
 								{
 									CurrentTarget = UEBuildTarget.Create(TargetDescriptors[0], false, false, bUsePrecompiled, TargetDescriptors[0].IntermediateEnvironment, NullLogger.Instance);
 								}
@@ -374,7 +374,7 @@ namespace UnrealBuildTool
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
 					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_QueryMode_UEBuildTarget-Create", Unreal.RootDirectory);
-					using (new GlobalSingleInstanceMutex(MutexName, true))
+					using (await SingleInstanceMutex.AcquireAsync(MutexName))
 					{
 						CurrentTarget = UEBuildTarget.Create(TargetDescriptors[0], false, false, bUsePrecompiled, TargetDescriptors[0].IntermediateEnvironment, Logger);
 					}
@@ -556,7 +556,7 @@ namespace UnrealBuildTool
 
 					// Prevent multiple conflicting processes building TargetRules at the same time
 					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_QueryMode_UEBuildTarget-Create", Unreal.RootDirectory);
-					using (new GlobalSingleInstanceMutex(MutexName, true))
+					using (await SingleInstanceMutex.AcquireAsync(MutexName))
 					{
 						CurrentTarget = UEBuildTarget.Create(TargetDescriptors[0], false, false, bUsePrecompiled, TargetDescriptors[0].IntermediateEnvironment, Logger);
 					}

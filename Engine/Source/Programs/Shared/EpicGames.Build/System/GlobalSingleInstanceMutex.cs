@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Diagnostics.Metrics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -8,40 +10,10 @@ using EpicGames.Core;
 namespace UnrealBuildBase
 {
 	/// <summary>
-	/// System-wide mutex allowing only one instance of the program to run at a time
+	/// Helper methods for single instance mutexes.
 	/// </summary>
-	public class GlobalSingleInstanceMutex : IDisposable
+	public static class GlobalSingleInstanceMutex
 	{
-		/// <summary>
-		/// The global mutex instance
-		/// </summary>
-		Mutex? _globalMutex;
-
-		/// <summary>
-		/// A single-threaded scheduler to run the mutex acquire / release on, to make this class safe for use within an async context.
-		/// </summary>
-		SingleThreadTaskScheduler _scheduler = new();
-
-		/// <summary>
-		/// Constructor. Attempts to acquire the global mutex
-		/// </summary>
-		/// <param name="mutexName">Name of the mutex to acquire</param>
-		/// <param name="bWaitMutex">Allow waiting for the mutex to be acquired</param>
-		public GlobalSingleInstanceMutex(string mutexName, bool bWaitMutex)
-		{
-			try
-			{
-				RunActionOnScheduler(() => GetMutex(mutexName, bWaitMutex));
-			}
-			catch
-			{
-				// If we can't construct the object fully then we should dispose our resources otherwise they would leak.
-				_globalMutex?.Dispose();
-				_scheduler.Dispose();
-				throw;
-			}
-		}
-
 		/// <summary>
 		/// Gets the name of a mutex unique for the given path
 		/// </summary>
@@ -61,58 +33,18 @@ namespace UnrealBuildBase
 		public static string GetUniqueMutexForPath(string name, FileSystemReference? uniquePath) => GetUniqueMutexForPath(name, uniquePath?.FullName ?? String.Empty);
 
 		/// <summary>
-		/// Release the mutex and dispose of the object
+		/// Tries to acquire a global mutex with the given name if it's available, and throws if it is not.
 		/// </summary>
-		public void Dispose()
+		/// <param name="name">Name of the mutex to acquire.</param>
+		/// <returns>The acquired mutex.</returns>
+		/// <exception cref="BuildLogEventException">Thrown when the mutex cannot be acquired.</exception>
+		public static IDisposable AcquireNowOrThrow(string name)
 		{
-			Dispose(true);
-			GC.SuppressFinalize(this);
-		}
-
-		/// <summary>
-		/// Overridable dispose method
-		/// </summary>
-		/// <param name="disposing">Whether the object should be disposed</param>
-		protected virtual void Dispose(bool disposing)
-		{
-			if (disposing)
+			if (!SingleInstanceMutex.TryAcquire(name, out IDisposable? mutex))
 			{
-				RunActionOnScheduler(() => _globalMutex?.ReleaseMutex());
-				_globalMutex?.Dispose();
-				_globalMutex = null;
-				_scheduler.Dispose();
+				throw new BuildLogEventException(new CompilationResultException(CompilationResult.ConflictingInstance), "A conflicting instance of {Mutex} is already running.", name);
 			}
-		}
-
-		private void RunActionOnScheduler(Action action)
-		{
-			Task getMutexTask = Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.None, _scheduler);
-			getMutexTask.GetAwaiter().GetResult();
-		}
-
-		private void GetMutex(string mutexName, bool bWaitMutex)
-		{
-			// Try to create the mutex, with it initially locked
-			_globalMutex = new Mutex(true, mutexName, out bool bCreatedMutex);
-
-			// If we didn't create the mutex, we can wait for it or fail immediately
-			if (!bCreatedMutex)
-			{
-				if (bWaitMutex)
-				{
-					try
-					{
-						_globalMutex.WaitOne();
-					}
-					catch (AbandonedMutexException)
-					{
-					}
-				}
-				else
-				{
-					throw new BuildLogEventException(new CompilationResultException(CompilationResult.ConflictingInstance), "A conflicting instance of {Mutex} is already running.", mutexName);
-				}
-			}
+			return mutex;
 		}
 	}
 }

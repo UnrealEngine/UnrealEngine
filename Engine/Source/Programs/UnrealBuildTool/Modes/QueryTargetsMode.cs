@@ -58,7 +58,7 @@ namespace UnrealBuildTool
 		/// <param name="arguments">Command line arguments</param>
 		/// <returns></returns>
 		/// <param name="logger"></param>
-		public Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
+		public async Task<int> ExecuteAsync(CommandLineArguments arguments, ILogger logger)
 		{
 			arguments.ApplyTo(this);
 
@@ -84,7 +84,7 @@ namespace UnrealBuildTool
 			// Create the rules assembly
 			RulesAssembly assembly;
 			string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_QueryMode_UEBuildTarget-Create", Unreal.RootDirectory);
-			using (new GlobalSingleInstanceMutex(mutexName, true))
+			using (await SingleInstanceMutex.AcquireAsync(mutexName))
 			{
 				assembly = ProjectFile != null
 					? RulesCompiler.CreateProjectRulesAssembly(ProjectFile, buildConfiguration.bUsePrecompiled, buildConfiguration.bSkipRulesCompile, buildConfiguration.bForceRulesCompile, logger)
@@ -94,7 +94,7 @@ namespace UnrealBuildTool
 			// Write information about these targets
 			WriteTargetInfo(ProjectFile, assembly, OutputFile, arguments, logger, bIncludeAllTargets, bIncludeParentAssembly, bIncludeProgramTargets);
 			logger.LogInformation("Written {OutputFile}", OutputFile);
-			return Task.FromResult(0);
+			return 0;
 		}
 
 		/// <summary>

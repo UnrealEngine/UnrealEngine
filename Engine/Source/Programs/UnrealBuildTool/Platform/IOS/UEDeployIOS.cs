@@ -495,7 +495,7 @@ namespace UnrealBuildTool
 				{
 					// need to make sure touching this plist is in the same lock as FinalizeAppWithXcode()
 					string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_XcodeBuild", Unreal.RootDirectory);
-					using (new GlobalSingleInstanceMutex(MutexName, true))
+					using (SingleInstanceMutex.Acquire(MutexName))
 					{
 						FileReference FinalPlistFile;
 						FinalPlistFile = new FileReference($"{ProjectDirectory}/Build/IOS/UBTGenerated/Info.Template.plist");

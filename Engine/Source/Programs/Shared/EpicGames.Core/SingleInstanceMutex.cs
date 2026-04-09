@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,105 +9,162 @@ using System.Threading.Tasks;
 namespace EpicGames.Core
 {
 	/// <summary>
-	/// Allows taking a lock on a global mutex from async code.
+	/// System-wide (global) mutex that is thread- and async-safe.
 	/// </summary>
-	public static class SingleInstanceMutex
+	public class SingleInstanceMutex : IDisposable
 	{
-		class SingleInstanceMutexImpl : IDisposable
+		/// <summary>
+		/// The global mutex instance
+		/// </summary>
+		private Mutex? _globalMutex;
+
+		/// <summary>
+		/// A single-threaded scheduler to run the mutex acquire / release on, to make this class safe for use within an async context.
+		/// </summary>
+		private readonly SingleThreadTaskScheduler _scheduler = new();
+
+		/// <summary>
+		/// Release the mutex and dispose of the object
+		/// </summary>
+		public void Dispose()
 		{
-			readonly string? _name;
-			readonly TaskCompletionSource _readyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-			readonly ManualResetEvent _disposing = new(false);
-			Thread? _thread;
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
 
-			public SingleInstanceMutexImpl(string name)
+		/// <summary>
+		/// Overridable dispose method
+		/// </summary>
+		/// <param name="disposing">Whether the object should be disposed</param>
+		protected virtual void Dispose(bool disposing)
+		{
+			if (disposing)
 			{
-				_name = name;
-
-				_thread = new Thread(() => ThreadFunc());
-				_thread.Start();
-			}
-
-			public async ValueTask WaitAsync(CancellationToken cancellationToken)
-			{
-				using (CancellationTokenRegistration registration = cancellationToken.Register(() => _readyTcs.TrySetCanceled()))
+				RunActionOnScheduler(() =>
 				{
-					await _readyTcs.Task;
-				}
+					_globalMutex?.ReleaseMutex();
+					return true;
+				});
+				_globalMutex?.Dispose();
+				_globalMutex = null;
+				_scheduler.Dispose();
 			}
+		}
 
-			public void Dispose()
+		private Task<bool> RunActionOnScheduler(Func<bool> action, CancellationToken cancellationToken = default)
+		{
+			return Task.Factory.StartNew(action, cancellationToken, TaskCreationOptions.None, _scheduler);
+		}
+
+		private bool GetMutex(string mutexName, bool wait, CancellationToken cancellationToken = default)
+		{
+			// Try to create the mutex, with it initially locked
+			_globalMutex = new Mutex(true, mutexName, out bool createdMutex);
+
+			// If we didn't create the mutex, we can wait for it or fail immediately
+			if (!createdMutex)
 			{
-				if (_thread != null)
+				if (wait)
 				{
-					_disposing.Set();
-
-					_thread.Join();
-					_thread = null;
-				}
-
-				_disposing.Dispose();
-			}
-
-			void ThreadFunc()
-			{
-				using Mutex mutex = new(false, _name);
-				try
-				{
-					// Waiting for multiple handles is only supported on Windows
-					if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+					try
 					{
-						WaitHandle[] handles = [_disposing, mutex];
-						if (WaitHandle.WaitAny(handles) == 0)
+						// Waiting for multiple handles is only supported on Windows
+						if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 						{
-							return;
-						}
-					}
-					else
-					{
-						while (!mutex.WaitOne(100))
-						{
-							if (_disposing.WaitOne(0))
+							WaitHandle[] handles = [cancellationToken.WaitHandle, _globalMutex];
+							if (WaitHandle.WaitAny(handles) == 0)
 							{
-								return;
+								cancellationToken.ThrowIfCancellationRequested();
+							}
+						}
+						else
+						{
+							while (!_globalMutex.WaitOne(100))
+							{
+								if (cancellationToken.IsCancellationRequested)
+								{
+									cancellationToken.ThrowIfCancellationRequested();
+								}
 							}
 						}
 					}
+					catch (AbandonedMutexException)
+					{
+					}
 				}
-				catch (AbandonedMutexException)
+				else
 				{
+					return false;
 				}
-
-				_readyTcs.TrySetResult();
-				_disposing.WaitOne();
-
-				mutex.ReleaseMutex();
 			}
+
+			return true;
 		}
 
 		/// <summary>
 		/// Acquires a global mutex with the given name.
 		/// </summary>
-		/// <param name="name">Name of the mutex to acquire</param>
-		/// <param name="cancellationToken">Cancellation token for the wait</param>
+		/// <param name="name">Name of the mutex to acquire.</param>
+		/// <returns>Handle to the mutex. Must be disposed when complete.</returns>
+		public static IDisposable Acquire(string name)
+		{
+#pragma warning disable CA2000 // Don't need to dispose of tasks.
+			return AcquireAsync(name).GetAwaiter().GetResult();
+#pragma warning restore CA2000
+		}
+
+		/// <summary>
+		/// Acquires a global mutex with the given name.
+		/// </summary>
+		/// <param name="name">Name of the mutex to acquire.</param>
+		/// <param name="cancellationToken">Cancellation token for the wait.</param>
 		/// <returns>Handle to the mutex. Must be disposed when complete.</returns>
 		public static async Task<IDisposable> AcquireAsync(string name, CancellationToken cancellationToken = default)
 		{
-			SingleInstanceMutexImpl? impl = new(name);
+			SingleInstanceMutex mutex = new();
 			try
 			{
-				await impl.WaitAsync(cancellationToken);
-				cancellationToken.ThrowIfCancellationRequested();
-
-				SingleInstanceMutexImpl result = impl;
-				impl = null;
-				return result;
+				await mutex.RunActionOnScheduler(() => mutex.GetMutex(name, true, cancellationToken), cancellationToken).ConfigureAwait(false);
 			}
-			finally
+			catch
 			{
-#pragma warning disable CA1508 // Avoid dead conditional code
-				impl?.Dispose();
-#pragma warning restore CA1508 // Avoid dead conditional code
+				// Calling dispose would try to release the mutex, so don't do that - instead just dispose the bits we need to.
+				mutex._globalMutex?.Dispose();
+				mutex._scheduler.Dispose();
+				throw;
+			}
+			return mutex;
+		}
+
+		/// <summary>
+		/// Tries to acquire a global mutex with the given name if it's available.
+		/// </summary>
+		/// <param name="name">Name of the mutex to acquire.</param>
+		/// <param name="mutex">The mutex if acquired, or <see langword="null"/> if not.</param>
+		/// <returns>Whether the mutex was acquired.</returns>
+		public static bool TryAcquire(string name, [NotNullWhen(true)] out IDisposable? mutex)
+		{
+			SingleInstanceMutex tempMutex = new();
+			try
+			{
+				bool didAcquire = tempMutex.RunActionOnScheduler(() => tempMutex.GetMutex(name, false)).GetAwaiter().GetResult();
+				if (!didAcquire)
+				{
+					mutex = null;
+					tempMutex._globalMutex?.Dispose();
+					tempMutex._scheduler.Dispose();
+					return false;
+				}
+
+				mutex = tempMutex;
+				return true;
+			}
+			catch
+			{
+				mutex = null;
+				tempMutex._globalMutex?.Dispose();
+				tempMutex._scheduler.Dispose();
+				return false;
 			}
 		}
 	}

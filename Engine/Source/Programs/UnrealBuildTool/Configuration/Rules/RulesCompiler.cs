@@ -73,7 +73,7 @@ namespace UnrealBuildTool
 				if (EngineRulesAssembly == null)
 				{
 					// Prevent multiple conflicting processes building rules assembly at the same time
-					using GlobalSingleInstanceMutex _ = new(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", Unreal.EngineDirectory), true);
+					using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", Unreal.EngineDirectory));
 					{
 						List<PluginInfo> EnginePlugins = [];
 						List<PluginInfo> MarketplacePlugins = [];
@@ -291,7 +291,7 @@ namespace UnrealBuildTool
 			return LoadedAssemblyMap.GetOrAdd(ProjectFileName, new Lazy<RulesAssembly>(() =>
 			{
 				// Prevent multiple conflicting processes building rules assembly at the same time
-				using GlobalSingleInstanceMutex _ = new(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", ProjectFileName), true);
+				using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", ProjectFileName));
 
 				Logger.LogTrace("Creating project rules assembly for {Project}...", ProjectFileName);
 
@@ -421,7 +421,7 @@ namespace UnrealBuildTool
 			return LoadedAssemblyMap.GetOrAdd(PluginFileName, new Lazy<RulesAssembly>(() =>
 			{
 				// Prevent multiple conflicting processes building rules assembly at the same time
-				using GlobalSingleInstanceMutex _ = new(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", PluginFileName), true);
+				using IDisposable _ = SingleInstanceMutex.Acquire(GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", PluginFileName));
 
 				Logger.LogTrace("Creating plugin rules assembly for {Plugin}...", PluginFileName);
 
