@@ -15,7 +15,9 @@ public class Cascade : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AssetDefinition",
                 "AppFramework",
+				"ContentBrowser",
 				"Core",
 				"CoreUObject",
                 "InputCore",

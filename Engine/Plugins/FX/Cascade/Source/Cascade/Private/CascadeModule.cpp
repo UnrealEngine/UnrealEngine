@@ -2,7 +2,6 @@
 
 #include "CascadeModule.h"
 
-#include "AssetTypeActions_ParticleSystem.h"
 #include "Cascade.h"
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
@@ -36,16 +35,6 @@ public:
 		ToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
 
 		UParticleSystemComponent::OnSystemPreActivationChange.AddStatic(&FCascade::OnComponentActivationChange);
-		
-		// Register asset tools
-		auto RegisterAssetTypeAction = [this](const TSharedRef<IAssetTypeActions>& InAssetTypeAction)
-		{
-			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-			RegisteredAssetTypeActions.Add(InAssetTypeAction);
-			AssetTools.RegisterAssetTypeActions(InAssetTypeAction);
-		};
-
-		RegisterAssetTypeAction(MakeShareable(new FAssetTypeActions_ParticleSystem()));
 	}
 
 	/** Called before the module is unloaded, right before the module object is destroyed. */
@@ -53,15 +42,6 @@ public:
 	{
 		MenuExtensibilityManager.Reset();
 		ToolBarExtensibilityManager.Reset();
-
-		if (FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
-		{
-			for (TSharedRef<IAssetTypeActions> RegisteredAssetTypeAction : RegisteredAssetTypeActions)
-			{
-				AssetToolsModule->Get().UnregisterAssetTypeActions(RegisteredAssetTypeAction);
-			}
-			RegisteredAssetTypeActions.Reset();
-		}
 	}
 
 	virtual TSharedRef<ICascade> CreateCascade(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UParticleSystem* ParticleSystem) override

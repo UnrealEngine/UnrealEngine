@@ -24,7 +24,7 @@ TSoftClassPtr<> UAssetDefinition_NiagaraDataChannel::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_NiagaraDataChannel::GetAssetCategories() const
 {
-	static FAssetCategoryPath AssetPaths[] = { FAssetCategoryPath(LOCTEXT("NiagaraAssetsCategory", "FX"), LOCTEXT("NiagaraDataChannel_SubCategory", "Advanced")) };
+	static FAssetCategoryPath AssetPaths[] = { FAssetCategoryPath(EAssetCategoryPaths::FX, LOCTEXT("NiagaraDataChannel_SubCategory", "Advanced"), ECategoryMenuType::Section) };
 	return AssetPaths;
 }
 
