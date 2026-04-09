@@ -146,15 +146,42 @@ struct FInheritedContextExtensionData
 
 FInheritedContextExtensionScope::FInheritedContextExtensionScope(const FInheritedContextExtension& InExtension)
 	: Extension(InExtension)
-	, Next(GExtensionScopeHead)
+	, Next(nullptr)
+	, bPushed(true)
 {
+	// O(1) dedup via TLS: if this extension is already active on this thread, skip pushing.
+	// This happens with nested scopes sharing a single static extension (e.g. FScopeTimer).
+	const uint32 TlsSlot = Extension.Impl->TlsSlot;
+	if (FPlatformTLS::IsValidTlsSlot(TlsSlot) && FPlatformTLS::GetTlsValue(TlsSlot) != nullptr)
+	{
+		bPushed = false;
+		return;
+	}
+
+	Next = GExtensionScopeHead;
 	GExtensionScopeHead = this;
+
+	if (FPlatformTLS::IsValidTlsSlot(TlsSlot))
+	{
+		FPlatformTLS::SetTlsValue(TlsSlot, this);
+	}
 }
 
 FInheritedContextExtensionScope::~FInheritedContextExtensionScope()
 {
+	if (!bPushed)
+	{
+		return;
+	}
+
 	checkf(GExtensionScopeHead == this, TEXT("FInheritedContextExtensionScope destroyed out of LIFO order"));
 	GExtensionScopeHead = Next;
+
+	const uint32 TlsSlot = Extension.Impl->TlsSlot;
+	if (FPlatformTLS::IsValidTlsSlot(TlsSlot))
+	{
+		FPlatformTLS::SetTlsValue(TlsSlot, nullptr);
+	}
 }
 
 // ---- FInheritedContextScope ----

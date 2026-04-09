@@ -73,6 +73,15 @@ namespace UE
 			uint32        DataSize;
 			uint32        DataAlign;
 			void*         UserData;   // Typically pointer to the variable being propagated
+			uint32        TlsSlot = FPlatformTLS::InvalidTlsSlot; // Per-thread active flag for O(1) dedup in scope chain
+
+			~FInterface()
+			{
+				if (FPlatformTLS::IsValidTlsSlot(TlsSlot))
+				{
+					FPlatformTLS::FreeTlsSlot(TlsSlot);
+				}
+			}
 		};
 
 		TSharedPtr<FInterface> Impl;
@@ -129,6 +138,7 @@ namespace UE
 		Ext.Impl->DataSize  = sizeof(T);
 		Ext.Impl->DataAlign = alignof(T);
 		Ext.Impl->UserData  = reinterpret_cast<void*>(FnPtr);
+		Ext.Impl->TlsSlot  = FPlatformTLS::AllocTlsSlot();
 		return Ext;
 	}
 
@@ -167,6 +177,7 @@ namespace UE
 		Ext.Impl->DataSize  = sizeof(T);
 		Ext.Impl->DataAlign = alignof(T);
 		Ext.Impl->UserData  = nullptr; // Getter/Setter are baked into template callbacks; UserData is not needed
+		Ext.Impl->TlsSlot  = FPlatformTLS::AllocTlsSlot();
 		return Ext;
 	}
 
@@ -261,6 +272,7 @@ namespace UE
 
 		FInheritedContextExtension Extension;
 		FInheritedContextExtensionScope* Next;
+		bool bPushed;
 	};
 
 	// Restores an inherited context for the current scope.
