@@ -88,6 +88,14 @@ struct FCrowdAvoidanceConfig
 	UPROPERTY(EditAnywhere, Category=Crowd)
 	float ImpactTimeRange;
 
+	/** Threshold for side selection, larger values widen the dead zone for head-on encounters */
+	UPROPERTY(EditAnywhere, Category=Crowd, meta=(ClampMin="0.001", ClampMax="1.0"))
+	float SideBiasThreshold;
+
+	/** Weight for preferring right-side passing, reduces oscillation (0 = disabled) */
+	UPROPERTY(EditAnywhere, Category=Crowd, meta=(ClampMin="0.0"))
+	float RightSideBias;
+
 	// index in SamplingPatterns array or 0xff for adaptive sampling
 	UPROPERTY(EditAnywhere, Category=Crowd)
 	uint8 CustomPatternIdx;
@@ -107,6 +115,7 @@ struct FCrowdAvoidanceConfig
 	FCrowdAvoidanceConfig() :
 		VelocityBias(0.4f), DesiredVelocityWeight(2.0f), CurrentVelocityWeight(0.75f),
 		SideBiasWeight(0.75f), ImpactTimeWeight(2.5f), ImpactTimeRange(2.5f),
+		SideBiasThreshold(0.01f), RightSideBias(0.0f),
 		CustomPatternIdx(0xff), AdaptiveDivisions(7), AdaptiveRings(2), AdaptiveDepth(5)
 	{}
 };

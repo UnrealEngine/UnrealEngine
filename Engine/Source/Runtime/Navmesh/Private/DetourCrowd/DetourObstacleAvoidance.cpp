@@ -297,7 +297,7 @@ void dtObstacleAvoidanceQuery::prepare(const dtReal* pos, const dtReal* dvel)
 		dtVsub(dv, cir->dvel, dvel);
 		
 		const dtReal a = dtTriArea2D(orig, cir->dp,dv);
-		if (a < 0.01f)
+		if (a < m_params.sideBiasThreshold) //@UE configurable threshold (was 0.01f)
 		{
 			cir->np[0] = -cir->dp[2];
 			cir->np[2] = cir->dp[0];
@@ -328,6 +328,7 @@ dtReal dtObstacleAvoidanceQuery::processSample(const dtReal* vcand, const dtReal
 	// Find min time of impact and exit amongst all obstacles.
 	dtReal tmin = m_params.horizTime;
 	dtReal side = 0;
+	dtReal rightBias = 0; //@UE right-side passing preference
 	int nside = 0;
 	
 	for (int i = 0; i < m_ncircles; ++i)
@@ -343,6 +344,17 @@ dtReal dtObstacleAvoidanceQuery::processSample(const dtReal* vcand, const dtReal
 		// Side
 		side += dtClamp(dtMin(dtVdot2D(cir->dp,vab)*0.5f+0.5f, dtVdot2D(cir->np,vab)*2), 0.0f, 1.0f);
 		nside++;
+
+		//@UE BEGIN - Right-side passing bias: penalize left-side passing to reduce head-on oscillation.
+		// Use a fixed right-side normal (-dp[2], dp[0]) independent of the np flip in prepare().
+		// Both agents in a head-on pair compute opposite dp vectors, so this consistently
+		// makes them agree to pass on their respective right sides.
+		if (m_params.weightRightBias > 0.0f)
+		{
+			const dtReal rightDot = -cir->dp[2] * vab[0] + cir->dp[0] * vab[2];
+			rightBias += dtClamp(rightDot * 0.5f + 0.5f, 0.0f, 1.0f);
+		}
+		//@UE END
 		
 		dtReal htmin = 0, htmax = 0;
 		if (!sweepCircleCircle(pos,rad, vab, cir->p,cir->rad, htmin, htmax))
@@ -409,14 +421,18 @@ dtReal dtObstacleAvoidanceQuery::processSample(const dtReal* vcand, const dtReal
 	
 	// Normalize side bias, to prevent it dominating too much.
 	if (nside)
+	{
 		side /= nside;
-	
+		rightBias /= nside; //@UE
+	}
+
 	const dtReal vpen = m_params.weightDesVel * (dtVdist2D(vcand, dvel) * m_invVmax);
 	const dtReal vcpen = m_params.weightCurVel * (dtVdist2D(vcand, vel) * m_invVmax);
 	const dtReal spen = m_params.weightSide * side;
 	const dtReal tpen = m_params.weightToi * (1.0f/(0.1f+tmin*m_invHorizTime));
+	const dtReal rpen = m_params.weightRightBias * rightBias; //@UE right-side passing penalty
 	
-	const dtReal penalty = vpen + vcpen + spen + tpen;
+	const dtReal penalty = vpen + vcpen + spen + tpen + rpen; //@UE added rpen
 	
 	// Store different penalties for debug viewing
 	if (debug)
@@ -458,9 +474,9 @@ int dtObstacleAvoidanceQuery::sampleVelocityCustom(const dtReal* pos, const dtRe
 												   const dtObstacleAvoidanceParams* params,
 											  	   dtObstacleAvoidanceDebugData* debug)
 {
+	memcpy(&m_params, params, sizeof(dtObstacleAvoidanceParams)); //@UE moved before prepare() so it can access m_params
 	prepare(pos, dvel);
-	
-	memcpy(&m_params, params, sizeof(dtObstacleAvoidanceParams));
+
 	m_invHorizTime = 1.0f / m_params.horizTime;
 	m_vmax = vmax;
 	m_invVmax = 1.0f / vmax;
@@ -523,9 +539,9 @@ int dtObstacleAvoidanceQuery::sampleVelocityAdaptive(const dtReal* pos, const dt
 													 const dtObstacleAvoidanceParams* params,
 													 dtObstacleAvoidanceDebugData* debug)
 {
+	memcpy(&m_params, params, sizeof(dtObstacleAvoidanceParams)); //@UE moved before prepare() so it can access m_params
 	prepare(pos, dvel);
-	
-	memcpy(&m_params, params, sizeof(dtObstacleAvoidanceParams));
+
 	m_invHorizTime = 1.0f / m_params.horizTime;
 	m_vmax = vmax * vmult;
 	m_invVmax = 1.0f / (vmax * vmult);

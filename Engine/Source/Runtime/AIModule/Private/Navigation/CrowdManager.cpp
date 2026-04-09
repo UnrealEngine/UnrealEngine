@@ -1410,6 +1410,8 @@ void UCrowdManager::UpdateAvoidanceConfig()
 		params.weightSide = ConfigInfo.SideBiasWeight;
 		params.weightToi = ConfigInfo.ImpactTimeWeight;
 		params.horizTime = ConfigInfo.ImpactTimeRange;
+		params.sideBiasThreshold = ConfigInfo.SideBiasThreshold;
+		params.weightRightBias = ConfigInfo.RightSideBias;
 		params.patternIdx = ConfigInfo.CustomPatternIdx;
 		params.adaptiveDivs = ConfigInfo.AdaptiveDivisions;
 		params.adaptiveRings = ConfigInfo.AdaptiveRings;
