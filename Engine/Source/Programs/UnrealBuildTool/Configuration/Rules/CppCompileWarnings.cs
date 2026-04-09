@@ -169,7 +169,7 @@ namespace UnrealBuildTool
 		[WarningsVCToolChainAttribute(null, ["/w44702"], ["/we4702"])]
 		[WarningsClangToolChain(null, ["-Wunreachable-code-aggressive", "-Wno-error=unreachable-code-aggressive"], ["-Wunreachable-code-aggressive"])]
 		[VersionWarningLevelDefault(WarningLevel.Off, BuildSettingsVersion.V1, BuildSettingsVersion.V6, InitializationContext.Any)]
-		[VersionWarningLevelDefault(WarningLevel.Error, BuildSettingsVersion.V7, BuildSettingsVersion.Latest, InitializationContext.Any)]
+		[VersionWarningLevelDefault(WarningLevel.Off, BuildSettingsVersion.V7, BuildSettingsVersion.Latest, InitializationContext.Any)]
 			public WarningLevel UnreachableCodeWarningLevel
 		{
 			get => ResolveWarning(ParentCppCompileWarnings?.UnreachableCodeWarningLevel, _unreachableCodeWarningLevel);
