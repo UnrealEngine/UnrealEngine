@@ -21,7 +21,7 @@ void FShaderCompileUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob& J
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompileUtilities::ExecuteShaderCompileJob);
 
-	check(!Job.bFinalized);
+	check(Job.GetStatus() != EShaderCompileJobStatus::Completed);
 
 	static ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
 	auto* SingleJob = Job.GetSingleShaderJob();
@@ -56,7 +56,7 @@ void FShaderCompileUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob& J
 		CompileShaderPipeline(ShaderFormats, PipelineJob);
 	}
 
-	Job.bFinalized = true;
+	Job.UpdateStatus(EShaderCompileJobStatus::Completed, EShaderCompileJobCompletionMethod::LocalExecution);
 }
 
 FArchive* FShaderCompileUtilities::CreateFileHelper(const FString& Filename)

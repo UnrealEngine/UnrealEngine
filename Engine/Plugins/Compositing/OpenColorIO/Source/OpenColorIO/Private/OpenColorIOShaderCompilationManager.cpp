@@ -98,7 +98,7 @@ void FOpenColorIOShaderCompilationManager::ProcessAsyncResults()
 	{
 		auto CurrentJob = JobQueue[JobIndex]->GetSingleShaderJob();
 
-		if (!CurrentJob->bReleased)
+		if (CurrentJob->GetStatus() != EShaderCompileJobStatus::Released)
 		{
 			continue;
 		}

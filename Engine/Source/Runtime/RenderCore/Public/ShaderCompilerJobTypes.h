@@ -76,20 +76,46 @@ struct FShaderJobCacheRef
 
 enum class EShaderCompileJobStatus : uint8
 {
+	/* Initial status, created but not yet manipulated */
 	Unset,
+	/* Ready for execution, set after preprocessing and input hash computation is completed */
 	Ready,
+	/* Job execution was skipped due to a preprocessing failure */
 	Skipped,
+	/* Job was cancelled by owning system */
 	Cancelled,
+	/* DDC query for job has been submitted and is waiting on results */
 	PendingDDC,
+	/* Job is queued in the shader compilation system, but not yet picked up by a compilation thread (i.e. not a cache or DDC hit) */
 	Queued,
-	PendingDistributedExecution,
-	PendingLocalExecution,
-	CompleteDistributedExecution,
-	CompleteFoundInCache,
-	CompleteFoundInDDC,
-	CompleteLocalExecution,
+	/* Job has been picked up by a compilation thread, has been submitted for compilation is pending execution completion */
+	Pending,
+	/* Job has been completed and results are available for processing */
+	Completed,
+	/* Job results have been read and processed into the owning shadermap, and job has been released by the shader compilation system.
+	*  Note that the job may remain alive if other systems are holding references to it at this point.
+	*/
+	Released
 };
+
+enum class EShaderCompileJobCompletionMethod
+{
+	/* Initial value, execution method not yet determined */
+	Unset,
+	/* Job was found in the in-memory job cache */
+	CacheHit,
+	/* Job was found in DDC */
+	DdcHit,
+	/* Job was a duplicate of another and shared its results */
+	Duplicate,
+	/* Job was executed by a local shader compilation mechanism (local shader compile thread or local fallback) */
+	LocalExecution,
+	/* Job was executed by a distributed shader compilation mechanism (note that this could still have executed on the local machine, but coordinated by a distributed compiler) */
+	DistributedExecution,
+};
+
 RENDERCORE_API const TCHAR* LexToString(EShaderCompileJobStatus Status);
+RENDERCORE_API const TCHAR* LexToString(EShaderCompileJobCompletionMethod Method);
 
 class FShaderCompileJobStatus
 {
@@ -98,38 +124,59 @@ public:
 	{
 		// Unset status before the input hash since GetInputHash() uses it as a substitute for lock guards
 		Status.store(EShaderCompileJobStatus::Unset);
+		CompletionMethod.store(EShaderCompileJobCompletionMethod::Unset);
+
 		InputHash = nullptr;
-		IsDuplicate.store(false);
 	}
 
+	/* Returns true if the job has been completed (i.e. is in "Completed" or "Released" phase) */
+	bool IsCompleted() const
+	{
+		EShaderCompileJobStatus LocalStatus = GetStatus();
+		return
+			(LocalStatus == EShaderCompileJobStatus::Completed) ||
+			(LocalStatus == EShaderCompileJobStatus::Released);
+	}
+
+	/* Returns true if the owning job is completed but the compile step was not executed. */
 	bool WasCompilationSkipped() const
 	{
 		EShaderCompileJobStatus LocalStatus = GetStatus();
+		EShaderCompileJobCompletionMethod LocalCompletionMethod = GetCompletionMethod();
+		bool bIsCompleted = IsCompleted();
 
-		return GetIsDuplicate() ||
-		(LocalStatus == EShaderCompileJobStatus::Skipped) ||
-		(LocalStatus == EShaderCompileJobStatus::CompleteFoundInCache) ||
-		(LocalStatus == EShaderCompileJobStatus::CompleteFoundInDDC);
+		return
+			(LocalStatus == EShaderCompileJobStatus::Skipped) ||
+			(bIsCompleted &&
+			(LocalCompletionMethod == EShaderCompileJobCompletionMethod::Duplicate ||
+			LocalCompletionMethod == EShaderCompileJobCompletionMethod::CacheHit ||
+			LocalCompletionMethod == EShaderCompileJobCompletionMethod::DdcHit));
 	}
 
-	void SetStatus(EShaderCompileJobStatus NewStatus)
+	void SetStatus(EShaderCompileJobStatus InStatus)
 	{
-		Status.store(NewStatus);
+		Status.store(InStatus);
+	}
+
+	void SetStatus(EShaderCompileJobStatus InStatus, EShaderCompileJobCompletionMethod InCompletionMethod)
+	{
+		SetCompletionMethod(InCompletionMethod);
+		SetStatus(InStatus);
+	}
+
+	void SetCompletionMethod(EShaderCompileJobCompletionMethod InCompletionMethod)
+	{
+		CompletionMethod.store(InCompletionMethod);
+	}
+
+	EShaderCompileJobCompletionMethod GetCompletionMethod() const
+	{
+		return CompletionMethod.load();
 	}
 
 	EShaderCompileJobStatus GetStatus() const
 	{
 		return Status.load();
-	}
-
-	void SetIsDuplicate(bool bDuplicate = true)
-	{
-		IsDuplicate.store(bDuplicate);
-	}
-
-	bool GetIsDuplicate() const
-	{
-		return IsDuplicate.load();
 	}
 
 	void SetInputHash(const FShaderCompilerInputHash* InInputHash)
@@ -145,7 +192,7 @@ public:
 private:
 	const FShaderCompilerInputHash* InputHash = nullptr; // set when input hash is computed during submission
 	std::atomic<EShaderCompileJobStatus> Status{ EShaderCompileJobStatus::Unset };
-	std::atomic<bool> IsDuplicate{ false };
+	std::atomic<EShaderCompileJobCompletionMethod> CompletionMethod{ EShaderCompileJobCompletionMethod::Unset };
 };
 
 /** Stores all of the common information used to compile a shader or pipeline. */
@@ -180,15 +227,10 @@ public:
 
 	TPimplPtr<UE::DerivedData::FRequestOwner> RequestOwner;
 
-	/** true if the results of the shader compile have been processed. */
-	uint8 bFinalized : 1;
-	/** Output of the shader compile */
+	/** True if the compile job executed successfully, false if errors were encountered */
 	uint8 bSucceeded : 1;
+	/** True if errors encountered by this job are likely to be caused by code problems (inferred from shader type and whether or not shader dev mode is enabled) */
 	uint8 bErrorsAreLikelyToBeCode : 1;
-	/** true if the results of the shader compile have been released from the FShaderCompilerManager.
-		After a job is bFinalized it will be bReleased when ReleaseJob() is invoked, which means that the shader compile thread
-		is no longer processing the job; which is useful for non standard job handling (Niagara as an example). */
-	uint8 bReleased : 1;
 	/** Whether or not we are a default material. */
 	uint8 bIsDefaultMaterial : 1;
 	/** Whether or not we are a global shader. */
@@ -226,6 +268,25 @@ public:
 	void UpdateStatus(EShaderCompileJobStatus NewStatus)
 	{
 		JobStatusPtr->SetStatus(NewStatus);
+	}
+
+	void UpdateStatus(EShaderCompileJobStatus InStatus, EShaderCompileJobCompletionMethod InCompletionMethod)
+	{
+		// InCompletionMethod defaults to Unset if not explicitly passed; intended behaviour is to keep the 
+		// existing value for execution method rather than overwriting with "unset".
+		if (InCompletionMethod != EShaderCompileJobCompletionMethod::Unset)
+		{
+			JobStatusPtr->SetStatus(InStatus, InCompletionMethod);
+		}
+		else
+		{
+			JobStatusPtr->SetStatus(InStatus);
+		}
+	}
+
+	EShaderCompileJobStatus GetStatus() const
+	{
+		return JobStatusPtr->GetStatus();
 	}
 	
 	uint32 AddRef() const
@@ -291,10 +352,8 @@ protected:
 		Priority(InPriority),
 		PendingPriority(EShaderCompileJobPriority::None),
 		CurrentWorker(EShaderCompilerWorkerType::None),
-		bFinalized(false),
 		bSucceeded(false),
 		bErrorsAreLikelyToBeCode(false),
-		bReleased(false),
 		bIsDefaultMaterial(false),
 		bIsGlobalShader(false),
 		bBypassCache(false),

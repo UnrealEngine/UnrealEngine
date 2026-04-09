@@ -633,7 +633,7 @@ public:
 	void OnSubmitJobComplete();
 
 	/** This is an entry point for all jobs that have finished the compilation (whether real or cached). Can be called from multiple threads. */
-	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status);
+	void ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status, EShaderCompileJobCompletionMethod Method = EShaderCompileJobCompletionMethod::Unset);
 
 	/** Adds the job to cache. */
 	void AddToCacheAndProcessPending(FShaderCommonCompileJob* FinishedJob);
@@ -1245,7 +1245,8 @@ int32 FShaderJobCache::RemoveAllPendingJobsWithId(uint32 InId)
 							Unlink(*DuplicateJob);
 							RemoveDuplicateJob(DuplicateJob);
 
-							DuplicateJob->JobStatusPtr->SetIsDuplicate(false);
+							// Unset the execution method on the previously "duplicate" job; this will now be set by whatever executor picks up the job.
+							DuplicateJob->JobStatusPtr->SetCompletionMethod(EShaderCompileJobCompletionMethod::Unset);
 
 							// Add it as pending at the appropriate priority
 							GShaderCompilerStats->RegisterNewPendingJob(*DuplicateJob);
@@ -1400,14 +1401,17 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 			Job->SerializeOutput(LoadContext);
 
 			// finish the job instantly
-			ProcessFinishedJob(Job, EShaderCompileJobStatus::CompleteFoundInCache);
+			ProcessFinishedJob(Job, EShaderCompileJobStatus::Completed, EShaderCompileJobCompletionMethod::CacheHit);
 		}
 		else
 		{
 			FShaderJobData& JobData = GetShaderJobData(Job->JobCacheRef);
-			Job->UpdateStatus(EShaderCompileJobStatus::Queued);
-			// see if another job with the same input hash is being worked on
-			if (JobData.JobInFlight)
+			// if there's an in flight job for this cache ref already another job with the same input hash is already being worked on
+			bool bDuplicateJob = JobData.JobInFlight.IsValid(); 			
+			// update the completion method for a duplicate job immediately (so the status reflects that it's a duplicate while it's in queued state)
+			// keep it unset if it's a primary job that will be executed; the execution method will be set when it's picked up by a compilation thread
+			Job->UpdateStatus(EShaderCompileJobStatus::Queued, bDuplicateJob ? EShaderCompileJobCompletionMethod::Duplicate : EShaderCompileJobCompletionMethod::Unset);
+			if (bDuplicateJob)
 			{
 				UE_LOG(LogShaderCompilers, UE_SHADERCACHE_LOG_LEVEL, TEXT("There is an outstanding job with the ihash %s, not submitting another one (adding to wait list)."), *LexToString(InputHash));
 
@@ -1424,8 +1428,6 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 					*WaitListHead = Job;
 				}
 				++TotalCacheDuplicates;
-
-				Job->JobStatusPtr->SetIsDuplicate();
 				AddDuplicateJob(Job);
 				JobLock.WriteUnlock();
 				bNewJob = false;
@@ -1549,9 +1551,9 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 	}
 }
 
-void FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status)
+void FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob, EShaderCompileJobStatus Status, EShaderCompileJobCompletionMethod CompletionMethod)
 {
-	FinishedJob->UpdateStatus(Status);
+	FinishedJob->UpdateStatus(Status, CompletionMethod);
 
 	FShaderDebugDataContext Ctx;
 	FinishedJob->OnComplete(Ctx);
@@ -1728,7 +1730,7 @@ int32 FShaderJobCache::GetPendingJobs(EShaderCompilerWorkerType InWorkerType, ES
 		UnlinkJobWithPriority(Job);
 
 		Job.CurrentWorker = InWorkerType;
-		Job.UpdateStatus(InWorkerType == EShaderCompilerWorkerType::Distributed ? EShaderCompileJobStatus::PendingDistributedExecution : EShaderCompileJobStatus::PendingLocalExecution);
+		Job.UpdateStatus(EShaderCompileJobStatus::Pending, (InWorkerType == EShaderCompilerWorkerType::Distributed) ? EShaderCompileJobCompletionMethod::DistributedExecution : EShaderCompileJobCompletionMethod::LocalExecution);
 		OutJobs.Add(&Job);
 
 		// get a random number of jobs to skip (if we can). We're skipping after taking the first job so we can ensure that we always take the latest job into the batch
@@ -1948,7 +1950,14 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 							{
 								LoadContext.Reuse();
 								FinishedJob->SerializeOutput(LoadContext);
-								ProcessFinishedJob(FinishedJob, EShaderCompileJobStatus::CompleteFoundInDDC);
+								EShaderCompileJobCompletionMethod Method = FinishedJob->JobStatusPtr->GetCompletionMethod();
+								// We only update execution method to "DdcHit" for the first job in the chain (of which all subsequent entries are dupes) for tracking purposes
+								// Duplicate jobs will have previously had their execution method set to "Duplicate" when queued, so this maintains that
+								if (Method == EShaderCompileJobCompletionMethod::Unset)
+								{
+									Method = EShaderCompileJobCompletionMethod::DdcHit;
+								}
+								ProcessFinishedJob(FinishedJob, EShaderCompileJobStatus::Completed, Method);
 							}
 
 							if (FinishedJobs.Num() > 1)

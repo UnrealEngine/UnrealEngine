@@ -719,10 +719,7 @@ void FShaderCompileWorkerUtil::DumpDebugCompileInput(FShaderCommonCompileJob& Jo
 
 static void ReadSingleJob(FShaderCompileJob* CurrentJob, FArchive& WorkerOutputFileReader)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(ReadSingleJob);
-
-	check(!CurrentJob->bFinalized);
-	CurrentJob->bFinalized = true;
+	TRACE_CPUPROFILER_EVENT_SCOPE(ReadSingleJob)
 
 	// Deserialize the shader compilation output.
 	CurrentJob->SerializeWorkerOutput(WorkerOutputFileReader);
@@ -877,9 +874,6 @@ FSCWErrorCode::ECode FShaderCompileWorkerUtil::ReadTasks(const TArray<FShaderCom
 				{
 					OutputFileContext.ModalErrorOrLog(TEXT("Expecting pipeline job \"%s\", got \"%s\" instead!"), CurrentJob->Key.ShaderPipeline->GetName(), *PipelineName);
 				}
-
-				check(!CurrentJob->bFinalized);
-				CurrentJob->bFinalized = true;
 
 				int32 NumStageJobs = -1;
 				OutputFile << NumStageJobs;

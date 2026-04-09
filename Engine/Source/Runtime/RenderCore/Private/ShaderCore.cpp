@@ -4517,12 +4517,23 @@ const TCHAR* LexToString(EShaderCompileJobStatus Status)
 	case EShaderCompileJobStatus::Cancelled: return TEXT("Cancelled");
 	case EShaderCompileJobStatus::PendingDDC: return TEXT("PendingDDC");
 	case EShaderCompileJobStatus::Queued: return TEXT("Queued");
-	case EShaderCompileJobStatus::PendingDistributedExecution: return TEXT("PendingDistributedExecution");
-	case EShaderCompileJobStatus::PendingLocalExecution: return TEXT("PendingLocalExecution");
-	case EShaderCompileJobStatus::CompleteDistributedExecution: return TEXT("CompleteDistributedExecution");
-	case EShaderCompileJobStatus::CompleteFoundInCache: return TEXT("CompleteFoundInCache");
-	case EShaderCompileJobStatus::CompleteFoundInDDC: return TEXT("CompleteFoundInDDC");
-	case EShaderCompileJobStatus::CompleteLocalExecution: return TEXT("CompleteLocalExecution");
+	case EShaderCompileJobStatus::Pending: return TEXT("Pending");
+	case EShaderCompileJobStatus::Completed: return TEXT("Completed");
+	case EShaderCompileJobStatus::Released: return TEXT("Released");
+	default: return TEXT("(unknown)");
+	}
+}
+
+const TCHAR* LexToString(EShaderCompileJobCompletionMethod Method)
+{
+	switch (Method)
+	{
+	case EShaderCompileJobCompletionMethod::Unset: return TEXT("Unset");
+	case EShaderCompileJobCompletionMethod::CacheHit: return TEXT("CacheHit");
+	case EShaderCompileJobCompletionMethod::DdcHit: return TEXT("DdcHit");
+	case EShaderCompileJobCompletionMethod::Duplicate: return TEXT("Duplicate");
+	case EShaderCompileJobCompletionMethod::LocalExecution: return TEXT("LocalExecution");
+	case EShaderCompileJobCompletionMethod::DistributedExecution: return TEXT("DistributedExecution");
 	default: return TEXT("(unknown)");
 	}
 }
@@ -4676,7 +4687,6 @@ void FShaderCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ctx, int32
 
 	if (bIsLoading)
 	{
-		bFinalized = true;
 		bSucceeded = Output.bSucceeded;
 	}
 }
@@ -5002,7 +5012,6 @@ void FShaderPipelineCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ct
 
 	if (Ctx.GetMainArchive().IsLoading())
 	{
-		bFinalized = true;
 		bSucceeded = bAllStagesSucceeded;
 	}
 }

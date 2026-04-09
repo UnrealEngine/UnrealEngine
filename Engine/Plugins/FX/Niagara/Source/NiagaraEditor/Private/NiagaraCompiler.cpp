@@ -2205,13 +2205,13 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 
 	TArray<int32> ShaderMapIDs;
 	ShaderMapIDs.Add(JobID);
-	if (bWait && !CompilationJob->ShaderCompileJob->bReleased)
+	if (bWait && (CompilationJob->ShaderCompileJob->GetStatus() != EShaderCompileJobStatus::Released))
 	{
 		GShaderCompilingManager->FinishCompilation(NULL, ShaderMapIDs);
-		check(CompilationJob->ShaderCompileJob->bReleased);
+		check(CompilationJob->ShaderCompileJob->GetStatus() == EShaderCompileJobStatus::Released);
 	}
 
-	if (!CompilationJob->ShaderCompileJob->bReleased)
+	if (CompilationJob->ShaderCompileJob->GetStatus() != EShaderCompileJobStatus::Released)
 	{
 		return TOptional<FNiagaraCompileResults>();
 	}
@@ -2504,7 +2504,7 @@ bool FNiagaraShaderMapCompiler::ProcessCompileResults(bool bWait)
 	{
 		auto IsCompileJobIncomplete = [](const FShaderCommonCompileJobPtr& CompileJob) -> bool
 		{
-			return !CompileJob.IsValid() || !CompileJob->bReleased || !CompileJob->bFinalized;
+			return !CompileJob.IsValid() || (CompileJob->GetStatus() != EShaderCompileJobStatus::Released);
 		};
 
 		auto IsCompileJobError = [](const FShaderCommonCompileJobPtr& CompileJob) -> bool
@@ -2512,7 +2512,7 @@ bool FNiagaraShaderMapCompiler::ProcessCompileResults(bool bWait)
 			return !CompileJob->bSucceeded;
 		};
 
-		// make sure that all of the shader compile jobs have been released and finalized
+		// make sure that all of the shader compile jobs have been released 
 		const bool bReadyToProcess = !CompileIt->ShaderCompileJobs.ContainsByPredicate(IsCompileJobIncomplete);
 
 		if (!bReadyToProcess)

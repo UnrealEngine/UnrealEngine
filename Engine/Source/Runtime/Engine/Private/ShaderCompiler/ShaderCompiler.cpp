@@ -1512,7 +1512,7 @@ void FShaderCompilingManager::ReleaseJob(FShaderCommonCompileJobPtr& Job)
 void FShaderCompilingManager::ReleaseJob(FShaderCommonCompileJob* Job)
 {
 	Job->PendingShaderMap.SafeRelease();
-	Job->bReleased = true;
+	Job->UpdateStatus(EShaderCompileJobStatus::Released);
 	AllJobs.RemoveJob(Job);
 }
 
@@ -2661,7 +2661,6 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 					SingleJob.Output = FShaderCompilerOutput();
 					SingleJob.PreprocessOutput = FShaderPreprocessOutput();
 					SingleJob.JobStatusPtr->Reset();
-					SingleJob.bFinalized = false;
 				}
 			);
 			
@@ -2669,7 +2668,6 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 			CurrentJob->RequestOwner.Reset();
 			CurrentJob->JobStatusPtr->Reset();
 			CurrentJob->bInputHashSet = false;
-			CurrentJob->bFinalized = false;
 			// Need to force reissued jobs to skip the cache queries otherwise jobs with warnings will just be cache hits and not actually recompile
 			// (since debug info being enabled for a job intentionally does not affect the cached key/cached results)
 			CurrentJob->bBypassCache = true;

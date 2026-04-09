@@ -600,7 +600,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 						[](FShaderCompileJob& SingleJob)
 						{
 							SingleJob.Output = FShaderCompilerOutput();
-							SingleJob.bFinalized = false;
+							SingleJob.UpdateStatus(EShaderCompileJobStatus::Pending, EShaderCompileJobCompletionMethod::LocalExecution);
 						});
 
 					FShaderCompileUtilities::ExecuteShaderCompileJob(*Job);
@@ -612,7 +612,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 				FScopeLock Lock(&Manager->CompileQueueSection);
 				for (const auto& Job : Task->ShaderJobs)
 				{
-					Manager->ProcessFinishedJob(Job, EShaderCompileJobStatus::CompleteDistributedExecution);
+					Manager->ProcessFinishedJob(Job, EShaderCompileJobStatus::Completed);
 				}
 			}
 		}
