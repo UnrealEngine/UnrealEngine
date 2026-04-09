@@ -9,6 +9,7 @@
 #include "UObject/GCObject.h"
 
 class UMediaBundle;
+class UMediaProfile;
 
 namespace UE::MetaHuman::Pipeline
 {
@@ -70,6 +71,7 @@ private:
 	TObjectPtr<UMediaBundle> Bundle = nullptr;
 	TObjectPtr<UMediaSource> VideoMediaSource = nullptr;
 	TObjectPtr<UMediaSource> AudioMediaSource = nullptr;
+	TWeakObjectPtr<UMediaProfile> MediaProfile = nullptr;
 
 	TSharedPtr<FMediaTextureSampleQueue> VideoFrames = nullptr;
 	TSharedPtr<FMediaAudioSampleQueue> AudioFrames = nullptr;

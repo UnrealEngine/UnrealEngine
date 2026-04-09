@@ -12,9 +12,11 @@
 #include "IMediaModule.h"
 #include "IMediaPlayerFactory.h"
 #include "FileMediaSource.h"
+#include "MediaTexture.h"
 
 #include "Profile/MediaProfile.h"
 #include "Profile/IMediaProfileManager.h"
+#include "Profile/MediaProfilePlaybackManager.h"
 
 namespace UE::MetaHuman::Pipeline
 {
@@ -481,6 +483,51 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 
 			Bundle->bLoopMediaSource = true;
 		}
+		else if (bIsMediaProfile)
+		{
+			IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+			UMediaProfile* CurrentMediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+
+			if (!CurrentMediaProfile)
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media profile found"));
+				return false;
+			}
+
+			FString MediaSourcePath = *VideoURL.Mid(MediaProfileURL.Len());
+			bool bFound = false;
+			for (int32 Index = 0; Index < CurrentMediaProfile->NumMediaSources(); ++Index)
+			{
+				UMediaSource* TempMediaSource = CurrentMediaProfile->GetMediaSource(Index);
+				if (TempMediaSource && TempMediaSource->GetPathName() == MediaSourcePath)
+				{
+					VideoMediaSource = TempMediaSource;
+					bFound = true;
+					break;
+				}
+			}
+
+			if (bFound)
+			{
+				UMediaTexture* MediaTexture = CurrentMediaProfile->GetPlaybackManager()->OpenSource(VideoMediaSource, this);
+				if (MediaTexture)
+				{ 
+					VideoPlayer = MediaTexture->GetMediaPlayer();
+					MediaProfile = CurrentMediaProfile;
+					check(VideoPlayer);
+				}
+				else
+				{
+					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to open media source '%s'"), *VideoMediaSource->GetPathName());
+					return false;
+				}
+			}
+			else
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No matching media source found in media profile"));
+				return false;
+			}
+		}
 		else
 		{
 			VideoPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
@@ -505,7 +552,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 			VideoMediaSource = LoadObject<UMediaSource>(GetTransientPackage(), *VideoURL.Mid(MediaSourceURL.Len()));
 			if (!VideoMediaSource)
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media source found"));
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No matching media source found in media profile"));
 				return false;
 			}
 
@@ -513,36 +560,8 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 		}
 		else if (bIsMediaProfile)
 		{
-			IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
-			UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
-			if (!MediaProfile)
-			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media profile found"));
-				return false;
-			}
-
-			FString MediaSourcePath = *VideoURL.Mid(MediaProfileURL.Len());
-			bool bFound = false;
-			for (int32 Index = 0; Index < MediaProfile->NumMediaSources(); ++Index)
-			{
-				UMediaSource* TempMediaSource = MediaProfile->GetMediaSource(Index);
-				if (TempMediaSource && TempMediaSource->GetPathName() == MediaSourcePath)
-				{
-					VideoMediaSource = TempMediaSource;
-					bFound = true;
-					break;
-				}
-			}
-
-			if (bFound)
-			{
-				bOpenedOk &= VideoPlayer->OpenSource(VideoMediaSource);
-			}
-			else
-			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media source found"));
-				return false;
-			}
+			TSharedRef<FMediaPlayerFacade> PlayerFacade = VideoPlayer->GetPlayerFacade();
+			bOpenedOk &= PlayerFacade->IsReady() || PlayerFacade->IsPlaying() ? true : false;
 		}
 		else
 		{
@@ -572,6 +591,50 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 
 			Bundle->bLoopMediaSource = true;
 		}
+		else if (bIsMediaProfile)
+		{
+			IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+			UMediaProfile* CurrentMediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+			if (!CurrentMediaProfile)
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media profile found"));
+				return false;
+			}
+
+			FString MediaSourcePath = *AudioURL.Mid(MediaProfileURL.Len());
+			bool bFound = false;
+			for (int32 Index = 0; Index < CurrentMediaProfile->NumMediaSources(); ++Index)
+			{
+				UMediaSource* TempMediaSource = CurrentMediaProfile->GetMediaSource(Index);
+				if (TempMediaSource && TempMediaSource->GetPathName() == MediaSourcePath)
+				{
+					AudioMediaSource = TempMediaSource;
+					bFound = true;
+					break;
+				}
+			}
+
+			if (bFound)
+			{
+				UMediaTexture* MediaTexture = CurrentMediaProfile->GetPlaybackManager()->OpenSource(AudioMediaSource, this);
+				if (MediaTexture)
+				{
+					AudioPlayer = MediaTexture->GetMediaPlayer();
+					MediaProfile = CurrentMediaProfile;
+					check(AudioPlayer);
+				}
+				else
+				{
+					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to open media source '%s'"), *AudioMediaSource->GetPathName());
+					return false;
+				}
+			}
+			else
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No matching media source found in media profile"));
+				return false;
+			}
+		}
 		else
 		{
 			AudioPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
@@ -596,7 +659,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 			AudioMediaSource = LoadObject<UMediaSource>(GetTransientPackage(), *AudioURL.Mid(MediaSourceURL.Len()));
 			if (!AudioMediaSource)
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media source found"));
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No matching media source found in media profile"));
 				return false;
 			}
 
@@ -604,36 +667,8 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 		}
 		else if (bIsMediaProfile)
 		{
-			IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
-			UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
-			if (!MediaProfile)
-			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media profile found"));
-				return false;
-			}
-
-			FString MediaSourcePath = *AudioURL.Mid(MediaProfileURL.Len());
-			bool bFound = false;
-			for (int32 Index = 0; Index < MediaProfile->NumMediaSources(); ++Index)
-			{
-				UMediaSource* TempMediaSource = MediaProfile->GetMediaSource(Index);
-				if (TempMediaSource && TempMediaSource->GetPathName() == MediaSourcePath)
-				{
-					AudioMediaSource = TempMediaSource;
-					bFound = true;
-					break;
-				}
-			}
-
-			if (bFound)
-			{
-				bOpenedOk &= AudioPlayer->OpenSource(AudioMediaSource);
-			}
-			else
-			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media source found"));
-				return false;
-			}
+			TSharedRef<FMediaPlayerFacade> PlayerFacade = AudioPlayer->GetPlayerFacade();
+			bOpenedOk &= PlayerFacade->IsReady() || PlayerFacade->IsPlaying() ? true : false;
 		}
 		else
 		{
@@ -648,15 +683,39 @@ bool FMediaPlayerUENode::Close()
 {
 	// Must be done in game thread
 	check(IsInGameThread());
+	
+	// Destroy the FMediaTextureSampleQueue
+	VideoFrames = nullptr;
 
-	if (VideoPlayer)
+	// Don't close the video player as it is owned by the media profile
+	if (VideoPlayer && !bIsMediaProfile)
 	{
 		VideoPlayer->Close();
 	}
 
-	if (AudioPlayer)
+	// Don't close the audio player as it is owned by the media profile
+	if (AudioPlayer && !bIsMediaProfile)
 	{
 		AudioPlayer->Close();
+	}
+
+	if (bIsMediaProfile)
+	{
+		if (TStrongObjectPtr<UMediaProfile> StrongMediaProfile = MediaProfile.Pin())
+		{
+			UMediaProfilePlaybackManager::FCloseSourceArgs Args;
+			Args.Consumer = this;
+
+			if (VideoMediaSource)
+			{
+				StrongMediaProfile->GetPlaybackManager()->CloseSource(VideoMediaSource, Args);
+			}
+
+			if (AudioMediaSource)
+			{
+				StrongMediaProfile->GetPlaybackManager()->CloseSource(AudioMediaSource, Args);
+			}
+		}
 	}
 
 	return true;
