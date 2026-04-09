@@ -486,13 +486,26 @@ void UAsyncNavWalkingMode::FindBestNavMeshLocation(const FVector& TraceStart, co
 	MultiTraceHits.RemoveAllSwap(FRemoveNotBlockingResponseNavMeshTrace(!bProjectNavMeshOnBothWorldChannels), EAllowShrinking::No);
 	if (MultiTraceHits.Num() > 0)
 	{
-		FVector UpDirection = GetMoverComponent()->GetUpDirection();
-		MultiTraceHits.Sort([UpDirection](const FHitResult& A, const FHitResult& B)
+		if (ProjectNavMeshToGeometryBehavior == EProjectNavMeshToGeometryBehavior::UseTopGeometry)
 		{
-			return A.ImpactPoint.Dot(UpDirection) > B.ImpactPoint.Dot(UpDirection);
-		});
+			FVector UpDirection = (TraceStart - TraceEnd).GetSafeNormal();
+			MultiTraceHits.Sort([UpDirection](const FHitResult& A, const FHitResult& B)
+			{
+				return A.ImpactPoint.Dot(UpDirection) > B.ImpactPoint.Dot(UpDirection);
+			});
+		}
+		else if (ProjectNavMeshToGeometryBehavior == EProjectNavMeshToGeometryBehavior::UseClosestGeometry)
+		{
+			// Sort the hits by the closest to our origin.
+			MultiTraceHits.Sort([TargetNavLocation](const FHitResult& A, const FHitResult& B)
+			{
+				const float ADistSqr = (TargetNavLocation - A.ImpactPoint).SizeSquared();
+				const float BDistSqr = (TargetNavLocation - B.ImpactPoint).SizeSquared();
 
-		// Cache the closest hit and treat it as a blocking hit (we used an overlap to get all the world static hits so we could sort them ourselves)
+				return (ADistSqr < BDistSqr);	
+			});
+		}
+
 		OutHitResult = MultiTraceHits[0];
 		OutHitResult.bBlockingHit = true;
 	}

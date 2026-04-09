@@ -64,7 +64,11 @@ public:
 	/** Speed at which to interpolate agent navmesh offset between traces. 0: Instant (no interp) > 0: Interp speed") */
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta = (editcondition = "bProjectNavMeshWalking", ClampMin = "0", UIMin = "0"))
 	float NavMeshProjectionInterpSpeed;
-
+	
+	/** What to do when we are projecting nav movement onto geometry from the nav mesh */
+	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta=(editcondition = "bProjectNavMeshWalking"))
+	EProjectNavMeshToGeometryBehavior ProjectNavMeshToGeometryBehavior = EProjectNavMeshToGeometryBehavior::UseTopGeometry;
+	
 	/** What should we do if we stray off the nav mesh? */
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
 	EOffNavMeshBehavior BehaviorOffNavMesh = EOffNavMeshBehavior::SwitchToWalking;

@@ -280,6 +280,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 		if (!bFoundPointOnNavMesh)
 		{
+			FHitResult MoveHitResult;
 			// Can't find nav mesh at this location, so we need to do something else
 			switch (BehaviorOffNavMesh)
 			{
@@ -293,8 +294,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 				case EOffNavMeshBehavior::MoveWithoutNavMesh:
 					// allow the full move to occur 
-					// TODO: Need to actually move the updated component and add the movement to the move record
-					ensureMsgf(false, TEXT("NavWalkingMode does not yet support MoveWithoutNavMesh"));
+					UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, OrigMoveDelta, TargetOrientQuat, /*bSweep?*/ false, MoveHitResult, ETeleportType::None, MoveRecord);
 					break;
 
 				case EOffNavMeshBehavior::DoNotMove:
@@ -303,7 +303,6 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 					break;
 
 				case EOffNavMeshBehavior::RotateOnly:
-					FHitResult MoveHitResult;
 					UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, FVector::ZeroVector, TargetOrientQuat, /*bSweep?*/ false, MoveHitResult, ETeleportType::None, MoveRecord);
 					break;
 			}
@@ -480,23 +479,6 @@ void UNavWalkingMode::FindBestNavMeshLocation(const FVector& TraceStart, const F
 	TArray<FHitResult> MultiTraceHits;
 	GetWorld()->LineTraceMultiByChannel(MultiTraceHits, TraceStart, TraceEnd, ECC_WorldStatic, Params, ResponseParams);
 
-	struct FCompareFHitResultNavMeshTrace
-	{
-		explicit FCompareFHitResultNavMeshTrace(const FVector& inSourceLocation) : SourceLocation(inSourceLocation)
-		{
-		}
-
-		FORCEINLINE bool operator()(const FHitResult& A, const FHitResult& B) const
-		{
-			const float ADistSqr = (SourceLocation - A.ImpactPoint).SizeSquared();
-			const float BDistSqr = (SourceLocation - B.ImpactPoint).SizeSquared();
-
-			return (ADistSqr < BDistSqr);
-		}
-
-		const FVector& SourceLocation;
-	};
-
 	struct FRemoveNotBlockingResponseNavMeshTrace
 	{
 		FRemoveNotBlockingResponseNavMeshTrace(bool bInCheckOnlyWorldStatic) : bCheckOnlyWorldStatic(bInCheckOnlyWorldStatic) {}
@@ -516,10 +498,26 @@ void UNavWalkingMode::FindBestNavMeshLocation(const FVector& TraceStart, const F
 	MultiTraceHits.RemoveAllSwap(FRemoveNotBlockingResponseNavMeshTrace(!bProjectNavMeshOnBothWorldChannels), EAllowShrinking::No);
 	if (MultiTraceHits.Num() > 0)
 	{
-		// Sort the hits by the closest to our origin.
-		MultiTraceHits.Sort(FCompareFHitResultNavMeshTrace(TargetNavLocation));
+		if (ProjectNavMeshToGeometryBehavior == EProjectNavMeshToGeometryBehavior::UseTopGeometry)
+		{
+			FVector UpDirection = (TraceStart - TraceEnd).GetSafeNormal();
+			MultiTraceHits.Sort([UpDirection](const FHitResult& A, const FHitResult& B)
+			{
+				return A.ImpactPoint.Dot(UpDirection) > B.ImpactPoint.Dot(UpDirection);
+			});
+		}
+		else if (ProjectNavMeshToGeometryBehavior == EProjectNavMeshToGeometryBehavior::UseClosestGeometry)
+		{
+			// Sort the hits by the closest to our origin.
+			MultiTraceHits.Sort([TargetNavLocation](const FHitResult& A, const FHitResult& B)
+			{
+				const float ADistSqr = (TargetNavLocation - A.ImpactPoint).SizeSquared();
+				const float BDistSqr = (TargetNavLocation - B.ImpactPoint).SizeSquared();
 
-		// Cache the closest hit and treat it as a blocking hit (we used an overlap to get all the world static hits so we could sort them ourselves)
+				return (ADistSqr < BDistSqr);	
+			});
+		}
+
 		OutHitResult = MultiTraceHits[0];
 		OutHitResult.bBlockingHit = true;
 	}

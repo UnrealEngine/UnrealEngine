@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "MovementMode.h"
-#include "MoverComponent.h"
 #include "MoveLibrary/BasedMovementUtils.h"
 #include "AI/Navigation/NavigationTypes.h"
 #include "NavWalkingMode.generated.h"
@@ -13,6 +12,7 @@
 #define UE_API MOVER_API
 
 class UNavMoverComponent;
+class UMoverComponent;
 class INavigationDataInterface;
 class UCommonLegacyMovementSettings;
 
@@ -34,11 +34,21 @@ enum class EOffNavMeshBehavior : uint8
 	RotateOnly = 3			   UMETA(DisplayName = "Rotate Only"),
 };
 
+/** Options for what to do when we are projecting nav movement onto geometry from the nav mesh */
+UENUM(BlueprintType)
+enum class EProjectNavMeshToGeometryBehavior : uint8
+{
+	/** Projects movement onto the closest geometry to the target location projected onto the navmesh. */
+	UseClosestGeometry = 0        UMETA(DisplayName = "Use closest Geometry"),
+
+	/** Projects movement onto the top most geometry in projection range of the navmesh */
+	UseTopGeometry = 1     UMETA(DisplayName = "Use Top Geometry"),
+};
+
 namespace NavWalkingUtils
 {
 	void CheckClientSideNavigationSettings(const UMoverComponent* MoverComponent);
 }
-
 
 /**
  * NavWalkingMode: a default movement mode for traversing surfaces and movement bases by using an active navmesh when moving the actor rather than collision checks.
@@ -90,6 +100,10 @@ public:
 	UPROPERTY(Category="NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta=(editcondition = "bProjectNavMeshWalking", ClampMin="0", UIMin="0"))
 	float NavMeshProjectionInterpSpeed;
 
+	/** What to do when we are projecting nav movement onto geometry from the nav mesh */
+	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite, meta=(editcondition = "bProjectNavMeshWalking"))
+	EProjectNavMeshToGeometryBehavior ProjectNavMeshToGeometryBehavior = EProjectNavMeshToGeometryBehavior::UseTopGeometry;
+	
 	/** What should we do if we stray off the nav mesh? */
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
 	EOffNavMeshBehavior BehaviorOffNavMesh = EOffNavMeshBehavior::SwitchToWalking;
