@@ -661,6 +661,10 @@ public:
 	FExternalDualShockEndpointFactory(TMap<FDeviceKey, TSharedRef<FWinDualShockAudioDeviceImpl>>& InEarlyDeviceMap)
 		: EarlyDeviceMap(InEarlyDeviceMap)
 	{
+	}
+
+	void Register()
+	{
 		IAudioEndpointFactory::RegisterEndpointType(this);
 		bIsImplemented = true;
 	}
@@ -756,13 +760,21 @@ public:
 	{
 	}
 
-	virtual ~FWinDualShockPlugin()
+	virtual ~FWinDualShockPlugin() override
 	{
 	}
 
 	virtual void StartupModule() override
 	{
 		IInputDeviceModule::StartupModule();
+
+		// We only need to register the audio submix endpoints if this input API is preferred.
+		// Otherwise, we may be creating endpoints which are not useable. 
+		if (FGenericPlatformMisc::IsPreferredInputDevice(GetPreferredDeviceAPIString()))
+		{
+			PadSpeakerEndpoint.Register();
+			VibrationEndpoint.Register();	
+		}
 	}
 #endif
 
