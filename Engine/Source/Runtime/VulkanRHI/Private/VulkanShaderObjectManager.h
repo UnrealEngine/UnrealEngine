@@ -15,6 +15,7 @@ class FVulkanShaderObjectManager
 {
 public:
 	FVulkanShaderObjectManager(FVulkanDevice& InDevice);
+	~FVulkanShaderObjectManager();
 
 	void CreateShaderObject(FVulkanShader& VulkanShader);
 	bool CreateLinkedShaderObjects(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
@@ -24,4 +25,7 @@ private:
 	void InternalCreateShaderObject(FVulkanShader& VulkanShader);
 
 	FVulkanDevice& Device;
+
+	FCriticalSection AsyncTaskLock;
+	TSet<TRefCountPtr<FVulkanShader>> AsyncTasks;
 };

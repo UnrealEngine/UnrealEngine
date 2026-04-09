@@ -22,6 +22,24 @@ FVulkanShaderObjectManager::FVulkanShaderObjectManager(FVulkanDevice& InDevice)
 {
 }
 
+FVulkanShaderObjectManager::~FVulkanShaderObjectManager()
+{
+	// Move pending async jobs into an array we won't need to lock, and wait for them to complete
+	TArray<TRefCountPtr<FVulkanShader>> ShaderArray;
+	{
+		FScopeLock ScopeLock(&AsyncTaskLock);
+		ShaderArray = AsyncTasks.Array();
+		AsyncTasks.Empty();
+	}
+	for (TRefCountPtr<FVulkanShader>& ShaderRef : ShaderArray)
+	{
+		if (ShaderRef->AsyncCompileTask.IsValid() && !ShaderRef->AsyncCompileTask->IsComplete())
+		{
+			ShaderRef->AsyncCompileTask->Wait();
+		}
+	}
+}
+
 VkShaderStageFlags FVulkanShaderObjectManager::GetPossibleNextStages(VkShaderStageFlagBits Stage)
 {
 	switch (Stage)
@@ -50,10 +68,12 @@ void FVulkanShaderObjectManager::CreateShaderObject(FVulkanShader& VulkanShader)
 {
 	if (GAllowAsyncShaderObjectCompilation)
 	{
+		FScopeLock ScopeLock(&AsyncTaskLock);
 		VulkanShader.AsyncCompileTask = FFunctionGraphTask::CreateAndDispatchWhenReady([ShaderObjectManager = this, &VulkanShader]()
 		{
 			ShaderObjectManager->InternalCreateShaderObject(VulkanShader);
 		});
+		AsyncTasks.Emplace(&VulkanShader);
 	}
 	else
 	{
@@ -153,6 +173,11 @@ void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& Vulka
 	if (!VulkanShader.GetCodeHeader().DebugName.IsEmpty())
 	{
 		VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_SHADER_EXT, VulkanShader.ShaderObject, TEXT("%s"), *VulkanShader.GetCodeHeader().DebugName);
+	}
+
+	{
+		FScopeLock ScopeLock(&AsyncTaskLock);
+		AsyncTasks.Remove(&VulkanShader);
 	}
 }
 
