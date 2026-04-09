@@ -109,25 +109,17 @@ namespace UE::StateTree::Compiler
 		TEXT("After a StateTree compiles, log the internal content of the StateTree.")
 	);
 
-	FAutoConsoleVariable CVarEnableCompiledUserDefinedStructForGlobalParameters(
-		TEXT("StateTree.Compiler.EnableCompiledUserDefinedStructForGlobalParameters"),
-		false,
-		TEXT("Compiles a User Defined Struct to replace the GlobalParameters PropertyBag.")
-	);
-
 	// Helper archive that checks that the all instanced sub-objects have correct outer. 
 	class FCheckOutersArchive : public FArchiveUObject
 	{
 		using Super = FArchiveUObject;
 		TNotNull<const UStateTree*> StateTree;
-		const UUserDefinedStruct* StateTreeGlobalParameterStruct;
 		TNotNull<const UStateTreeEditorData*> EditorData;
 		FStateTreeCompilerLog& Log;
 	public:
 
-		FCheckOutersArchive(TNotNull<const UStateTree*> InStateTree, TNotNull<const UStateTreeEditorData*> InEditorData, const UUserDefinedStruct* InStateTreeGlobalParameterStruct, FStateTreeCompilerLog& InLog)
+		FCheckOutersArchive(TNotNull<const UStateTree*> InStateTree, TNotNull<const UStateTreeEditorData*> InEditorData, FStateTreeCompilerLog& InLog)
 			: StateTree(InStateTree)
-			, StateTreeGlobalParameterStruct(InStateTreeGlobalParameterStruct)
 			, EditorData(InEditorData)
 			, Log(InLog)
 		{
@@ -156,28 +148,16 @@ namespace UE::StateTree::Compiler
 				{
 					if (Property->HasAnyPropertyFlags(CPF_InstancedReference))
 					{
-						if (Object == StateTreeGlobalParameterStruct)
+						if (!Object->IsInOuter(StateTree))
 						{
-							if (StateTreeGlobalParameterStruct->GetPackage() != StateTree->GetPackage()
-								|| StateTreeGlobalParameterStruct->IsInOuter(StateTree))
-							{
-								Log.Reportf(EMessageSeverity::Error, TEXT("the GlobalParameter struct object %s (%s), should not belong inside the StateTree. This is due to error in the State Tree compiler implementation."),
-									*GetFullNameSafe(Object), *GetFullNameSafe(Object->GetClass()));
-							}
+							Log.Reportf(EMessageSeverity::Error, TEXT("Compiled StateTree contains instanced object %s (%s), which does not belong to the StateTree. This is due to error in the State Tree node implementation."),
+								*GetFullNameSafe(Object), *GetFullNameSafe(Object->GetClass()));
 						}
-						else
-						{
-							if (!Object->IsInOuter(StateTree))
-							{
-								Log.Reportf(EMessageSeverity::Error, TEXT("Compiled StateTree contains instanced object %s (%s), which does not belong to the StateTree. This is due to error in the State Tree node implementation."),
-									*GetFullNameSafe(Object), *GetFullNameSafe(Object->GetClass()));
-							}
 
-							if (Object->IsInOuter(EditorData))
-							{
-								Log.Reportf(EMessageSeverity::Error, TEXT("Compiled StateTree contains instanced object %s (%s), which still belongs to the Editor data. This is due to error in the State Tree node implementation."),
-									*GetFullNameSafe(Object), *GetFullNameSafe(Object->GetClass()));
-							}
+						if (Object->IsInOuter(EditorData))
+						{
+							Log.Reportf(EMessageSeverity::Error, TEXT("Compiled StateTree contains instanced object %s (%s), which still belongs to the Editor data. This is due to error in the State Tree node implementation."),
+								*GetFullNameSafe(Object), *GetFullNameSafe(Object->GetClass()));
 						}
 					}
 				}
@@ -720,7 +700,7 @@ void FStateTreeCompiler::CheckCompiledStateTreeOuters(TNotNull<const UStateTree*
 
 	// Test if there are invalid references in the compiled data.
 	// Serialize is non-const but does not modify the StateTree when used with a saving archive.
-	UE::StateTree::Compiler::FCheckOutersArchive CheckOuters(InStateTree, EditorData, InStateTree->GlobalParametersStructType, InLog);
+	UE::StateTree::Compiler::FCheckOutersArchive CheckOuters(InStateTree, EditorData, InLog);
 	const_cast<UStateTree*>(static_cast<const UStateTree*>(InStateTree))->Serialize(CheckOuters);
 }
 
@@ -754,59 +734,11 @@ bool FStateTreeCompiler::CreateParameters()
 	if (StateTree->ParameterDataType == EStateTreeParameterDataType::GlobalParameterData)
 	{
 		StateTree->Parameters = EditorData->GetRootParametersPropertyBag();
-
-		if (UE::StateTree::Compiler::CVarEnableCompiledUserDefinedStructForGlobalParameters->GetBool())
-		{
-			// Previous version didn't handle the duplicate the struct properly.
-			if (StateTree->GlobalParametersStructType
-				&& StateTree->GlobalParametersStructType->GetPackage() != StateTree->GetPackage())
-			{
-				StateTree->GlobalParametersStructType = nullptr;
-			}
-
-			// Copy parameters from EditorData
-			const FInstancedPropertyBag& PropertyBag = EditorData->GetRootParametersPropertyBag();
-			if (StateTree->GlobalParametersStructType)
-			{
-				StateTree->GlobalParameters = StateTree->GlobalParametersStructType;
-				if (UE::StructUtils::UpdateUserDefinedStructFromDescs(StateTree->GlobalParametersStructType, PropertyBag).HasError())
-				{
-					// A property type doesn't exist, or the BlueprintType was removed.
-					Log.Reportf(EMessageSeverity::Warning, TEXT("Failed to create a global parameters struct compatible with blueprint type."));
-				}
-			}
-			else
-			{
-				// The linker loads and saves in alphabetic order inside the same package. Add a _ to load/save the UDS before the StateTree.
-				const FName UDSName = *FString::Printf(TEXT("_%s_DefaultParameters"), *StateTree->GetName());
-				UE::StructUtils::FCreateUserDefinedStructArgs Args;
-				Args.UserDefinedStructFlags = RF_Transactional | RF_Public;
-				Args.bIsBlueprintType = false;
-				Args.bAddPropertyIDToPropertyName = false;
-				TValueOrError<UUserDefinedStruct*, void> NewUDS = UE::StructUtils::CreateUserDefinedStructFromDescs(StateTree->GetPackage(), PropertyBag, UDSName, Args);
-				StateTree->GlobalParametersStructType = NewUDS.HasValue() ? NewUDS.GetValue() : nullptr;
-				StateTree->GlobalParameters = StateTree->GlobalParametersStructType;
-			}
-
-			if (StateTree->GlobalParameters == nullptr)
-			{
-				Log.Reportf(EMessageSeverity::Warning, TEXT("Failed to create the global parameters type."));
-			}
-
-			// The layout should match because the bindings are expected to work.
-			constexpr bool bCheckPropertiesNames = true;
-			if (!UE::StructUtils::TheSameLayout(PropertyBag, StateTree->GlobalParameters, bCheckPropertiesNames))
-			{
-				Log.Reportf(EMessageSeverity::Warning, TEXT("The generated user defined struct do not matches with the editor version."));
-			}
-		}
 	}
 	else
 	{
 		ensure(StateTree->ParameterDataType == EStateTreeParameterDataType::ExternalGlobalParameterData);
 		StateTree->Parameters = EditorData->GetRootParametersPropertyBag();
-		StateTree->GlobalParameters = nullptr;
-		StateTree->GlobalParametersStructType = nullptr;
 	}
 
 	// Mark parameters as binding source

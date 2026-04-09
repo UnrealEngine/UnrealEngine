@@ -186,9 +186,6 @@ public:
 		return Parameters;
 	}
 
-	/** @return The global parameters of the state tree. Global parameter values can be overridden at runtime by the execution context. */
-	UE_API FConstStructView GetDefaultGlobalParameters() const;
-
 	/**
 	 * @return true if the tree asset can be used at runtime.
 	 * @note the asset can be in the compilation queue. This will make sure it is up to date.
@@ -413,7 +410,6 @@ protected:
 	UE_API virtual void PostInitProperties() override;
 #endif
 
-	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 #if WITH_EDITOR
 	UE_API virtual void PreSave(FObjectPreSaveContext Context) override;
 	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
@@ -517,20 +513,6 @@ private:
 	 */
 	UPROPERTY()
 	FInstancedPropertyBag Parameters;
-
-	/**
-	 * Parameters that could be used for bindings within the Tree.
-	 * Default values are stored within the asset but StateTreeReference can be used to parameterized the tree.
-	 * @see FStateTreeReference
-	 */
-	UPROPERTY()
-	TObjectPtr<UUserDefinedStruct> GlobalParameters;
-
-#if WITH_EDITORONLY_DATA
-	/** Keep a reference between compilation. GlobalParameters is reset between each compilation. */
-	UPROPERTY(Instanced)
-	TObjectPtr<UUserDefinedStruct> GlobalParametersStructType;
-#endif
 
 	//~ Data created during linking.
 	/** List of external data required by the state tree, created during linking. */
