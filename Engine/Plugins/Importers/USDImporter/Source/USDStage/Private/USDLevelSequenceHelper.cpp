@@ -2769,6 +2769,8 @@ void FUsdLevelSequenceHelperImpl::AddLightTracks(const UUsdPrimTwin& PrimTwin, c
 			continue;
 		}
 
+		UsdUtils::DensifyTimeSamplesIfNeeded(Prim, PropertyPath, UnionedTimeSamples);
+
 		UE::FSdfLayer AttributeLayer;
 		ULevelSequence* AttributeSequence = FindOrAddSequenceForAttribute(MainAttr, &AttributeLayer);
 		if (!AttributeSequence)

@@ -399,6 +399,8 @@ namespace UE::GeomImageableSchemaHandler::Private
 			return false;
 		}
 
+		UsdUtils::DensifyTimeSamplesIfNeeded(Prim, UEPropertyName, TimeSampleUnion);
+
 		const bool bIgnorePrimLocalTransform = false;
 		Reader = UsdToUnreal::CreatePropertyTrackReader(Prim, UEPropertyName, bIgnorePrimLocalTransform);
 

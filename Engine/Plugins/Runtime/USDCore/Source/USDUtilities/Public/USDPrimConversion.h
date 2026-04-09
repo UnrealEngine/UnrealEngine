@@ -522,6 +522,18 @@ namespace UsdUtils
 	 *          [UnrealIdentifiers::SourceWidthPropertyName, UnrealIdentifiers::SourceHeightPropertyName].
 	 */
 	USDUTILITIES_API TArray<FName> GetPropertiesForAttribute(const UE::FUsdPrim& Prim, const FString& AttrName);
+
+	/**
+	 * Checks if the given property requires frame-by-frame baking due to non-linear attribute
+	 * interactions (e.g. light intensity = inputs:intensity * 2^inputs:exposure).
+	 * If so, densifies InOutTimeSamples to include every integer time code between the first and last
+	 * existing sample, ensuring the non-linear combination is properly captured as linear keyframes.
+	 */
+	USDUTILITIES_API void DensifyTimeSamplesIfNeeded(
+		const UE::FUsdPrim& Prim,
+		const FName& PropertyPath,
+		TArray<double>& InOutTimeSamples
+	);
 }
 
 #endif	  // #if USE_USD_SDK
