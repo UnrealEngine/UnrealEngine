@@ -79,12 +79,18 @@ void FSequencerToolbarExtension::CreateKeyTranslateSection(FToolMenuSection& InS
 		return;
 	}
 
+	const TSharedPtr<FSequencer> Sequencer = Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
 	const TWeakPtr<FSimpleViewTimeline> WeakTimeline = Timeline;
 
 	const FSimpleViewCommands& SimpleViewCommands = FSimpleViewCommands::Get();
 
 	const TSharedRef<SValueStepper> ValueWidget = SNew(SValueStepper)
-		.NumericTypeInterface(Timeline->GetSequencerChecked()->GetNumericTypeInterface())
+		.NumericTypeInterface(Sequencer->GetNumericTypeInterface())
 		.MinFractionalDigits(0)
 		.IsEnabled_Lambda([WeakTimeline]()
 			{

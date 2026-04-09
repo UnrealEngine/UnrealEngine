@@ -23,8 +23,6 @@ void SToolableTimeline::Construct(const FArguments& InArgs, const TSharedRef<FTo
 {
 	Timeline = InTimeline;
 
-	const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
-	check(Sequencer.IsValid());
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
 
 	InputStack.AddHandler(&TimeSliderController.Get());
@@ -98,25 +96,26 @@ FReply SToolableTimeline::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent
 		return FReply::Handled();
 	}
 
-	const TSharedRef<ISequencer> Sequencer = Timeline->GetSequencerChecked();
-
-	if (const TSharedPtr<FUICommandList> CommandBindings = Sequencer->GetCommandBindings())
+	if (const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer())
 	{
-		if (CommandBindings->ProcessCommandBindings(InKeyEvent))
+		if (const TSharedPtr<FUICommandList> CommandBindings = Sequencer->GetCommandBindings())
 		{
-			return FReply::Handled();
-		}
-	}
-
-	if (FCurveEditorExtension* const CurveEditorExtension = Sequencer->GetViewModel()->CastDynamic<FCurveEditorExtension>())
-	{
-		if (const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorExtension->GetCurveEditor())
-		{
-			if (const TSharedPtr<FUICommandList> CurveEditorCommands = CurveEditor->GetCommands())
+			if (CommandBindings->ProcessCommandBindings(InKeyEvent))
 			{
-				if (CurveEditorCommands->ProcessCommandBindings(InKeyEvent))
+				return FReply::Handled();
+			}
+		}
+
+		if (FCurveEditorExtension* const CurveEditorExtension = Sequencer->GetViewModel()->CastDynamic<FCurveEditorExtension>())
+		{
+			if (const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorExtension->GetCurveEditor())
+			{
+				if (const TSharedPtr<FUICommandList> CurveEditorCommands = CurveEditor->GetCommands())
 				{
-					return FReply::Handled();
+					if (CurveEditorCommands->ProcessCommandBindings(InKeyEvent))
+					{
+						return FReply::Handled();
+					}
 				}
 			}
 		}

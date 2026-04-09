@@ -2708,6 +2708,12 @@ SSequencer::~SSequencer()
 		}
 	}
 
+	if (SimpleViewTimeline.IsValid())
+	{
+		SimpleViewTimeline->Shutdown();
+		SimpleViewTimeline.Reset();
+	}
+
 	USelection::SelectionChangedEvent.RemoveAll(this);
 
 	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();

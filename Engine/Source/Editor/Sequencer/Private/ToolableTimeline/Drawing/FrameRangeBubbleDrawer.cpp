@@ -23,11 +23,15 @@ void FFrameRangeBubbleDrawer::CacheDrawData(const TRange<FFrameNumber>& InRange
 	, FMouseDrawInputData& MouseDrawInput
 	, const FText* const InOptionalText)
 {
-	NumericTypeInterface = MouseDrawInput.Timeline->GetSequencerChecked()->GetNumericTypeInterface();
-	TickResolution = MouseDrawInput.Timeline->GetSequencerChecked()->GetFocusedTickResolution();
-	DisplayRate = MouseDrawInput.Timeline->GetSequencerChecked()->GetFocusedDisplayRate();
+	const TSharedPtr<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
-	FSequencer& Sequencer = *MouseDrawInput.Timeline->GetSequencerChecked();
+	NumericTypeInterface = Sequencer->GetNumericTypeInterface();
+	TickResolution = Sequencer->GetFocusedTickResolution();
+	DisplayRate = Sequencer->GetFocusedDisplayRate();
 
 	FrameDifference = GetSignedFrameDifference(InRange);
 
@@ -67,17 +71,17 @@ void FFrameRangeBubbleDrawer::CacheDrawData(const TRange<FFrameNumber>& InRange
 				const FFrameTime TickTimeDifference = FFrameRate::TransformTime(FFrameTime(DisplayFrameDifference), DisplayRate, TickResolution);
 				const FFrameNumber TickFrameDifference = TickTimeDifference.RoundToFrame();
 
-				FrameString = FString::Printf(TEXT("%c %s"), Sign, *Utils::TickFrameToString(Sequencer
+				FrameString = FString::Printf(TEXT("%c %s"), Sign, *Utils::TickFrameToString(*Sequencer
 					, TickFrameDifference, DrawArgs.bPreventLeadingZeros, !bNegative));
 			}
 		}
 		else
 		{
 			FrameString = bSingleFrameRange
-				? *Utils::TickFrameToString(Sequencer, StartFrameInclusive, DrawArgs.bPreventLeadingZeros, false)
+				? *Utils::TickFrameToString(*Sequencer, StartFrameInclusive, DrawArgs.bPreventLeadingZeros, false)
 				: FString::Printf(TEXT("%s - %s")
-					, *Utils::TickFrameToString(Sequencer, StartFrameInclusive, DrawArgs.bPreventLeadingZeros, false)
-					, *Utils::TickFrameToString(Sequencer, EndLabelFrame, DrawArgs.bPreventLeadingZeros, false));
+					, *Utils::TickFrameToString(*Sequencer, StartFrameInclusive, DrawArgs.bPreventLeadingZeros, false)
+					, *Utils::TickFrameToString(*Sequencer, EndLabelFrame, DrawArgs.bPreventLeadingZeros, false));
 		}
 	}
 

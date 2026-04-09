@@ -12,22 +12,28 @@ namespace UE::Sequencer::ToolableTimeline
 
 FToolableTimelineChannelCache::FToolableTimelineChannelCache(const FToolableTimeline& InTimeline)
 {
-	const FSequencer& Sequencer = *InTimeline.GetSequencerChecked();
+	const TSharedPtr<FSequencer> Sequencer = InTimeline.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const FSequencer& SequencerRef = *Sequencer;
 
 	switch (InTimeline.GetTimelineSettings().Settings.KeyDisplay)
 	{
 	default:
 	case ETimelineKeyDisplay::SelectedAndPinned:
-		WeakChannelModels.Append(GetChannelsFromSelectedOutlinerItems(Sequencer));
-		WeakChannelModels.Append(GetChannelsFromPinnedOutlinerItems(Sequencer));
+		WeakChannelModels.Append(GetChannelsFromSelectedOutlinerItems(SequencerRef));
+		WeakChannelModels.Append(GetChannelsFromPinnedOutlinerItems(SequencerRef));
 		break;
 
 	case ETimelineKeyDisplay::Selected:
-		WeakChannelModels.Append(GetChannelsFromSelectedOutlinerItems(Sequencer));
+		WeakChannelModels.Append(GetChannelsFromSelectedOutlinerItems(SequencerRef));
 		break;
 
 	case ETimelineKeyDisplay::All:
-		WeakChannelModels.Append(GetChannelsWithKeys(Sequencer));
+		WeakChannelModels.Append(GetChannelsWithKeys(SequencerRef));
 		break;
 	}
 

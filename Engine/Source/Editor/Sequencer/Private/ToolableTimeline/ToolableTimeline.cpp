@@ -50,29 +50,30 @@ FToolableTimeline::~FToolableTimeline()
 void FToolableTimeline::Initialize()
 {
 	BindCommands();
-	
-	const TSharedRef<FSequencer> Sequencer = GetSequencerChecked();
 
-	Sequencer->OnMovieSceneDataChanged().AddSP(this, &FToolableTimeline::HandleMovieSceneDataChanged);
-
-	Sequencer->GetFilterBar()->OnFiltersChanged().AddLambda([this](const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter)
-		{
-			RecacheChannelModels();
-		});
-
-	const TSharedRef<ISequencerTrackFilters> FilterInterface = Sequencer->GetFilterInterface();
-	FilterInterface->OnRequestUpdate().AddSP(this, &FToolableTimeline::RecacheChannelModels);
-	FilterInterface->OnTextFilterTextChanged().AddSP(this, &FToolableTimeline::RecacheChannelModels);
-	FilterInterface->OnMuteFiltersChanged().AddLambda([this](const bool bInMuted)
-		{
-			RecacheChannelModels();
-		});
-
-	if (const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel())
+	if (const TSharedPtr<FSequencer> Sequencer = GetSequencer())
 	{
-		if (const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection())
+		Sequencer->OnMovieSceneDataChanged().AddSP(this, &FToolableTimeline::HandleMovieSceneDataChanged);
+
+		Sequencer->GetFilterBar()->OnFiltersChanged().AddLambda([this](const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter)
+			{
+				RecacheChannelModels();
+			});
+
+		const TSharedRef<ISequencerTrackFilters> FilterInterface = Sequencer->GetFilterInterface();
+		FilterInterface->OnRequestUpdate().AddSP(this, &FToolableTimeline::RecacheChannelModels);
+		FilterInterface->OnTextFilterTextChanged().AddSP(this, &FToolableTimeline::RecacheChannelModels);
+		FilterInterface->OnMuteFiltersChanged().AddLambda([this](const bool bInMuted)
+			{
+				RecacheChannelModels();
+			});
+
+		if (const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel())
 		{
-			Selection->Outliner.OnChanged.AddSP(this, &FToolableTimeline::HandleOutlinerSelectionChanged);
+			if (const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection())
+			{
+				Selection->Outliner.OnChanged.AddSP(this, &FToolableTimeline::HandleOutlinerSelectionChanged);
+			}
 		}
 	}
 
@@ -240,7 +241,11 @@ void FToolableTimeline::RemoveChannelFilter(const FDelegateHandle& InDelegateHan
 
 bool FToolableTimeline::PassesChannelFilters(const FChannelModel& InChannelModel) const
 {
-	const TSharedRef<FSequencer> Sequencer = GetSequencerChecked();
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
 
 	for (const FRegisteredChannelFilter& ChannelFilter : GetChannelFilters())
 	{
@@ -258,25 +263,10 @@ TSharedPtr<FSequencer> FToolableTimeline::GetSequencer() const
 	return WeakSequencer.Pin();
 }
 
-TSharedRef<FSequencer> FToolableTimeline::GetSequencerChecked() const
-{
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	check(Sequencer.IsValid());
-	return Sequencer.ToSharedRef();
-}
-
 USequencerSettings* FToolableTimeline::GetSequencerSettings() const
 {
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
 	return Sequencer.IsValid() ? Sequencer->GetSequencerSettings() : nullptr;
-}
-
-USequencerSettings& FToolableTimeline::GetSequencerSettingsChecked() const
-{
-	const TSharedRef<ISequencer> Sequencer = GetSequencerChecked();
-	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	check(SequencerSettings);
-	return *SequencerSettings;
 }
 
 TSharedPtr<FTabManager> FToolableTimeline::GetTabManager() const
@@ -417,7 +407,11 @@ TArray<FFrameNumber> FToolableTimeline::GetAllChannelKeyTimes() const
 
 void FToolableTimeline::FrameAllKeys()
 {
-	const TSharedRef<ISequencer> Sequencer = GetSequencerChecked();
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
 	const TArray<FFrameNumber> AllKeyTimes = GetAllChannelKeyTimes();
 	if (AllKeyTimes.IsEmpty())
@@ -557,7 +551,13 @@ void FToolableTimeline::CenterFrameOnScreen(const double InNewValue, const bool 
 
 void FToolableTimeline::CutSelectedKeys()
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer))
 	{
 		SyncSelectionToSequencerAndCurveEditor();
 
@@ -572,7 +572,13 @@ bool FToolableTimeline::CanCutSelectedKeys() const
 
 void FToolableTimeline::CopySelectedKeys()
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer))
 	{
 		SyncSelectionToSequencerAndCurveEditor();
 
@@ -587,7 +593,13 @@ bool FToolableTimeline::CanCopySelectedKeys() const
 
 void FToolableTimeline::PasteSelectedKeys()
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer))
 	{
 		CurveEditor->PasteKeys();
 	}
@@ -595,7 +607,13 @@ void FToolableTimeline::PasteSelectedKeys()
 
 bool FToolableTimeline::CanPasteSelectedKeys() const
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer))
 	{
 		FString TextToImport;
         FPlatformApplicationMisc::ClipboardPaste(TextToImport);
@@ -608,7 +626,13 @@ bool FToolableTimeline::CanPasteSelectedKeys() const
 
 void FToolableTimeline::DeleteSelectedKeys()
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer))
 	{
 		SyncSelectionToSequencerAndCurveEditor();
 
@@ -623,7 +647,13 @@ bool FToolableTimeline::CanDeleteSelectedKeys() const
 
 void FToolableTimeline::SelectAllKeys()
 {
-	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer))
 	{
 		CurveEditor->SelectAllKeys();
 	}
@@ -631,7 +661,13 @@ void FToolableTimeline::SelectAllKeys()
 
 bool FToolableTimeline::ExecuteCurveEditorAction(const TSharedPtr<const FUICommandInfo>& InCommand)
 {
-	const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked());
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer);
 	if (!CurveEditor.IsValid())
 	{
 		return false;
@@ -692,10 +728,16 @@ bool FToolableTimeline::CanSmartSnapKeys() const
 
 void FToolableTimeline::SetSelectionRangeFromToolRange()
 {
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
 	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = GetActiveTool();
 	if (ActiveTool.IsValid() && ActiveTool->HasValidToolRange())
 	{
-		GetSequencerChecked()->SetSelectionRange(ActiveTool->GetToolRange());
+		Sequencer->SetSelectionRange(ActiveTool->GetToolRange());
 	}
 }
 

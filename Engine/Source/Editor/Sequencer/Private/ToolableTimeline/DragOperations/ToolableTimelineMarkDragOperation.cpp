@@ -40,7 +40,11 @@ void FToolableTimelineMarkDragOperation::ResetDrag()
 
 void FToolableTimelineMarkDragOperation::CacheMarks(const FMouseInputData& InMouseInput, const int32 InHitMarkIndex)
 {
-	const TSharedRef<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencerChecked();
+	const TSharedPtr<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
 	const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
 	if (!ViewModel.IsValid())

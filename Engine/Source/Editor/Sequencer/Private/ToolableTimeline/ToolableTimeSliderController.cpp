@@ -99,6 +99,18 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 	, const FWidgetStyle& InWidgetStyle
 	, const bool bInParentEnabled) const
 {
+	const TSharedPtr<ISequencer> Sequencer = Timeline.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return LayerId;
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return LayerId;
+	}
+
 	const TRange<double> ViewRange = GetViewRange();
 	const float LocalSequenceLength = ViewRange.GetUpperBoundValue() - ViewRange.GetLowerBoundValue();
 	if (LocalSequenceLength <= 0.f)
@@ -106,10 +118,7 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 		return LayerId;
 	}
 
-	const TSharedRef<ISequencer> Sequencer = Timeline.GetSequencerChecked();
-	const USequencerSettings& SequencerSettings = Timeline.GetSequencerSettingsChecked();
 	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
-
 	const ESlateDrawEffect DrawEffects = bInParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 	FMouseDrawInputData MouseDrawInput(Timeline.AsShared(), FPointerEvent()
 		, InGeometry, InCullingRect, OutDrawElements, LayerId, DrawEffects, bInMirrorLabels);
@@ -216,7 +225,7 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 		PlaybackRangeArgs
 	);
 
-	if (SequencerSettings.GetShowMarkedFrames())
+	if (SequencerSettings->GetShowMarkedFrames())
 	{
 		MouseDrawInput.LayerId = DrawMarkedFrames(InGeometry,
 			MouseDrawInput.RangeToScreen,
@@ -252,10 +261,19 @@ int32 FToolableTimeSliderController::OnPaintViewArea(const FGeometry& InGeometry
 	, bool bInEnabled
 	, const FPaintViewAreaArgs& InArgs) const
 {
-	const TSharedRef<ISequencer> Sequencer = Timeline.GetSequencerChecked();
-	const USequencerSettings& SequencerSettings = Timeline.GetSequencerSettingsChecked();
-	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
+	const TSharedPtr<ISequencer> Sequencer = Timeline.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return LayerId;
+	}
 
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return LayerId;
+	}
+
+	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
 	const ESlateDrawEffect DrawEffects = bInEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 	FMouseDrawInputData MouseDrawInput(Timeline.AsShared(), FPointerEvent()
 		, InGeometry, InCullingRect, OutDrawElements, LayerId, DrawEffects);
@@ -309,7 +327,7 @@ int32 FToolableTimeSliderController::OnPaintViewArea(const FGeometry& InGeometry
 		Drawing::DrawTicks(MouseDrawInput, DrawTickArgs);
 	}
 
-	if (SequencerSettings.GetShowMarkedFrames())
+	if (SequencerSettings->GetShowMarkedFrames())
 	{
 		MouseDrawInput.LayerId = DrawMarkedFrames(InGeometry,
 			MouseDrawInput.RangeToScreen,
@@ -596,7 +614,12 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 	, const FPointerEvent& InPointerEvent
 	, const bool bInFromTimeSlider)
 {
-	const USequencerSettings& SequencerSettings = Timeline.GetSequencerSettingsChecked();
+	const USequencerSettings* const SequencerSettings = Timeline.GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return FReply::Unhandled();
+	}
+
 	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
 
 	FReply OutReply = FReply::Unhandled();
@@ -663,7 +686,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 
 	if (bRightMouseDown)
 	{
-		OutReply = OnMouseMove_RightMouseDown(InGeometry, InPointerEvent, SequencerSettings);
+		OutReply = OnMouseMove_RightMouseDown(InGeometry, InPointerEvent, *SequencerSettings);
 	}
 	else if ((bLeftMouseDown || bMiddleMouseDown) && MarkDragOperation.IsSet())
 	{
@@ -692,7 +715,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 			InPointerEvent,
 			bInFromTimeSlider,
 			MouseInput.RangeToScreen,
-			SequencerSettings
+			*SequencerSettings
 		);
 
 		// Scrub drag started this frame
@@ -957,7 +980,11 @@ bool FToolableTimeSliderController::IsScrubHandleHidden() const
 
 bool FToolableTimeSliderController::GetGridMetrics(const FGeometry& InGeometry, double& OutMajorGridStep, int32& OutMinorDivisions) const
 {
-	const TSharedRef<FSequencer> Sequencer = Timeline.GetSequencerChecked();
+	const TSharedPtr<FSequencer> Sequencer = Timeline.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
 
 	const TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface = Sequencer->GetNumericTypeInterface();
 	if (!NumericTypeInterface.IsValid())
@@ -989,14 +1016,18 @@ bool FToolableTimeSliderController::GetGridMetrics(const FGeometry& InGeometry, 
 
 bool FToolableTimeSliderController::IsSnapEnabled() const
 {
-	const USequencerSettings& SequencerSettings = Timeline.GetSequencerSettingsChecked();
-	return SequencerSettings.GetIsSnapEnabled();
+	const USequencerSettings* const SequencerSettings = Timeline.GetSequencerSettings();
+	return SequencerSettings ? SequencerSettings->GetIsSnapEnabled() : false;
 }
 
 FToolableTimeSliderController::FScrubberMetrics FToolableTimeSliderController::GetScrubPixelMetrics(const FQualifiedFrameTime& InScrubTime
 	, const FScrubRangeToScreen& InRangeToScreen, const float InDilationPixels) const
 {
-	const TSharedRef<FSequencer> Sequencer = Timeline.GetSequencerChecked();
+	const TSharedPtr<FSequencer> Sequencer = Timeline.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return FScrubberMetrics();
+	}
 
 	static constexpr float MinScrubSize = 1.f;
 	static constexpr float HalfMinScrubSize = MinScrubSize * .5f;
@@ -1115,7 +1146,8 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 
 TSharedPtr<FSequencerEditorViewModel> FToolableTimeSliderController::GetSequencerViewModel() const
 {
-	return Timeline.GetSequencerChecked()->GetViewModel();
+	const TSharedPtr<FSequencer> Sequencer = Timeline.GetSequencer();
+	return Sequencer.IsValid() ? Sequencer->GetViewModel() : nullptr;
 }
 
 TSharedPtr<FSequencerSelection> FToolableTimeSliderController::GetSequencerSelection() const
@@ -1182,13 +1214,15 @@ FFrameTime FToolableTimeSliderController::ComputeMouseFrameTime(const FMouseInpu
 
 		if (bInCheckSnapping)
 		{
-			const TSharedRef<ISequencer> Sequencer = Timeline.GetSequencerChecked();
-
-			if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
+			if (const TSharedPtr<FSequencer> Sequencer = Timeline.GetSequencer())
 			{
-				const FFrameNumber SnappedFrameNumber = (MouseValue * GetDisplayRate()).FloorToFrame();
-				const FQualifiedFrameTime RoundedPlayFrame(SnappedFrameNumber, GetDisplayRate());
-				return RoundedPlayFrame.ConvertTo(GetTickResolution());
+				const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+				if (SequencerSettings && SequencerSettings->GetForceWholeFrames())
+				{
+					const FFrameNumber SnappedFrameNumber = (MouseValue * GetDisplayRate()).FloorToFrame();
+					const FQualifiedFrameTime RoundedPlayFrame(SnappedFrameNumber, GetDisplayRate());
+					return RoundedPlayFrame.ConvertTo(GetTickResolution());
+				}
 			}
 		}
 

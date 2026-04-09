@@ -264,8 +264,13 @@ int32 DrawBackground(FMouseDrawInputData& MouseDrawInput)
 
 int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderController::FDrawTickArgs& InArgs)
 {
+	const TSharedPtr<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
-	const TSharedRef<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencerChecked();
 	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
 
 	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
@@ -689,7 +694,18 @@ int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 {
 	const TSharedPtr<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencer();
-	const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer.IsValid() ? Sequencer->GetViewModel() : nullptr;
+	if (!Sequencer.IsValid())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer->GetViewModel();
 	if (!SequencerViewModel.IsValid())
 	{
 		return MouseDrawInput.LayerId;
@@ -702,7 +718,6 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 	}
 
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
-	const USequencerSettings& SequencerSettings = MouseDrawInput.Timeline->GetSequencerSettingsChecked();
 	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
 	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
 	const FTimeSliderArgs& TimeSliderArgs = TimeSliderController->GetTimeSliderArgs();
@@ -719,7 +734,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 	const FTimeWarpTrackModel* const ActiveTimeWarpTrack = TimeWarpExtension
 		? TimeWarpExtension->GetActiveTimeWarpTrack() : nullptr;
 
-	const bool bIsWarped = SequencerSettings.GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime
+	const bool bIsWarped = SequencerSettings->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime
 		&& ActiveTimeWarpTrack != nullptr;
 
 	FLinearColor ScrubColor = TimelineSettings.Settings.ScrubColor;
@@ -784,7 +799,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 	);
 
 	// Draw vertical sub frame line if we are not snapping to frame
-	if (!SequencerSettings.GetForceWholeFrames())
+	if (!SequencerSettings->GetForceWholeFrames())
 	{
 		const float ScrubPixelX = MouseDrawInput.RangeToScreen.InputToLocalX(ScrubPosition.AsSeconds());
 
@@ -869,6 +884,18 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 
 int32 DrawDragRangeIndicator(FMouseDrawInputData& MouseDrawInput)
 {
+	const TSharedPtr<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return MouseDrawInput.LayerId;
+	}
+
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
 	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
 
@@ -892,8 +919,6 @@ int32 DrawDragRangeIndicator(FMouseDrawInputData& MouseDrawInput)
 		return MouseDrawInput.LayerId;
 	}
 
-	const TSharedRef<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencerChecked();
-	const USequencerSettings& SequencerSettings = MouseDrawInput.Timeline->GetSequencerSettingsChecked();
 	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
 	const FMouseInputData MouseInput = MouseDrawInput.ToMouseInputData();
 
@@ -1001,7 +1026,7 @@ int32 DrawDragRangeIndicator(FMouseDrawInputData& MouseDrawInput)
 	DrawArgs.BubbleFontSize = 6.5f;
 	DrawArgs.BubbleBorderColor = FLinearColor::Black;
 	DrawArgs.bPreventLeadingZeros = true;
-	DrawArgs.bAlignToWholeFrame = SequencerSettings.GetForceWholeFrames();
+	DrawArgs.bAlignToWholeFrame = SequencerSettings->GetForceWholeFrames();
 
 	switch (TimelineSettings.Settings.LabelVerticalAlignment)
 	{
@@ -1040,12 +1065,22 @@ int32 DrawDragRangeIndicator(FMouseDrawInputData& MouseDrawInput)
 
 int32 DrawAreaViewScrubPosition(FMouseDrawInputData& MouseDrawInput, const bool bInDisplayScrubPosition)
 {
+	const TSharedPtr<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return MouseDrawInput.LayerId;
+	}
+
 	static const FSlateBrush* const ScrubFillBrush = FAppStyle::GetBrush(TEXT("Sequencer.Timeline.ScrubFill"));
 
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
-	const TSharedRef<ISequencer> Sequencer = MouseDrawInput.Timeline->GetSequencerChecked();
 	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
-	const USequencerSettings& SequencerSettings = MouseDrawInput.Timeline->GetSequencerSettingsChecked();
 	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
 	const FTimeSliderArgs& TimeSliderArgs = TimeSliderController->GetTimeSliderArgs();
 
@@ -1056,9 +1091,9 @@ int32 DrawAreaViewScrubPosition(FMouseDrawInputData& MouseDrawInput, const bool 
 
 	// If we have no active timewarp track, just draw the single scrub position
 	if (!ActiveTimeWarpTrack
-		|| SequencerSettings.GetTimeWarpDisplayMode() != ESequencerTimeWarpDisplay::Both)
+		|| SequencerSettings->GetTimeWarpDisplayMode() != ESequencerTimeWarpDisplay::Both)
 	{
-		const bool bIsWarped = (SequencerSettings.GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime
+		const bool bIsWarped = (SequencerSettings->GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime
 			&& ActiveTimeWarpTrack != nullptr);
 		const FLinearColor ScrubColor = bIsWarped ? TimeWarpColor : TimelineSettings.Settings.ScrubColor;
 

@@ -26,11 +26,6 @@ void SSequencerSimpleView::Construct(const FArguments& InArgs, const TSharedRef<
 {
 	Timeline = InTimeline;
 
-	const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
-	check(Sequencer.IsValid());
-	const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer->GetViewModel()->CastThisShared<FSequencerEditorViewModel>();
-	check(SequencerViewModel.IsValid());
-
 	const TSharedRef<ToolableTimeline::FToolableTimeSliderController> TimeRangeController = Timeline->GetTimeSliderController();
 
 	ISequencerWidgetsModule& SequencerWidgets = FModuleManager::Get().LoadModuleChecked<ISequencerWidgetsModule>(TEXT("SequencerWidgets"));
@@ -54,8 +49,15 @@ void SSequencerSimpleView::Reconstruct()
 		return;
 	}
 
-	const TSharedRef<ISequencer> Sequencer = Timeline->GetSequencerChecked();
-	const bool bTransportControlsVisible = IsPopoutTransportControlsVisible(Sequencer, SimpleViewSettings->bShowTransportControls);
+	const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TSharedRef<ISequencer> SequencerRef = Sequencer.ToSharedRef();
+
+	const bool bTransportControlsVisible = IsPopoutTransportControlsVisible(SequencerRef, SimpleViewSettings->bShowTransportControls);
 
 	// If the time range controls are hidden, put them on instead of showing a bunch of empty space
 	const bool bTransportControlsNextToTimeline = bTransportControlsVisible
@@ -78,7 +80,7 @@ void SSequencerSimpleView::Reconstruct()
 				.VAlign(VAlign_Center)
 				.Padding(0.f, 0.f, 2.f, 0.f)
 				[
-					ConstructTransportControls(Sequencer)
+					ConstructTransportControls(SequencerRef)
 				]
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Fill)
@@ -113,7 +115,7 @@ void SSequencerSimpleView::Reconstruct()
 				.AutoWidth()
 				.VAlign(VAlign_Fill)
 				[
-					ConstructTransportControls(Sequencer)
+					ConstructTransportControls(SequencerRef)
 				]
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Fill)
@@ -146,8 +148,10 @@ void SSequencerSimpleView::Reconstruct()
 			{
 				if (const TSharedPtr<SSequencerSimpleView> This = ThisWeak.Pin())
 				{
-					const TSharedRef<ISequencer> Sequencer = This->Timeline->GetSequencerChecked();
-					This->PinnedTrackAreaWidget->SetOutliner(Sequencer->GetOutlinerViewWidget());
+					if (const TSharedPtr<ISequencer> Sequencer = This->Timeline->GetSequencer())
+					{
+						This->PinnedTrackAreaWidget->SetOutliner(Sequencer->GetOutlinerViewWidget());
+					}
 				}
 			});
 	}
@@ -211,10 +215,14 @@ TSharedRef<SBox> SSequencerSimpleView::ConstructTransportControls(const TSharedR
 		.Padding(0.f, 0.f, 2.f, 0.f)
 		.Visibility_Lambda([this]()
 			{
-				const TSharedRef<ISequencer> Sequencer = Timeline->GetSequencerChecked();
+				const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
+				if (!Sequencer.IsValid())
+				{
+					return EVisibility::Collapsed;
+				}
 				const USequencerSimpleViewSettings* const SimpleViewSettings = GetDefault<USequencerSimpleViewSettings>();
 				const bool bShowTransportControls = SimpleViewSettings ? SimpleViewSettings->bShowTransportControls : true;
-				return IsPopoutTransportControlsVisible(Sequencer, bShowTransportControls)
+				return IsPopoutTransportControlsVisible(Sequencer.ToSharedRef(), bShowTransportControls)
 					? EVisibility::Visible : EVisibility::Collapsed;
 			})
 		[
@@ -234,7 +242,11 @@ FReply SSequencerSimpleView::OnKeyDown(const FGeometry& InGeometry, const FKeyEv
 		return FReply::Handled();
 	}
 
-	const TSharedRef<ISequencer> Sequencer = Timeline->GetSequencerChecked();
+	const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return FReply::Handled();
+	}
 
 	if (const TSharedPtr<FUICommandList> CommandBindings = Sequencer->GetCommandBindings())
 	{
@@ -273,8 +285,11 @@ FReply SSequencerSimpleView::OnMouseButtonUp(const FGeometry& InGeometry, const 
 
 TSharedPtr<SSequencer> SSequencerSimpleView::GetSequencerWidget() const
 {
-	const TSharedRef<ISequencer> Sequencer = Timeline->GetSequencerChecked();
-	return StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
+	if (const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer())
+	{
+		return StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
+	}
+	return nullptr;
 }
 
 } // namespace UE::Sequencer::SimpleView

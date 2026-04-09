@@ -11,6 +11,7 @@
 #include "SequencerToolMenuContext.h"
 #include "SKeyEditInterface.h"
 #include "ToolableTimeline/MouseInputData.h"
+#include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "ToolableTimelineKeyContextMenu"
 
@@ -132,7 +133,12 @@ namespace KeyContextMenu
 
 TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouseInputData& InMouseInput)
 {
-	const TSharedRef<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencerChecked();
+	const TSharedPtr<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	const TWeakPtr<FSequencer> WeakSequencer = Sequencer;
 
 	const TSharedPtr<FExtender> MenuExtender = MakeShared<FExtender>();
@@ -179,7 +185,7 @@ TSharedRef<SWidget> FToolableTimelineKeyContextMenu::GenerateWidget(const FMouse
 	//    This is what gives you the built-in curve interpolation section.
 	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
 
-	TMap<FName, TArray<FExtendKeyMenuParams>> ChannelAndHandlesByType = KeyContextMenu::BuildSelectedKeyMenuParams(Sequencer);
+	TMap<FName, TArray<FExtendKeyMenuParams>> ChannelAndHandlesByType = KeyContextMenu::BuildSelectedKeyMenuParams(Sequencer.ToSharedRef());
 
 	for (TPair<FName, TArray<FExtendKeyMenuParams>>& Pair : ChannelAndHandlesByType)
 	{

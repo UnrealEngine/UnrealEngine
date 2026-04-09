@@ -181,9 +181,7 @@ public:
 	bool PassesChannelFilters(const FChannelModel& InChannelModel) const;
 
 	TSharedPtr<FSequencer> GetSequencer() const;
-	TSharedRef<FSequencer> GetSequencerChecked() const;
 	USequencerSettings* GetSequencerSettings() const;
-	USequencerSettings& GetSequencerSettingsChecked() const;
 	TSharedPtr<FTabManager> GetTabManager() const;
 
 	FTimeRangeArgs& GetTimeRangeArgs() { return TimeRangeArgs; }
