@@ -9,6 +9,7 @@
 #include "InterchangeTexture2DNode.h"
 #include "Modules/ModuleManager.h"
 #include "InterchangeImportModule.h"
+#include "InterchangeMaterialDefinitions.h"
 
 #include "Serialization/JsonSerializer.h"
 
@@ -195,6 +196,7 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer)
 				BaseNodeContainer.SetupNode(SpecularProfileNode, SpecProfileUID, SpecProfileUID, EInterchangeNodeContainerType::TranslatedAsset);
 				SpecularProfileNode->SetCustomFormat((uint8)ESpecularProfileFormat::HalfVector);
 				SpecularProfileNode->SetCustomTexture(TextureUID);
+				AxFMaterialObjectNode->AddStringAttribute(UE::Interchange::Materials::SubstrateMaterial::SpecularProfile.ToString(), SpecProfileUID);
 			}
 		}
 		else if (bool ValueBool; JSON->TryGetBoolField(ParameterName, ValueBool))

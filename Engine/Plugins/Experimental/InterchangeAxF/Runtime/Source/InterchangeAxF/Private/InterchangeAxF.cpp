@@ -17,63 +17,69 @@ DEFINE_LOG_CATEGORY(LogInterchangeAxF);
 // This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 void FInterchangeAxFModule::StartupModule()
 {
-    auto RegisterItems = []()
-    {
-        UInterchangeManager &InterchangeManager = UInterchangeManager::GetInterchangeManager();
+	bool IsSubstrateEnabled = GetDefault<URendererSettings>() ? GetDefault<URendererSettings>()->bEnableSubstrate : false;
+	if (!IsSubstrateEnabled)
+	{
+		UE_LOG(LogInterchangeAxF, Warning, TEXT("Interchange AxF requires Substrate to be enabled. Enable \"Substrate materials\" in Project Settings under Engine > Rendering."));
+	}
 
-        // Register the translators
-        InterchangeManager.RegisterTranslator(UAxFTranslator::StaticClass());
-
-        // Add X-Rite's AxF translator to the Interchange engine's pipeline set
-		if (UInterchangeProjectSettings* ProjectSettings = GetMutableDefault<UInterchangeProjectSettings>())
+	auto RegisterItems = []()
 		{
-			bool bPipelinesWereAdded = false;
-			FInterchangeContentImportSettings& AssetImportSettings = ProjectSettings->ContentImportSettings;
+			UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 
-			if (AssetImportSettings.DefaultPipelineStackOverride.Contains(EInterchangeTranslatorAssetType::Materials))
+			// Register the translators
+			InterchangeManager.RegisterTranslator(UAxFTranslator::StaticClass());
+
+			// Add X-Rite's AxF translator to the Interchange engine's pipeline set
+			if (UInterchangeProjectSettings* ProjectSettings = GetMutableDefault<UInterchangeProjectSettings>())
 			{
-				const FName DefaultMaterialsStack = AssetImportSettings.DefaultPipelineStackOverride[EInterchangeTranslatorAssetType::Materials];
+				bool bPipelinesWereAdded = false;
+				FInterchangeContentImportSettings& AssetImportSettings = ProjectSettings->ContentImportSettings;
 
-				if (AssetImportSettings.PipelineStacks.Contains(DefaultMaterialsStack))
+				if (AssetImportSettings.DefaultPipelineStackOverride.Contains(EInterchangeTranslatorAssetType::Materials))
 				{
-					FInterchangeTranslatorPipelines TranslatorPipeplines;
-					TranslatorPipeplines.Translator = TSoftClassPtr<UInterchangeTranslatorBase>(UAxFTranslator::StaticClass());
-					TranslatorPipeplines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeAxF/AxFInterchangePipeline.AxFInterchangePipeline")));
-					{
-						FInterchangePipelineStack& PipelineStack = AssetImportSettings.PipelineStacks[DefaultMaterialsStack];
-						PipelineStack.PerTranslatorPipelines.Add(TranslatorPipeplines);
-					}
+					const FName DefaultMaterialsStack = AssetImportSettings.DefaultPipelineStackOverride[EInterchangeTranslatorAssetType::Materials];
 
-					bPipelinesWereAdded = true;
-					UE_LOG(LogInterchangeAxF, Log, TEXT("Interchange AxF's pipelines added to default Material pipeline stack, %s"), *DefaultMaterialsStack.ToString());
+					if (AssetImportSettings.PipelineStacks.Contains(DefaultMaterialsStack))
+					{
+						FInterchangeTranslatorPipelines TranslatorPipeplines;
+						TranslatorPipeplines.Translator = TSoftClassPtr<UInterchangeTranslatorBase>(UAxFTranslator::StaticClass());
+						TranslatorPipeplines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeAxF/AxFInterchangePipeline.AxFInterchangePipeline")));
+						{
+							FInterchangePipelineStack& PipelineStack = AssetImportSettings.PipelineStacks[DefaultMaterialsStack];
+							PipelineStack.PerTranslatorPipelines.Add(TranslatorPipeplines);
+						}
+
+						bPipelinesWereAdded = true;
+						UE_LOG(LogInterchangeAxF, Log, TEXT("Interchange AxF's pipelines added to default Material pipeline stack, %s"), *DefaultMaterialsStack.ToString());
+					}
+				}
+
+				if (!AssetImportSettings.ShowImportDialogOverride.Contains(EInterchangeTranslatorAssetType::Materials))
+				{
+					FInterchangePerTranslatorDialogOverride AxFTranslatorImportDialogOverride{};
+					AxFTranslatorImportDialogOverride.Translator = TSoftClassPtr<UInterchangeTranslatorBase>(UAxFTranslator::StaticClass());
+					AxFTranslatorImportDialogOverride.bShowImportDialog = false;
+					AxFTranslatorImportDialogOverride.bShowReimportDialog = false;
+					FInterchangeDialogOverride& DialogOverride = AssetImportSettings.ShowImportDialogOverride.FindOrAdd(EInterchangeTranslatorAssetType::Materials);
+					DialogOverride.PerTranslatorImportDialogOverride.Add(AxFTranslatorImportDialogOverride);
+				}
+
+				if (!bPipelinesWereAdded)
+				{
+					UE_LOG(LogInterchangeAxF, Warning, TEXT("Cannot find Interchange default Materials' stack to add pipelines. Interchange AxF material import may not work properly."));
 				}
 			}
+		};
 
-			if (!AssetImportSettings.ShowImportDialogOverride.Contains(EInterchangeTranslatorAssetType::Materials))
-			{
-				FInterchangePerTranslatorDialogOverride AxFTranslatorImportDialogOverride{};
-				AxFTranslatorImportDialogOverride.Translator = TSoftClassPtr<UInterchangeTranslatorBase>(UAxFTranslator::StaticClass());
-				AxFTranslatorImportDialogOverride.bShowImportDialog = false;
-				AxFTranslatorImportDialogOverride.bShowReimportDialog = false;
-				FInterchangeDialogOverride& DialogOverride = AssetImportSettings.ShowImportDialogOverride.FindOrAdd(EInterchangeTranslatorAssetType::Materials); 
-				DialogOverride.PerTranslatorImportDialogOverride.Add(AxFTranslatorImportDialogOverride);
-			}
-
-			if(!bPipelinesWereAdded)
-			{
-				UE_LOG(LogInterchangeAxF, Warning, TEXT("Cannot find Interchange default Materials' stack to add pipelines. Interchange AxF material import may not work properly."));
-			}
-		}
-	};
-
-    if (GEngine)
-    {
-        RegisterItems();
-    }
-    else
-    {
-        FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
-    }
+	if (GEngine)
+	{
+		RegisterItems();
+	}
+	else
+	{
+		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+	}
 }
 
 // This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
