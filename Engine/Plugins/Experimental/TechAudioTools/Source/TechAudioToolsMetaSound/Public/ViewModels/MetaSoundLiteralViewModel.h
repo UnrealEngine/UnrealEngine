@@ -36,6 +36,12 @@ public:
 
 	UE_API void SetLiteral(const FMetasoundFrontendLiteral& InLiteral);
 	UE_API void SetSourceValue(bool InSourceValue);
+
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 };
 
 /**
@@ -61,6 +67,12 @@ public:
 
 	UE_API void SetLiteral(const FMetasoundFrontendLiteral& InLiteral);
 	UE_API void SetSourceValue(const TArray<bool>& InSourceValue);
+
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 };
 
 /**
@@ -100,6 +112,12 @@ public:
 	UE_API void SetSourceValue(int32 InSourceValue);
 	UE_API void SetNormalizedValue(float InNormalizedValue);
 
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
+
 private:
 	bool bIsUpdating = false;
 };
@@ -127,6 +145,12 @@ public:
 
 	UE_API void SetLiteral(const FMetasoundFrontendLiteral& InLiteral);
 	UE_API void SetSourceValue(const TArray<int32>& InSourceValue);
+
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 };
 
 /**
@@ -217,6 +241,12 @@ public:
 	UE_API void SetNormalizedValue(float InNormalizedValue);
 	UE_API void SetDisplayValue(float InDisplayValue);
 
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
+
 private:
 	bool bIsUpdating = false;
 };
@@ -244,6 +274,12 @@ public:
 
 	UE_API void SetLiteral(const FMetasoundFrontendLiteral& InLiteral);
 	UE_API void SetSourceValue(const TArray<float>& InSourceValue);
+
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 };
 
 /**
@@ -269,6 +305,12 @@ public:
 
 	UE_API void SetLiteral(const FMetasoundFrontendLiteral& InLiteral);
 	UE_API void SetSourceValue(const FString& InSourceValue);
+
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 };
 
 /**
@@ -294,6 +336,12 @@ public:
 
 	UE_API void SetLiteral(const FMetasoundFrontendLiteral& InLiteral);
 	UE_API void SetSourceValue(const TArray<FString>& InSourceValue);
+
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 };
 
 /**
@@ -319,6 +367,12 @@ public:
 
 	UE_API void SetLiteral(const FMetasoundFrontendLiteral& InLiteral);
 	UE_API void SetSourceValue(UObject* InSourceValue);
+
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 };
 
 /**
@@ -344,6 +398,12 @@ public:
 
 	UE_API void SetLiteral(const FMetasoundFrontendLiteral& InLiteral);
 	UE_API void SetSourceValue(const TArray<TObjectPtr<UObject>>& InSourceValue);
+
+	virtual void PostInitProperties() override;
+
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 };
 
 #undef UE_API
