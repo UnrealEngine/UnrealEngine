@@ -6,7 +6,6 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "PixelShaderUtils.h"
-#include "ScreenPass.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeCoreDilate, TEXT("CompositeCore.Dilate"));
@@ -20,12 +19,10 @@ class FCompositeCoreDilateShader : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<FDilationSize>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
-		SHADER_PARAMETER(uint32, bInvertedAlpha)
+		SHADER_PARAMETER(FIntPoint, Dimensions)
 		SHADER_PARAMETER(uint32, bOpacifyOutput)
-		SHADER_PARAMETER(float, AlphaThreshold)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -49,24 +46,14 @@ namespace UE
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDilate, "CompositeCore.Dilate");
 
-				checkf(Input->Desc.Extent == Output->Desc.Extent,
-					TEXT("AddDilatePass: Input (%dx%d) and Output (%dx%d) must have matching extents"),
-					Input->Desc.Extent.X, Input->Desc.Extent.Y, Output->Desc.Extent.X, Output->Desc.Extent.Y);
-
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
 				const FIntPoint TextureSize = Input->Desc.Extent;
 
-				// CompositeCore's dilation texture always fills the entire extent with no viewport offset.
-				FScreenPassTexture InputScreenPass(Input, FIntRect(FIntPoint::ZeroValue, TextureSize));
-
 				FCompositeCoreDilateShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeCoreDilateShader::FParameters>();
-				PassParameters->Input = GetScreenPassTextureInput(InputScreenPass, TStaticSamplerState<SF_Point>::GetRHI());
-				FScreenPassTexture OutputScreenPass(Output, FIntRect(FIntPoint::ZeroValue, TextureSize));
-				PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(OutputScreenPass));
+				PassParameters->InputTexture = Input;
 				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output);
-				PassParameters->bInvertedAlpha = 1; // CompositeCore always uses inverted alpha (A=0 opaque, A=1 transparent)
+				PassParameters->Dimensions = TextureSize;
 				PassParameters->bOpacifyOutput = PassInputs.bOpacifyOutput;
-				PassParameters->AlphaThreshold = PassInputs.AlphaThreshold;
 
 				FCompositeCoreDilateShader::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FCompositeCoreDilateShader::FDilationSize>(FMath::Clamp(PassInputs.DilationSize, 0, 2));
@@ -101,3 +88,4 @@ namespace UE
 		}
 	}
 }
+
