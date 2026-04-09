@@ -23,6 +23,7 @@ typedef int32 SOCKLEN;
 #if HAS_EVENTLOOP_PLATFORM_BSD_SOCKET_HEADER
 #include COMPILED_PLATFORM_HEADER(BSDSocketTypesPrivate.h)
 #else // HAS_EVENTLOOP_PLATFORM_BSD_SOCKET_HEADER
+#include <cerrno>
 #include <unistd.h>
 #include <sys/socket.h>
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_IOCTL
