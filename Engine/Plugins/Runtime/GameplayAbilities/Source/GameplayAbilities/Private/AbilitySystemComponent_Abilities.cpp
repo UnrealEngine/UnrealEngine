@@ -41,7 +41,6 @@
 
 /** Enable to log out all render state create, destroy and updatetransform events */
 #define LOG_RENDER_STATE 0
-
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp ServerTryActivate"), STAT_AbilitySystemComp_ServerTryActivate, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp ServerEndAbility"), STAT_AbilitySystemComp_ServerEndAbility, STATGROUP_AbilitySystem);
 
@@ -3402,6 +3401,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 					if( NextSectionID != RepNextSectionID )
 					{
 						AnimInstance->Montage_SetNextSection(LocalAnimMontageInfo.AnimMontage->GetSectionName(RepSectionID), LocalAnimMontageInfo.AnimMontage->GetSectionName(RepNextSectionID), LocalAnimMontageInfo.AnimMontage);
+						ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: Setting NextSection of %s to %s"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), *LocalAnimMontageInfo.AnimMontage->GetSectionName(RepNextSectionID).ToString()); 
 					}
 
 					// Make sure we haven't received that update too late and the client hasn't already jumped to another section. 
@@ -3411,6 +3411,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 						// Client is in a wrong section, teleport it into the beginning of the right section
 						const float SectionStartTime = LocalAnimMontageInfo.AnimMontage->GetAnimCompositeSection(RepSectionID).GetTime();
 						AnimInstance->Montage_SetPosition(LocalAnimMontageInfo.AnimMontage, SectionStartTime);
+						ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: Setting Section Start Position of %s to %.3f"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), SectionStartTime); 
 					}
 				}
 
@@ -3439,7 +3440,11 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 							AnimInstance->TriggerAnimNotifies(DeltaTime, UAnimInstance::ENotifyTriggerMode::ForceMontageOnly);
 						}
 					}
+					// @todo We should probably instead introduce the delta offset into the anim instance and have it trickle it out over several frames,
+					// as it computes deltas to maintain smoothness, and to handle anim notifies automatically.
+					// Forcing the position here is not a good way to do replication syncing for animations. -jwf
 					AnimInstance->Montage_SetPosition(LocalAnimMontageInfo.AnimMontage, ConstRepAnimMontageInfo.Position);
+					ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: Setting Position of %s to %.3f"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), ConstRepAnimMontageInfo.Position); 
 				}
 			}
 			// Update current and next section if not replicating position
@@ -3456,6 +3461,7 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 					CurrentSectionName = LocalAnimMontageInfo.AnimMontage->GetSectionName(RepSectionIdToPlay);
 					if (CurrentSectionName != NAME_None)
 					{
+						ABILITY_LOG(Verbose, TEXT("OnRep_ReplicatedAnimMontage: %s jumping to section %s"), *GetNameSafe(LocalAnimMontageInfo.AnimMontage), *CurrentSectionName.ToString());
 						AnimInstance->Montage_JumpToSection(CurrentSectionName);
 						CurrentSectionID = RepSectionIdToPlay;
 					}
@@ -3849,6 +3855,7 @@ float UAbilitySystemComponent::GetCurrentMontageSectionTimeLeft() const
 
 void UAbilitySystemComponent::SetMontageRepAnimPositionMethod(ERepAnimPositionMethod InMethod)
 {
+	UE_LOG(LogAbilitySystem, Verbose, TEXT("SetMontageRepAnimPositionMethod %s to %s"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(InMethod));
 	GetRepAnimMontageInfo_Mutable().SetRepAnimPositionMethod(InMethod);
 }
 
