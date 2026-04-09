@@ -153,7 +153,7 @@ public:
 	 * When set to true, only shows empty sockets in the schematic viewport
 	 */
 	UPROPERTY(EditAnywhere, config, Category = Viewport)
-	bool bSchematicViewportShowEmptySocketsOnly = false;
+	bool bSchematicViewportShowEmptySocketsOnly = true;
 
 	/**
 	 * Option to toggle displaying the stacked hierarchy items.
