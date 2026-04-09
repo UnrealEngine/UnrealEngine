@@ -608,6 +608,9 @@ public:
 	/** If false, disables source item functionality (left panel). */
 	virtual bool SupportsSourcePanel() const { return true; }
 
+	/** The selection mode used for the hierarchy tree view. Override to change the default multi-selection behavior. */
+	virtual ESelectionMode::Type GetHierarchySelectionMode() const { return ESelectionMode::Multi; }
+
 	/** Attempts to select the root object when no object is selected. Can be used in conjunction with `GetObjectForEditing' to point at external objects. */
 	virtual bool SelectRootInsteadOfNone() const { return false; }
 	

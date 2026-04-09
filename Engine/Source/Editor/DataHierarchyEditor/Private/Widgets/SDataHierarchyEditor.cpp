@@ -741,6 +741,7 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 					.Padding(1.f, 0.f)
 					[
 						SAssignNew(HierarchyTreeView, STreeView<TSharedPtr<FHierarchyElementViewModel>>)
+						.SelectionMode(InHierarchyViewModel->GetHierarchySelectionMode())
 						.TreeItemsSource(&InHierarchyViewModel->GetHierarchyItems())
 						.OnSelectionChanged(this, &SDataHierarchyEditor::OnSelectionChanged)
 						.OnGenerateRow(this, &SDataHierarchyEditor::GenerateHierarchyItemRow)
@@ -782,6 +783,7 @@ void SDataHierarchyEditor::Construct(const FArguments& InArgs, TObjectPtr<UDataH
 		.Padding(1.f, 2.f)
 		[
 			SAssignNew(SourceTreeView, STreeView<TSharedPtr<FHierarchyElementViewModel>>)
+			.SelectionMode(ESelectionMode::Single)
 			.TreeItemsSource(&GetSourceItems())
 			.OnSelectionChanged(this, &SDataHierarchyEditor::OnSelectionChanged)
 			.OnGenerateRow(this, &SDataHierarchyEditor::GenerateSourceItemRow)
