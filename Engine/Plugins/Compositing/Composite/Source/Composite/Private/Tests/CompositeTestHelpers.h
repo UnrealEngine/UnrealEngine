@@ -55,19 +55,23 @@ public:
 // Enqueues a batch of RDG passes on the render thread and blocks the game thread until
 // they complete. Work receives an open FRDGBuilder and the view; GraphBuilder.Execute()
 // and BlockUntilGPUIdle() are called internally so callers only need to add passes.
+// PostWork (optional) runs after Execute() and BlockUntilGPUIdle() — use it to lock
+// GPU readbacks (FRHIGPUTextureReadback::Lock) that were enqueued during Work.
 inline void DispatchAndWait(
 	FSceneView* ViewPtr,
-	TUniqueFunction<void(FRDGBuilder&, const FSceneView&)> Work)
+	TUniqueFunction<void(FRDGBuilder&, const FSceneView&)> Work,
+	TUniqueFunction<void(FRHICommandListImmediate&)> PostWork = {})
 {
 	FEvent* Signal = FGenericPlatformProcess::GetSynchEventFromPool(true);
 
 	ENQUEUE_RENDER_COMMAND(CompositeTestDispatch)(
-		[ViewPtr, Signal, Work = MoveTemp(Work)](FRHICommandListImmediate& RHICmdList) mutable
+		[ViewPtr, Signal, Work = MoveTemp(Work), PostWork = MoveTemp(PostWork)](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			FRDGBuilder GraphBuilder(RHICmdList);
 			Work(GraphBuilder, *ViewPtr);
 			GraphBuilder.Execute();
 			RHICmdList.BlockUntilGPUIdle();
+			if (PostWork) { PostWork(RHICmdList); }
 			Signal->Trigger();
 		});
 

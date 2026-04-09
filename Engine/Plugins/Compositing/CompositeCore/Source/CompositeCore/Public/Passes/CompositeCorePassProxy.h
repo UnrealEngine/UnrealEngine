@@ -219,7 +219,7 @@ namespace UE
 			/** Enables the development shader debug feature that routes the Base Color output to Emissive for the separate render. Non-shipping PC build only. */
 			bool bEnableUnlitViewmode;
 
-			/** Enables the dilation pass with size > 0 (currently only 1 is supported). */
+			/** Dilation kernel radius (0 = no-op, 1 = 3×3 neighborhood, 2 = 5×5 neighborhood). Clamped to [0, 2]. */
 			int32 DilationSize;
 
 			/** Opacify to extract the solid colors behind translucent alpha holdout masks. */
