@@ -1283,6 +1283,20 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			{
 				View.ViewState->MegaLights.SafeRelease();
 			}
+			else
+			{
+				// Release sub-feature resources when their specific feature is disabled while MegaLights itself remains enabled
+
+				if (!MegaLights::UseFrontLayerTranslucencyDirectLighting(View))
+				{
+					View.ViewState->MegaLights.FrontLayerTranslucency.SafeRelease();
+				}
+
+				if (!MegaLights::IsHairStrandsEnabled(View))
+				{
+					View.ViewState->MegaLights.HairStrands.SafeRelease();
+				}
+			}
 
 			if (!bLumen && !bMegaLights)
 			{

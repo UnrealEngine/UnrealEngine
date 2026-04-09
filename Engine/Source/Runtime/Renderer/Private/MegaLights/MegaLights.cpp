@@ -615,6 +615,11 @@ namespace MegaLights
 		return CVarMegaLightsFrontLayerTranslucencyAllowed.GetValueOnRenderThread() && View.FinalPostProcessSettings.MegaLightsFrontLayerTranslucency;
 	}
 
+	bool IsHairStrandsEnabled(const FViewInfo& View)
+	{
+		return HairStrands::HasViewHairStrandsData(View) && CVarMegaLightsEnableHairStrands.GetValueOnRenderThread() > 0;
+	}
+
 	bool IsMarkingVSMPages()
 	{
 		return CVarMegaLightsVSMMarkPages.GetValueOnRenderThread() != 0;
@@ -2276,7 +2281,7 @@ void FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
-		const bool bHairStrands = HairStrands::HasViewHairStrandsData(View) && CVarMegaLightsEnableHairStrands.GetValueOnRenderThread() > 0;
+		const bool bHairStrands = MegaLights::IsHairStrandsEnabled(View);
 		
 		FMegaLightsViewContext& ViewContext = MegaLightsFrameTemporaries->ViewContexts[ViewIndex];
 		FMegaLightsViewContext& ViewContextHairStrands = MegaLightsFrameTemporaries->ViewContextsHairStrands[ViewIndex];

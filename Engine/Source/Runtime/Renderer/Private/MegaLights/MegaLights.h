@@ -79,6 +79,8 @@ namespace MegaLights
 
 	bool UseFrontLayerTranslucencyDirectLighting(const FViewInfo& View);
 
+	bool IsHairStrandsEnabled(const FViewInfo& View);
+
 	bool IsMarkingVSMPages();
 
 	bool VolumeUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
