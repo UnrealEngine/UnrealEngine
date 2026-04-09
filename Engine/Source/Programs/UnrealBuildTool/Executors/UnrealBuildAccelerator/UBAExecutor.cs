@@ -309,26 +309,11 @@ namespace UnrealBuildTool
 
 			DirectoryReference.CreateDirectory(_rootDirRef);
 
-			FileReference ubaTraceFile;
-			if (!String.IsNullOrEmpty(UBAConfig.TraceFile))
+			string? ubaTraceFile = ITrace.GlobalTrace?.Path;
+			if (ubaTraceFile is null)
 			{
-				ubaTraceFile = new FileReference(UBAConfig.TraceFile);
+				throw new Exception("UBA executor is not expected to be invoked from a recursive UBT call.");
 			}
-			else if (Unreal.IsBuildMachine())
-			{
-				ubaTraceFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "AutomationTool", "Saved", "Logs", "Trace.uba");
-			}
-			else if (Log.OutputFile != null)
-			{
-				ubaTraceFile = Log.OutputFile.ChangeExtension(".uba");
-			}
-			else
-			{
-				ubaTraceFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Trace.uba");
-			}
-
-			DirectoryReference.CreateDirectory(ubaTraceFile.Directory);
-			Log.BackupLogFile(ubaTraceFile);
 
 			DirectoryReference ubaBinariesDir = GetUbaBinariesDir(GetHostPlatform());
 
@@ -368,7 +353,7 @@ namespace UnrealBuildTool
 			// SessionServerImpl iterates Utils.CrossArchitecturePaths in its constructor,
 			// so these paths must be registered before CreateSessionServer() is called.
 			if (OperatingSystem.IsMacOS())
-			{ 				
+			{
 				AppleToolChain.RegisterCrossArchitecturePathsForUBA(logger);
 				_config.AddValue("Scheduler", "DeferRemoteCapableProcesses", "true");
 			}
@@ -381,7 +366,7 @@ namespace UnrealBuildTool
 			EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.GlobalLogger!;
 			_server = IServer.CreateServer(UBAConfig.MaxWorkers, UBAConfig.SendSize, ubaLogger, UBAConfig.bUseQuic);
 			_storageServer = IStorageServer.CreateStorageServer(_server, ubaLogger, new StorageServerCreateInfo(_rootDirRef.FullName, ((ulong)UBAConfig.StoreCapacityGb) * 1024 * 1024 * 1024, !UBAConfig.bStoreRaw, UBAConfig.Zone));
-			using ISessionServerCreateInfo serverCreateInfo = ISessionServerCreateInfo.CreateSessionServerCreateInfo(_storageServer, _server, ubaLogger, new SessionServerCreateInfo(_rootDirRef.FullName, ubaTraceFile.FullName.Replace('\\', '/'), UBAConfig.bDisableCustomAlloc, false, UBAConfig.bResetCas, UBAConfig.bWriteToDisk, UBAConfig.bDetailedTrace, !UBAConfig.bDisableWaitOnMem, UBAConfig.bAllowKillOnMem, UBAConfig.bStoreObjFilesCompressed));
+			using ISessionServerCreateInfo serverCreateInfo = ISessionServerCreateInfo.CreateSessionServerCreateInfo(_storageServer, _server, ubaLogger, new SessionServerCreateInfo(_rootDirRef.FullName, ubaTraceFile.Replace('\\', '/'), UBAConfig.bDisableCustomAlloc, false, UBAConfig.bResetCas, UBAConfig.bWriteToDisk, UBAConfig.bDetailedTrace, !UBAConfig.bDisableWaitOnMem, UBAConfig.bAllowKillOnMem, UBAConfig.bStoreObjFilesCompressed));
 			_session = ISessionServer.CreateSessionServer(serverCreateInfo);
 			_trace = _session.GetTrace();
 

@@ -10,6 +10,11 @@ namespace EpicGames.UBA
 	public interface ITrace : IBaseInterface
 	{
 		/// <summary>
+		/// The path to the trace file on disk, if any.
+		/// </summary>
+		public abstract string? Path { get; }
+
+		/// <summary>
 		/// Begin task. Will create a bar in uba visualizer
 		/// </summary>
 		/// <param name="description">Description showing on bar in visualizer</param>
@@ -18,7 +23,7 @@ namespace EpicGames.UBA
 		public abstract uint TaskBegin(string description, string details);
 
 		/// <summary>
-		/// Add hint to task.. will show with milliseconds since start or previous hint
+		/// Add hint to task. will show with milliseconds since start or previous hint
 		/// </summary>
 		/// <param name="taskId">Task id returned by TaskBegin</param>
 		/// <param name="hint">Hint text</param>

@@ -90,6 +90,8 @@ namespace EpicGames.UBA
 		}
 		#endregion
 
+		public string? Path => _traceFile;
+
 		public nint GetHandle() => _handle;
 
 		public uint TaskBegin(string description, string details) => Trace_TaskBegin(_handle, description, details);
@@ -105,6 +107,7 @@ namespace EpicGames.UBA
 	{
 		public nint GetHandle() => 0;
 		public void Dispose() { }
+		public string? Path => null;
 		public uint TaskBegin(string description, string details) => 0;
 		public void TaskHint(uint taskId, string hint) { }
 		public void TaskEnd(uint taskId) { }

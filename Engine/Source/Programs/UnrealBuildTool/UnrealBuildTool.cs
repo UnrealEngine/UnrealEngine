@@ -215,10 +215,6 @@ namespace UnrealBuildTool
 				{
 					traceFileRef = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "AutomationTool", "Saved", "Logs", "Trace.uba");
 				}
-				else if (Log.OutputFile != null)
-				{
-					traceFileRef = Log.OutputFile.ChangeExtension(".uba");
-				}
 				else
 				{
 					traceFileRef = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Trace.uba");
