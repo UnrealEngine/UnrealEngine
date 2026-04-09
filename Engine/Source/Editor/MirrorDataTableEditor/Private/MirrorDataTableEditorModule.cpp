@@ -243,7 +243,7 @@ void FMirrorDataTableEditorModule::RegisterMenus()
 									OptionsSection.AddMenuEntry(
 										NAME_None,
 										LOCTEXT("MapToSelfLabel", "Default to self on find/replace failure"),
-										LOCTEXT("MapToSelfLabel", "Maps entry name to itself when the find/replace fails to find a mirror entry name."),
+										LOCTEXT("MapToSelfTooltip", "Maps entry name to itself when the find/replace fails to find a mirror entry name."),
 										FSlateIcon(),
 										FUIAction(
 											FExecuteAction::CreateLambda([]()

@@ -1255,7 +1255,7 @@ void SStateTreeViewRow::MakeFlagsWidget()
 						SNew(SImage)
 						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.TickOnEvent"))
 						.ColorAndOpacity(IconTint)
-						.ToolTipText(LOCTEXT("StateNodeTickTransition", "The state contains at least one transition that ticks at runtime when there's an event."))
+						.ToolTipText(LOCTEXT("StateNodeTickTransitionEvent", "The state contains at least one transition that ticks at runtime when there's an event."))
 					];
 				}
 				else

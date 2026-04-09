@@ -321,7 +321,7 @@ void FContentDirectoryMonitor::ProcessAdditions(const DirectoryWatcher::FTimeLim
 					if (!bImportHandledThroughInterchange)
 					{
 						// Add the message to the message log letting the user know that the import didn't work.
-						Context.GetMessageLog().Message(EMessageSeverity::Info, FText::Format(LOCTEXT("Info_FailedToImportAsset", "Interchange: Failed to import file {0}."), FText::FromString(FullFilename)));
+						Context.GetMessageLog().Message(EMessageSeverity::Info, FText::Format(LOCTEXT("Info_InterchangeFailedToImportAsset", "Interchange: Failed to import file {0}."), FText::FromString(FullFilename)));
 					}
 				}
 			}
