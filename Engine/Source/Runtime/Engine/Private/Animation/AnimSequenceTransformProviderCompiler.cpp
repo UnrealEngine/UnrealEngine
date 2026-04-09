@@ -859,6 +859,13 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildData(const UE::FSha
 		return false;
 	}
 
+	// Compute conservative bounds as the union of all sequence bounds.
+	Data->ConservativeBounds = AssetBounds;
+	for (const FBoxSphereBounds& Bounds : Data->SequenceBounds)
+	{
+		Data->ConservativeBounds = Data->ConservativeBounds + Bounds;
+	}
+
 	return true;
 }
 

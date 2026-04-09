@@ -601,9 +601,9 @@ public:
 		Data.ItemIndex            = ManualData.SequenceIndex;
 		Data.bAutoPlay            = 0;
 		Data.LoopMode             = 0;
-		Data.bHasPreviousPosition = ManualData.bHasPreviousPosition;
+		Data.bHasPreviousPosition = false;
 		Data.Position             = ManualData.Position;
-		Data.PreviousPosition     = ManualData.bHasPreviousPosition ? ManualData.PreviousPosition : ManualData.Position;
+		Data.PreviousPosition     = ManualData.Position;
 		Data.PlayRate             = 0.0f;
 		return Data;
 	}
@@ -620,8 +620,6 @@ public:
 		FAnimSequenceTrackManualData Data;
 		Data.SequenceIndex        = ItemIndex;
 		Data.Position             = Position;
-		Data.PreviousPosition     = PreviousPosition;
-		Data.bHasPreviousPosition = bHasPreviousPosition;
 		return Data;
 	}
 
@@ -657,6 +655,11 @@ public:
 	ENGINE_API void Wrap(float SequenceLength, bool bLooping);
 
 	ENGINE_API void Serialize(FArchive& Ar);
+
+	void SetData(const FAnimBankTrackPackedData& RHS)
+	{
+		*this = RHS;
+	}
 
 private:
 	uint32 ItemIndex            : 20;

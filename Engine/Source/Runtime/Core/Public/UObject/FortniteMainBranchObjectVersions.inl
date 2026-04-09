@@ -814,5 +814,8 @@ FORTNITE_MAIN_VERSION(ConvertFPCGMetadataAttributeToGenericAttributes, 266)
 // Merging PCG Metadata Attribute base and Generic ones. 
 FORTNITE_MAIN_VERSION(MergePCGMetadataAttributeBaseAndGeneric, 267)
 
+// AnimSequenceTransformProviderData supports multiple layers
+FORTNITE_MAIN_VERSION(AnimSequenceTransformProviderLayers, 268)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -33,7 +33,7 @@ class UTransformProviderData : public UObject
 public:
 	virtual bool IsEnabled() const
 	{
-		return bEnabled;
+		return true;
 	}
 
 	virtual const FGuid& GetTransformProviderID() const
@@ -96,8 +96,4 @@ public:
 		return true;
 	}
 #endif
-
-public:
-	UPROPERTY(EditAnywhere, Category = TransformProvider)
-	bool bEnabled = true;
 };

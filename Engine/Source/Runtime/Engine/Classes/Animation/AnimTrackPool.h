@@ -70,8 +70,8 @@ public:
 			uint32 Index;
 		};
 
-		int32 NumTracks;
-		int32 NumActiveTracks;
+		int32 NumTracks = 0;
+		int32 NumActiveTracks = 0;
 		TArray<FActivateOp, FConcurrentLinearArrayAllocator> ActivateOps;
 		TArray<FDeactivateOp, FConcurrentLinearArrayAllocator> DeactivateOps;
 	};
@@ -81,6 +81,22 @@ public:
 		Datas.Reserve(Num);
 		ActiveBits.Reserve(Num);
 		DirtyBits.Reserve(Num);
+	}
+
+	// Initialize all active tracks from source but custom initialize each track.
+	template <typename InitFunctionType>
+	void InitFrom(const TAnimTrackPool& Source, InitFunctionType InitFunction)
+	{
+		Datas.SetNum(Source.Datas.Num());
+		ActiveBits = Source.ActiveBits;
+		NumActiveTracks = Source.NumActiveTracks;
+		DirtyBits = Source.ActiveBits;
+		NumDirtyTracks = Source.NumActiveTracks;
+
+		for (TConstSetBitIterator<> BitIt(ActiveBits); BitIt; ++BitIt)
+		{
+			Datas[BitIt.GetIndex()] = InitFunction(BitIt.GetIndex());
+		}
 	}
 
 	int32 AllocateTrack(const DataType& Data)
@@ -103,12 +119,40 @@ public:
 		return Datas.Num() - 1;
 	}
 
+	int32 AllocateTrackAt(int32 Index, const DataType& Data)
+	{
+		if (Index < 0)
+		{
+			return INDEX_NONE;
+		}
+
+		if (Index >= Datas.Num())
+		{
+			const int32 OldNum = Datas.Num();
+			const int32 NewNum = Index + 1;
+			Datas.SetNum(NewNum);
+			ActiveBits.Add(false, NewNum - OldNum);
+			DirtyBits.Add(false, NewNum - OldNum);
+		}
+
+		if (ActiveBits[Index])
+		{
+			return INDEX_NONE;
+		}
+
+		ActiveBits[Index] = true;
+		NumActiveTracks++;
+		SetDirty(Index);
+		Datas[Index] = Data;
+		return Index;
+	}
+
 	bool UpdateTrack(int32 Index, const DataType& Data)
 	{
 		if (IsActiveIndex(Index))
 		{
 			SetDirty(Index);
-			Datas[Index] = Data;
+			Datas[Index].SetData(Data);
 			return true;
 		}
 		return false;

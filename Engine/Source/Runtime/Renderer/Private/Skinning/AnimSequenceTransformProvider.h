@@ -19,6 +19,9 @@ class FAnimSequenceTransformProvider
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FAnimSequenceTransformProvider);
 
+	struct FDispatchGroupKey;
+	struct FDispatchGroup;
+	struct FTrackUpdateRequest;
 public:
 	FAnimSequenceTransformProvider(FScene& InScene);
 
@@ -29,24 +32,64 @@ public:
 	void RegisterProxy(FAnimSequenceTransformProviderProxy* Proxy) override;
 	void UnregisterProxy(FAnimSequenceTransformProviderProxy* Proxy) override;
 
-private:
-	void ProvideGPUTransforms(FSkinningTransformProvider::FProviderContext& Context);
-	void ProvideCPUTransforms(FSkinningTransformProvider::FProviderContext& Context);
+	struct FBoneTransformWithUniformScale
+	{
+		float Rotation[4];
+		float Translation[3];
+		float Scale;
 
-	static void ComputeSinglePassGroupParams(
+		void SetTransform(const FTransform3f& Xfm)
+		{
+			SetRotation(Xfm.GetRotation());
+			SetTranslation(Xfm.GetTranslation());
+			SetScale(Xfm.GetScale3D().X);
+		}
+
+		void SetRotation(FQuat4f Q)
+		{
+			Rotation[0] = Q.X;
+			Rotation[1] = Q.Y;
+			Rotation[2] = Q.Z;
+			Rotation[3] = Q.W;
+		}
+
+		void SetTranslation(FVector3f P)
+		{
+			Translation[0] = P.X;
+			Translation[1] = P.Y;
+			Translation[2] = P.Z;
+		}
+
+		void SetScale(float S)
+		{
+			Scale = S;
+		}
+	};
+
+private:
+	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
+	void UploadSequences(FRDGScatterUploader& ScatterUploader, int32& NumTotalFramesRequested);
+
+	static void UploadBlockHeaders(
+		FRHICommandList& RHICmdList,
+		double WorldTime,
+		float DeltaTime,
+		TConstArrayView<FSkinningTransformProvider::FProviderIndirection> Indirections,
+		TConstArrayView<FSkinningSceneExtensionProxy*> Proxies,
+		int32& NumTotalFramesRequested,
+		TConstArrayView<FTrackUpdateRequest> TrackUpdateRequests,
+		FRDGBuffer* LayerHeaderBuffer,
+		FRDGBuffer* SamplePoseBuffer,
+		uint32 NumTotalEntries,
+		uint32 NumTotalSamples,
+		TMap<FDispatchGroupKey, FDispatchGroup>& DispatchGroups);
+
+	static void ComputeGroupParams(
 		uint32 NumCompactBones,
 		uint32& OutGroupSize,
 		uint32& OutInstancesPerGroup,
 		uint32& OutSlotsPerInstance)
 	{
-		if (NumCompactBones > 256)
-		{
-			OutGroupSize = 0;
-			OutInstancesPerGroup = 1;
-			OutSlotsPerInstance = 0;
-			return;
-		}
-
 		OutSlotsPerInstance = FMath::RoundUpToPowerOfTwo(NumCompactBones);
 
 		if (NumCompactBones <= 64)
@@ -57,9 +100,17 @@ private:
 		{
 			OutGroupSize = 128;
 		}
-		else
+		else if (NumCompactBones <= 256)
 		{
 			OutGroupSize = 256;
+		}
+		else if (NumCompactBones <= 512)
+		{
+			OutGroupSize = 512;
+		}
+		else
+		{
+			OutGroupSize = 1024;
 		}
 
 		OutInstancesPerGroup = OutGroupSize / OutSlotsPerInstance;
@@ -97,14 +148,6 @@ private:
 		const USkinnedAsset* MeshAsset,
 		const FBoneTables& BoneTables);
 
-	struct FLeafBonePathData
-	{
-		TArray<uint32> Buffer;
-		uint32 NumLeafBones;
-	};
-
-	void BuildLeafBonePathData(FLeafBonePathData& OutLeafBonePathData, const FBoneTables& RemappingTables);
-
 	struct FBufferAllocation
 	{
 		bool IsValid() const
@@ -114,40 +157,6 @@ private:
 
 		uint32 Offset = 0;
 		uint32 Count  = 0;
-	};
-
-	struct FBoneTransformWithScale
-	{
-		void SetTransform(const FTransform3f& Xfm)
-		{
-			SetRotation(Xfm.GetRotation());
-			SetTranslation(Xfm.GetTranslation());
-			SetScale(Xfm.GetScale3D().X);
-		}
-
-		void SetRotation(FQuat4f Q)
-		{
-			Rotation[0] = Q.X;
-			Rotation[1] = Q.Y;
-			Rotation[2] = Q.Z;
-			Rotation[3] = Q.W;
-		}
-
-		void SetTranslation(FVector3f P)
-		{
-			Translation[0] = P.X;
-			Translation[1] = P.Y;
-			Translation[2] = P.Z;
-		}
-
-		void SetScale(float S)
-		{
-			Scale = S;
-		}
-
-		float Rotation[4];
-		float Translation[3];
-		float Scale;
 	};
 
 	using FSequenceRegistryKey = const UAnimSequence*;
@@ -240,108 +249,61 @@ private:
 	{
 		const FMapping& Mapping;
 		FSequence& Sequence;
-		int32 SequenceIndex;
+		uint16 SequenceIndex;
 		float Position;
-		float PreviousPosition;
-		bool bHasPreviousPosition;
-		bool bAutoPlay;
-	};
-
-	class FTrackHistory
-	{
-	public:
-		static constexpr float Invalid = UE_MAX_FLT;
-
-		struct FUpdateResult
-		{
-			uint8 bNeedsCurrent  : 1 = 0;
-			uint8 bNeedsPrevious : 1 = 0;
-		};
-
-		FUpdateResult Update(const FTrackData& Track, int32 SlotIndex, bool bForceUpdate)
-		{
-			check(SlotIndex == 0 || SlotIndex == 1);
-
-			FUpdateResult Result;
-			Result.bNeedsCurrent  = bForceUpdate || Track.bAutoPlay;
-			Result.bNeedsPrevious = bForceUpdate;
-
-			// Auto-play always rebuilds current transforms. Caching is disabled because blending
-			// between sequences with independent play rates makes reliable change detection impractical.
-			if (!Track.bAutoPlay)
-			{
-				if (SequenceIndex != Track.SequenceIndex)
-				{
-					SequenceIndex = Track.SequenceIndex;
-					Slots = FVector2f{ Invalid, Invalid };
-				}
-
-				Result.bNeedsCurrent  |= Slots[ SlotIndex] != Track.Position;
-				Result.bNeedsPrevious |= Slots[!SlotIndex] != Track.PreviousPosition && Track.bHasPreviousPosition;
-				Slots[SlotIndex] = Track.Position;
-
-				if (Track.bHasPreviousPosition)
-				{
-					Slots[!SlotIndex] = Track.PreviousPosition;
-				}
-			}
-			return Result;
-		}
-
-	private:
-		int32 SequenceIndex = INDEX_NONE;
-		FVector2f Slots{ Invalid, Invalid };
 	};
 
 	class FProxyUserData : public FInstancedSkinningSceneExtensionProxyUserData
 	{
 	public:
+		static constexpr uint32 InvalidBoneMaskOffset = SKINNING_INVALID_BONE_MASK_OFFSET;
+
 		FProxyUserData(FAnimSequenceTransformProviderProxy* Proxy);
 
-		FSequence& GetSequence(const FAnimSequenceTrackPackedData& Data) const
+		FAnimSequenceTransformProviderRenderData* GetRenderData() const
 		{
-			return *Sequences[Sequences.IsValidIndex(Data.GetSequenceIndex()) ? Data.GetSequenceIndex() : 0];
+			return RenderData;
 		}
 
-		const FMapping& GetMapping(const FAnimSequenceTrackPackedData& Data, uint32 LODIndex) const
+		FSequence& GetSequence(uint16 InSequenceIndex) const
+		{
+			return *Sequences[Sequences.IsValidIndex(InSequenceIndex) ? InSequenceIndex : 0];
+		}
+
+		const FMapping& GetMapping(uint16 InSequenceIndex, uint32 LODIndex) const
 		{
 			check(LODIndex >= MinLODLevel && LODIndex < (uint32)LODs.Num());
-			const int32 SequenceIndex = Sequences.IsValidIndex(Data.GetSequenceIndex()) ? Data.GetSequenceIndex() : 0;
-			return *SequenceToMappingTable[SequenceIndex * LODs.Num() + LODIndex];
+			const int32 SeqIndex = Sequences.IsValidIndex(InSequenceIndex) ? InSequenceIndex : 0;
+			return *SequenceToMappingTable[SeqIndex * LODs.Num() + LODIndex];
 		}
 
-		FTrackData GetTrackData(const FAnimSequenceTrackPackedData& Data, double WorldTime, uint32 LODIndex) const
+		FTrackData GetTrackDataForSequence(uint16 InSequenceIndex, double Position, uint32 LODIndex, EAnimSequenceTrackLoopMode LoopMode) const
 		{
-			FSequence& Sequence = GetSequence(Data);
-			const float Position = Data.GetPosition(WorldTime, Sequence.PlayLength);
-			const float PreviousPosition = Data.HasPreviousPosition() ? Data.GetPreviousPosition() : Position;
+			FSequence& Sequence = GetSequence(InSequenceIndex);
+			const float WrappedPosition = FAnimSequenceTrackPackedData::WrapPosition(LoopMode, static_cast<float>(Position), Sequence.PlayLength);
 
 			return FTrackData
 			{
-				  .Mapping  = GetMapping(Data, LODIndex)
+				  .Mapping  = GetMapping(InSequenceIndex, LODIndex)
 				, .Sequence = Sequence
-				, .SequenceIndex = Data.GetSequenceIndex()
-				, .Position = Position
-				, .PreviousPosition = PreviousPosition
-				, .bHasPreviousPosition = Data.HasPreviousPosition()
-				, .bAutoPlay = Data.IsAutoPlay()
+				, .SequenceIndex = InSequenceIndex
+				, .Position = WrappedPosition
 			};
 		}
 
 		struct FLOD
 		{
 			FBoneTables BoneTables;
-			FLeafBonePathData LeafBonePathData;
-			FBufferAllocation LeafBonePathBufferAllocation;
+			FBufferAllocation BoneMapBufferAllocation;
 			int32 BoneMapBufferOffset = 0;
-			bool bSinglePass = false;
 			bool bUploaded = false;
 
-			// Dispatch grouping params (computed at registration)
-			uint32 GroupSize         = 0; // 64, 128, 256 for single-pass; 0 for 3-pass
-			uint32 InstancesPerGroup = 1; // Wave-packing factor (single-pass only)
-			uint32 SlotsPerInstance  = 0; // Power-of-two >= NumCompactBones (single-pass only)
-			void*  DispatchGroup     = nullptr; // Points to per-frame FSinglePassDispatchGroup or FMultiPassDispatchGroup
+			uint32 GroupSize         = 0;
+			uint32 InstancesPerGroup = 1;
+			uint32 SlotsPerInstance  = 0;
+			FDispatchGroup* DispatchGroup = nullptr;
+
+			TArray<uint32> BoneMaskBufferOffsets;
 
 			bool IsValid() const
 			{
@@ -349,8 +311,8 @@ private:
 			}
 		};
 
-		FAnimSequenceTrackRenderPool& Tracks;
-		TArray<FTrackHistory> TrackHistories;
+		FAnimSequenceTransformProviderRenderData* RenderData = nullptr;
+		TArray<const UBlendProfile*> BlendProfiles;
 		const FInstancedSkinningSceneExtensionProxy& SceneExtensionProxy;
 		TArray<FSequence*> Sequences;
 		TArray<FMapping*> Mappings;
@@ -358,7 +320,6 @@ private:
 		TArray<FLOD> LODs;
 		uint32 MinLODLevel = 0;
 		uint32 NumMeshBones = 0;
-		const EBoneTransformStorageMode TransformStorageMode;
 	};
 
 	TMap<FMappingRegistryKey, TUniquePtr<FMapping>> MappingRegistry;
@@ -370,15 +331,26 @@ private:
 
 	FSpanAllocator SequenceTransformAllocator;
 	FRDGAsyncScatterUploadBuffer SequenceTransformUploadBuffer;
-	TPersistentByteAddressBuffer<FBoneTransformWithScale> SequenceTransformPersistentBuffer;
+	TPersistentStructuredBuffer<FVector4f> SequenceTransformPersistentBuffer;
 
 	FSpanAllocator RetargetingDataAllocator;
 	FRDGAsyncScatterUploadBuffer RetargetingDataUploadBuffer;
 	TPersistentByteAddressBuffer<UE::HLSL::FBoneRetargetingData> RetargetingDataPersistentBuffer;
 
-	FSpanAllocator LeafBonePathAllocator;
-	FRDGAsyncScatterUploadBuffer LeafBonePathUploadBuffer;
-	TPersistentByteAddressBuffer<uint32> LeafBonePathPersistentBuffer;
+	FSpanAllocator BoneHierarchyAllocator;
+	FRDGAsyncScatterUploadBuffer BoneHierarchyUploadBuffer;
+	TPersistentByteAddressBuffer<UE::HLSL::FBoneHierarchyData> BoneHierarchyPersistentBuffer;
 
-	FRDGAsyncScatterUploadBuffer SkinningTransformUploadBuffer;
+	FSpanAllocator BoneMaskAllocator;
+	TPersistentByteAddressBuffer<float> BoneMaskPersistentBuffer;
+	FRDGAsyncScatterUploadBuffer BoneMaskUploadBuffer;
+
+	bool bHalfPrecisionSequences = false;
+
+	uint32 GetFloat4sPerBone() const
+	{
+		return bHalfPrecisionSequences ? 1 : 2;
+	}
+
+	void WriteBoneTransform(TArrayView<FVector4f>& DstFloat4s, uint32 Index, const FBoneTransformWithUniformScale& Transform) const;
 };

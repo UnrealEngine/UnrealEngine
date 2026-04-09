@@ -6,9 +6,11 @@
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "RenderCommandFence.h"
 #include "SkinningDefinitions.h"
+#include "SkeletalRenderPublic.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "AnimTrackPool.h"
+#include "Engine/DataAsset.h"
 
 #if WITH_EDITOR
 #include "IO/IoHash.h"
@@ -20,6 +22,7 @@ class ITargetPlatform;
 class USkinnedAsset;
 class UAnimBankData;
 class UAnimSequence;
+class UBlendSpace;
 class FAnimSequenceTransformProviderBuildAsyncCacheTask;
 class UAnimSequenceTransformProviderData;
 class FAnimSequenceTransformProviderProxy;
@@ -34,6 +37,36 @@ enum class EAnimSequenceTrackLoopMode : uint8
 
 	// Clamp is forced for the current track.
 	Clamp
+};
+
+UENUM(BlueprintType)
+enum class EAnimSequenceTransformProviderLayerBlendMode : uint8
+{
+	// Replaces the accumulated result. Weight controls blend factor.
+	Override,
+
+	// Adds a weighted delta on top of the accumulated result.
+	Additive,
+};
+
+USTRUCT(BlueprintType)
+struct FAnimSequenceTransformProviderLayer
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Layer)
+	EAnimSequenceTransformProviderLayerBlendMode BlendMode = EAnimSequenceTransformProviderLayerBlendMode::Override;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Layer, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Weight = 1.0f;
+
+	// Name of a blend profile on the skeleton to use as a per-bone weight mask. Empty means all bones at full weight.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Layer)
+	FName BoneMaskProfileName;
+
+	// Blend rotation in global space instead of local space.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Layer)
+	bool bMeshSpaceRotation = false;
 };
 
 USTRUCT(BlueprintType)
@@ -71,19 +104,45 @@ struct FAnimSequenceTrackManualData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	int32 SequenceIndex = 0;
 
-	// The time position so sample in the sequence.
+	// The time position to sample in the sequence.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	float Position = 0.0f;
 
-	// Whether to apply the previous position when updating the animation. When false, the previous position is derived from the last frame.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	uint32 bHasPreviousPosition : 1 = 0;
-
-	// A time position to update previous frame transforms.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (EditCondition = "bHasPreviousPosition", EditConditionHides))
-	float PreviousPosition = 0.0f;
+	// The duration of the blend transition in seconds. Use 0 for an instant switch.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ClampMin = "0.0"))
+	float BlendTime = 0.0f;
 
 	// The mode to control looping behavior for when the position is not within the sequence bounds.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
+};
+
+USTRUCT(BlueprintType)
+struct FAnimSequenceTrackBlendSpaceData
+{
+	GENERATED_USTRUCT_BODY()
+
+	// Index into the ASTP's BlendSpaces array.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	int32 BlendSpaceIndex = 0;
+
+	// The 2D blend position.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	FVector2f BlendPosition = FVector2f::ZeroVector;
+
+	// The starting time position to begin play.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	float Position = 0.0f;
+
+	// The rate multiplier to play the animation.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	float PlayRate = 1.0f;
+
+	// The duration of the blend transition in seconds. Use 0 for an instant switch.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (ClampMin = "0.0"))
+	float BlendTime = 0.0f;
+
+	// The mode to control looping behavior.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
 	EAnimSequenceTrackLoopMode LoopMode = EAnimSequenceTrackLoopMode::Loop;
 };
@@ -105,6 +164,15 @@ struct FAnimSequenceTransformProviderSequence
 	float Position = 0.0f;
 };
 
+USTRUCT(BlueprintType)
+struct FAnimSequenceTransformProviderBlendSpace
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	TObjectPtr<UBlendSpace> BlendSpace;
+};
+
 class FAnimSequenceTransformProviderProxy;
 class UAnimSequenceTransformProviderDataInstance;
 
@@ -113,7 +181,7 @@ enum class EAnimSequenceTrackPatchFlags : uint8
 	None         = 0,
 	PlayRate     = 1 << 0,
 	LoopMode     = 1 << 1,
-	All          = 0xFF
+	All          = 0x3
 };
 ENUM_CLASS_FLAGS(EAnimSequenceTrackPatchFlags);
 
@@ -130,12 +198,10 @@ public:
 		Data.bAutoPlay = 1;
 		Data.LoopMode = static_cast<uint32>(AutoPlayData.LoopMode);
 		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
-		Data.bHasPreviousPosition = false;
 		Data.Auto.ReferenceTimestamp = GetTimestamp(WorldTime, AutoPlayData.Position, AutoPlayData.PlayRate);
 		Data.Auto.Position = AutoPlayData.Position;
-		Data.Auto.PreviousPosition = AutoPlayData.Position;
-		Data.Auto.PlayRate = AutoPlayData.PlayRate;
-		Data.Auto.BlendTime = AutoPlayData.BlendTime;
+		Data.Auto.PlayRate = FFloat16(AutoPlayData.PlayRate);
+		Data.BlendTime = FFloat16(AutoPlayData.BlendTime);
 		return Data;
 	}
 
@@ -154,42 +220,133 @@ public:
 		Data.bAutoPlay = 0;
 		Data.LoopMode = static_cast<uint32>(ManualData.LoopMode);
 		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
-		Data.bHasPreviousPosition = ManualData.bHasPreviousPosition;
-		Data.Manual.Position = GetPosition(ManualData.LoopMode, ManualData.Position, SequenceLength);
-		Data.Manual.PreviousPosition = ManualData.bHasPreviousPosition ? GetPosition(ManualData.LoopMode, ManualData.PreviousPosition, SequenceLength) : Data.Manual.Position;
+		Data.Manual.Position = WrapPosition(ManualData.LoopMode, ManualData.Position, SequenceLength);
+		Data.BlendTime = FFloat16(ManualData.BlendTime);
 		return Data;
+	}
+
+	/////////////////////////////////////////////////////////////////////////////////////////////////
+	// BlendSpace
+
+	static FAnimSequenceTrackPackedData Pack(const FAnimSequenceTrackBlendSpaceData& BlendSpaceData, double WorldTime)
+	{
+		FAnimSequenceTrackPackedData Data;
+		Data.bBlendSpace = 1;
+		Data.bAutoPlay = 0;
+		Data.LoopMode = static_cast<uint32>(BlendSpaceData.LoopMode);
+		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
+		Data.BlendSpace.ReferenceTimestamp = GetTimestamp(WorldTime, BlendSpaceData.Position, BlendSpaceData.PlayRate);
+		Data.BlendSpace.Position = BlendSpaceData.Position;
+		Data.BlendSpace.PlayRate = FFloat16(BlendSpaceData.PlayRate);
+		Data.BlendSpace.BlendPosition[0] = FFloat16(BlendSpaceData.BlendPosition.X);
+		Data.BlendSpace.BlendPosition[1] = FFloat16(BlendSpaceData.BlendPosition.Y);
+		Data.BlendSpace.Samples[0] = 0;
+		Data.BlendSpace.Samples[1] = 0;
+		Data.BlendSpace.Samples[2] = 0;
+		Data.BlendSpace.BlendSpaceIndex = static_cast<uint8>(BlendSpaceData.BlendSpaceIndex);
+		Data.BlendTime = FFloat16(BlendSpaceData.BlendTime);
+		return Data;
+	}
+
+	bool IsBlendSpace() const
+	{
+		return bBlendSpace;
+	}
+
+	FVector2f GetBlendSpacePosition() const
+	{
+		return FVector2f(BlendSpace.BlendPosition[0].GetFloat(), BlendSpace.BlendPosition[1].GetFloat());
+	}
+
+	void UpdateBlendSpaceData(const FAnimSequenceTrackPackedData& Data, double WorldTime)
+	{
+		if (BlendSpace.PlayRate.Encoded != Data.BlendSpace.PlayRate.Encoded)
+		{
+			SetPlayRate(Data.BlendSpace.PlayRate.GetFloat(), WorldTime);
+		}
+		BlendSpace.BlendPosition[0] = Data.BlendSpace.BlendPosition[0];
+		BlendSpace.BlendPosition[1] = Data.BlendSpace.BlendPosition[1];
+		BlendSpace.Samples[0] = Data.BlendSpace.Samples[0];
+		BlendSpace.Samples[1] = Data.BlendSpace.Samples[1];
+		BlendSpace.Samples[2] = Data.BlendSpace.Samples[2];
+		BlendSpace.NumSamples = Data.BlendSpace.NumSamples;
+		LoopMode = Data.LoopMode;
+		BlendTime = Data.BlendTime;
+	}
+
+	uint32 GetNumSamples() const
+	{
+		return bBlendSpace ? BlendSpace.NumSamples : 1;
+	}
+
+	void SetSampleData(uint32 SampleIndex, uint16 InSequenceIndex, FFloat16 Weight)
+	{
+		BlendSpace.Samples[SampleIndex] = (uint32(InSequenceIndex) & 0xFFFF) | (uint32(Weight.Encoded) << 16);
+	}
+
+	uint16 GetSampleSequenceIndex(uint32 SampleIndex) const
+	{
+		return BlendSpace.Samples[SampleIndex] & 0xFFFF;
+	}
+
+	FFloat16 GetSampleWeight(uint32 SampleIndex) const
+	{
+		FFloat16 Result;
+		Result.Encoded = BlendSpace.Samples[SampleIndex] >> 16;
+		return Result;
+	}
+
+	void SetNumSamples(uint32 InNumSamples)
+	{
+		BlendSpace.NumSamples = static_cast<uint8>(InNumSamples);
+	}
+
+	uint8 GetBlendSpaceIndex() const
+	{
+		return BlendSpace.BlendSpaceIndex;
 	}
 
 	bool IsManual() const
 	{
-		return !bAutoPlay;
+		return !bAutoPlay && !bBlendSpace;
 	}
 
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 
 	int32 GetSequenceIndex() const
 	{
-		return SequenceIndex;
+		return bBlendSpace ? INDEX_NONE : static_cast<int32>(SequenceIndex);
 	}
 
-	float GetPosition(double WorldTime, double SequenceLength) const
+	// Returns the raw unwrapped time position. Caller must fmod against sequence play length.
+	double GetTimePosition(double WorldTime) const
 	{
-		if (bAutoPlay)
+		if (IsManual())
 		{
-			const double Position = (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate;
-			return GetPosition(GetLoopMode(), static_cast<float>(Position), static_cast<float>(SequenceLength));
+			return static_cast<double>(Manual.Position);
 		}
-		return Manual.Position;
+
+		if (IsBlendSpace())
+		{
+			return (WorldTime - BlendSpace.ReferenceTimestamp) * BlendSpace.PlayRate.GetFloat();
+		}
+
+		return (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate.GetFloat();
 	}
 
-	float GetPreviousPosition() const
+	bool IsSameAnimation(const FAnimSequenceTrackPackedData& Other) const
 	{
-		return bAutoPlay ? Auto.PreviousPosition : Manual.PreviousPosition;
-	}
+		if (bBlendSpace != Other.bBlendSpace)
+		{
+			return false;
+		}
 
-	bool HasPreviousPosition() const
-	{
-		return bHasPreviousPosition;
+		if (bBlendSpace)
+		{
+			return BlendSpace.BlendSpaceIndex == Other.BlendSpace.BlendSpaceIndex;
+		}
+
+		return SequenceIndex == Other.SequenceIndex;
 	}
 
 	void SetLoopMode(EAnimSequenceTrackLoopMode NewLoopMode)
@@ -205,7 +362,7 @@ public:
 
 	float GetBlendTime() const
 	{
-		return IsAutoPlay() ? Auto.BlendTime : 0.0f;
+		return BlendTime.GetFloat();
 	}
 
 	void ResetPatchFlags()
@@ -220,39 +377,65 @@ public:
 
 	void SetPlayRate(float NewPlayRate, double WorldTime)
 	{
-		check(IsAutoPlay());
-		const double Position = (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate;
-		Auto.ReferenceTimestamp = GetTimestamp(WorldTime, static_cast<float>(Position), NewPlayRate);
-		Auto.PlayRate = NewPlayRate;
+		check(IsAutoPlay() || IsBlendSpace());
+
+		if (IsBlendSpace())
+		{
+			const double Position = (WorldTime - BlendSpace.ReferenceTimestamp) * BlendSpace.PlayRate.GetFloat();
+			BlendSpace.ReferenceTimestamp = GetTimestamp(WorldTime, static_cast<float>(Position), NewPlayRate);
+			BlendSpace.PlayRate = FFloat16(NewPlayRate);
+		}
+		else
+		{
+			const double Position = (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate.GetFloat();
+			Auto.ReferenceTimestamp = GetTimestamp(WorldTime, static_cast<float>(Position), NewPlayRate);
+			Auto.PlayRate = FFloat16(NewPlayRate);
+		}
+
 		PatchFlags |= (uint32)EAnimSequenceTrackPatchFlags::PlayRate;
 	}
 
 	float GetPlayRate() const
 	{
-		return IsAutoPlay() ? Auto.PlayRate : 0.0f;
+		if (IsBlendSpace())
+		{
+			return BlendSpace.PlayRate.GetFloat();
+		}
+		return IsAutoPlay() ? Auto.PlayRate.GetFloat() : 0.0f;
 	}
 
 	ENGINE_API void Serialize(FArchive& Ar);
 
 	void PostLoad(double WorldTime)
 	{
-		if (IsAutoPlay())
+		if (IsBlendSpace())
 		{
-			Auto.ReferenceTimestamp = GetTimestamp(WorldTime, Auto.Position, Auto.PlayRate);
+			BlendSpace.ReferenceTimestamp = GetTimestamp(WorldTime, BlendSpace.Position, BlendSpace.PlayRate.GetFloat());
+		}
+		else if (IsAutoPlay())
+		{
+			Auto.ReferenceTimestamp = GetTimestamp(WorldTime, Auto.Position, Auto.PlayRate.GetFloat());
 		}
 	}
 
-	void Tick(float Position)
+	void SetLayerWeight(float Weight)
 	{
-		if (IsAutoPlay())
-		{
-			Auto.PreviousPosition = Position;
-			bHasPreviousPosition = true;
-		}
+		LayerWeight = FFloat16(Weight);
 	}
 
-private:
-	static float GetPosition(EAnimSequenceTrackLoopMode LoopMode, float Position, float SequenceLength)
+	float GetLayerWeight() const
+	{
+		return LayerWeight.GetFloat();
+	}
+
+	void SetData(const FAnimSequenceTrackPackedData& RHS)
+	{
+		const FFloat16 PrevLayerWeight = LayerWeight;
+		*this = RHS;
+		LayerWeight = PrevLayerWeight;
+	}
+
+	static float WrapPosition(EAnimSequenceTrackLoopMode LoopMode, float Position, float SequenceLength)
 	{
 		if (LoopMode == EAnimSequenceTrackLoopMode::Loop)
 		{
@@ -260,7 +443,6 @@ private:
 			{
 				Position = SequenceLength == 0.0f ? 0.0f : FMath::Fmod(Position, SequenceLength);
 
-				// Returns a negative range if input is negative.
 				if (Position < 0.0f)
 				{
 					Position += SequenceLength;
@@ -274,6 +456,7 @@ private:
 		return Position;
 	}
 
+private:
 	static double GetTimestamp(double WorldTime, float Position, float PlayRate)
 	{
 		if (FMath::Abs(PlayRate) > UE_SMALL_NUMBER)
@@ -283,11 +466,11 @@ private:
 		return WorldTime;
 	}
 
-	uint32 SequenceIndex : 20;
-	uint32 LoopMode : 1;
-	uint32 bAutoPlay : 1;
-	uint32 bHasPreviousPosition : 1;
-	uint32 PatchFlags : 8;
+	uint32 SequenceIndex        : 20 = 0;
+	uint32 LoopMode             : 1 = 0;
+	uint32 bAutoPlay            : 1 = 0;
+	uint32 bBlendSpace          : 1 = 0;
+	uint32 PatchFlags           : 9 = 0;
 
 	union
 	{
@@ -295,17 +478,28 @@ private:
 		{
 			double ReferenceTimestamp;
 			float Position;
-			float PreviousPosition;
-			float PlayRate;
-			float BlendTime;
+			FFloat16 PlayRate;
 		} Auto;
 
 		struct
 		{
 			float Position;
-			float PreviousPosition;
 		} Manual;
+
+		struct
+		{
+			double ReferenceTimestamp;
+			float Position;
+			uint32 Samples[3];
+			FFloat16 PlayRate;
+			FFloat16 BlendPosition[2];
+			uint8 NumSamples;
+			uint8 BlendSpaceIndex;
+		} BlendSpace = {};
 	};
+
+	FFloat16 BlendTime = FFloat16(0.0f);
+	FFloat16 LayerWeight = FFloat16(1.0f);
 
 	friend class FAnimSequenceTransformProvider;
 };
@@ -334,45 +528,219 @@ public:
 	{
 		Source = PackedData;
 		Target = PackedData;
-		BlendWeight = 0.0f;
+		BlendWeight = FFloat16(0.0f);
 		return *this;
 	}
 
 	bool IsBlending() const
 	{
-		// The check for BlendWeight > 0 is for blending two positions of the same sequence.
-		return Source.GetSequenceIndex() != Target.GetSequenceIndex() || BlendWeight > 0.0f;
+		return !Target.IsSameAnimation(Source) || BlendWeight.GetFloat() > 0.0f;
 	}
 
-	float GetBlendWeight() const { return BlendWeight; }
+	float GetBlendWeight(bool bPrevious = false) const
+	{
+		return bPrevious ? PreviousBlendWeight.GetFloat() : BlendWeight.GetFloat();
+	}
 
-	const FAnimSequenceTrackPackedData& GetSource() const { return Source; }
-	const FAnimSequenceTrackPackedData& GetTarget() const { return Target; }
+	uint32 GetTotalSampleCount(EPreviousBoneTransformUpdateMode UpdateMode = EPreviousBoneTransformUpdateMode::None) const
+	{
+		const bool bUpdatePrevious = (UpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious);
+		const uint32 SourceSamples = Source.GetNumSamples();
+		const uint32 TargetSamples = Target.GetNumSamples();
+		const uint32 CurrentSamples = SourceSamples + ((BlendWeight.GetFloat() > 0.0f) ? TargetSamples : 0);
+		const uint32 PreviousSamples = SourceSamples + ((PreviousBlendWeight.GetFloat() > 0.0f) ? TargetSamples : 0);
+
+		return CurrentSamples + (bUpdatePrevious ? PreviousSamples : 0);
+	}
+
+	const FAnimSequenceTrackPackedData& GetSource() const
+	{
+		return Source;
+	}
+
+	const FAnimSequenceTrackPackedData& GetTarget() const
+	{
+		return Target;
+	}
 
 	ENGINE_API void Patch(const FAnimSequenceTrackPackedData& Request, double WorldTime, bool bWasActive);
 
-	ENGINE_API void Tick(float DeltaTime, float SourcePosition, float TargetPosition);
+	ENGINE_API void Tick(float DeltaTime, double WorldTime);
+
+	bool HasPreviousPosition() const
+	{
+		return bHasPreviousPosition;
+	}
+
+	double GetPreviousTimePosition() const
+	{
+		return PreviousTimePosition;
+	}
+
+	FVector2f GetPreviousBlendSpacePosition() const
+	{
+		return FVector2f(PreviousBlendSpacePosition[0].GetFloat(), PreviousBlendSpacePosition[1].GetFloat());
+	}
 
 private:
 	FAnimSequenceTrackPackedData Source;
 	FAnimSequenceTrackPackedData Target;
-	float BlendWeight = 0.0f;
+
+	double PreviousTimePosition = 0.0;
+	FFloat16 PreviousBlendSpacePosition[2] = { FFloat16(0.0f), FFloat16(0.0f) };
+	FFloat16 PreviousBlendWeight = FFloat16(0.0f);
+	FFloat16 BlendWeight = FFloat16(0.0f);
+	bool bHasPreviousPosition = false;
 };
 
 using FAnimSequenceTrackRenderPool = TAnimTrackPool<FAnimSequenceTrackRenderData>;
+
+UCLASS(BlueprintType, MinimalAPI)
+class UAnimSequenceTransformProviderLayerStack : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UAnimSequenceTransformProviderLayerStack()
+	{
+		Layers.Emplace();
+	}
+
+	const TArray<FAnimSequenceTransformProviderLayer>& GetLayers() const
+	{
+		return Layers;
+	}
+
+	void SetLayers(const TArray<FAnimSequenceTransformProviderLayer>& InLayers)
+	{
+		Layers = InLayers;
+	}
+
+	int32 GetNumLayers() const
+	{
+		return Layers.Num();
+	}
+
+#if WITH_EDITOR
+	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+private:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Layers, meta = (AllowPrivateAccess = "true"))
+	TArray<FAnimSequenceTransformProviderLayer> Layers;
+};
+
+UCLASS(BlueprintType, MinimalAPI)
+class UAnimSequenceTransformProviderSequenceList : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	const TArray<FAnimSequenceTransformProviderSequence>& GetSequences() const
+	{
+		return Sequences;
+	}
+
+	void SetSequences(const TArray<FAnimSequenceTransformProviderSequence>& InSequences)
+	{
+		Sequences = InSequences;
+	}
+
+#if WITH_EDITOR
+	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+private:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Sequences, meta = (AllowPrivateAccess = "true"))
+	TArray<FAnimSequenceTransformProviderSequence> Sequences;
+};
+
+UCLASS(BlueprintType, MinimalAPI)
+class UAnimSequenceTransformProviderBlendSpaceList : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	const TArray<FAnimSequenceTransformProviderBlendSpace>& GetBlendSpaces() const
+	{
+		return BlendSpaces;
+	}
+
+	void SetBlendSpaces(const TArray<FAnimSequenceTransformProviderBlendSpace>& InBlendSpaces)
+	{
+		BlendSpaces = InBlendSpaces;
+	}
+
+#if WITH_EDITOR
+	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+private:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = BlendSpaces, meta = (AllowPrivateAccess = "true"))
+	TArray<FAnimSequenceTransformProviderBlendSpace> BlendSpaces;
+};
+
+struct FAnimSequenceTransformProviderRenderLayer
+{
+	FAnimSequenceTrackRenderPool Tracks;
+	FAnimSequenceTransformProviderLayer Layer;
+	float Weight = 1.0f;
+};
 
 class FAnimSequenceTransformProviderRenderData
 {
 public:
 	ENGINE_API ~FAnimSequenceTransformProviderRenderData();
 
+	TArrayView<FAnimSequenceTransformProviderRenderLayer> GetLayers()
+	{
+		return Layers;
+	}
+
+	TConstArrayView<FAnimSequenceTransformProviderRenderLayer> GetLayers() const
+	{
+		return Layers;
+	}
+
+	int32 GetNumLayers() const
+	{
+		return Layers.Num();
+	}
+
+	uint32 GetMeshSpaceMask() const
+	{
+		return MeshSpaceMask;
+	}
+
+	uint32 GetLayerModeMask() const
+	{
+		return LayerModeMask;
+	}
+
+	bool IsTrackActive(int32 TrackIndex, int32 LayerIndex) const
+	{
+		return (LayerIndex == 0 || Layers[LayerIndex].Weight > 0.0f) && Layers[LayerIndex].Tracks.IsActiveIndex(TrackIndex);
+	}
+
+	int32 GetNumActiveLayers(int32 TrackIndex) const
+	{
+		int32 Count = 0;
+		for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); LayerIndex++)
+		{
+			Count += IsTrackActive(TrackIndex, LayerIndex) ? 1 : 0;
+		}
+		return Count;
+	}
+
 private:
-	void Patch(FAnimSequenceTrackPool::FPatch&& Patch, double WorldTime);
+	void Patch(TArray<FAnimSequenceTrackPool::FPatch>&& InPatches, TArray<FAnimSequenceTransformProviderRenderLayer>&& InLayers, double WorldTime);
 	void InsertProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
 	void RemoveProxy(FInstancedSkinningSceneExtensionProxy* Proxy);
 
-	FAnimSequenceTrackRenderPool Tracks;
+	TArray<FAnimSequenceTransformProviderRenderLayer> Layers;
 	Experimental::TRobinHoodHashSet<FInstancedSkinningSceneExtensionProxy*> Proxies;
+	uint32 MeshSpaceMask = 0;
+	uint32 LayerModeMask = 0;
 
 	friend FAnimSequenceTransformProviderProxy;
 	friend UAnimSequenceTransformProviderDataInstance;
@@ -385,15 +753,11 @@ class FAnimSequenceTransformProviderProxy : public FTransformProviderRenderProxy
 
 	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy);
 	ENGINE_API FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderSequence> Sequences, FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy, FAnimSequenceTransformProviderRenderData& RenderData);
+	ENGINE_API ~FAnimSequenceTransformProviderProxy();
 
 public:
 	virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) override;
 	virtual void DestroyRenderThreadResources() override;
-
-	FAnimSequenceTrackRenderPool& GetTracks()
-	{
-		return *Tracks;
-	}
 
 	TConstArrayView<FAnimSequenceTransformProviderSequence> GetSequences() const
 	{
@@ -405,14 +769,28 @@ public:
 		return SceneExtensionProxy;
 	}
 
+	FAnimSequenceTransformProviderRenderData* GetRenderData() const
+	{
+		return RenderData;
+	}
+
+	TConstArrayView<FAnimSequenceTransformProviderRenderLayer> GetLayers() const
+	{
+		return RenderData->GetLayers();
+	}
+
+	int32 GetNumLayers() const
+	{
+		return RenderData->GetNumLayers();
+	}
+
 private:
 	TConstArrayView<FAnimSequenceTransformProviderSequence> Sequences;
-	TUniquePtr<FAnimSequenceTrackRenderPool> TrackAllocator;
 	FAnimSequenceTransformProviderRenderData* RenderData = nullptr;
-	FAnimSequenceTrackRenderPool* Tracks;
 	FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy = nullptr;
 	const USkinnedAsset* SkinnedAsset = nullptr;
 	IAnimSequenceTransformProvider* AnimSequenceTransformProvider = nullptr;
+	bool bOwnsRenderData = false;
 };
 
 class IAnimSequenceTransformProvider
@@ -427,11 +805,24 @@ public:
 struct FAnimSequenceTransformProviderCachedData
 {
 	TArray<FBoxSphereBounds> SequenceBounds;
+	FBoxSphereBounds ConservativeBounds = FBoxSphereBounds(ForceInit);
 };
 
 inline FArchive& operator<<(FArchive& Ar, FAnimSequenceTransformProviderCachedData& CachedData)
 {
 	Ar << CachedData.SequenceBounds;
+
+	// Derive conservative bounds from sequence bounds on load.
+	if (Ar.IsLoading())
+	{
+		CachedData.ConservativeBounds = FBoxSphereBounds(ForceInit);
+		for (int32 Index = 0; Index < CachedData.SequenceBounds.Num(); Index++)
+		{
+			CachedData.ConservativeBounds = (Index == 0)
+				? CachedData.SequenceBounds[Index]
+				: CachedData.ConservativeBounds + CachedData.SequenceBounds[Index];
+		}
+	}
 	return Ar;
 }
 
@@ -454,8 +845,6 @@ public:
 	virtual bool IsReadyForFinishDestroy() override;
 	virtual UTransformProviderData* GetRootTransformProvider() override;
 	virtual void Serialize(FArchive& Ar) override;
-	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
-	virtual void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
 	virtual void PostLoad() override;
 
 #if WITH_EDITOR
@@ -478,15 +867,51 @@ public:
 public:
 	// Returns the skinned asset for the transform provider.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API USkinnedAsset* GetSkinnedAsset() const;
+	USkinnedAsset* GetSkinnedAsset() const
+	{
+		return SkinnedAsset;
+	}
 
-	// Returns the play length for a sequence.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API const TArray<struct FAnimSequenceTransformProviderSequence>& GetSequences() const;
+	const TArray<struct FAnimSequenceTransformProviderSequence>& GetSequences() const
+	{
+		return Sequences;
+	}
 
 	// Returns the play length for a sequence.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API float GetSequencePlayLength(int32 SequenceIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	const TArray<struct FAnimSequenceTransformProviderLayer>& GetLayers() const
+	{
+		return Layers;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	const TArray<FAnimSequenceTransformProviderBlendSpace>& GetBlendSpaces() const
+	{
+		return BlendSpaces;
+	}
+
+#if WITH_EDITORONLY_DATA
+	UAnimSequenceTransformProviderLayerStack* GetLayerStack() const
+	{
+		return LayerStack;
+	}
+
+	UAnimSequenceTransformProviderSequenceList* GetSequenceList() const
+	{
+		return SequenceList;
+	}
+#endif
+
+	// Returns the number of layers. Always >= 1.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	int32 GetNumLayers() const
+	{
+		return GetLayers().Num();
+	}
 
 #if WITH_EDITOR
 	// Creates a transform provider data asset from an AnimBankData asset.
@@ -502,16 +927,38 @@ protected:
 	bool IsValidFor(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const;
 
 private:
-	virtual void SetParentProvider(UAnimSequenceTransformProviderData* Provider);
+#if WITH_EDITOR
+	static void ForEachReferencingProvider(
+		TFunctionRef<bool(const UAnimSequenceTransformProviderData*)> Predicate,
+		TFunctionRef<void(UAnimSequenceTransformProviderData*)> Action);
+#endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
 	TObjectPtr<USkinnedAsset> SkinnedAsset;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
-	TObjectPtr<UAnimSequenceTransformProviderData> ParentProvider;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UAnimSequenceTransformProviderSequenceList> SequenceList;
+#endif
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties, EditCondition = "ParentProvider == nullptr"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", EditCondition = "SequenceList == nullptr", EditConditionHides))
 	TArray<struct FAnimSequenceTransformProviderSequence> Sequences;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UAnimSequenceTransformProviderLayerStack> LayerStack;
+#endif
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", EditCondition = "LayerStack == nullptr", EditConditionHides))
+	TArray<FAnimSequenceTransformProviderLayer> Layers;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UAnimSequenceTransformProviderBlendSpaceList> BlendSpaceList;
+#endif
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", EditCondition = "BlendSpaceList == nullptr", EditConditionHides))
+	TArray<FAnimSequenceTransformProviderBlendSpace> BlendSpaces;
 
 	double GetWorldTime() const;
 
@@ -535,6 +982,9 @@ private:
 
 	friend class UAnimSequenceTransformProviderDataInstance;
 	friend class FAnimSequenceTransformProviderCompilingManager;
+	friend class UAnimSequenceTransformProviderLayerStack;
+	friend class UAnimSequenceTransformProviderSequenceList;
+	friend class UAnimSequenceTransformProviderBlendSpaceList;
 };
 
 UCLASS(config = Engine, hidecategories = Object, MinimalAPI, BlueprintType, Within = InstancedSkinnedMeshComponent, NotBlueprintable, NotPlaceable)
@@ -549,77 +999,100 @@ public:
 	virtual bool HasAnimationBounds() const;
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
 	virtual bool IsCompiling() const override;
+	virtual UTransformProviderData* GetRootTransformProvider() override;
 	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
 	virtual void BeginDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void SubmitChanges() override;
-
 public:
-	// Copies items from this anim bank to create a new anim bank instance.
+	// Creates an instance from a provider data asset.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	static ENGINE_API UAnimSequenceTransformProviderDataInstance* CreateAnimSequenceTransformProviderDataInstance(UAnimSequenceTransformProviderData* ProviderData, UInstancedSkinnedMeshComponent* Owner);
 
-	// Allocates a new track with auto play data, or -1 if the track allocation failed.
+	// Sets the per-track weight for a layer. Multiplied with the asset's layer weight.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API int32 AllocateAutoPlayTrack(const FAnimSequenceTrackAutoPlayData& Data);
+	ENGINE_API void SetLayerWeight(int32 TrackIndex, int32 LayerIndex, float Weight);
 
-	// Allocates a new track with manual play data, or -1 if the track allocation failed.
+	// Returns the per-track weight for a layer, or 1.0 if invalid.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API int32 AllocateManualTrack(const FAnimSequenceTrackManualData& Data);
+	ENGINE_API float GetLayerWeight(int32 TrackIndex, int32 LayerIndex) const;
 
-	// Updates a track with auto play data. Returns whether the update succeeded.
+	// Allocates a track slot across all layer pools with no animation data.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API bool UpdateAutoPlayTrack(int32 TrackIndex, const FAnimSequenceTrackAutoPlayData& Data);
+	ENGINE_API int32 AllocateTrack();
 
-	// Updates a track with manual data. Returns whether the update succeeded.
-	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API bool UpdateManualTrack(int32 TrackIndex, const FAnimSequenceTrackManualData& Data);
-
-	// Deallocates a track. Returns whether the deallocation succeeded.
+	// Deallocates a track across all layer pools.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API bool DeallocateTrack(int32 TrackIndex);
 
-	// Get the sequence index currently playing on a track
+	// Sets auto play animation data on a track layer.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API int32 GetSequenceIndex(int32 TrackIndex) const;
+	ENGINE_API bool SetAutoPlayData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackAutoPlayData& Data);
 
-	// Assigns a new play rate to an existing track.
+	// Sets manual animation data on a track layer.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API bool SetPlayRate(int32 TrackIndex, float PlayRate);
+	ENGINE_API bool SetManualData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackManualData& Data);
 
-	// Get current play rate of a track.
+	// Sets the blend space data for a track layer. The blend space index must reference a valid entry in the BlendSpaces array.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API float GetPlayRate(int32 TrackIndex) const;
+	ENGINE_API bool SetBlendSpaceData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackBlendSpaceData& Data);
 
-	// Assigns a new loop mode to an existing track.
+	// Sets the play rate on a track layer. Works for auto-play and blend space modes.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API bool SetLoopMode(int32 TrackIndex, EAnimSequenceTrackLoopMode LoopMode);
+	ENGINE_API bool SetPlayRate(int32 TrackIndex, int32 LayerIndex, float PlayRate);
 
-	// Get current loop mode of a track.
+	// Returns the play rate for a track layer, or 0.0 for manual mode, or 1.0 if invalid.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API EAnimSequenceTrackLoopMode GetLoopMode(int32 TrackIndex) const;
+	ENGINE_API float GetPlayRate(int32 TrackIndex, int32 LayerIndex) const;
 
-	// Get current position of a track.
+	// Sets the loop mode on a track layer.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API float GetPosition(int32 TrackIndex) const;
+	ENGINE_API bool SetLoopMode(int32 TrackIndex, int32 LayerIndex, EAnimSequenceTrackLoopMode LoopMode);
+
+	// Returns the loop mode for a track layer.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API EAnimSequenceTrackLoopMode GetLoopMode(int32 TrackIndex, int32 LayerIndex) const;
+
+	// Returns the current wrapped playback position for a track layer. Returns 0 for blend space mode.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API float GetPosition(int32 TrackIndex, int32 LayerIndex) const;
+
+	// Returns the 2D blend space position for a track layer, or zero if not in blend space mode.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API FVector2f GetBlendSpacePosition(int32 TrackIndex, int32 LayerIndex) const;
+
+	// Returns the sequence index for a track layer. Returns INDEX_NONE for blend space mode.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API int32 GetSequenceIndex(int32 TrackIndex, int32 LayerIndex) const;
 
 private:
 	void MarkOwnerRenderStateDirty();
-	void SetParentProvider(UAnimSequenceTransformProviderData* Provider) override;
+	void InitLayerPools(bool bMarkDirty = true);
+	void SetParentProvider(UAnimSequenceTransformProviderData* ProviderData);
+	bool IsValidTrackAndLayer(int32 TrackIndex, int32 LayerIndex) const;
 
-	// Cached owner component for efficient dirty marking.
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceTransformProviderData> ParentProvider;
+
 	UInstancedSkinnedMeshComponent* CachedOwnerComponent = nullptr;
-
-	// Prevents redundant MarkRenderDynamicDataDirty calls within a frame.
-	bool bPendingRenderStateDirty = false;
-
-	// Defers initialization of timestamps after serialization until the world is available.
-	bool bNeedsPostLoadInit = false;
-
-	FAnimSequenceTrackPool Tracks;
+	TArray<FAnimSequenceTrackPool> TrackPools;
 	TUniquePtr<FAnimSequenceTransformProviderRenderData> RenderData{ new FAnimSequenceTransformProviderRenderData };
 	FRenderCommandFence InstanceDestroyFence;
 	UE::FMutex SubmitChangesMutex;
 
+	// Per-blend-space resolution data (one per BlendSpaces entry)
+	struct FBlendSpaceCache
+	{
+		TArray<uint16> SampleToSequenceIndex;
+		bool bValid = false;
+	};
+	TArray<FBlendSpaceCache> BlendSpaceCaches;
+	void BuildBlendSpaceCaches();
+	void ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const;
+	bool bTrackPoolsDirty = false;
+	bool bPendingRenderStateDirty = false;
+	bool bNeedsPostLoadInit = false;
+
 	friend class UAnimSequenceTransformProviderData;
+	friend class UAnimSequenceTransformProviderLayerStack;
 };

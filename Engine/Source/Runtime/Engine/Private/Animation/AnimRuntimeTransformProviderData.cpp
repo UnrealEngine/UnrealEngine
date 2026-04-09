@@ -221,7 +221,6 @@ UAnimRuntimeTransformProviderData* UAnimRuntimeTransformProviderData::CreateAnim
 		{
 			UAnimRuntimeTransformProviderData* Instance = NewObject<UAnimRuntimeTransformProviderData>(Owner);
 			Instance->NumTransforms = SkinnedAsset->GetRefBasesInvMatrix().Num();
-			Instance->bEnabled = true;
 			return Instance;
 		}
 	}

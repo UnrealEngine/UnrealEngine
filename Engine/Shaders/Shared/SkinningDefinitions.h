@@ -45,88 +45,48 @@ struct FBoneRetargetingData
 };
 SKINNING_STATIC_ASSERT(sizeof(FBoneRetargetingData) == 4, "FBoneRetargetingData must be 4 bytes");
 
-struct FEvaluateAnimSequenceBlockHeader
-{
-	float  Alpha;
-	uint KeyIndex0;
-	uint KeyIndex1;
-	uint SequenceTransformBufferOffset;
-	uint RetargetingTransformBufferOffset;
-	uint RetargetingDataBufferOffset;
-	uint DstTransformBufferOffset;
-	uint NumAnimBones;
-	uint NumCompactBones : 16;
-	uint Padding         : 16;
-};
-SKINNING_STATIC_ASSERT(sizeof(FEvaluateAnimSequenceBlockHeader) == 36, "FEvaluateAnimSequenceBlockHeader must be 36 bytes");
+#define MAX_ANIM_SEQUENCE_LAYERS 4
 
-struct FEvaluateAnimSequenceBlendBlockHeader
+#define SKINNING_LAYER_MODE_OVERRIDE 0
+#define SKINNING_LAYER_MODE_ADDITIVE 1
+
+#define SKINNING_MAX_KEY_INDEX 65535
+
+#define SKINNING_LAYER_MODE_BITS_PER_LAYER 2
+#define SKINNING_LAYER_MODE_MASK_PER_LAYER ((1 << SKINNING_LAYER_MODE_BITS_PER_LAYER) - 1)
+
+#define SKINNING_INVALID_BONE_MASK_OFFSET 0x3FFFFFF
+
+#define SKINNING_MAX_BONES_PER_GROUP 1024
+#define SKINNING_MAX_BONES_PER_GROUP_MESHSPACE 256
+
+// Per-layer header. One entry per layer per track.
+struct FEvaluateLayerHeader
 {
-	float SourceAlpha;
-	float TargetAlpha;
+	uint  BoneMapBufferOffset;
+	uint  DstTransformBufferOffset1;
+	uint  DstTransformBufferOffset2;
+	uint  SampleDataOffset;
 	float BlendWeight;
-	uint SourceKeyIndex0;
-	uint SourceKeyIndex1;
-	uint TargetKeyIndex0;
-	uint TargetKeyIndex1;
-	uint SourceSequenceTransformBufferOffset;
-	uint TargetSequenceTransformBufferOffset;
-	uint SourceRetargetingTransformBufferOffset;
-	uint TargetRetargetingTransformBufferOffset;
-	uint SourceRetargetingDataBufferOffset;
-	uint TargetRetargetingDataBufferOffset;
-	uint DstTransformBufferOffset;
-	uint SourceNumAnimBones   : 16;
-	uint TargetNumAnimBones   : 16;
-	uint NumCompactBones      : 16;
-	uint Padding              : 16;
- };
-SKINNING_STATIC_ASSERT(sizeof(FEvaluateAnimSequenceBlendBlockHeader) == 64, "FEvaluateAnimSequenceBlendBlockHeader must be 64 bytes");
+	float LayerWeight;
+	uint  BoneMaskAndSampleCounts;               // [0:25] BoneMask, [26:28] NumSourceSamples, [29:31] NumTargetSamples
+	uint  InvGlobalRefPoseTransformBufferOffset;
+};
+SKINNING_STATIC_ASSERT(sizeof(FEvaluateLayerHeader) == 32, "FEvaluateLayerHeader must be 32 bytes");
 
-struct FEvaluateConcatenateScatterBlockHeader
+// Per-sample pose evaluation data. Tightly packed per track.
+struct FSamplePoseData
 {
 	float Alpha;
-	uint KeyIndex0;
-	uint KeyIndex1;
-	uint SequenceTransformBufferOffset;
-	uint RetargetingTransformBufferOffset;
-	uint RetargetingDataBufferOffset;
-	uint InvGlobalRefPoseTransformBufferOffset;
-	uint BoneMapBufferOffset;
-	uint DstTransformBufferOffset1;
-	uint DstTransformBufferOffset2;
-	uint NumAnimBones       : 16;
-	uint NumCompactBones    : 16;
-	uint SlotsPerInstance   : 16;
-	uint Padding            : 16;
+	uint  KeyIndex0;
+	uint  KeyIndex1;
+	uint  SequenceTransformBufferOffset;
+	uint  RetargetingTransformBufferOffset;
+	uint  RetargetingDataBufferOffset;
+	uint  NumAnimBones;
+	float Weight;
 };
-SKINNING_STATIC_ASSERT(sizeof(FEvaluateConcatenateScatterBlockHeader) == 48, "FEvaluateConcatenateScatterBlockHeader must be 48 bytes");
-
-struct FEvaluateBlendConcatenateScatterBlockHeader
-{
-	float SourceAlpha;
-	float TargetAlpha;
-	float BlendWeight;
-	uint SourceKeyIndex0;
-	uint SourceKeyIndex1;
-	uint TargetKeyIndex0;
-	uint TargetKeyIndex1;
-	uint SourceSequenceTransformBufferOffset;
-	uint TargetSequenceTransformBufferOffset;
-	uint SourceRetargetingTransformBufferOffset;
-	uint TargetRetargetingTransformBufferOffset;
-	uint SourceRetargetingDataBufferOffset;
-	uint TargetRetargetingDataBufferOffset;
-	uint InvGlobalRefPoseTransformBufferOffset;
-	uint BoneMapBufferOffset;
-	uint DstTransformBufferOffset1;
-	uint DstTransformBufferOffset2;
-	uint SourceNumAnimBones : 16;
-	uint TargetNumAnimBones : 16;
-	uint NumCompactBones    : 16;
-	uint SlotsPerInstance   : 16;
-};
-SKINNING_STATIC_ASSERT(sizeof(FEvaluateBlendConcatenateScatterBlockHeader) == 76, "FEvaluateBlendConcatenateScatterBlockHeader must be 76 bytes");
+SKINNING_STATIC_ASSERT(sizeof(FSamplePoseData) == 32, "FSamplePoseData must be 32 bytes");
 
 struct FBoneHierarchyData
 {
@@ -135,42 +95,17 @@ struct FBoneHierarchyData
 };
 SKINNING_STATIC_ASSERT(sizeof(FBoneHierarchyData) == 4, "FBoneHierarchyData must be 4 bytes");
 
-struct FLeafBonePathHeader
+#ifdef __cplusplus
+inline void SetBoneMaskAndSampleCounts(FEvaluateLayerHeader& H, uint32 BoneMask, uint32 NumSource, uint32 NumTarget)
 {
-	uint PathDepth      : 31;
-	uint bIsRootOwned   : 1;
-};
-SKINNING_STATIC_ASSERT(sizeof(FLeafBonePathHeader) == 4, "FLeafBonePathHeader must be 4 bytes");
-
-struct FLeafBonePathNode
-{
-	uint BoneIndex : 30;
-	uint bIsOwned  : 1;
-	uint bIsLeaf   : 1;
-};
-SKINNING_STATIC_ASSERT(sizeof(FLeafBonePathNode) == 4, "FLeafBonePathNode must be 4 bytes");
-
-struct FConcatenateBlockHeader
-{
-	uint TransformBufferOffset;
-	uint LeafBonePathBufferOffset : 24;
-	uint NumPrefetchBones   : 8;
-	uint NumLeafBones       : 16;
-	uint Padding            : 16;
-};
-SKINNING_STATIC_ASSERT(sizeof(FConcatenateBlockHeader) == 12, "FConcatenateBlockHeader must be 12 bytes");
-
-struct FScatterTransformsBlockHeader
-{
-	uint InvGlobalRefPoseTransformBufferOffset;
-	uint SrcTransformBufferOffset;
-	uint DstTransformBufferOffset1;
-	uint DstTransformBufferOffset2;
-	uint BoneMapBufferOffset;
-	uint MaxBoneTransformCount : 16;
-	uint Padding               : 16;
-};
-SKINNING_STATIC_ASSERT(sizeof(FScatterTransformsBlockHeader) == 24, "FScatterTransformsBlockHeader must be 24 bytes");
+	H.BoneMaskAndSampleCounts = (BoneMask & 0x3FFFFFF) | (NumSource << 26) | (NumTarget << 29);
+}
+#else
+uint  GetBoneMaskOffset(FEvaluateLayerHeader H)      { return H.BoneMaskAndSampleCounts & 0x3FFFFFF; }
+uint  GetNumSourceSamples(FEvaluateLayerHeader H)    { return (H.BoneMaskAndSampleCounts >> 26) & 0x7; }
+uint  GetNumTargetSamples(FEvaluateLayerHeader H)    { return (H.BoneMaskAndSampleCounts >> 29) & 0x7; }
+bool  HasBoneMask(FEvaluateLayerHeader H)             { return GetBoneMaskOffset(H) != SKINNING_INVALID_BONE_MASK_OFFSET; }
+#endif
 
 struct FResolveAttachmentBlockHeader
 {
@@ -294,7 +229,6 @@ struct FCompressedBoneTransform
 #define ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID 0xA5C0027A, 0x8F884C7C, 0x9312F138, 0x71A9300F
 #define ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID 0xE7D6173D, 0x246F431A, 0x912D384E, 0x156C0D2C
 #define ANIM_SEQUENCE_GPU_TRANSFORM_PROVIDER_GUID 0x5CFA81C1, 0xF3D8486B, 0x81FF23D3, 0x72EB523F
-#define ANIM_SEQUENCE_CPU_TRANSFORM_PROVIDER_GUID 0xBA5349A0, 0xCDFC4F76, 0x987168CE, 0xC7AA0E7B
 #define ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID 0xF1508490, 0xFCC24BB9, 0xA9F277B3, 0x1AF766F0
 #define ANIM_MESH_OBJECT_TRANSFORM_PROVIDER_GUID 0x1073C0C5, 0xB981F6FD, 0xBF41B1C2, 0xC4BA0C50
 

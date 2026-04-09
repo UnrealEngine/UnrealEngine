@@ -73,6 +73,11 @@ struct FAnimRuntimeTrackData
 {
 	FAnimRuntimeTrackTransformData* Current = nullptr;
 	FAnimRuntimeTrackTransformData* Previous = nullptr;
+
+	void SetData(const FAnimRuntimeTrackData& RHS)
+	{
+		*this = RHS;
+	}
 };
 
 inline FArchive& operator <<(FArchive& Ar, FAnimRuntimeTrackData& Data)

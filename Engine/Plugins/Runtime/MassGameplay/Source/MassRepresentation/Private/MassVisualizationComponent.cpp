@@ -763,22 +763,23 @@ void UMassVisualizationComponent::EndVisualChanges()
 									if (bAlreadyPresent)
 									{
 										TrackId = TrackMap.GetByElementId(TrackElementId).Value;
-										if (ASTPDI->GetSequenceIndex(TrackId) != InstanceAnimationData[IDIndex].SequenceIndex)
+										if (ASTPDI->GetSequenceIndex(TrackId, 0) != InstanceAnimationData[IDIndex].SequenceIndex)
 										{
-											ASTPDI->UpdateAutoPlayTrack(TrackId, InstanceAnimationData[IDIndex]);
+											ASTPDI->SetAutoPlayData(TrackId, 0, InstanceAnimationData[IDIndex]);
 										}
 									}
 									else
 									{
-										TrackId = TrackMap.GetByElementId(TrackElementId).Value = ASTPDI->AllocateAutoPlayTrack(InstanceAnimationData[IDIndex]);
+										TrackId = TrackMap.GetByElementId(TrackElementId).Value = ASTPDI->AllocateTrack();
+										ASTPDI->SetAutoPlayData(TrackId, 0, InstanceAnimationData[IDIndex]);
 									}
 							
 									// Readback resolved animation state for UAF handoff
 									const TArray<FAnimSequenceTransformProviderSequence>& Sequences = ASTPDI->GetSequences();
 									FMassSkinnedMeshResolvedAnimState State = {
-										.SequenceIndex = ASTPDI->GetSequenceIndex(TrackId),
-										.Position = ASTPDI->GetPosition(TrackId),
-										.PlayRate = ASTPDI->GetPlayRate(TrackId),
+										.SequenceIndex = ASTPDI->GetSequenceIndex(TrackId, 0),
+										.Position = ASTPDI->GetPosition(TrackId, 0),
+										.PlayRate = ASTPDI->GetPlayRate(TrackId, 0),
 										.AnimSequence = Sequences.IsValidIndex(State.SequenceIndex) ? Sequences[State.SequenceIndex].Sequence.Get() : nullptr
 									};
 									bool bAnimStatePresent = false;
@@ -853,22 +854,23 @@ void UMassVisualizationComponent::EndVisualChanges()
 								if (bAlreadyPresent)
 								{
 									TrackId = TrackMap.GetByElementId(TrackElementId).Value;
-									if (ASTPDI->GetSequenceIndex(TrackId) != InstanceAnimationData[AddItem.IDIndex].SequenceIndex)
+									if (ASTPDI->GetSequenceIndex(TrackId, 0) != InstanceAnimationData[AddItem.IDIndex].SequenceIndex)
 									{
-										ASTPDI->UpdateAutoPlayTrack(TrackId, InstanceAnimationData[AddItem.IDIndex]);
+										ASTPDI->SetAutoPlayData(TrackId, 0, InstanceAnimationData[AddItem.IDIndex]);
 									}
 								}
 								else
 								{
-									TrackId = TrackMap.GetByElementId(TrackElementId).Value = ASTPDI->AllocateAutoPlayTrack(InstanceAnimationData[AddItem.IDIndex]);
+									TrackId = TrackMap.GetByElementId(TrackElementId).Value = ASTPDI->AllocateTrack();
+									ASTPDI->SetAutoPlayData(TrackId, 0, InstanceAnimationData[AddItem.IDIndex]);
 								}
 						
 								// Readback resolved animation state for UAF handoff
 								const TArray<FAnimSequenceTransformProviderSequence>& Sequences = ASTPDI->GetSequences();
 								FMassSkinnedMeshResolvedAnimState State = {
-									.SequenceIndex = ASTPDI->GetSequenceIndex(TrackId),
-									.Position = ASTPDI->GetPosition(TrackId),
-									.PlayRate = ASTPDI->GetPlayRate(TrackId),
+									.SequenceIndex = ASTPDI->GetSequenceIndex(TrackId, 0),
+									.Position = ASTPDI->GetPosition(TrackId, 0),
+									.PlayRate = ASTPDI->GetPlayRate(TrackId, 0),
 									.AnimSequence = Sequences.IsValidIndex(State.SequenceIndex) ? Sequences[State.SequenceIndex].Sequence.Get() : nullptr
 								};
 								bool bAnimStatePresent = false;

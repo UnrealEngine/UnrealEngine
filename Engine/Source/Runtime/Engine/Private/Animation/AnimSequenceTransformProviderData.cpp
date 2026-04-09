@@ -7,6 +7,7 @@
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
+#include "Animation/BlendSpace.h"
 #include "SceneInterface.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -54,33 +55,59 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 	constexpr uint32 AutoPlayBits = 1;
 	constexpr uint32 AutoPlayMask = MakeBitMask(AutoPlayBits);
 
-	constexpr uint32 HasPreviousPositionShift = AutoPlayShift + AutoPlayBits;
-	constexpr uint32 HasPreviousPositionBits = 1;
-	constexpr uint32 HasPreviousPositionMask = MakeBitMask(HasPreviousPositionBits);
+	constexpr uint32 BlendSpaceShift = AutoPlayShift + AutoPlayBits;
+	constexpr uint32 BlendSpaceBits = 1;
+	constexpr uint32 BlendSpaceMask = MakeBitMask(BlendSpaceBits);
 
 	uint32 PackedBits;
-	if (Ar.IsSaving())
-	{
-		const uint8 bManual = !bAutoPlay;
 
-		PackedBits =
-			(SequenceIndex & SequenceIndexMask)
-			| ((LoopMode & LoopModeMask) << LoopModeShift)
-			| ((bAutoPlay & AutoPlayMask) << AutoPlayShift)
-			| ((bManual & bHasPreviousPosition & HasPreviousPositionMask) << HasPreviousPositionShift);
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTransformProviderLayers)
+	{
+		if (Ar.IsSaving())
+		{
+			PackedBits =
+				(SequenceIndex & SequenceIndexMask)
+				| ((LoopMode & LoopModeMask) << LoopModeShift)
+				| ((bAutoPlay & AutoPlayMask) << AutoPlayShift)
+				| ((bBlendSpace & BlendSpaceMask) << BlendSpaceShift);
+		}
+
 		Ar << PackedBits;
 
-		if (bAutoPlay)
+		if (Ar.IsLoading())
+		{
+			SequenceIndex = PackedBits & SequenceIndexMask;
+			LoopMode = (PackedBits >> LoopModeShift) & LoopModeMask;
+			bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
+			bBlendSpace = (PackedBits >> BlendSpaceShift) & BlendSpaceMask;
+			PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
+		}
+
+		if (Ar.IsLoading() && bBlendSpace)
+		{
+			FMemory::Memzero(&BlendSpace, sizeof(BlendSpace));
+		}
+
+		if (bBlendSpace)
+		{
+			Ar << BlendSpace.Position;
+			Ar << BlendSpace.PlayRate.Encoded;
+			Ar << BlendSpace.BlendPosition[0].Encoded;
+			Ar << BlendSpace.BlendPosition[1].Encoded;
+			Ar << BlendSpace.BlendSpaceIndex;
+		}
+		else if (bAutoPlay)
 		{
 			Ar << Auto.Position;
-			Ar << Auto.PlayRate;
-			Ar << Auto.BlendTime;
+			Ar << Auto.PlayRate.Encoded;
 		}
 		else
 		{
 			Ar << Manual.Position;
-			Ar << Manual.PreviousPosition;
 		}
+
+		Ar << BlendTime.Encoded;
+		Ar << LayerWeight.Encoded;
 	}
 	else
 	{
@@ -88,7 +115,7 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 		SequenceIndex = PackedBits & SequenceIndexMask;
 		LoopMode = (PackedBits >> LoopModeShift) & LoopModeMask;
 		bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
-		bHasPreviousPosition = (PackedBits >> HasPreviousPositionShift) & HasPreviousPositionMask;
+		bBlendSpace = 0;
 		PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
 
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTrackTimestamps)
@@ -96,14 +123,18 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 			if (bAutoPlay)
 			{
 				Ar << Auto.Position;
-				Ar << Auto.PlayRate;
-				Ar << Auto.BlendTime;
-				Auto.PreviousPosition = Auto.Position;
+				float LegacyPlayRate;
+				Ar << LegacyPlayRate;
+				Auto.PlayRate = FFloat16(LegacyPlayRate);
+				float LegacyBlendTime;
+				Ar << LegacyBlendTime;
+				BlendTime = FFloat16(LegacyBlendTime);
 			}
 			else
 			{
 				Ar << Manual.Position;
-				Ar << Manual.PreviousPosition;
+				float LegacyPreviousPosition;
+				Ar << LegacyPreviousPosition; // Discard
 			}
 		}
 		else
@@ -114,14 +145,18 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 			if (bAutoPlay)
 			{
 				Auto.Position = Position;
-				Auto.PreviousPosition = Auto.Position;
-				Ar << Auto.PlayRate;
-				Ar << Auto.BlendTime;
+				float LegacyPlayRate;
+				Ar << LegacyPlayRate;
+				Auto.PlayRate = FFloat16(LegacyPlayRate);
+				float LegacyBlendTime;
+				Ar << LegacyBlendTime;
+				BlendTime = FFloat16(LegacyBlendTime);
 			}
 			else
 			{
 				Manual.Position = Position;
-				Ar << Manual.PreviousPosition;
+				float LegacyPreviousPosition;
+				Ar << LegacyPreviousPosition; // Discard
 			}
 		}
 	}
@@ -131,6 +166,11 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 
 void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Data, double WorldTime, bool bWasActive)
 {
+	if (!bWasActive)
+	{
+		bHasPreviousPosition = false;
+	}
+
 	// Only patching specific flags.
 	if (Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::None && Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::All)
 	{
@@ -146,43 +186,76 @@ void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Dat
 			Target.SetLoopMode(Data.GetLoopMode());
 		}
 	}
-	// Patching the entire struct. Starts a new animation.
+	// Full struct replacement. Check if it's the same animation (position update) or a new one (transition).
 	else
 	{
-		if (Data.GetBlendTime() <= 0.0f || !bWasActive || !CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
+		if (Target.IsSameAnimation(Data))
 		{
-			Source = Data;
+			if (Data.IsBlendSpace())
+			{
+				Target.UpdateBlendSpaceData(Data, WorldTime);
+				if (BlendWeight.GetFloat() <= 0.0f)
+				{
+					Source.UpdateBlendSpaceData(Data, WorldTime);
+				}
+			}
+			else
+			{
+				Target.SetData(Data);
+				if (BlendWeight.GetFloat() <= 0.0f)
+				{
+					Source.SetData(Data);
+				}
+			}
 		}
-		else if (BlendWeight > 0.0f)
+		else
 		{
-			Source = Target;
-		}
+			if (Data.GetBlendTime() <= 0.0f || !bWasActive || !CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
+			{
+				Source = Data;
+			}
+			else if (BlendWeight.GetFloat() > 0.0f)
+			{
+				Source = Target;
+			}
 
-		BlendWeight = 0.0f;
-		Target = Data;
+			BlendWeight = FFloat16(0.0f);
+			Target = Data;
+		}
 	}
 
 	Source.ResetPatchFlags();
 	Target.ResetPatchFlags();
 }
 
-void FAnimSequenceTrackRenderData::Tick(float DeltaTime, float SourcePosition, float TargetPosition)
+void FAnimSequenceTrackRenderData::Tick(float DeltaTime, double WorldTime)
 {
-	const float BlendTime = Target.GetBlendTime();
-
-	if (BlendTime > 0.0f && BlendWeight < 1.0f && CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
+	if (Target.IsBlendSpace())
 	{
-		BlendWeight += DeltaTime / BlendTime;
+		const FVector2f BlendPos = Target.GetBlendSpacePosition();
+		PreviousBlendSpacePosition[0] = FFloat16(BlendPos.X);
+		PreviousBlendSpacePosition[1] = FFloat16(BlendPos.Y);
+	}
+	PreviousTimePosition = Target.GetTimePosition(WorldTime);
+	PreviousBlendWeight = BlendWeight;
+	bHasPreviousPosition = true;
 
-		if (BlendWeight >= 1.0f)
+	const float BlendTimeValue = Target.GetBlendTime();
+
+	if (BlendTimeValue > 0.0f && BlendWeight.GetFloat() < 1.0f && CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
+	{
+		const float NewBlendWeight = BlendWeight.GetFloat() + DeltaTime / BlendTimeValue;
+
+		if (NewBlendWeight >= 1.0f)
 		{
-			BlendWeight = 0.0f;
+			BlendWeight = FFloat16(0.0f);
 			Source = Target;
 		}
+		else
+		{
+			BlendWeight = FFloat16(NewBlendWeight);
+		}
 	}
-
-	Source.Tick(SourcePosition);
-	Target.Tick(TargetPosition);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -202,31 +275,59 @@ void FAnimSequenceTransformProviderRenderData::RemoveProxy(FInstancedSkinningSce
 	Proxies.Remove(Proxy);
 }
 
-void FAnimSequenceTransformProviderRenderData::Patch(FAnimSequenceTrackPool::FPatch&& Patch, double WorldTime)
+void FAnimSequenceTransformProviderRenderData::Patch(TArray<FAnimSequenceTrackPool::FPatch>&& InPatches, TArray<FAnimSequenceTransformProviderRenderLayer>&& InLayers, double WorldTime)
 {
-	if (Patch.GetNumTracks() != Tracks.GetNumTracks())
+	check(!InLayers.IsEmpty());
+	check(InPatches.Num() == InLayers.Num());
+	check(InLayers.Num() <= MAX_ANIM_SEQUENCE_LAYERS);
+	Layers.SetNum(InLayers.Num());
+	MeshSpaceMask = 0;
+	LayerModeMask = 0;
+
+	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); LayerIndex++)
+	{
+		Layers[LayerIndex].Layer  = InLayers[LayerIndex].Layer;
+		Layers[LayerIndex].Weight = InLayers[LayerIndex].Weight;
+
+		if (Layers[LayerIndex].Layer.bMeshSpaceRotation)
+		{
+			MeshSpaceMask |= (1u << LayerIndex);
+		}
+
+		const uint32 Mode = Layers[LayerIndex].Layer.BlendMode == EAnimSequenceTransformProviderLayerBlendMode::Additive ? SKINNING_LAYER_MODE_ADDITIVE : SKINNING_LAYER_MODE_OVERRIDE;
+		LayerModeMask |= (Mode << (LayerIndex * SKINNING_LAYER_MODE_BITS_PER_LAYER));
+	}
+
+	if (InPatches[0].GetNumTracks() != Layers[0].Tracks.GetNumTracks())
 	{
 		for (FInstancedSkinningSceneExtensionProxy* Proxy : Proxies)
 		{
-			Proxy->SetUniqueAnimationCount(Patch.GetNumTracks());
+			Proxy->SetUniqueAnimationCount(InPatches[0].GetNumTracks());
 		}
 	}
 
-	Tracks.Patch<FAnimSequenceTrackPackedData>(MoveTemp(Patch), [WorldTime](FAnimSequenceTrackRenderData& Dst, const FAnimSequenceTrackPackedData& Src, bool bWasActive)
+	for (int32 LayerIndex = 0; LayerIndex < InPatches.Num(); LayerIndex++)
 	{
-		Dst.Patch(Src, WorldTime, bWasActive);
-	});
+		if (InPatches[LayerIndex].GetNumTracks() > 0)
+		{
+			Layers[LayerIndex].Tracks.Patch<FAnimSequenceTrackPackedData>(MoveTemp(InPatches[LayerIndex]), [WorldTime](FAnimSequenceTrackRenderData& Dst, const FAnimSequenceTrackPackedData& Src, bool bWasActive)
+			{
+				Dst.Patch(Src, WorldTime, bWasActive);
+			});
+		}
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderSequence> InSequences, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy)
 	: Sequences(InSequences)
-	, TrackAllocator(new FAnimSequenceTrackRenderPool)
-	, Tracks(TrackAllocator.Get())
+	, RenderData(new FAnimSequenceTransformProviderRenderData())
 	, SceneExtensionProxy(InSceneExtensionProxy)
+	, bOwnsRenderData(true)
 {
-	TrackAllocator->Reserve(Sequences.Num());
+	FAnimSequenceTransformProviderRenderLayer& BaseLayer = RenderData->Layers.Emplace_GetRef();
+	BaseLayer.Tracks.Reserve(Sequences.Num());
 
 	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
 	{
@@ -237,16 +338,23 @@ FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstA
 		Data.Position = Sequence.Position;
 		Data.PlayRate = Sequence.PlayRate;
 
-		TrackAllocator->AllocateTrack(FAnimSequenceTrackPackedData::Pack(Data, 0.0));
+		BaseLayer.Tracks.AllocateTrack(FAnimSequenceTrackPackedData::Pack(Data, 0.0));
 	}
 }
 
 FAnimSequenceTransformProviderProxy::FAnimSequenceTransformProviderProxy(TConstArrayView<FAnimSequenceTransformProviderSequence> InSequences, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, FAnimSequenceTransformProviderRenderData& InRenderData)
 	: Sequences(InSequences)
 	, RenderData(&InRenderData)
-	, Tracks(&InRenderData.Tracks)
 	, SceneExtensionProxy(InSceneExtensionProxy)
 {
+}
+
+FAnimSequenceTransformProviderProxy::~FAnimSequenceTransformProviderProxy()
+{
+	if (bOwnsRenderData)
+	{
+		delete RenderData;
+	}
 }
 
 void FAnimSequenceTransformProviderProxy::CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
@@ -295,32 +403,13 @@ bool UAnimSequenceTransformProviderData::IsEnabled() const
 		}
 	}
 
-	// Any disabled parent in the chain disables the child.
-	for (const UAnimSequenceTransformProviderData* Current = this; Current; Current = Current->ParentProvider)
-	{
-		if (!Current->bEnabled)
-		{
-			return false;
-		}
-	}
-
 	return true;
 }
 
 const FGuid& UAnimSequenceTransformProviderData::GetTransformProviderID() const
 {
-	static FGuid AnimSequenceGPUProviderId(ANIM_SEQUENCE_GPU_TRANSFORM_PROVIDER_GUID);
-	static FGuid AnimSequenceCPUProviderId(ANIM_SEQUENCE_CPU_TRANSFORM_PROVIDER_GUID);
-
-	static const auto AnimSequenceGPUVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.AnimSequenceTransformProvider.GPU"));
-	if (AnimSequenceGPUVar && AnimSequenceGPUVar->GetValueOnAnyThread() == 1)
-	{
-		return AnimSequenceGPUProviderId;
-	}
-	else
-	{
-		return AnimSequenceCPUProviderId;
-	}
+	static FGuid AnimSequenceProviderId(ANIM_SEQUENCE_GPU_TRANSFORM_PROVIDER_GUID);
+	return AnimSequenceProviderId;
 }
 
 uint32 UAnimSequenceTransformProviderData::GetUniqueAnimationCount() const
@@ -335,14 +424,14 @@ bool UAnimSequenceTransformProviderData::UsesSkeletonBatching() const
 
 bool UAnimSequenceTransformProviderData::HasAnimationBounds() const
 {
-	return CachedData.SequenceBounds.Num() > 0;
+	return CachedData.ConservativeBounds.SphereRadius > 0.0f;
 }
 
 bool UAnimSequenceTransformProviderData::GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const
 {
-	if (AnimationIndex < uint32(CachedData.SequenceBounds.Num()))
+	if (CachedData.ConservativeBounds.SphereRadius > 0.0f)
 	{
-		OutBounds = CachedData.SequenceBounds[AnimationIndex];
+		OutBounds = CachedData.ConservativeBounds;
 		return true;
 	}
 	return false;
@@ -406,6 +495,28 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 		return false;
 	}
 
+	const FSkeletalMeshRenderData* RenderData = SkinnedAsset->GetResourceForRendering();
+	if (!RenderData || !RenderData->HasUnifiedBoneMap())
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: SkinnedAsset '%s' in provider '%s' requires 'Optimize for Instancing' enabled on the skeletal mesh in the build settings."),
+			*SkinnedAsset->GetPathName(), *GetPathName());
+		return false;
+	}
+
+	const bool bHasMeshSpaceLayer = Layers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer) { return Layer.bMeshSpaceRotation; });
+	const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? SKINNING_MAX_BONES_PER_GROUP_MESHSPACE : SKINNING_MAX_BONES_PER_GROUP;
+	const int32 MinLODLevel = ExtensionProxy->GetMeshObject() ? ExtensionProxy->GetMeshObject()->MinLODLevel : 0;
+	for (int32 LODIndex = MinLODLevel; LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
+	{
+		if (RenderData->LODRenderData[LODIndex].RequiredBones.Num() > MaxBonesPerGroup)
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: SkinnedAsset '%s' in provider '%s' LOD %d has %d bones which exceeds the maximum of %d%s."),
+				*SkinnedAsset->GetPathName(), *GetPathName(), LODIndex, RenderData->LODRenderData[LODIndex].RequiredBones.Num(), MaxBonesPerGroup,
+				bHasMeshSpaceLayer ? TEXT(" (reduced due to mesh-space rotation layer)") : TEXT(""));
+			return false;
+		}
+	}
+
 	for (const FAnimSequenceTransformProviderSequence& Sequence : Sequences)
 	{
 		if (Sequence.Sequence == nullptr)
@@ -451,6 +562,24 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 		}
 	}
 
+	for (int32 BlendSpaceIndex = 0; BlendSpaceIndex < BlendSpaces.Num(); BlendSpaceIndex++)
+	{
+		const UBlendSpace* BlendSpace = BlendSpaces[BlendSpaceIndex].BlendSpace;
+		if (!BlendSpace)
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Null blend space at index %d in provider '%s'"),
+				BlendSpaceIndex, *GetPathName());
+			return false;
+		}
+
+		if (BlendSpace->GetBlendSamples().IsEmpty())
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Blend space '%s' at index %d in provider '%s' has no samples."),
+				*BlendSpace->GetPathName(), BlendSpaceIndex, *GetPathName());
+			return false;
+		}
+	}
+
 	return true;
 }
 
@@ -470,16 +599,6 @@ float UAnimSequenceTransformProviderData::GetSequencePlayLength(int32 SequenceIn
 		return Sequences[SequenceIndex].Sequence->GetPlayLength();
 	}
 	return 0.0f;
-}
-
-USkinnedAsset* UAnimSequenceTransformProviderData::GetSkinnedAsset() const
-{
-	return SkinnedAsset;
-}
-
-const TArray<FAnimSequenceTransformProviderSequence>& UAnimSequenceTransformProviderData::GetSequences() const
-{
-	return Sequences;
 }
 
 namespace AnimSequenceTrackTime
@@ -523,30 +642,78 @@ double UAnimSequenceTransformProviderData::GetWorldTime() const
 
 UTransformProviderData* UAnimSequenceTransformProviderData::GetRootTransformProvider()
 {
-	constexpr int32 MaxDepth = 8;
-	int32 Depth = 0;
-	UAnimSequenceTransformProviderData* Current = this;
-	for (; Current->ParentProvider && Depth < MaxDepth; ++Depth)
-	{
-		Current = Current->ParentProvider;
-	}
-	ensureMsgf(Depth != MaxDepth, TEXT("UAnimSequenceTransformProvider '%s' either has too deep of a hierarchy or is a circular reference."), *GetPathName());
-	return Current;
+	return this;
 }
 
-void UAnimSequenceTransformProviderData::SetParentProvider(UAnimSequenceTransformProviderData* ProviderData)
+#if WITH_EDITOR
+void UAnimSequenceTransformProviderData::ForEachReferencingProvider(
+	TFunctionRef<bool(const UAnimSequenceTransformProviderData*)> Predicate,
+	TFunctionRef<void(UAnimSequenceTransformProviderData*)> Action)
 {
-	ParentProvider = ProviderData;
+	ForEachObjectOfClass(UAnimSequenceTransformProviderData::StaticClass(), [&Predicate, &Action](UObject* Obj)
+	{
+		UAnimSequenceTransformProviderData* Provider = CastChecked<UAnimSequenceTransformProviderData>(Obj);
+		if (!Predicate(Provider))
+		{
+			return;
+		}
 
-	if (ParentProvider)
-	{
-		Sequences = ProviderData->Sequences;
-	}
-	else
-	{
-		Sequences.Empty();
-	}
+		Action(Provider);
+
+		if (UAnimSequenceTransformProviderDataInstance* Instance = Cast<UAnimSequenceTransformProviderDataInstance>(Provider))
+		{
+			Instance->InitLayerPools();
+		}
+
+		for (UInstancedSkinnedMeshComponent* Component : FObjectCacheContextScope().GetContext().GetInstancedSkinnedMeshComponents(Provider))
+		{
+			if (Component && IsValid(Component))
+			{
+				Component->MarkRenderStateDirty();
+			}
+		}
+	});
 }
+
+void UAnimSequenceTransformProviderLayerStack::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (Layers.IsEmpty())
+	{
+		Layers.Emplace();
+	}
+
+	Layers[0] = FAnimSequenceTransformProviderLayer();
+
+	if (Layers.Num() > MAX_ANIM_SEQUENCE_LAYERS)
+	{
+		Layers.SetNum(MAX_ANIM_SEQUENCE_LAYERS);
+	}
+
+	UAnimSequenceTransformProviderData::ForEachReferencingProvider(
+		[this](const UAnimSequenceTransformProviderData* Provider) { return Provider->GetLayerStack() == this; },
+		[this](UAnimSequenceTransformProviderData* Provider) { Provider->Layers = Layers; });
+}
+
+void UAnimSequenceTransformProviderSequenceList::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	UAnimSequenceTransformProviderData::ForEachReferencingProvider(
+		[this](const UAnimSequenceTransformProviderData* Provider) { return Provider->SequenceList == this; },
+		[this](UAnimSequenceTransformProviderData* Provider) { Provider->Sequences = Sequences; });
+}
+
+void UAnimSequenceTransformProviderBlendSpaceList::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	UAnimSequenceTransformProviderData::ForEachReferencingProvider(
+		[this](const UAnimSequenceTransformProviderData* Provider) { return Provider->BlendSpaceList == this; },
+		[this](UAnimSequenceTransformProviderData* Provider) { Provider->BlendSpaces = BlendSpaces; });
+}
+#endif
 
 void UAnimSequenceTransformProviderData::Serialize(FArchive& Ar)
 {
@@ -577,36 +744,19 @@ void UAnimSequenceTransformProviderData::Serialize(FArchive& Ar)
 			}
 		}
 	}
-}
 
-void UAnimSequenceTransformProviderData::PreSave(FObjectPreSaveContext SaveContext)
-{
-	Super::PreSave(SaveContext);
-
-	if (ParentProvider)
+	if (Ar.IsLoading())
 	{
-		Sequences.Empty();
-	}
-}
-
-void UAnimSequenceTransformProviderData::PostSaveRoot(FObjectPostSaveRootContext SaveContext)
-{
-	Super::PostSaveRoot(SaveContext);
-
-	if (ParentProvider)
-	{
-		Sequences = ParentProvider->GetSequences();
+		if (Layers.IsEmpty())
+		{
+			Layers.Emplace();
+		}
 	}
 }
 
 void UAnimSequenceTransformProviderData::PostLoad()
 {
 	Super::PostLoad();
-
-	if (ParentProvider && IsValid(ParentProvider))
-	{
-		Sequences = ParentProvider->GetSequences();
-	}
 
 #if WITH_EDITOR
 	if (FApp::CanEverRender() && CachedData.SequenceBounds.IsEmpty())
@@ -627,72 +777,55 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 		MarkPackageDirty();
 	}
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimSequenceTransformProviderData, ParentProvider))
+	// Sync from shared assets to inline data
+#if WITH_EDITORONLY_DATA
+	if (SequenceList)
 	{
-		if (ParentProvider)
-		{
-			if (UAnimSequenceTransformProviderDataInstance* Provider = Cast<UAnimSequenceTransformProviderDataInstance>(ParentProvider))
-			{
-				FMessageDialog::Open(
-					EAppMsgType::Ok,
-					NSLOCTEXT("AnimSequenceTransformProvider", "ParentNotInstance", "AnimSequenceTransformProviderDataInstance cannot be set as a parent.")
-				);
-				ParentProvider = nullptr;
-			}
-
-			UAnimSequenceTransformProviderData* Current = ParentProvider;
-			while (Current)
-			{
-				if (Current == this)
-				{
-					FMessageDialog::Open(
-						EAppMsgType::Ok,
-						NSLOCTEXT("AnimSequenceTransformProvider", "CircularReferences", "Setting this parent provider creates a circular reference.")
-					);
-					ParentProvider = nullptr;
-					break;
-				}
-				Current = Current->ParentProvider;
-			}
-		}
-
-		SetParentProvider(ParentProvider);
+		Sequences = SequenceList->GetSequences();
 	}
 
-	// Propagate Sequences changes to all children.
-	TArray<TPair<int32, UAnimSequenceTransformProviderData*>> ChildrenByDepth;
-
-	ForEachObjectOfClass(UAnimSequenceTransformProviderData::StaticClass(), [&ChildrenByDepth](UObject* Obj)
+	if (LayerStack)
 	{
-		if (UAnimSequenceTransformProviderData* Provider = Cast<UAnimSequenceTransformProviderData>(Obj))
+		Layers = LayerStack->GetLayers();
+	}
+
+	if (BlendSpaceList)
+	{
+		BlendSpaces = BlendSpaceList->GetBlendSpaces();
+	}
+#endif
+
+	// Ensure layer 0 always exists
+	if (Layers.IsEmpty())
+	{
+		Layers.Emplace();
+	}
+
+	// Ensure layer 0 is always the default.
+	Layers[0] = FAnimSequenceTransformProviderLayer();
+
+	// Ensure we stay under the maximum layer limit.
+	if (Layers.Num() > MAX_ANIM_SEQUENCE_LAYERS)
+	{
+		Layers.SetNum(MAX_ANIM_SEQUENCE_LAYERS);
+	}
+
+	ForEachObjectOfClass(UAnimSequenceTransformProviderDataInstance::StaticClass(), [this](UObject* Obj)
+	{
+		if (UAnimSequenceTransformProviderDataInstance* Provider = Cast<UAnimSequenceTransformProviderDataInstance>(Obj))
 		{
-			if (Provider->ParentProvider)
+			if (Provider->GetRootTransformProvider() == this)
 			{
-				int32 Depth = 0;
-				UAnimSequenceTransformProviderData* Current = Provider->ParentProvider;
-				while (Current)
-				{
-					++Depth;
-					Current = Current->ParentProvider;
-				}
-				ChildrenByDepth.Emplace(Depth, Provider);
+				Provider->SetParentProvider(this);
 			}
 		}
 	});
 
-	ChildrenByDepth.Sort([](const auto& A, const auto& B) { return A.Key < B.Key; });
-
-	for (const auto& Pair : ChildrenByDepth)
-	{
-		Pair.Value->SetParentProvider(Pair.Value->ParentProvider);
-		Pair.Value->BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
-	}
-
 	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 
-	// Mark render state dirty for components which reference it.
+	// Mark render state dirty for components which reference this asset.
 	FObjectCacheContextScope ObjectCacheScope;
-	for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents(GetRootTransformProvider()))
+	for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents(this))
 	{
 		if (Component && IsValid(Component))
 		{
@@ -753,6 +886,7 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 		NewProviderData->Sequences.Add(Sequence);
 	}
 
+	NewProviderData->Layers.Emplace();
 	NewProviderData->MarkPackageDirty();
 	FAssetRegistryModule::AssetCreated(NewProviderData);
 	return NewProviderData;
@@ -798,6 +932,7 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 	}
 
 	NewProviderData->SkinnedAsset = InAnimBank->Asset;
+	NewProviderData->Layers.Emplace();
 	NewProviderData->MarkPackageDirty();
 	FAssetRegistryModule::AssetCreated(NewProviderData);
 	return NewProviderData;
@@ -806,6 +941,41 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	if (SkinnedAsset)
+	{
+		const FSkeletalMeshRenderData* RenderData = SkinnedAsset->GetResourceForRendering();
+		if (RenderData)
+		{
+			if (!RenderData->HasUnifiedBoneMap())
+			{
+				Context.AddError(FText::Format(LOCTEXT("NoUnifiedBoneMap",
+					"AnimSequenceTransformProvider {0} requires 'Optimize for Instancing' on skinned asset {1}. It can be enabled in the skeletal mesh build settings."),
+					FText::FromString(GetPathName()),
+					FText::FromString(SkinnedAsset->GetPathName())
+				));
+				Result = EDataValidationResult::Invalid;
+			}
+
+			const bool bHasMeshSpaceLayer = Layers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer) { return Layer.bMeshSpaceRotation; });
+			const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? SKINNING_MAX_BONES_PER_GROUP_MESHSPACE : SKINNING_MAX_BONES_PER_GROUP;
+			for (const FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
+			{
+				if (LODData.RequiredBones.Num() > MaxBonesPerGroup)
+				{
+					Context.AddWarning(FText::Format(LOCTEXT("TooManyBones",
+						"AnimSequenceTransformProvider {0} skinned asset {1} LOD has {2} bones which exceeds the maximum of {3}.{4}"),
+						FText::FromString(GetPathName()),
+						FText::FromString(SkinnedAsset->GetPathName()),
+						FText::AsNumber(LODData.RequiredBones.Num()),
+						FText::AsNumber(MaxBonesPerGroup),
+						bHasMeshSpaceLayer ? LOCTEXT("MeshSpaceNote", " Limit is reduced due to mesh-space rotation layer.") : FText::GetEmpty()
+					));
+					break;
+				}
+			}
+		}
+	}
 
 	for (const FAnimSequenceTransformProviderSequence& Sequence : Sequences)
 	{
@@ -817,6 +987,19 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 			));
 			Result = EDataValidationResult::Invalid;
 			continue;
+		}
+
+		const FFrameRate SampleRate = Sequence.Sequence->GetSamplingFrameRate();
+		const int32 NumFrames = SampleRate.AsFrameTime(Sequence.Sequence->GetPlayLength()).RoundToFrame().Value;
+		if (NumFrames > SKINNING_MAX_KEY_INDEX)
+		{
+			Context.AddWarning(FText::Format(LOCTEXT("TooManyFrames",
+				"AnimSequenceTransformProvider {0} sequence {1} has {2} frames which exceeds the maximum of {3}. Frames will be clamped."),
+				FText::FromString(GetPathName()),
+				FText::FromString(Sequence.Sequence->GetPathName()),
+				FText::AsNumber(NumFrames),
+				FText::AsNumber(SKINNING_MAX_KEY_INDEX)
+			));
 		}
 
 		const USkeleton* SourceSkeleton = Sequence.Sequence->GetSkeleton();
@@ -867,6 +1050,64 @@ EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValid
 		}
 	}
 
+	for (int32 BlendSpaceIndex = 0; BlendSpaceIndex < BlendSpaces.Num(); BlendSpaceIndex++)
+	{
+		const UBlendSpace* BlendSpace = BlendSpaces[BlendSpaceIndex].BlendSpace;
+		if (!BlendSpace)
+		{
+			Context.AddError(FText::Format(LOCTEXT("NullBlendSpace",
+				"AnimSequenceTransformProvider {0} has a null blend space at index {1}."),
+				FText::FromString(GetPathName()),
+				FText::AsNumber(BlendSpaceIndex)
+			));
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+
+		const TArray<FBlendSample>& Samples = BlendSpace->GetBlendSamples();
+		if (Samples.IsEmpty())
+		{
+			Context.AddError(FText::Format(LOCTEXT("EmptyBlendSpace",
+				"AnimSequenceTransformProvider {0} blend space {1} at index {2} has no samples."),
+				FText::FromString(GetPathName()),
+				FText::FromString(BlendSpace->GetPathName()),
+				FText::AsNumber(BlendSpaceIndex)
+			));
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+
+		for (const FBlendSample& Sample : Samples)
+		{
+			const UAnimSequence* SampleSequence = Cast<UAnimSequence>(Sample.Animation);
+			if (!SampleSequence)
+			{
+				continue;
+			}
+
+			bool bFound = false;
+			for (const FAnimSequenceTransformProviderSequence& Seq : Sequences)
+			{
+				if (Seq.Sequence == SampleSequence)
+				{
+					bFound = true;
+					break;
+				}
+			}
+
+			if (!bFound)
+			{
+				Context.AddError(FText::Format(LOCTEXT("BlendSpaceSampleNotInSequences",
+					"AnimSequenceTransformProvider {0} blend space {1} sample sequence {2} is not in the Sequences array."),
+					FText::FromString(GetPathName()),
+					FText::FromString(BlendSpace->GetPathName()),
+					FText::FromString(SampleSequence->GetPathName())
+				));
+				Result = EDataValidationResult::Invalid;
+			}
+		}
+	}
+
 	return Result;
 }
 
@@ -888,29 +1129,36 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderDataIn
 
 void UAnimSequenceTransformProviderDataInstance::SetParentProvider(UAnimSequenceTransformProviderData* ProviderData)
 {
-	Super::SetParentProvider(ProviderData);
+	check(ProviderData);
+	ParentProvider = ProviderData;
+	SkinnedAsset = ProviderData->SkinnedAsset;
+	Sequences = ProviderData->Sequences;
+	Layers = ProviderData->Layers;
+	BlendSpaces = ProviderData->BlendSpaces;
 
-	if (ProviderData)
-	{
-		SkinnedAsset = ProviderData->SkinnedAsset;
-		bEnabled     = ProviderData->bEnabled;
-	}
+#if WITH_EDITORONLY_DATA
+	SequenceList = ProviderData->SequenceList;
+	LayerStack = ProviderData->LayerStack;
+	BlendSpaceList = ProviderData->BlendSpaceList;
+#endif
+
+	InitLayerPools();
 }
 
 bool UAnimSequenceTransformProviderDataInstance::IsEnabled() const
 {
-	return Tracks.GetNumTracks() != 0 && Super::IsEnabled();
+	return !TrackPools.IsEmpty() && TrackPools[0].GetNumTracks() != 0 && Super::IsEnabled();
 }
 
 uint32 UAnimSequenceTransformProviderDataInstance::GetUniqueAnimationCount() const
 {
-	return Tracks.GetNumTracks();
+	return !TrackPools.IsEmpty() ? TrackPools[0].GetNumTracks() : 0;
 }
 
 uint32 UAnimSequenceTransformProviderDataInstance::GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
 {
 	const uint32 AnimationIndex = InstanceData.AnimationIndex;
-	if (AnimationIndex < uint32(Tracks.GetNumTracks()))
+	if (!TrackPools.IsEmpty() && AnimationIndex < uint32(TrackPools[0].GetNumTracks()))
 	{
 		return AnimationIndex * 2u;
 	}
@@ -920,31 +1168,31 @@ uint32 UAnimSequenceTransformProviderDataInstance::GetSkinningDataOffset(int32 I
 
 bool UAnimSequenceTransformProviderDataInstance::HasAnimationBounds() const
 {
-	return ParentProvider->CachedData.SequenceBounds.Num() > 0;
+	return ParentProvider && ParentProvider->HasAnimationBounds();
 }
 
 bool UAnimSequenceTransformProviderDataInstance::GetAnimationBounds(uint32 TrackIndex, FRenderBounds& OutBounds) const
 {
-	if (Tracks.IsActiveIndex(TrackIndex))
+	if (!ParentProvider)
 	{
-		const int32 SequenceIndex = Tracks.GetData(TrackIndex).GetSequenceIndex();
-		if (SequenceIndex < ParentProvider->CachedData.SequenceBounds.Num())
-		{
-			OutBounds = ParentProvider->CachedData.SequenceBounds[SequenceIndex];
-			return true;
-		}
+		return false;
 	}
-	return false;
+	return ParentProvider->GetAnimationBounds(TrackIndex, OutBounds);
+}
+
+UTransformProviderData* UAnimSequenceTransformProviderDataInstance::GetRootTransformProvider()
+{
+	return ParentProvider;
 }
 
 bool UAnimSequenceTransformProviderDataInstance::IsCompiling() const
 {
-    if (ParentProvider && ParentProvider->IsCompiling())
-    {
-        return true;
-    }
+	if (ParentProvider && ParentProvider->IsCompiling())
+	{
+		return true;
+	}
 
-    return Super::IsCompiling();
+	return Super::IsCompiling();
 }
 
 FTransformProviderRenderProxy* UAnimSequenceTransformProviderDataInstance::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const
@@ -985,6 +1233,133 @@ void UAnimSequenceTransformProviderDataInstance::MarkOwnerRenderStateDirty()
 	}
 }
 
+void UAnimSequenceTransformProviderDataInstance::InitLayerPools(bool bMarkDirty)
+{
+	const int32 NumLayers = Layers.Num();
+	check(NumLayers >= 1);
+
+	TrackPools.Reserve(NumLayers);
+
+	while (TrackPools.Num() < NumLayers)
+	{
+		FAnimSequenceTrackPool& Pool = TrackPools.Emplace_GetRef();
+
+		if (TrackPools.Num() > 1)
+		{
+			Pool.InitFrom(TrackPools[0], [](int32) { return FAnimSequenceTrackPackedData{}; });
+		}
+	}
+
+	while (TrackPools.Num() > NumLayers)
+	{
+		TrackPools.Pop();
+	}
+
+	bTrackPoolsDirty = true;
+	BuildBlendSpaceCaches();
+
+	if (bMarkDirty)
+	{
+		MarkOwnerRenderStateDirty();
+	}
+}
+
+bool UAnimSequenceTransformProviderDataInstance::IsValidTrackAndLayer(int32 TrackIndex, int32 LayerIndex) const
+{
+	return TrackPools.IsValidIndex(LayerIndex) && TrackPools[LayerIndex].IsActiveIndex(TrackIndex);
+}
+
+void UAnimSequenceTransformProviderDataInstance::BuildBlendSpaceCaches()
+{
+	BlendSpaceCaches.SetNum(BlendSpaces.Num());
+
+	for (int32 BlendSpaceIndex = 0; BlendSpaceIndex < BlendSpaces.Num(); BlendSpaceIndex++)
+	{
+		FBlendSpaceCache& Cache = BlendSpaceCaches[BlendSpaceIndex];
+		Cache.bValid = false;
+		Cache.SampleToSequenceIndex.Reset();
+
+		const UBlendSpace* BlendSpace = BlendSpaces[BlendSpaceIndex].BlendSpace;
+		if (!BlendSpace)
+		{
+			continue;
+		}
+
+		const TArray<FBlendSample>& Samples = BlendSpace->GetBlendSamples();
+		Cache.SampleToSequenceIndex.SetNum(Samples.Num());
+
+		int32 NumSamplesFound = 0;
+
+		for (int32 SampleIndex = 0; SampleIndex < Samples.Num(); SampleIndex++)
+		{
+			const UAnimSequence* SampleSequence = Cast<UAnimSequence>(Samples[SampleIndex].Animation);
+			Cache.SampleToSequenceIndex[SampleIndex] = INDEX_NONE;
+
+			if (SampleSequence)
+			{
+				for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); SequenceIndex++)
+				{
+					if (Sequences[SequenceIndex].Sequence == SampleSequence)
+					{
+						Cache.SampleToSequenceIndex[SampleIndex] = SequenceIndex;
+						NumSamplesFound++;
+						break;
+					}
+				}
+			}
+		}
+
+		Cache.bValid = (NumSamplesFound == Samples.Num());
+	}
+}
+
+void UAnimSequenceTransformProviderDataInstance::ResolveBlendSpaceSamples(FAnimSequenceTrackPackedData& Data) const
+{
+	const uint8 BlendSpaceIndex = Data.GetBlendSpaceIndex();
+
+	if (!BlendSpaceCaches.IsValidIndex(BlendSpaceIndex) || !BlendSpaceCaches[BlendSpaceIndex].bValid)
+	{
+		Data.SetNumSamples(0);
+		return;
+	}
+
+	const FBlendSpaceCache& Cache = BlendSpaceCaches[BlendSpaceIndex];
+	const UBlendSpace* BlendSpace = BlendSpaces.IsValidIndex(BlendSpaceIndex) ? BlendSpaces[BlendSpaceIndex].BlendSpace.Get() : nullptr;
+	if (!BlendSpace)
+	{
+		Data.SetNumSamples(0);
+		return;
+	}
+
+	const FVector2f Position = Data.GetBlendSpacePosition();
+	TArray<FBlendSampleData> SampleResults;
+	int32 TriangulationIndex = 0;
+	BlendSpace->GetSamplesFromBlendInput(FVector(Position.X, Position.Y, 0.0f), SampleResults, TriangulationIndex, false);
+
+	if (SampleResults.IsEmpty())
+	{
+		Data.SetNumSamples(0);
+		return;
+	}
+
+	const int32 NumSamples = FMath::Min(SampleResults.Num(), 3);
+	Data.SetNumSamples(NumSamples);
+
+	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
+	{
+		const FBlendSampleData& Sample = SampleResults[SampleIndex];
+		const int32 BlendSampleIndex = Sample.SampleDataIndex;
+
+		uint16 SequenceIndex = 0;
+		if (Cache.SampleToSequenceIndex.IsValidIndex(BlendSampleIndex))
+		{
+			SequenceIndex = Cache.SampleToSequenceIndex[BlendSampleIndex];
+		}
+
+		Data.SetSampleData(SampleIndex, SequenceIndex, FFloat16(Sample.GetClampedWeight()));
+	}
+}
+
 void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 {
 	check(RenderData);
@@ -992,31 +1367,83 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 	// SubmitChanges is called during the ISKM instance data update. Guard against multiple concurrent updates.
 	UE::TScopeLock Lock(SubmitChangesMutex);
 
+	check(TrackPools.Num() == Layers.Num());
+
 	if (bNeedsPostLoadInit)
 	{
 		const double WorldTime = GetWorldTime();
 
-		Tracks.EnumerateActiveTracks([&](int32 TrackIndex)
+		for (FAnimSequenceTrackPool& Pool : TrackPools)
 		{
-			Tracks.GetData(TrackIndex).PostLoad(WorldTime);
-			Tracks.SetDirty(TrackIndex);
-		});
+			Pool.EnumerateActiveTracks([&](int32 TrackIndex)
+			{
+				Pool.GetData(TrackIndex).PostLoad(WorldTime);
+				Pool.SetDirty(TrackIndex);
+			});
+		}
 
 		bNeedsPostLoadInit = false;
 	}
 
 	bPendingRenderStateDirty = false;
 
-	if (Tracks.GetNumDirtyTracks() > 0)
+	// Resolve blend space triangulation for dirty blend space tracks
+	for (int32 LayerIndex = 0; LayerIndex < TrackPools.Num(); LayerIndex++)
 	{
-		FAnimSequenceTrackPool::FPatch Patch = Tracks.Finalize([] (FAnimSequenceTrackPackedData& Data)
+		FAnimSequenceTrackPool& Pool = TrackPools[LayerIndex];
+		Pool.EnumerateActiveTracks([&](int32 TrackIndex)
 		{
-			Data.ResetPatchFlags();
+			if (Pool.IsDirtyIndex(TrackIndex))
+			{
+				FAnimSequenceTrackPackedData& Data = Pool.GetData(TrackIndex);
+				if (Data.IsBlendSpace())
+				{
+					ResolveBlendSpaceSamples(Data);
+				}
+			}
 		});
+	}
 
-		ENQUEUE_RENDER_COMMAND(AnimSequenceDataInstanceSubmit)([&RenderData = *RenderData, Patch = MoveTemp(Patch), WorldTime = GetWorldTime()](FRHICommandList&) mutable
+	const int32 NumLayers = Layers.Num();
+	bool bAnyDirty = bTrackPoolsDirty;
+	for (const FAnimSequenceTrackPool& Pool : TrackPools)
+	{
+		bAnyDirty |= Pool.GetNumDirtyTracks() > 0;
+	}
+
+	if (bAnyDirty)
+	{
+		TArray<FAnimSequenceTrackPool::FPatch> Patches;
+		Patches.SetNumZeroed(NumLayers);
+
+		TArray<FAnimSequenceTransformProviderRenderLayer> PatchLayers;
+		PatchLayers.SetNum(NumLayers);
+
+		for (int32 LayerIndex = 0; LayerIndex < NumLayers; LayerIndex++)
 		{
-			RenderData.Patch(MoveTemp(Patch), WorldTime);
+			if (TrackPools[LayerIndex].GetNumDirtyTracks() > 0)
+			{
+				Patches[LayerIndex] = TrackPools[LayerIndex].Finalize([](FAnimSequenceTrackPackedData& Data)
+				{
+					Data.ResetPatchFlags();
+				});
+			}
+
+			PatchLayers[LayerIndex].Layer  = Layers[LayerIndex];
+			PatchLayers[LayerIndex].Weight = Layers[LayerIndex].Weight;
+		}
+
+		bTrackPoolsDirty = false;
+
+		ENQUEUE_RENDER_COMMAND(AnimSequenceDataInstanceSubmit)(
+			[
+				  &RenderData  = *RenderData
+				, Patches      = MoveTemp(Patches)
+				, InLayers     = MoveTemp(PatchLayers)
+				, WorldTime    = GetWorldTime()
+			](FRHICommandList&) mutable
+		{
+			RenderData.Patch(MoveTemp(Patches), MoveTemp(InLayers), WorldTime);
 		});
 	}
 }
@@ -1025,104 +1452,112 @@ void UAnimSequenceTransformProviderDataInstance::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	Super::Serialize(Ar);
-	Tracks.Serialize(Ar);
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTransformProviderLayers)
+	{
+		int32 NumLayers = TrackPools.Num();
+		Ar << NumLayers;
+
+		if (Ar.IsLoading())
+		{
+			TrackPools.SetNum(NumLayers);
+		}
+
+		for (int32 LayerIndex = 0; LayerIndex < NumLayers; LayerIndex++)
+		{
+			TrackPools[LayerIndex].Serialize(Ar);
+		}
+	}
+	else
+	{
+		FAnimSequenceTrackPool LegacyPool;
+		LegacyPool.Serialize(Ar);
+
+		TrackPools.SetNum(1);
+		TrackPools[0] = MoveTemp(LegacyPool);
+	}
 
 	if (Ar.IsLoading())
 	{
+		InitLayerPools(false);
 		bNeedsPostLoadInit = true;
 	}
 }
 
-int32 UAnimSequenceTransformProviderDataInstance::AllocateAutoPlayTrack(const FAnimSequenceTrackAutoPlayData& Data)
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+void UAnimSequenceTransformProviderDataInstance::SetLayerWeight(int32 TrackIndex, int32 LayerIndex, float Weight)
 {
-	if (Sequences.IsValidIndex(Data.SequenceIndex))
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
 	{
-		int32 TrackIndex = Tracks.AllocateTrack(FAnimSequenceTrackPackedData::Pack(Data, GetWorldTime()));
-		if (TrackIndex != INDEX_NONE)
-		{
-			MarkOwnerRenderStateDirty();
-		}
-		return TrackIndex;
+		return;
 	}
 
-	return INDEX_NONE;
+	TrackPools[LayerIndex].GetData(TrackIndex).SetLayerWeight(FMath::Clamp(Weight, 0.0f, 1.0f));
+	TrackPools[LayerIndex].SetDirty(TrackIndex);
+	MarkOwnerRenderStateDirty();
 }
 
-int32 UAnimSequenceTransformProviderDataInstance::AllocateManualTrack(const FAnimSequenceTrackManualData& Data)
+float UAnimSequenceTransformProviderDataInstance::GetLayerWeight(int32 TrackIndex, int32 LayerIndex) const
 {
-	if (Sequences.IsValidIndex(Data.SequenceIndex))
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
 	{
-		int32 TrackIndex = Tracks.AllocateTrack(FAnimSequenceTrackPackedData::Pack(Data, GetSequencePlayLength(Data.SequenceIndex)));
-		if (TrackIndex != INDEX_NONE)
-		{
-			MarkOwnerRenderStateDirty();
-		}
-		return TrackIndex;
+		return 1.0f;
 	}
 
-	return INDEX_NONE;
+	return TrackPools[LayerIndex].GetData(TrackIndex).GetLayerWeight();
 }
 
-bool UAnimSequenceTransformProviderDataInstance::UpdateAutoPlayTrack(int32 TrackIndex, const FAnimSequenceTrackAutoPlayData& Data)
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+int32 UAnimSequenceTransformProviderDataInstance::AllocateTrack()
 {
-	if (Sequences.IsValidIndex(Data.SequenceIndex))
+	check(!TrackPools.IsEmpty());
+	FAnimSequenceTrackPackedData DefaultData{};
+	const int32 TrackIndex = TrackPools[0].AllocateTrack(DefaultData);
+
+	if (TrackIndex != INDEX_NONE)
 	{
-		if (Tracks.UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(Data, GetWorldTime())))
+		for (int32 LayerIndex = 1; LayerIndex < TrackPools.Num(); LayerIndex++)
 		{
-			MarkOwnerRenderStateDirty();
-			return true;
+			TrackPools[LayerIndex].AllocateTrackAt(TrackIndex, DefaultData);
 		}
+		MarkOwnerRenderStateDirty();
 	}
 
-	return false;
-}
-
-bool UAnimSequenceTransformProviderDataInstance::UpdateManualTrack(int32 TrackIndex, const FAnimSequenceTrackManualData& Data)
-{
-	if (Sequences.IsValidIndex(Data.SequenceIndex))
-	{
-		if (Tracks.UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(Data, GetSequencePlayLength(Data.SequenceIndex))))
-		{
-			MarkOwnerRenderStateDirty();
-			return true;
-		}
-	}
-
-	return false;
+	return TrackIndex;
 }
 
 bool UAnimSequenceTransformProviderDataInstance::DeallocateTrack(int32 TrackIndex)
 {
-	if (Tracks.DeallocateTrack(TrackIndex))
-	{
-		MarkOwnerRenderStateDirty();
-		return true;
-	}
-	return false;
-}
+	bool bDeallocated = false;
 
-bool UAnimSequenceTransformProviderDataInstance::SetLoopMode(int32 TrackIndex, EAnimSequenceTrackLoopMode LoopMode)
-{
-	if (Tracks.IsActiveIndex(TrackIndex))
+	for (FAnimSequenceTrackPool& Pool : TrackPools)
 	{
-		Tracks.GetData(TrackIndex).SetLoopMode(LoopMode);
-		Tracks.SetDirty(TrackIndex);
-		MarkOwnerRenderStateDirty();
-		return true;
+		bDeallocated |= Pool.DeallocateTrack(TrackIndex);
 	}
 
-	return false;
+	if (bDeallocated)
+	{
+		MarkOwnerRenderStateDirty();
+	}
+
+	return bDeallocated;
 }
 
-bool UAnimSequenceTransformProviderDataInstance::SetPlayRate(int32 TrackIndex, float PlayRate)
+bool UAnimSequenceTransformProviderDataInstance::SetAutoPlayData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackAutoPlayData& Data)
 {
-	if (Tracks.IsActiveIndex(TrackIndex))
+	if (!TrackPools.IsValidIndex(LayerIndex) || !Sequences.IsValidIndex(Data.SequenceIndex))
 	{
-		FAnimSequenceTrackPackedData& Data = Tracks.GetData(TrackIndex);
-		if (Data.IsAutoPlay())
+		return false;
+	}
+
+	FAnimSequenceTrackPool& Pool = TrackPools[LayerIndex];
+
+	if (Pool.IsActiveIndex(TrackIndex))
+	{
+		if (Pool.UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(Data, GetWorldTime())))
 		{
-			Data.SetPlayRate(PlayRate, GetWorldTime());
-			Tracks.SetDirty(TrackIndex);
 			MarkOwnerRenderStateDirty();
 			return true;
 		}
@@ -1131,46 +1566,139 @@ bool UAnimSequenceTransformProviderDataInstance::SetPlayRate(int32 TrackIndex, f
 	return false;
 }
 
-float UAnimSequenceTransformProviderDataInstance::GetPlayRate(int32 TrackIndex) const
+bool UAnimSequenceTransformProviderDataInstance::SetManualData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackManualData& Data)
 {
-	if (Tracks.IsActiveIndex(TrackIndex))
+	if (!TrackPools.IsValidIndex(LayerIndex) || !Sequences.IsValidIndex(Data.SequenceIndex))
 	{
-		return Tracks.GetData(TrackIndex).GetPlayRate();
+		return false;
+	}
+
+	FAnimSequenceTrackPool& Pool = TrackPools[LayerIndex];
+
+	if (Pool.IsActiveIndex(TrackIndex))
+	{
+		if (Pool.UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(Data, GetSequencePlayLength(Data.SequenceIndex))))
+		{
+			MarkOwnerRenderStateDirty();
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::SetPlayRate(int32 TrackIndex, int32 LayerIndex, float PlayRate)
+{
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		return false;
+	}
+
+	FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
+	if (Data.IsAutoPlay() || Data.IsBlendSpace())
+	{
+		Data.SetPlayRate(PlayRate, GetWorldTime());
+		TrackPools[LayerIndex].SetDirty(TrackIndex);
+		MarkOwnerRenderStateDirty();
+		return true;
+	}
+
+	return false;
+}
+
+float UAnimSequenceTransformProviderDataInstance::GetPlayRate(int32 TrackIndex, int32 LayerIndex) const
+{
+	if (IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		return TrackPools[LayerIndex].GetData(TrackIndex).GetPlayRate();
 	}
 
 	return 1.0f;
 }
 
-EAnimSequenceTrackLoopMode UAnimSequenceTransformProviderDataInstance::GetLoopMode(int32 TrackIndex) const
+bool UAnimSequenceTransformProviderDataInstance::SetLoopMode(int32 TrackIndex, int32 LayerIndex, EAnimSequenceTrackLoopMode LoopMode)
 {
-	if (Tracks.IsActiveIndex(TrackIndex))
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
 	{
-		return Tracks.GetData(TrackIndex).GetLoopMode();
+		return false;
+	}
+
+	TrackPools[LayerIndex].GetData(TrackIndex).SetLoopMode(LoopMode);
+	TrackPools[LayerIndex].SetDirty(TrackIndex);
+	MarkOwnerRenderStateDirty();
+	return true;
+}
+
+EAnimSequenceTrackLoopMode UAnimSequenceTransformProviderDataInstance::GetLoopMode(int32 TrackIndex, int32 LayerIndex) const
+{
+	if (IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		return TrackPools[LayerIndex].GetData(TrackIndex).GetLoopMode();
 	}
 
 	return EAnimSequenceTrackLoopMode::Loop;
 }
 
-int32 UAnimSequenceTransformProviderDataInstance::GetSequenceIndex(int32 TrackIndex) const
+int32 UAnimSequenceTransformProviderDataInstance::GetSequenceIndex(int32 TrackIndex, int32 LayerIndex) const
 {
-	if (Tracks.IsActiveIndex(TrackIndex))
+	if (IsValidTrackAndLayer(TrackIndex, LayerIndex))
 	{
-		return Tracks.GetData(TrackIndex).GetSequenceIndex();
+		return TrackPools[LayerIndex].GetData(TrackIndex).GetSequenceIndex();
 	}
 
 	return INDEX_NONE;
 }
 
-float UAnimSequenceTransformProviderDataInstance::GetPosition(int32 TrackIndex) const
+float UAnimSequenceTransformProviderDataInstance::GetPosition(int32 TrackIndex, int32 LayerIndex) const
 {
-	if (Tracks.IsActiveIndex(TrackIndex))
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
 	{
-		const FAnimSequenceTrackPackedData& PackedData = Tracks.GetData(TrackIndex);
-		const float SequenceLength = GetSequencePlayLength(PackedData.GetSequenceIndex());
-		return PackedData.GetPosition(GetWorldTime(), SequenceLength);
+		return 0.0f;
 	}
 
-	return 0.0f;
+	const FAnimSequenceTrackPackedData& Data = TrackPools[LayerIndex].GetData(TrackIndex);
+	const int32 SeqIndex = Data.GetSequenceIndex();
+
+	if (SeqIndex == INDEX_NONE || !Sequences.IsValidIndex(SeqIndex))
+	{
+		return 0.0f;
+	}
+
+	const double RawTime = Data.GetTimePosition(GetWorldTime());
+	const float PlayLength = GetSequencePlayLength(SeqIndex);
+	return FAnimSequenceTrackPackedData::WrapPosition(Data.GetLoopMode(), static_cast<float>(RawTime), PlayLength);
+}
+
+bool UAnimSequenceTransformProviderDataInstance::SetBlendSpaceData(int32 TrackIndex, int32 LayerIndex, const FAnimSequenceTrackBlendSpaceData& InData)
+{
+	if (!IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		return false;
+	}
+
+	const int32 BlendSpaceIndex = InData.BlendSpaceIndex;
+	if (!BlendSpaces.IsValidIndex(BlendSpaceIndex) || !BlendSpaceCaches.IsValidIndex(BlendSpaceIndex) || !BlendSpaceCaches[BlendSpaceIndex].bValid || BlendSpaceCaches[BlendSpaceIndex].SampleToSequenceIndex.IsEmpty())
+	{
+		return false;
+	}
+
+	TrackPools[LayerIndex].UpdateTrack(TrackIndex, FAnimSequenceTrackPackedData::Pack(InData, GetWorldTime()));
+	MarkOwnerRenderStateDirty();
+	return true;
+}
+
+FVector2f UAnimSequenceTransformProviderDataInstance::GetBlendSpacePosition(int32 TrackIndex, int32 LayerIndex) const
+{
+	if (IsValidTrackAndLayer(TrackIndex, LayerIndex))
+	{
+		const FAnimSequenceTrackPackedData& PackedData = TrackPools[LayerIndex].GetData(TrackIndex);
+		if (PackedData.IsBlendSpace())
+		{
+			return PackedData.GetBlendSpacePosition();
+		}
+	}
+
+	return FVector2f::ZeroVector;
 }
 
 #undef LOCTEXT_NAMESPACE

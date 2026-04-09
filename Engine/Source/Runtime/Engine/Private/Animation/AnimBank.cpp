@@ -1421,7 +1421,7 @@ bool UAnimBankData::IsEnabled() const
 	#endif
 	}
 
-	return bEnabled;
+	return true;
 }
 
 const FGuid& UAnimBankData::GetTransformProviderID() const

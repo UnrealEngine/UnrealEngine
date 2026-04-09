@@ -192,3 +192,14 @@ FBoneTransformWithUniformScale BlendBoneTransformsWithUniformScale(FBoneTransfor
 	Blended.Scale    = lerp(Atom1.Scale, Atom2.Scale, Alpha);
 	return Blended;
 }
+
+FBoneTransformWithUniformScale ApplyAdditiveLocalSpace(FBoneTransformWithUniformScale Base, FBoneTransformWithUniformScale Additive, float Weight)
+{
+	FQuat AdditiveRotation = QuatSlerpApproximate(QuatIdentity(), Additive.Rotation, Weight);
+
+	FBoneTransformWithUniformScale Result;
+	Result.Rotation = QuatNormalize(QuatMultiply(AdditiveRotation, Base.Rotation));
+	Result.Location = Base.Location + Weight * Additive.Location;
+	Result.Scale    = Base.Scale * lerp(1.0, Additive.Scale, Weight);
+	return Result;
+}

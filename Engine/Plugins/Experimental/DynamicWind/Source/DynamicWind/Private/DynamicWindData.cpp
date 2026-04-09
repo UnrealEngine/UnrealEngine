@@ -18,7 +18,7 @@ class FSceneInterface;
 
 bool UDynamicWindData::IsEnabled() const
 {
-	return bEnabled;
+	return true;
 }
 
 const FGuid& UDynamicWindData::GetTransformProviderID() const
