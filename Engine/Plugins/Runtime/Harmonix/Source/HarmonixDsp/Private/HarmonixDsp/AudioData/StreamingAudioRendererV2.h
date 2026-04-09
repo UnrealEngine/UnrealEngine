@@ -8,19 +8,18 @@
 
 #include "DSP/BufferVectorOperations.h"
 #include "DSP/ConvertDeinterleave.h"
+#include "DSP/Dsp.h"
 #include "DSP/MultichannelBuffer.h"
 #include "DSP/MultichannelLinearResampler.h"
 
 #define UE_API HARMONIXDSP_API
 
 class FSoundWaveProxy;
-class FSoundWaveProxyReader;
+class FSoundWaveProxyPlayer;
 class FFusionSampler;
 class IStretcherAndPitchShifter;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogHarmonixStreamingAudioRendererV2, Log, All);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 class FStreamingAudioRendererV2 : public IAudioDataRenderer
 {
@@ -40,29 +39,28 @@ public:
 	UE_API virtual void SetFrame(uint32 InFrameNum) override;
 
 	UE_API virtual double Render(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InResampleInc, double InPitchShift, double InSpeed,
-		bool MaintainPitchWhenSpeedChanges, bool InShouldHonorLoopPoints, const FGainMatrix& InGain) override;
+		bool MaintainPitchWhenSpeedChanges, const FGainMatrix& InGain) override;
 
-	UE_API double RenderInternal(TAudioBuffer<float>& OutBuffer, double Pos, int32 MaxFrame, double Inc, bool ShouldHonorLoopPoints, const FGainMatrix& Gain);
+	UE_API double RenderInternal(TAudioBuffer<float>& OutBuffer, double Pos, int32 MaxFrame, double Inc, const FGainMatrix& Gain);
 
 	UE_API virtual double RenderUnshifted(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InInc,
-		bool InShouldHonorLoopPoints, const FGainMatrix& InGain) override;
+		const FGainMatrix& InGain) override;
 
-	UE_API void GenerateSourceAudio(uint32 StartFrame, Audio::FAlignedFloatBuffer& OutAudio, bool bHonorLoopRegion = false);
+	UE_API void GenerateSourceAudio(uint32 StartFrame, Audio::FAlignedFloatBuffer& OutAudio);
 
 private:
 
-	void RenderSimpleUnshifted(TAudioBuffer<float>& OutBuffer, const FLerpData* LerpArray, uint32 InNumFrames, const FGainMatrix& InGain, double InInc, bool ShouldHonorLoopPoints);
-	void RenderMultiChannelUnshifted(TAudioBuffer<float>& OutBuffer, const FLerpData* LerpArray, uint32 InNumFrames, const FGainMatrix& InGain, double InInc, bool ShouldHonorLoopPoints);
-	void RenderMultiChannelRoutedUnshifted(TAudioBuffer<float>& OutBuffer, const FLerpData* LerpArray, uint32 InNumFrames, const FGainMatrix& InGain, double InInc, bool ShouldHonorLoopPoints);
+	void RenderSimpleUnshifted(TAudioBuffer<float>& OutBuffer, const FLerpData* LerpArray, uint32 InNumFrames, const FGainMatrix& InGain, double InInc);
+	void RenderMultiChannelUnshifted(TAudioBuffer<float>& OutBuffer, const FLerpData* LerpArray, uint32 InNumFrames, const FGainMatrix& InGain, double InInc);
+	void RenderMultiChannelRoutedUnshifted(TAudioBuffer<float>& OutBuffer, const FLerpData* LerpArray, uint32 InNumFrames, const FGainMatrix& InGain, double InInc);
 
 	void SeekSourceAudioToFrame(uint32 FrameIdx);
 	void DecodeSourceAudio(Audio::TCircularAudioBuffer<float>& OutBuffer);
-
-	void GenerateSourceAudioInternal(uint32 StartFrameIndex, float* OutAudioData, uint32 NumSamples);
+	void GenerateSourceAudioInternal(uint32 StartFrameIndex, TArrayView<float> OutAudio);
 
 	uint32 GetSourceAudioFrameIndex();
 
-	static TUniquePtr<FSoundWaveProxyReader> CreateProxyReader(TSharedRef<FSoundWaveProxy> WaveProxy);
+	static TUniquePtr<FSoundWaveProxyPlayer> CreateWavePlayer(TSharedRef<FSoundWaveProxy> WaveProxy);
 
 	bool HasLoopSection() const;
 	uint32 GetLoopStartFrame() const;
@@ -77,16 +75,16 @@ private:
 	// it will get loaded on construction 
 	TSharedPtr<FSoundWaveProxy> SoundWaveProxy;
 
-	TUniquePtr<FSoundWaveProxyReader> WaveProxyReader;
+	TUniquePtr<FSoundWaveProxyPlayer> WavePlayer;
 
 	Audio::FAlignedFloatBuffer DecodeBuffer;
+	Audio::TCircularAudioBuffer<float> InterleavedCircularBuffer;
+
 	Audio::FAlignedFloatBuffer WorkBuffer;
 
-	Audio::TCircularAudioBuffer<float> InterleavedCircularBuffer;
 	int32 NumDeinterleaveChannels;
 	Audio::FAlignedFloatBuffer LastLoopFrameCache;
 	bool bLastLoopFrameCached = false;
-
 
 	// needs to be small enough to avoid audio artifacts and syncing issues
 	// but also large enough that we're decoding multiple times per block
@@ -95,7 +93,5 @@ private:
 
 	int32 CalculateNumFramesNeeded(const FLerpData* LerpData, int32 NumPoints);
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API
