@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
+#include "Async/TransactionallySafeRecursiveMutex.h"
 #include "Misc/Guid.h"
 #include "GameFramework/Actor.h"
 #include "SimpleConstructionScript.generated.h"
@@ -120,6 +121,8 @@ class USimpleConstructionScript : public UObject
 	FStaticMeshComponentBulkReregisterContext* GetReregisterContext() const { return ReregisterContext; }
 
 private:
+	mutable UE::FTransactionallySafeRecursiveMutex Mutex;
+
 	/** Root nodes of the construction script */
 	UPROPERTY()
 	TArray<TObjectPtr<class USCS_Node>> RootNodes;
