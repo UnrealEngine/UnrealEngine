@@ -7,6 +7,8 @@
 #include "ScreenshotFunctionalTest.h"
 #include "ScreenshotFunctionalTestAvalanche.generated.h"
 
+class UNiagaraSystem;
+
 /**
  * Screenshot functional test optimized for Avalanche (Motion Design) levels.
  *
@@ -80,6 +82,13 @@ protected:
 	AVALANCHEFUNCTIONALTEST_API virtual void RequestScreenshot() override;
 	AVALANCHEFUNCTIONALTEST_API virtual void OnScreenShotCaptured(int32 InSizeX, int32 InSizeY, const TArray<FColor>& InImageData) override;
 
+	// Override to root NiagaraSystem assets before test teardown, preventing GC from
+	// freeing them while async Niagara compilation tasks still hold TWeakObjectPtr refs.
+	AVALANCHEFUNCTIONALTEST_API virtual void FinishTest(EFunctionalTestResult TestResult, const FString& Message) override;
+
+	// Override to unroot NiagaraSystem assets once the test actor is being destroyed.
+	AVALANCHEFUNCTIONALTEST_API virtual void BeginDestroy() override;
+
 private:
 	/**
 	 * Checks if the specified actor is fully initialized and ready for screenshot.
@@ -93,6 +102,10 @@ private:
 
 	// Time when PrepareTest() was called, used to enforce MaxActorWaitTime
 	float ActorWaitStartTime = 0.0f;
+
+	// NiagaraSystem assets temporarily rooted in FinishTest() to outlive async
+	// compilation tasks that may fire during test teardown. Unrooted in BeginDestroy().
+	TArray<TObjectPtr<UNiagaraSystem>> RootedNiagaraSystems;
 
 private:
 	/**
