@@ -597,6 +597,7 @@ static void GatherSpirvReflectionBindings(
 		MoveBindlessHeaps(OutBindings.TBufferSRVs, FShaderParameterParser::kBindlessSRVArrayPrefix, VulkanBindless::BindlessUniformTexelBufferSet, OutBindings.NumBindlessResources);
 		MoveBindlessHeaps(OutBindings.TBufferUAVs, FShaderParameterParser::kBindlessUAVArrayPrefix, VulkanBindless::BindlessStorageTexelBufferSet, OutBindings.NumBindlessResources);
 		MoveBindlessHeaps(OutBindings.AccelerationStructures, FShaderParameterParser::kBindlessSRVArrayPrefix, VulkanBindless::BindlessAccelerationStructureSet, OutBindings.NumBindlessResources);
+		MoveBindlessHeaps(OutBindings.UniformBuffers, FShaderParameterParser::kBindlessCBVArrayPrefix, VulkanBindless::BindlessUniformBufferSet, OutBindings.NumBindlessResources);
 
 		// Move uniform buffers to the correct set
 		{
