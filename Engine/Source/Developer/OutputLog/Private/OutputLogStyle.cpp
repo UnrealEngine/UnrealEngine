@@ -71,6 +71,8 @@ FOutputLogStyle::FOutputLogStyle()
 		);
 
 		Set("DebugConsole.Icon", new IMAGE_BRUSH_SVG("Starship/Common/Console", Icon16x16));
+		Set("OutputLog.OpenSourceLocation", new IMAGE_BRUSH_SVG("Starship/Common/folder-open", Icon16x16));
+		Set("OutputLog.ClearLog", new IMAGE_BRUSH_SVG("Starship/Common/delete-outline", Icon16x16));
 	}
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);

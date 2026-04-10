@@ -1594,11 +1594,18 @@ void SOutputLog::ExtendTextBoxMenu(FMenuBuilder& Builder)
 		);
 
 	Builder.AddMenuEntry(
-		NSLOCTEXT("OutputLog", "ClearLogLabel", "Clear Log"), 
-		NSLOCTEXT("OutputLog", "ClearLogTooltip", "Clears all log messages"), 
-		FSlateIcon(), 
+		NSLOCTEXT("OutputLog", "ClearLogLabel", "Clear Log"),
+		NSLOCTEXT("OutputLog", "ClearLogTooltip", "Clears all log messages"),
+		FSlateIcon(FOutputLogStyle::Get().GetStyleSetName(), "OutputLog.ClearLog"),
 		ClearOutputLogAction
 		);
+
+	Builder.AddMenuEntry(
+		NSLOCTEXT("OutputLog", "ShowLogInExplorerLabel", "Show Log File in Explorer"),
+		NSLOCTEXT("OutputLog", "ShowLogInExplorerTooltip", "Opens the folder containing the current Output Log file in Explorer"),
+		FSlateIcon(FOutputLogStyle::Get().GetStyleSetName(), "OutputLog.OpenSourceLocation"),
+		FUIAction(FExecuteAction::CreateRaw(this, &SOutputLog::OpenLogFileInExplorer))
+	);
 
 	Builder.AddMenuEntry(
 		FUIAction(
