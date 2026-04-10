@@ -66,8 +66,6 @@
 
 ADAPTIVE_LICM
 
-#define WAVE_LIGHT_HASH_SIZE 4
-
 RWTexture2D<float3> RWResolvedDiffuseLighting;
 RWTexture2D<float3> RWResolvedSpecularLighting;
 RWTexture2D<UNORM float> RWShadingConfidence;

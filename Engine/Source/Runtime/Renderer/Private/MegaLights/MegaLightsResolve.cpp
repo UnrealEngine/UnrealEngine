@@ -22,7 +22,7 @@ static TAutoConsoleVariable<float> CVarMegaLightsMaxShadingWeight(
 
 static TAutoConsoleVariable<float> CVarMegaLightsMaxShadingWeightForHiddenLight(
 	TEXT("r.MegaLights.MaxShadingWeightForHiddenLight"),
-	4.0f,
+	5.0f,
 	TEXT("Clamps low-probability samples from hidden lights which turn out to be visible, in order to reduce fireflies. ")
 	TEXT("This makes samples darker first time they become visible, but prevents fireflies on quickly flashing lights or disoclussion."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
@@ -30,7 +30,7 @@ static TAutoConsoleVariable<float> CVarMegaLightsMaxShadingWeightForHiddenLight(
 
 static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistoryFilter(
 	TEXT("r.MegaLights.GuideByHistory.Filter"),
-	0,
+	1,
 	TEXT("Whether to filter history by sharing visibility between nearby tiles."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
