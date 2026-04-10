@@ -153,6 +153,14 @@ void FMediaViewerCommands::RegisterCommands()
 	);
 
 	UI_COMMAND(
+		TogglePixelGrid,
+		"Display Pixel Grid",
+		"Toggles the pixel grid overlay. When enabled, a grid is drawn over the image at high zoom levels to make individual pixel boundaries clearly visible.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::G)
+	);
+
+	UI_COMMAND(
 		ToggleMipOverride,
 		"Toggle Mip Override",
 		"Toggles whether to override the mip level of the image.",
@@ -236,6 +244,14 @@ void FMediaViewerCommands::RegisterCommands()
 		Scale800,
 		"800%",
 		"Set Scale to 800%.",
+		EUserInterfaceActionType::RadioButton,
+		FInputChord()
+	);
+
+	UI_COMMAND(
+		Scale1000,
+		"1000%",
+		"Set Scale to 1000%.",
 		EUserInterfaceActionType::RadioButton,
 		FInputChord()
 	);

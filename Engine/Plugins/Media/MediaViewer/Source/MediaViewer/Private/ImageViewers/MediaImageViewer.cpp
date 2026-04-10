@@ -300,6 +300,7 @@ void FMediaImageViewer::Paint(FMediaImageSlatePaintParams& InPaintParams)
 
 	PaintPanel(InPaintParams, Geometry);
 	PaintImage(InPaintParams, Geometry);
+	PaintPixelGrid(InPaintParams, Geometry);
 
 	InPaintParams.DrawElements.PopClip();
 }
@@ -389,6 +390,72 @@ void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, c
 		FSlateDrawElement::ERotationSpace::RelativeToElement,
 		GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity)
 	);
+
+	++InPaintParams.LayerId;
+}
+
+void FMediaImageViewer::PaintPixelGrid(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
+{
+	// At mip level N each displayed "pixel" covers 2^N source pixels, so widen the
+	// grid cell size and shrink the iteration bounds to match the mip resolution.
+	const int32 MipLevel  = static_cast<int32>(PaintSettings.GetMipLevel());
+	const float CellSize  = PaintSettings.Scale * static_cast<float>(1 << MipLevel);
+
+	// Show the grid once a single source pixel occupies at least the configured screen-pixel threshold.
+	const bool bShouldShowGrid = PaintSettings.bPixelGridEnabled
+		&& PaintSettings.bAutoFilteringEnabled
+		&& (CellSize >= PaintSettings.PixelGridThreshold);
+
+	if (!bShouldShowGrid)
+	{
+		return;
+	}
+	const int32 MipWidth  = FMath::Max(1, ImageInfo.Size.X >> MipLevel);
+	const int32 MipHeight = FMath::Max(1, ImageInfo.Size.Y >> MipLevel);
+
+	const FVector2D& Position = InPaintGeometry.Position;
+
+	// Intersect image bounds with viewer bounds to avoid drawing outside either
+	const float ClipLeft   = FMath::Max(Position.X, InPaintParams.ViewerPosition.X);
+	const float ClipTop    = FMath::Max(Position.Y, InPaintParams.ViewerPosition.Y);
+	const float ClipRight  = FMath::Min(Position.X + InPaintGeometry.Size.X, InPaintParams.ViewerPosition.X + InPaintParams.ViewerSize.X);
+	const float ClipBottom = FMath::Min(Position.Y + InPaintGeometry.Size.Y, InPaintParams.ViewerPosition.Y + InPaintParams.ViewerSize.Y);
+
+	if (ClipLeft >= ClipRight || ClipTop >= ClipBottom)
+	{
+		return;
+	}
+
+	// Determine which pixel boundary lines are visible
+	const int32 FirstCol = FMath::Max(0, FMath::FloorToInt((ClipLeft  - Position.X) / CellSize));
+	const int32 LastCol  = FMath::Min(MipWidth,  FMath::CeilToInt((ClipRight  - Position.X) / CellSize));
+	const int32 FirstRow = FMath::Max(0, FMath::FloorToInt((ClipTop   - Position.Y) / CellSize));
+	const int32 LastRow  = FMath::Min(MipHeight, FMath::CeilToInt((ClipBottom - Position.Y) / CellSize));
+
+	const FLinearColor GridColor(0.f, 0.f, 0.f, 0.4f);
+	const FPaintGeometry FullGeometry = InPaintParams.AllottedGeometry.ToPaintGeometry();
+	constexpr ESlateDrawEffect DrawEffect = ESlateDrawEffect::NoPixelSnapping;
+
+	TArray<FVector2D> LinePoints;
+	LinePoints.SetNumUninitialized(2);
+
+	// Vertical lines (pixel column boundaries)
+	for (int32 Col = FirstCol; Col <= LastCol; ++Col)
+	{
+		const float X = Position.X + Col * CellSize;
+		LinePoints[0] = FVector2D(X, ClipTop);
+		LinePoints[1] = FVector2D(X, ClipBottom);
+		FSlateDrawElement::MakeLines(InPaintParams.DrawElements, InPaintParams.LayerId, FullGeometry, LinePoints, DrawEffect, GridColor, false, 1.f);
+	}
+
+	// Horizontal lines (pixel row boundaries)
+	for (int32 Row = FirstRow; Row <= LastRow; ++Row)
+	{
+		const float Y = Position.Y + Row * CellSize;
+		LinePoints[0] = FVector2D(ClipLeft, Y);
+		LinePoints[1] = FVector2D(ClipRight, Y);
+		FSlateDrawElement::MakeLines(InPaintParams.DrawElements, InPaintParams.LayerId, FullGeometry, LinePoints, DrawEffect, GridColor, false, 1.f);
+	}
 
 	++InPaintParams.LayerId;
 }

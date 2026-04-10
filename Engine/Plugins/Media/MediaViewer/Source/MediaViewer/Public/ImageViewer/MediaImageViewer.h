@@ -128,7 +128,21 @@ struct FMediaImagePaintSettings
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = "Media",
 		meta = (EditCondition = "bAutoFilteringEnabled", UIMin = 1.0, ClampMin = 1.0, UIMax = 8.0, ClampMax = 8.0, Units = "x"))
-	float AutoFilteringThreshold = 2.0f;
+	float AutoFilteringThreshold = 4.0f;
+
+	/**
+	 * When true, a pixel grid overlay is drawn when zoomed in with nearest-neighbor filtering active,
+	 * making individual pixel boundaries clearly visible.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
+	bool bPixelGridEnabled = true;
+
+	/**
+	 * Minimum screen-pixel size a source pixel must reach before the grid is drawn.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media",
+		meta = (EditCondition = "bPixelGridEnabled", UIMin = 8.0, ClampMin = 1.0, UIMax = 128.0, ClampMax = 128.0))
+	float PixelGridThreshold = 9.f;
 
 	/** Whether to enable the MipOverride */
 	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (InlineEditConditionToggle))
@@ -418,6 +432,9 @@ protected:
 	MEDIAVIEWER_API virtual void PaintPanel(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry);
 
 	MEDIAVIEWER_API virtual void PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry);
+
+	/** Draws a pixel boundary grid over the image when nearest-neighbor filtering is active. */
+	MEDIAVIEWER_API virtual void PaintPixelGrid(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry);
 
 	MEDIAVIEWER_API virtual void PaintPanel(const FMediaImageCanvasPaintParams& InPaintParams, const FMediaImageCanvasPaintGeometry& InPaintGeometry);
 

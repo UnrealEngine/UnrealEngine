@@ -36,6 +36,7 @@ public:
 	TSharedPtr<FUICommandInfo> ScaleDown;
 
 	TSharedPtr<FUICommandInfo> ToggleAutoFiltering;
+	TSharedPtr<FUICommandInfo> TogglePixelGrid;
 
 	TSharedPtr<FUICommandInfo> ToggleMipOverride;
 	TSharedPtr<FUICommandInfo> IncreaseMipLevel;
@@ -48,6 +49,7 @@ public:
 	TSharedPtr<FUICommandInfo> Scale200;
 	TSharedPtr<FUICommandInfo> Scale400;
 	TSharedPtr<FUICommandInfo> Scale800;
+	TSharedPtr<FUICommandInfo> Scale1000;
 	TSharedPtr<FUICommandInfo> ScaleToFit;
 
 	TSharedPtr<FUICommandInfo> CopyTransform;

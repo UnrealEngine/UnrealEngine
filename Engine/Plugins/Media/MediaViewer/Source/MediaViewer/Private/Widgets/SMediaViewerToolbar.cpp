@@ -386,12 +386,14 @@ TSharedRef<SWidget> SMediaViewerToolbar::MakeScaleMenu(EMediaImageViewerPosition
 		MenuBuilder.AddMenuEntry(Commands.Scale200);
 		MenuBuilder.AddMenuEntry(Commands.Scale400);
 		MenuBuilder.AddMenuEntry(Commands.Scale800);
+		MenuBuilder.AddMenuEntry(Commands.Scale1000);
 		MenuBuilder.AddSeparator();
 		MenuBuilder.AddMenuEntry(Commands.ScaleUp);
 		MenuBuilder.AddMenuEntry(Commands.ScaleDown);
 		MenuBuilder.AddMenuEntry(Commands.ScaleToFit);
 		MenuBuilder.AddSeparator();
 		MenuBuilder.AddMenuEntry(Commands.ToggleAutoFiltering);
+		MenuBuilder.AddMenuEntry(Commands.TogglePixelGrid);
 	}
 
 	return MenuBuilder.MakeWidget();

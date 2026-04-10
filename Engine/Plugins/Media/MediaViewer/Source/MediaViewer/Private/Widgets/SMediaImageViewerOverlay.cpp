@@ -469,6 +469,13 @@ void SMediaImageViewerOverlay::BindCommands()
 	);
 
 	CommandList->MapAction(
+		Commands.TogglePixelGrid,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::TogglePixelGrid),
+		FCanExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::CanTogglePixelGrid),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::IsPixelGridEnabled)
+	);
+
+	CommandList->MapAction(
 		Commands.ToggleMipOverride,
 		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ToggleMipOverride),
 		FCanExecuteAction(),
@@ -489,7 +496,8 @@ void SMediaImageViewerOverlay::BindCommands()
 	CommandList->MapAction(Commands.Scale100, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 1.0f));
 	CommandList->MapAction(Commands.Scale200, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 2.0f));
 	CommandList->MapAction(Commands.Scale400, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 4.0f));
-	CommandList->MapAction(Commands.Scale800, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 8.0f));
+	CommandList->MapAction(Commands.Scale800,  FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale,  8.0f));
+	CommandList->MapAction(Commands.Scale1000, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 10.0f));
 
 	CommandList->MapAction(
 		Commands.ResetTransform, 
@@ -860,15 +868,11 @@ float SMediaImageViewerOverlay::GetScaleModifier()
 
 void SMediaImageViewerOverlay::ScaleUp()
 {
-	const float ModifierScale = GetScaleModifier();
-
 	Try_MultipyScale(GetScaleModifier());
 }
 
 void SMediaImageViewerOverlay::ScaleDown()
 {
-	const float ModifierScale = GetScaleModifier();
-
 	Try_MultipyScale(1.f / GetScaleModifier());
 }
 
@@ -897,6 +901,8 @@ void SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
 	{
 		return;
 	}
+
+	SetOffset(FVector::ZeroVector);
 
 	const FVector2D LocalSize = Delegates->GetViewerSize.Execute();
 
@@ -951,6 +957,36 @@ void SMediaImageViewerOverlay::ToggleAutoFiltering()
 	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		ImageViewer->GetPaintSettings().bAutoFilteringEnabled = !ImageViewer->GetPaintSettings().bAutoFilteringEnabled;
+	}
+}
+
+bool SMediaImageViewerOverlay::CanTogglePixelGrid() const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		return ImageViewer->GetPaintSettings().bAutoFilteringEnabled;
+	}
+
+	return false;
+}
+
+ECheckBoxState SMediaImageViewerOverlay::IsPixelGridEnabled() const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		return ImageViewer->GetPaintSettings().bPixelGridEnabled
+			? ECheckBoxState::Checked
+			: ECheckBoxState::Unchecked;
+	}
+
+	return ECheckBoxState::Undetermined;
+}
+
+void SMediaImageViewerOverlay::TogglePixelGrid()
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		ImageViewer->GetPaintSettings().bPixelGridEnabled = !ImageViewer->GetPaintSettings().bPixelGridEnabled;
 	}
 }
 
@@ -1182,6 +1218,7 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateMenu()
 			MenuBuilder.AddMenuEntry(Commands.AddToLibrary);
 			MenuBuilder.AddSeparator();
 			MenuBuilder.AddMenuEntry(Commands.ToggleAutoFiltering);
+			MenuBuilder.AddMenuEntry(Commands.TogglePixelGrid);
 			MenuBuilder.AddSeparator();
 			MenuBuilder.AddMenuEntry(Commands.ToggleMipOverride);
 			MenuBuilder.AddMenuEntry(Commands.IncreaseMipLevel);

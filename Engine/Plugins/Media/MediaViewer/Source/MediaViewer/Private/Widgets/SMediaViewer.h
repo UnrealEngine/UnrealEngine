@@ -60,7 +60,7 @@ class SMediaViewer : public SCompoundWidget, public FGCObject
 	SLATE_END_ARGS()
 
 public:
-	static constexpr float MaxScale = 10.f;
+	static constexpr float MaxScale = 20.f;
 	static constexpr float MinScale = 0.01f;
 
 	SMediaViewer();

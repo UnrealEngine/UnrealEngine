@@ -155,6 +155,10 @@ protected:
 	ECheckBoxState IsAutoFilteringEnabled() const;
 	void ToggleAutoFiltering();
 
+	bool CanTogglePixelGrid() const;
+	ECheckBoxState IsPixelGridEnabled() const;
+	void TogglePixelGrid();
+
 	ECheckBoxState GetMipOverrideState() const;
 	void ToggleMipOverride();
 	void IncreaseMipLevel();
