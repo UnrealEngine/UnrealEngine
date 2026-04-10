@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+#include "ToolsetRegistry/ToolsetImage.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "EditorAppToolset.generated.h"
@@ -40,6 +41,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "EditorAppToolset")
 	static UToolCallAsyncResultImage* CaptureAssetImage(const FString& AssetPath);
+
+	/*
+	 * Captures an image of the entire editor application as the user sees it.
+	 * @return An image of editor windows as they appear on the users' desktop.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "EditorAppToolset")
+	static FToolsetImage CaptureEditorImage();
 
 	/*
 	 * Gets the currently selected actors in the level editor.
@@ -137,6 +145,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "EditorAppToolset")
 	static void OpenEditorForAsset(const FString& AssetPath);
+
+	/*
+	 * Gets the list of assets currently open in asset editors.
+	 * @return A list of package paths to the assets open in asset editors.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "EditorAppToolset")
+	static TArray<FString> GetOpenAssets();
 
 private:
 	static TSharedPtr<FJsonObject> CVarToJson(IConsoleObject* CVar);

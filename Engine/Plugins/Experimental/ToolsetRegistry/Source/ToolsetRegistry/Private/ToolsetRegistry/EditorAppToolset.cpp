@@ -7,6 +7,8 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserModule.h"
 #include "Containers/Ticker.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/SWindow.h"
 #include "Editor.h"
 #include "EditorAssetLibrary.h"
 #include "IContentBrowserSingleton.h"
@@ -293,6 +295,8 @@ namespace
 		FTSTicker::FDelegateHandle TickerHandle;
 		double StartTime;
 	};
+
+
 }
 
 FString UEditorAppToolset::SearchCVars(const FString& Name)
@@ -713,4 +717,124 @@ void UEditorAppToolset::OpenEditorForAsset(const FString& AssetPath)
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Failed to open editor for asset: %s"), *AssetPath));
 	}
+}
+
+TArray<FString> UEditorAppToolset::GetOpenAssets()
+{
+	TArray<FString> Result;
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return Result;
+	}
+	UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	check(Subsystem);
+	for (UObject* Asset : Subsystem->GetAllEditedAssets())
+	{
+		if (Asset)
+		{
+			Result.Add(FPackageName::ObjectPathToPackageName(Asset->GetPathName()));
+		}
+	}
+	return Result;
+}
+
+FToolsetImage UEditorAppToolset::CaptureEditorImage()
+{
+	// Capture every visible Slate window (main window, asset editors, detached panels, etc.)
+	// back-to-front, then composite them into a single image using their screen positions.
+	struct FCapturedWindow
+	{
+		FSlateRect ScreenRect;
+		TArray<FColor> Colors;
+		FIntVector Size;
+	};
+
+	TArray<TSharedRef<SWindow>> Windows;
+	FSlateApplication::Get().GetAllVisibleWindowsOrdered(Windows);
+
+	TArray<FCapturedWindow> Captured;
+	float MinX = TNumericLimits<float>::Max();
+	float MinY = TNumericLimits<float>::Max();
+	float MaxX = TNumericLimits<float>::Lowest();
+	float MaxY = TNumericLimits<float>::Lowest();
+
+	for (const TSharedRef<SWindow>& Window : Windows)
+	{
+		FCapturedWindow& Entry = Captured.AddDefaulted_GetRef();
+		Entry.ScreenRect = Window->GetRectInScreen();
+		if (!FSlateApplication::Get().TakeScreenshot(Window, Entry.Colors, Entry.Size) ||
+			Entry.Colors.IsEmpty())
+		{
+			Captured.Pop();
+			continue;
+		}
+		MinX = FMath::Min(MinX, Entry.ScreenRect.Left);
+		MinY = FMath::Min(MinY, Entry.ScreenRect.Top);
+		MaxX = FMath::Max(MaxX, Entry.ScreenRect.Left + Entry.Size.X);
+		MaxY = FMath::Max(MaxY, Entry.ScreenRect.Top + Entry.Size.Y);
+	}
+
+	if (Captured.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to capture any editor windows."));
+		return FToolsetImage{};
+	}
+
+	const FIntPoint TotalSize(
+		FMath::Max(1, FMath::RoundToInt(MaxX - MinX)),
+		FMath::Max(1, FMath::RoundToInt(MaxY - MinY)));
+
+	// Blit each window into the canvas at its screen-relative offset, back-to-front.
+	TArray<FColor> Canvas;
+	Canvas.SetNumZeroed(TotalSize.X * TotalSize.Y);
+	for (const FCapturedWindow& Win : Captured)
+	{
+		const int32 OffsetX = FMath::RoundToInt(Win.ScreenRect.Left - MinX);
+		const int32 OffsetY = FMath::RoundToInt(Win.ScreenRect.Top - MinY);
+		for (int32 Row = 0; Row < Win.Size.Y; ++Row)
+		{
+			const int32 CanvasY = OffsetY + Row;
+			if (CanvasY < 0 || CanvasY >= TotalSize.Y) continue;
+			const int32 SrcX0 = FMath::Max(0, -OffsetX);
+			const int32 SrcX1 = FMath::Min(Win.Size.X, TotalSize.X - OffsetX);
+			if (SrcX0 >= SrcX1) continue;
+			FMemory::Memcpy(
+				&Canvas[CanvasY * TotalSize.X + OffsetX + SrcX0],
+				&Win.Colors[Row * Win.Size.X + SrcX0],
+				(SrcX1 - SrcX0) * sizeof(FColor));
+		}
+	}
+
+	FIntPoint Dimensions = TotalSize;
+	TArray<FColor> ScaledPixels;
+	const int32 MaxImageSize = 1280;
+	if (Dimensions.X > MaxImageSize || Dimensions.Y > MaxImageSize)
+	{
+		const float Scale = (Dimensions.X >= Dimensions.Y)
+			? (float)MaxImageSize / Dimensions.X
+			: (float)MaxImageSize / Dimensions.Y;
+		const FIntPoint Scaled(
+			FMath::Max(1, (int32)(Dimensions.X * Scale)),
+			FMath::Max(1, (int32)(Dimensions.Y * Scale)));
+		ScaledPixels.SetNumUninitialized(Scaled.X * Scaled.Y);
+		for (int32 Y = 0; Y < Scaled.Y; ++Y)
+		{
+			for (int32 X = 0; X < Scaled.X; ++X)
+			{
+				ScaledPixels[Y * Scaled.X + X] =
+					Canvas[(int32)(Y / Scale) * Dimensions.X + (int32)(X / Scale)];
+			}
+		}
+		Dimensions = Scaled;
+	}
+
+	FToolsetImage Image;
+	const TArray<FColor>& Final = ScaledPixels.Num() > 0 ? ScaledPixels : Canvas;
+	if (!Image.SetFromBitmap(Final, Dimensions))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to encode editor screenshot."));
+		return FToolsetImage{};
+	}
+	return Image;
 }

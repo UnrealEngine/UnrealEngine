@@ -6,6 +6,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
 #include "Engine/World.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
 #include "Misc/CoreMiscDefines.h"
@@ -162,82 +163,92 @@ void FEditorAppToolsetSpec::Define()
 		TestFalse("Error is set", Result->Error.IsEmpty());
 	});
 
-	It(TEXT("CaptureAssetImage renders a thumbnail for a static mesh"),
-		[this]()
+	It(TEXT("CaptureAssetImage renders a thumbnail for a static mesh"), [this]()
+	{
+		if (!FApp::CanEverRender())
 		{
-			if (!FApp::CanEverRender())
-			{
-				// Rendering is disabled; skipping thumbnail test.
-				return;
-			}
+			// Rendering is disabled; skipping thumbnail test.
+			return;
+		}
 
-			UToolCallAsyncResultImage* Result = UEditorAppToolset::CaptureAssetImage(
-				TEXT("/Engine/BasicShapes/Cube.Cube"));
-			if (!TestNotNull("Result", Result))
-			{
-				return;
-			}
-
-			TStrongObjectPtr<UToolCallAsyncResultImage> StrongResult(Result);
-
-			AddCommand(new FFunctionLatentCommand(
-				[this, StrongResult]() mutable -> bool
-				{
-					if (!StrongResult->bIsComplete)
-					{
-						return false; // not done yet
-					}
-					TestTrue("No error", StrongResult->Error.IsEmpty());
-					TestFalse("Has image data", StrongResult->Value.Data.IsEmpty());
-					TestEqual("MIME type",
-						StrongResult->Value.MimeType, FString(TEXT("image/png")));
-					return true; // done
-				}));
-		});
-
-	It(TEXT("CaptureAssetImage screenshots the viewport for the current level"),
-		[this]()
+		UToolCallAsyncResultImage* Result = UEditorAppToolset::CaptureAssetImage(
+			TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!TestNotNull("Result", Result))
 		{
-			// TODO: We still need to root cause why this hangs indefinitely on build machines.
-			// Viewport screenshots are performed in the editor viewport render method so it's
-			// possible that is being disabled - somehow - when running on the build machine.
-			if (GIsBuildMachine || !FApp::CanEverRender())
+			return;
+		}
+
+		TStrongObjectPtr<UToolCallAsyncResultImage> StrongResult(Result);
+
+		AddCommand(new FFunctionLatentCommand(
+			[this, StrongResult]() mutable -> bool
 			{
-				// Rendering is disabled; skipping thumbnail test.
-				return;
-			}
-
-			UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-			if (!EditorWorld)
-			{
-				// No editor world available; skipping viewport screenshot test.
-				return;
-			}
-
-			FString CurrentLevelPath = EditorWorld->GetOutermost()->GetName();
-			UToolCallAsyncResultImage* Result =
-				UEditorAppToolset::CaptureAssetImage(CurrentLevelPath);
-			if (!TestNotNull("Result", Result))
-			{
-				return;
-			}
-
-			TStrongObjectPtr<UToolCallAsyncResultImage> StrongResult(Result);
-
-			AddCommand(new FFunctionLatentCommand(
-				[this, StrongResult]() mutable -> bool
+				if (!StrongResult->bIsComplete)
 				{
-					if (!StrongResult->bIsComplete)
-					{
-						return false; // not done yet
-					}
-					TestTrue("No error", StrongResult->Error.IsEmpty());
-					TestFalse("Has image data", StrongResult->Value.Data.IsEmpty());
-					TestEqual("MIME type",
-						StrongResult->Value.MimeType, FString(TEXT("image/png")));
-					return true; // done
-				}));
-		});
+					return false; // not done yet
+				}
+				TestTrue("No error", StrongResult->Error.IsEmpty());
+				TestFalse("Has image data", StrongResult->Value.Data.IsEmpty());
+				TestEqual("MIME type",
+					StrongResult->Value.MimeType, FString(TEXT("image/png")));
+				return true; // done
+			}));
+	});
+
+	It(TEXT("CaptureAssetImage screenshots the viewport for the current level"), [this]()
+	{
+		// TODO: We still need to root cause why this hangs indefinitely on build machines.
+		// Viewport screenshots are performed in the editor viewport render method so it's
+		// possible that is being disabled - somehow - when running on the build machine.
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			// Rendering is disabled; skipping thumbnail test.
+			return;
+		}
+
+		UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		if (!EditorWorld)
+		{
+			// No editor world available; skipping viewport screenshot test.
+			return;
+		}
+
+		FString CurrentLevelPath = EditorWorld->GetOutermost()->GetName();
+		UToolCallAsyncResultImage* Result =
+			UEditorAppToolset::CaptureAssetImage(CurrentLevelPath);
+		if (!TestNotNull("Result", Result))
+		{
+			return;
+		}
+
+		TStrongObjectPtr<UToolCallAsyncResultImage> StrongResult(Result);
+
+		AddCommand(new FFunctionLatentCommand(
+			[this, StrongResult]() mutable -> bool
+			{
+				if (!StrongResult->bIsComplete)
+				{
+					return false; // not done yet
+				}
+				TestTrue("No error", StrongResult->Error.IsEmpty());
+				TestFalse("Has image data", StrongResult->Value.Data.IsEmpty());
+				TestEqual("MIME type",
+					StrongResult->Value.MimeType, FString(TEXT("image/png")));
+				return true; // done
+			}));
+	});
+
+	It(TEXT("CaptureEditorImage screenshots the entire editor window"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			return;
+		}
+
+		FToolsetImage Result = UEditorAppToolset::CaptureEditorImage();
+		TestFalse("Has image data", Result.Data.IsEmpty());
+		TestEqual("MIME type", Result.MimeType, FString(TEXT("image/png")));
+	});
 
 	// Actor selection tests
 
@@ -406,6 +417,30 @@ void FEditorAppToolsetSpec::Define()
 				StrongResult.Reset();
 				return true;
 			}));
+	});
+
+	It(TEXT("GetOpenAssets returns assets open in asset editors"), [this]()
+	{
+		if (FApp::IsUnattended())
+		{
+			return;
+		}
+
+		// Open a known engine asset, verify it appears in GetOpenAssets, then close it.
+		const FString AssetPath = TEXT("/Engine/BasicShapes/Cube");
+		UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!TestNotNull("Cube asset", Asset)) return;
+
+		UAssetEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem)) return;
+
+		Subsystem->OpenEditorForAsset(Asset);
+
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Asset); };
+
+		TestTrue("Cube is listed",
+			UEditorAppToolset::GetOpenAssets().Contains(AssetPath));
 	});
 
 	It(TEXT("OpenEditorForAsset raises a script error for a non-existent asset"), [this]()

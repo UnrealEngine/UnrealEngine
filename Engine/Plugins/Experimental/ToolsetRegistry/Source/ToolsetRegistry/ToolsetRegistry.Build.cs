@@ -45,6 +45,8 @@ public class ToolsetRegistry : ModuleRules
 				"CoreUObject",
 				"DeveloperSettings",
 				"EditorFramework",
+				"Slate",
+				"SlateCore",
 				"EditorScriptingUtilities",
 				"EditorSubsystem",
 				"Engine",
