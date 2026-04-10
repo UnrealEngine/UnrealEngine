@@ -214,85 +214,6 @@ UObject* UInputAction_Factory::FactoryCreateNew(UClass* Class, UObject* InParent
 	}
 }
 
-// Asset type actions
-
-class FAssetTypeActions_InputContext : public FAssetTypeActions_Base
-{
-public:
-	virtual FText GetName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_InputMappingContext", "Input Mapping Context"); }
-	virtual uint32 GetCategories() override { return FInputEditorModule::GetInputAssetsCategory(); }
-	virtual FColor GetTypeColor() const override { return FColor(255, 255, 127); }
-	virtual FText GetAssetDescription(const FAssetData& AssetData) const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_InputContextDesc", "A collection of device input to action mappings."); }
-	virtual UClass* GetSupportedClass() const override { return UInputMappingContext::StaticClass(); }
-};
-
-class FAssetTypeActions_InputAction : public FAssetTypeActions_Base
-{
-public:
-	virtual FText GetName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_InputAction", "Input Action"); }
-	virtual uint32 GetCategories() override { return FInputEditorModule::GetInputAssetsCategory(); }
-	virtual FColor GetTypeColor() const override { return FColor(127, 255, 255); }
-	virtual FText GetAssetDescription(const FAssetData& AssetData) const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_InputActionDesc", "Represents an abstract game action that can be mapped to arbitrary hardware input devices."); }
-	virtual UClass* GetSupportedClass() const override { return UInputAction::StaticClass(); }
-	virtual void GetActions(const TArray<UObject*>& InObjects, struct FToolMenuSection& Section) override;
-
-private:
-
-	void GetCreateContextFromActionsMenu(TArray<TWeakObjectPtr<UInputAction>> InActions);
-	
-};
-
-void FAssetTypeActions_InputAction::GetActions(const TArray<UObject*>& InObjects, FToolMenuSection& Section)
-{
-	TArray<TWeakObjectPtr<UInputAction>> InputActions = GetTypedWeakObjectPtrs<UInputAction>(InObjects);
-	
-	 Section.AddMenuEntry(
-	 	"InputAction_CreateContextFromSelection",	
-	 	LOCTEXT("InputAction_CreateContextFromSelection", "Create an Input Mapping Context"),
-	 	LOCTEXT("InputAction_CreateContextFromSelectionTooltip", "Create an Input Mapping Context that is filled with the selected Input Actions"),
-	 	FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.InputMappingContext"),
-	 	FUIAction(FExecuteAction::CreateSP(this, &FAssetTypeActions_InputAction::GetCreateContextFromActionsMenu, InputActions))
-	 );
-}
-
-void FAssetTypeActions_InputAction::GetCreateContextFromActionsMenu(TArray<TWeakObjectPtr<UInputAction>> InActions)
-{
-	if (InActions.IsEmpty())
-	{
-		return;
-	}
-
-	static const FString MappingContextPrefix(TEXT("IMC_"));
-	static const FString ActionPrefixToIgnore(TEXT("IA_"));
-	
-	if (UInputAction* FirstIA = InActions[0].Get())
-	{
-		FString EffectiveIMCName = FirstIA->GetName();
-		EffectiveIMCName.RemoveFromStart(ActionPrefixToIgnore);
-		// Have the IMC_ prefix at the front of the new asset
-		EffectiveIMCName.InsertAt(0, MappingContextPrefix);
-		
-		const FString ActionPathName = FirstIA->GetOutermost()->GetPathName();
-    	const FString LongPackagePath = FPackageName::GetLongPackagePath(ActionPathName);
-		const FString NewIMCDefaultPath = LongPackagePath / EffectiveIMCName;
-
-		FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
-		FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-		
-		// Make sure the name is unique
-		FString AssetName;
-		FString DefaultSuffix;
-		FString PackageName;
-		AssetToolsModule.Get().CreateUniqueAssetName(NewIMCDefaultPath, DefaultSuffix, /*out*/ PackageName, /*out*/ AssetName);
-		const FString PackagePath = FPackageName::GetLongPackagePath(PackageName);
-
-		// Create the new IMC
-		UInputMappingContext_Factory* IMCFactory = NewObject<UInputMappingContext_Factory>();
-		IMCFactory->SetInitialActions(InActions);
-		ContentBrowserModule.Get().CreateNewAsset(AssetName, PackagePath, UInputMappingContext::StaticClass(), IMCFactory);
-	}
-}
-
 /** Custom style set for Enhanced Input */
 class FEnhancedInputSlateStyle final : public FSlateStyleSet
 {
@@ -336,10 +257,6 @@ void FInputEditorModule::StartupModule()
 	// Register input assets
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 	InputAssetsCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("Input")), LOCTEXT("InputAssetsCategory", "Input"));
-	{
-		RegisterAssetTypeActions(AssetTools, MakeShareable(new FAssetTypeActions_InputAction));
-		RegisterAssetTypeActions(AssetTools, MakeShareable(new FAssetTypeActions_InputContext));
-	}
 
 	// Make a new style set for Enhanced Input, which will register any custom icons for the types in this plugin
 	StyleSet = MakeShared<FEnhancedInputSlateStyle>();
@@ -353,16 +270,6 @@ void FInputEditorModule::StartupModule()
 
 void FInputEditorModule::ShutdownModule()
 {
-	// Unregister input assets
-	if (FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
-	{
-		for (TSharedPtr<IAssetTypeActions>& AssetAction : CreatedAssetTypeActions)
-		{
-			AssetToolsModule->Get().UnregisterAssetTypeActions(AssetAction.ToSharedRef());
-		}
-	}
-	CreatedAssetTypeActions.Empty();
-
 	// Unregister input settings
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
@@ -489,12 +396,6 @@ bool FInputEditorModule::IsMappingNameInUse(const FName InName)
 {
 	// If a mapping with this name exists, then it is in use
 	return FindMappingByName(InName) != nullptr;
-}
-
-void FInputEditorModule::RegisterAssetTypeActions(IAssetTools& AssetTools, TSharedRef<IAssetTypeActions> Action)
-{
-	AssetTools.RegisterAssetTypeActions(Action);
-	CreatedAssetTypeActions.Add(Action);
 }
 
 #undef LOCTEXT_NAMESPACE

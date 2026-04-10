@@ -31,7 +31,7 @@ TSoftClassPtr<UObject> UAssetDefinition_ForceFeedbackEffect::GetAssetClass() con
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_ForceFeedbackEffect::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::Input };
+	static const FAssetCategoryPath Categories[] = { FAssetCategoryPath(EAssetCategoryPaths::Input, NSLOCTEXT("AssetDefinition", "ForceFeedbackEffect_SubMenu", "Force Feedback"), ECategoryMenuType::Section) };
 	return Categories;
 }
 
