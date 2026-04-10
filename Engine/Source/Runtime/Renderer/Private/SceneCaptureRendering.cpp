@@ -1133,7 +1133,10 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 
 	const ESceneRenderGroupFlags SceneRenderGroupFlags = GetSceneCaptureGroupFlags(CaptureComponent);
 
-	if (UTextureRenderTarget2D* TextureRenderTarget = CaptureComponent->TextureTarget)
+	UTextureRenderTarget2D* TextureRenderTarget = CaptureComponent->TextureTarget;
+	FTextureRenderTargetResource* TextureRenderTargetResource = TextureRenderTarget ? TextureRenderTarget->GameThread_GetRenderTargetResource() : nullptr;
+
+	if (TextureRenderTargetResource)
 	{
 		FIntPoint CaptureSize;
 		FVector ViewLocation;
@@ -1476,8 +1479,6 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 
 		// Reset scene capture's camera cut.
 		CaptureComponent->bCameraCutThisFrame = false;
-
-		FTextureRenderTargetResource* TextureRenderTargetResource = TextureRenderTarget->GameThread_GetRenderTargetResource();
 
 		FString EventName;
 		if (!CaptureComponent->ProfilingEventName.IsEmpty())
