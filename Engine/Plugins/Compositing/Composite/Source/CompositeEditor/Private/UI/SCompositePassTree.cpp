@@ -245,6 +245,20 @@ public:
 		return TreeTextFilter->PassesFilter(InItem) && PassesAnyFilterBarFilter(InItem);
 	}
 
+	/** Returns the group index of the active group filter pill, or INDEX_NONE if "All Passes" (or no filter) is active */
+	int32 GetActiveGroupFilterIndex() const
+	{
+		for (int32 Index = 0; Index < GroupFilters.Num(); ++Index)
+		{
+			if (GroupFilters[Index].IsValid() && GroupFilters[Index]->IsActive())
+			{
+				return Index;
+			}
+		}
+
+		return INDEX_NONE;
+	}
+
 	void ClearFilters()
 	{
 		// Prevent filter changed callback from firing while changing filter status, will invoke once all filters are reset
@@ -1656,8 +1670,9 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
 	if (SelectedItems.IsEmpty())
 	{
-		// If there are no selected items, add the new pass to the default group, or after the last pass if there are no groups
-		const int32 DefaultGroupIndex = PassListOwner->GetDefaultGroupForNewPass(InPassClass);
+		// If a group filter pill is active, honour it; otherwise fall back to the class-based default group.
+		const int32 ActiveGroupIndex = Toolbar.IsValid() ? Toolbar->GetActiveGroupFilterIndex() : INDEX_NONE;
+		const int32 DefaultGroupIndex = (ActiveGroupIndex != INDEX_NONE) ? ActiveGroupIndex : PassListOwner->GetDefaultGroupForNewPass(InPassClass);
 		if (DefaultGroupIndex != INDEX_NONE)
 		{
 			if (PassTreeItems.IsValidIndex(DefaultGroupIndex))
@@ -1708,7 +1723,9 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 		Composite::Analytics::RecordPassAdded(*NewPass);
 	}
 
-	if (Toolbar.IsValid())
+	// Clear filters so the new pass is visible — but only when no group filter is active.
+	// If a group filter pill is active, the pass was just added to that group and is already visible.
+	if (Toolbar.IsValid() && Toolbar->GetActiveGroupFilterIndex() == INDEX_NONE)
 	{
 		Toolbar->ClearFilters();
 	}
@@ -1757,6 +1774,18 @@ bool SCompositePassTree::OnFilterNewPassType(const UClass* InPassType) const
 	}
 
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
+	if (SelectedItems.IsEmpty())
+	{
+		// No row selected — if a group filter pill is active, validate against that group.
+		const int32 ActiveGroupIndex = Toolbar.IsValid() ? Toolbar->GetActiveGroupFilterIndex() : INDEX_NONE;
+		if (ActiveGroupIndex != INDEX_NONE)
+		{
+			return !PassListOwner->CanAddPass(InPassType, ActiveGroupIndex, INDEX_NONE);
+		}
+
+		return false;
+	}
+
 	for (const FPassTreeItemPtr& Item : SelectedItems)
 	{
 		if (!PassListOwner->CanAddPass(InPassType, Item->GroupIndex, Item->PassIndex))
@@ -1765,7 +1794,7 @@ bool SCompositePassTree::OnFilterNewPassType(const UClass* InPassType) const
 			return true;
 		}
 	}
-	
+
 	return false;
 }
 

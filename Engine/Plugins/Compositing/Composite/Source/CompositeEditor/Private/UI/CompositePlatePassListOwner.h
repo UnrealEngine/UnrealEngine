@@ -9,12 +9,11 @@
 class FCompositePlatePassListOwner : public ICompositePassListOwner
 {
 private:
-	/** Pass type which corresponds to which list in the plate layer a pass is stored in */
+	/** Pass type which corresponds to which list in the plate layer a pass is stored in. The enum order determines display order — media passes are last so they appear at the bottom. */
 	enum class EPassType : uint8
 	{
-		Media,
-		//Scene, // TODO: Add Scene when it is supported
 		Layer,
+		Media,
 		MAX
 	};
 

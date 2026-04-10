@@ -64,8 +64,8 @@ FString FCompositePlatePassListOwner::GetGroupFilterString(int32 InGroupIndex)
 {
 	static FString PassTypeFilterStrings[] =
 	{
-		TEXT("Media Passes"),
-		TEXT("Layer Passes")
+		TEXT("Layer Passes"),
+		TEXT("Media Passes")
 	};
 
 	return PassTypeFilterStrings[InGroupIndex];
@@ -75,8 +75,8 @@ const FSlateBrush* FCompositePlatePassListOwner::GetGroupIcon(int32 InGroupIndex
 {
 	static const FSlateBrush* PassTypeIcons[] =
 	{
-		FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Media"),
-		FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Layer")
+		FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Layer"),
+		FCompositeEditorStyle::Get().GetBrush("CompositeEditor.Passes.Media")
 	};
 		
 	return PassTypeIcons[InGroupIndex];
@@ -86,8 +86,8 @@ FText FCompositePlatePassListOwner::GetGroupDisplayName(int32 InGroupIndex)
 {
 	static FText PassTypeLabels[] =
 	{
-		LOCTEXT("MediaPassTypeLabel", "Media Passes"),
 		LOCTEXT("LayerPassTypeLabel", "Layer Passes"),
+		LOCTEXT("MediaPassTypeLabel", "Media Passes"),
 	};
 		
 	return PassTypeLabels[InGroupIndex];
@@ -97,8 +97,8 @@ ICompositePassListOwner::FGroupFilterConfig FCompositePlatePassListOwner::GetGro
 {
 	static TArray<FGroupFilterConfig> PassTypeFilterConfigs =
 	{
-		{ TEXT("MediaPassesFilter"), LOCTEXT("MediaPassesFilterName", "Media Passes"),  LOCTEXT("MediaPassesFilterToolTip", "Only show media passes") },
-		{ TEXT("LayerPassesFilter"), LOCTEXT("LayerPassesFilterName", "Layer Passes"),  LOCTEXT("LayerPassesFilterToolTip", "Only show layer passes")  }
+		{ TEXT("LayerPassesFilter"), LOCTEXT("LayerPassesFilterName", "Layer Passes"),  LOCTEXT("LayerPassesFilterToolTip", "Only show layer passes")  },
+		{ TEXT("MediaPassesFilter"), LOCTEXT("MediaPassesFilterName", "Media Passes"),  LOCTEXT("MediaPassesFilterToolTip", "Only show media passes") }
 	};
 
 	return PassTypeFilterConfigs[InGroupIndex];
