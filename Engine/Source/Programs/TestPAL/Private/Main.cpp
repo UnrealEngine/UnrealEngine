@@ -25,6 +25,10 @@ IMPLEMENT_APPLICATION(TestPAL, "TestPAL");
 
 #define ARG_PROC_TEST						"proc"
 #define ARG_PROC_TEST_CHILD					"proc-child"
+#define ARG_PROC_KILLTREE_TEST				"proc-killtree"
+#define ARG_PROC_KILLTREE_TEST_CHILD		"proc-killtree-child"
+#define ARG_PROC_KILLTREE_TEST_GRANDCHILD	"proc-killtree-grandchild"
+#define ARG_PROC_OPENPROCESS_TEST			"proc-openprocess"
 #define ARG_CASE_SENSITIVITY_TEST			"case"
 #define ARG_MESSAGEBOX_TEST					"messagebox"
 #define ARG_DIRECTORY_WATCHER_TEST			"dirwatcher"
@@ -111,6 +115,363 @@ int32 ProcRunAsParent(const TCHAR* CommandLine)
 	Parent.Run();
 
 	UE_LOG(LogTestPAL, Display, TEXT("Parent quit."));
+
+	FEngineLoop::AppPreExit();
+	FEngineLoop::AppExit();
+	return 0;
+}
+
+/**
+ * TerminateProc KillTree test (grandchild instance).
+ * Spins until signalled. Installed as a leaf process in the tree under proc-killtree-child.
+ */
+int32 ProcKillTreeRunAsGrandchild(const TCHAR* CommandLine)
+{
+	FPlatformMisc::SetCrashHandler(NULL);
+	FPlatformMisc::SetGracefulTerminationHandler();
+
+	GEngineLoop.PreInit(CommandLine);
+	UE_LOG(LogTestPAL, Display, TEXT("Running proc-killtree test as grandchild (pid %d), spinning until killed."),
+		FPlatformProcess::GetCurrentProcessId());
+
+	while (!IsEngineExitRequested())
+	{
+		FPlatformProcess::Sleep(0.25f);
+	}
+
+	FEngineLoop::AppPreExit();
+	FEngineLoop::AppExit();
+	return 0;
+}
+
+/**
+ * TerminateProc KillTree test (child instance).
+ * Spawns a grandchild, writes the grandchild's PID to the file specified by -pidfile=, then spins until signalled.
+ */
+int32 ProcKillTreeRunAsChild(const TCHAR* CommandLine)
+{
+	FPlatformMisc::SetCrashHandler(NULL);
+	FPlatformMisc::SetGracefulTerminationHandler();
+
+	GEngineLoop.PreInit(CommandLine);
+
+	FString PidFilePath;
+	if (!FParse::Value(CommandLine, TEXT("pidfile="), PidFilePath))
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("proc-killtree-child requires a -pidfile=<path> argument."));
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	UE_LOG(LogTestPAL, Display, TEXT("Running proc-killtree test as child (pid %d), spawning grandchild."),
+		FPlatformProcess::GetCurrentProcessId());
+
+	FString WorkerName = FPlatformProcess::ExecutablePath();
+	uint32 GrandchildPid = 0;
+	FProcHandle GrandchildHandle = FPlatformProcess::CreateProc(*WorkerName, TEXT(ARG_PROC_KILLTREE_TEST_GRANDCHILD),
+		false, false, false, &GrandchildPid, -1, nullptr, nullptr);
+
+	if (!GrandchildHandle.IsValid())
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("proc-killtree-child: failed to spawn grandchild."));
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	UE_LOG(LogTestPAL, Display, TEXT("Child (pid %d) spawned grandchild (pid %u), writing PID to '%s'."),
+		FPlatformProcess::GetCurrentProcessId(), GrandchildPid, *PidFilePath);
+
+	// Write the grandchild PID to the agreed-upon file so the parent can verify it was killed
+	if (!FFileHelper::SaveStringToFile(FString::Printf(TEXT("%u"), GrandchildPid), *PidFilePath))
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("proc-killtree-child: failed to write PID file '%s', terminating grandchild."), *PidFilePath);
+		FPlatformProcess::TerminateProc(GrandchildHandle, true);
+		FPlatformProcess::WaitForProc(GrandchildHandle);
+		FPlatformProcess::CloseProc(GrandchildHandle);
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	// Spin until the kill tree signal arrives
+	while (!IsEngineExitRequested())
+	{
+		FPlatformProcess::Sleep(0.25f);
+	}
+
+	FPlatformProcess::WaitForProc(GrandchildHandle);
+	FPlatformProcess::CloseProc(GrandchildHandle);
+
+	FEngineLoop::AppPreExit();
+	FEngineLoop::AppExit();
+	return 0;
+}
+
+/**
+ * TerminateProc KillTree test (parent / driver instance).
+ * Spawns a child which itself spawns a grandchild, then verifies that calling
+ * TerminateProc(..., KillTree=true) kills both.
+ */
+int32 ProcKillTreeRunAsParent(const TCHAR* CommandLine)
+{
+	FPlatformMisc::SetCrashHandler(NULL);
+	FPlatformMisc::SetGracefulTerminationHandler();
+
+	GEngineLoop.PreInit(CommandLine);
+	UE_LOG(LogTestPAL, Display, TEXT("Running proc-killtree test as parent (pid %d)."),
+		FPlatformProcess::GetCurrentProcessId());
+
+	// Unique PID file the child will write its grandchild's PID into
+	FString PidFilePath = FPaths::Combine(
+		FPlatformProcess::UserTempDir(),
+		FString::Printf(TEXT("testpal-killtree-%u.pid"), FPlatformProcess::GetCurrentProcessId()));
+
+	// Spawn the child, forwarding the PID file path
+	FString WorkerName = FPlatformProcess::ExecutablePath();
+	FString ChildArgs = FString::Printf(TEXT(ARG_PROC_KILLTREE_TEST_CHILD) TEXT(" -pidfile=\"%s\""), *PidFilePath);
+	uint32 ChildPid = 0;
+	FProcHandle ChildHandle = FPlatformProcess::CreateProc(*WorkerName, *ChildArgs,
+		false, false, false, &ChildPid, -1, nullptr, nullptr);
+
+	if (!ChildHandle.IsValid())
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("Failed to spawn child process."));
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	UE_LOG(LogTestPAL, Display, TEXT("Spawned child (pid %u). Waiting for grandchild PID file '%s'."),
+		ChildPid, *PidFilePath);
+
+	// Poll for the PID file written by the child once its grandchild is running
+	const double PidFileTimeoutSeconds = 15.0;
+	double StartTime = FPlatformTime::Seconds();
+	while (!FPaths::FileExists(PidFilePath))
+	{
+		if (FPlatformTime::Seconds() - StartTime > PidFileTimeoutSeconds)
+		{
+			UE_LOG(LogTestPAL, Error, TEXT("Timed out waiting for grandchild PID file."));
+			FPlatformProcess::TerminateProc(ChildHandle, true);
+			FPlatformProcess::WaitForProc(ChildHandle);
+			FPlatformProcess::CloseProc(ChildHandle);
+			IFileManager::Get().Delete(*PidFilePath);
+			FEngineLoop::AppPreExit();
+			FEngineLoop::AppExit();
+			return 1;
+		}
+		FPlatformProcess::Sleep(0.05f);
+	}
+
+	// Brief pause to let the child finish writing and close the file handle;
+	// FileExists can return true before the write is fully flushed.
+	FPlatformProcess::Sleep(0.25f);
+
+	FString GrandchildPidStr;
+	if (!FFileHelper::LoadFileToString(GrandchildPidStr, *PidFilePath))
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("Failed to read grandchild PID file '%s'."), *PidFilePath);
+		FPlatformProcess::TerminateProc(ChildHandle, true);
+		FPlatformProcess::WaitForProc(ChildHandle);
+		FPlatformProcess::CloseProc(ChildHandle);
+		IFileManager::Get().Delete(*PidFilePath);
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	uint32 GrandchildPid = static_cast<uint32>(FCString::Atoi(*GrandchildPidStr));
+	if (GrandchildPid == 0)
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("Grandchild PID file contained invalid data: '%s'."), *GrandchildPidStr);
+		FPlatformProcess::TerminateProc(ChildHandle, true);
+		FPlatformProcess::WaitForProc(ChildHandle);
+		FPlatformProcess::CloseProc(ChildHandle);
+		IFileManager::Get().Delete(*PidFilePath);
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+	UE_LOG(LogTestPAL, Display, TEXT("Grandchild PID is %u. Verifying both processes are running before the kill."),
+		GrandchildPid);
+
+	// Sanity-check: both must be alive before we test the kill
+	if (!FPlatformProcess::IsProcRunning(ChildHandle))
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("Child (pid %u) is not running before TerminateProc - test invalid."), ChildPid);
+		FPlatformProcess::CloseProc(ChildHandle);
+		IFileManager::Get().Delete(*PidFilePath);
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	if (!FPlatformProcess::IsApplicationRunning(GrandchildPid))
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("Grandchild (pid %u) is not running before TerminateProc - test invalid."), GrandchildPid);
+		FPlatformProcess::TerminateProc(ChildHandle, true);
+		FPlatformProcess::WaitForProc(ChildHandle);
+		FPlatformProcess::CloseProc(ChildHandle);
+		IFileManager::Get().Delete(*PidFilePath);
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	UE_LOG(LogTestPAL, Display, TEXT("Child (%u) and grandchild (%u) both confirmed running. Calling TerminateProc with KillTree=true."),
+		ChildPid, GrandchildPid);
+
+	FPlatformProcess::TerminateProc(ChildHandle, true /* KillTree */);
+
+	// Poll for the child to die (it exits gracefully on SIGTERM)
+	const double KillTimeoutSeconds = 10.0;
+	StartTime = FPlatformTime::Seconds();
+	while (FPlatformProcess::IsProcRunning(ChildHandle) && FPlatformTime::Seconds() - StartTime < KillTimeoutSeconds)
+	{
+		FPlatformProcess::Sleep(0.1f);
+	}
+	bool bChildDead = !FPlatformProcess::IsProcRunning(ChildHandle);
+
+	// Poll for the grandchild to die and be reaped (adopted by init after child exits)
+	StartTime = FPlatformTime::Seconds();
+	bool bGrandchildDead = false;
+	while (FPlatformTime::Seconds() - StartTime < KillTimeoutSeconds)
+	{
+		if (!FPlatformProcess::IsApplicationRunning(GrandchildPid))
+		{
+			bGrandchildDead = true;
+			break;
+		}
+		FPlatformProcess::Sleep(0.1f);
+	}
+
+	if (bChildDead)
+	{
+		FPlatformProcess::WaitForProc(ChildHandle);
+	}
+
+	// Best-effort cleanup of any surviving processes so CI doesn't leak them.
+	if (!bChildDead)
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("FAILED: child (pid %u) is still running after TerminateProc KillTree=true."), ChildPid);
+		FPlatformProcess::TerminateProc(ChildHandle, true);
+		FPlatformProcess::WaitForProc(ChildHandle);
+	}
+	if (!bGrandchildDead)
+	{
+		UE_LOG(LogTestPAL, Error, TEXT("FAILED: grandchild (pid %u) is still running after TerminateProc KillTree=true."), GrandchildPid);
+		FProcHandle GrandchildHandle = FPlatformProcess::OpenProcess(GrandchildPid);
+		if (GrandchildHandle.IsValid())
+		{
+			FPlatformProcess::TerminateProc(GrandchildHandle, false);
+			FPlatformProcess::WaitForProc(GrandchildHandle);
+			FPlatformProcess::CloseProc(GrandchildHandle);
+		}
+	}
+
+	FPlatformProcess::CloseProc(ChildHandle);
+	IFileManager::Get().Delete(*PidFilePath);
+
+	if (bChildDead && bGrandchildDead)
+	{
+		UE_LOG(LogTestPAL, Display, TEXT("SUCCESS: child (pid %u) and grandchild (pid %u) were both terminated by TerminateProc KillTree=true."),
+			ChildPid, GrandchildPid);
+	}
+
+	FEngineLoop::AppPreExit();
+	FEngineLoop::AppExit();
+	return (bChildDead && bGrandchildDead) ? 0 : 1;
+}
+
+/**
+ * OpenProcess lifecycle test.
+ * Spawns a child, obtains an OpenProcess handle, then exercises
+ * IsProcRunning, TerminateProc (KillTree), WaitForProc, and CloseProc
+ * through the OpenProcess code path.
+ */
+int32 ProcOpenProcessTest(const TCHAR* CommandLine)
+{
+	FPlatformMisc::SetCrashHandler(NULL);
+	FPlatformMisc::SetGracefulTerminationHandler();
+
+	GEngineLoop.PreInit(CommandLine);
+
+	UE_LOGF(LogTestPAL, Display, "Running proc-openprocess test (pid %d).",
+		FPlatformProcess::GetCurrentProcessId());
+
+	// Spawn a child that spins until killed (reuse the grandchild spinner role)
+	FString WorkerName = FPlatformProcess::ExecutablePath();
+	uint32 ChildPid = 0;
+	FProcHandle SpawnHandle = FPlatformProcess::CreateProc(*WorkerName, TEXT(ARG_PROC_KILLTREE_TEST_GRANDCHILD),
+		false, false, false, &ChildPid, -1, nullptr, nullptr);
+
+	if (!SpawnHandle.IsValid())
+	{
+		UE_LOGF(LogTestPAL, Error, "FAILED: could not spawn child process.");
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	UE_LOGF(LogTestPAL, Display, "Spawned child (pid %u). Waiting briefly for it to start.", ChildPid);
+	FPlatformProcess::Sleep(0.5f);
+
+	// Open a second handle to the same process via OpenProcess (the code path under test)
+	FProcHandle OpenHandle = FPlatformProcess::OpenProcess(ChildPid);
+	if (!OpenHandle.IsValid())
+	{
+		UE_LOGF(LogTestPAL, Error, "FAILED: OpenProcess(%u) returned invalid handle.", ChildPid);
+		FPlatformProcess::TerminateProc(SpawnHandle, true);
+		FPlatformProcess::WaitForProc(SpawnHandle);
+		FPlatformProcess::CloseProc(SpawnHandle);
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	// Verify IsProcRunning returns true through the OpenProcess handle
+	if (!FPlatformProcess::IsProcRunning(OpenHandle))
+	{
+		UE_LOGF(LogTestPAL, Error, "FAILED: IsProcRunning returned false for a live process via OpenProcess handle.");
+		FPlatformProcess::TerminateProc(SpawnHandle, true);
+		FPlatformProcess::WaitForProc(SpawnHandle);
+		FPlatformProcess::CloseProc(SpawnHandle);
+		FPlatformProcess::CloseProc(OpenHandle);
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	UE_LOGF(LogTestPAL, Display, "IsProcRunning(OpenHandle) confirmed child alive. Calling TerminateProc(OpenHandle, KillTree=true).");
+
+	// Kill the child through the OpenProcess handle with KillTree
+	FPlatformProcess::TerminateProc(OpenHandle, true);
+
+	// Wait for it through the OpenProcess handle (detects zombie state and returns)
+	FPlatformProcess::WaitForProc(OpenHandle);
+
+	// Reap the child via the SpawnHandle so it transitions from zombie to fully gone.
+	// IsProcRunning uses kill(pid, 0) which returns 0 for zombies, so we must reap first.
+	FPlatformProcess::WaitForProc(SpawnHandle);
+
+	// Verify it's dead through the OpenProcess handle
+	if (FPlatformProcess::IsProcRunning(OpenHandle))
+	{
+		UE_LOGF(LogTestPAL, Error, "FAILED: child (pid %u) still running after TerminateProc+WaitForProc via OpenProcess handle.", ChildPid);
+		FPlatformProcess::CloseProc(OpenHandle);
+		// SpawnHandle was already reaped via WaitForProc above; just close it.
+		FPlatformProcess::CloseProc(SpawnHandle);
+		FEngineLoop::AppPreExit();
+		FEngineLoop::AppExit();
+		return 1;
+	}
+
+	UE_LOGF(LogTestPAL, Display, "SUCCESS: child (pid %u) terminated and confirmed dead via OpenProcess handle.", ChildPid);
+
+	FPlatformProcess::CloseProc(OpenHandle);
+	FPlatformProcess::CloseProc(SpawnHandle);
 
 	FEngineLoop::AppPreExit();
 	FEngineLoop::AppExit();
@@ -1946,6 +2307,22 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 		{
 			return ProcRunAsParent(*TestPAL::CommandLine);
 		}
+		else if (!FCStringAnsi::Strcmp(ArgV[IdxArg], ARG_PROC_KILLTREE_TEST_GRANDCHILD))
+		{
+			return ProcKillTreeRunAsGrandchild(*TestPAL::CommandLine);
+		}
+		else if (!FCStringAnsi::Strcmp(ArgV[IdxArg], ARG_PROC_KILLTREE_TEST_CHILD))
+		{
+			return ProcKillTreeRunAsChild(*TestPAL::CommandLine);
+		}
+		else if (!FCStringAnsi::Strcmp(ArgV[IdxArg], ARG_PROC_KILLTREE_TEST))
+		{
+			return ProcKillTreeRunAsParent(*TestPAL::CommandLine);
+		}
+		else if (!FCStringAnsi::Strcmp(ArgV[IdxArg], ARG_PROC_OPENPROCESS_TEST))
+		{
+			return ProcOpenProcessTest(*TestPAL::CommandLine);
+		}
 		else if (!FCStringAnsi::Strcmp(ArgV[IdxArg], ARG_CASE_SENSITIVITY_TEST))
 		{
 			return CaseTest(*TestPAL::CommandLine);
@@ -2053,6 +2430,8 @@ int32 MultiplexedMain(int32 ArgC, char* ArgV[])
 	UE_LOG(LogTestPAL, Warning, TEXT(""));
 	UE_LOG(LogTestPAL, Warning, TEXT("Available test cases:"));
 	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test process handling API"), ANSI_TO_TCHAR( ARG_PROC_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test TerminateProc with KillTree=true (spawns a child which spawns a grandchild, then verifies both are killed)"), ANSI_TO_TCHAR( ARG_PROC_KILLTREE_TEST ));
+	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test OpenProcess handle lifecycle (IsProcRunning, TerminateProc, WaitForProc via OpenProcess)"), ANSI_TO_TCHAR( ARG_PROC_OPENPROCESS_TEST ));
 	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test case-insensitive file operations"), ANSI_TO_TCHAR( ARG_CASE_SENSITIVITY_TEST ));
 	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test message box bug (too long strings)"), ANSI_TO_TCHAR( ARG_MESSAGEBOX_TEST ));
 	UE_LOG(LogTestPAL, Warning, TEXT("  %s: test directory watcher"), ANSI_TO_TCHAR( ARG_DIRECTORY_WATCHER_TEST ));

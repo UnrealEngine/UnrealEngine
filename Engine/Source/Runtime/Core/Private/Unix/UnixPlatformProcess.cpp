@@ -16,6 +16,8 @@
 #include "Misc/Paths.h"
 #include "Unix/UnixPlatformRunnableThread.h"
 #include "Misc/EngineVersion.h"
+#include <dirent.h>
+#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <sys/resource.h>
@@ -1122,7 +1124,7 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 
 	if (PosixSpawnErrNo != 0)
 	{
-		UE_LOGF(LogHAL, Error, "FUnixPlatformProcess::CreateProc: posix_spawnp() failed (%d, %ls)", PosixSpawnErrNo, UTF8_TO_TCHAR(strerror(PosixSpawnErrNo)));
+		UE_LOGF(LogHAL, Error, "FUnixPlatformProcess::CreateProc: posix_spawnp() failed (%d, %s) Path: %ls, Parms: %ls", PosixSpawnErrNo, strerror(PosixSpawnErrNo), *ProcessPath, Parms);
 		return FProcHandle();
 	}
 
@@ -1212,14 +1214,116 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 	return FProcHandle(new FProcState(ChildPid, bLaunchDetached));
 }
 
-/*
- * Return a limited use FProcHandle from a PID. Currently can only use w/ IsProcRunning().
- *
- * WARNING (from Arciel): PIDs can and will be reused. We have had that issue
- * before: the editor was tracking ShaderCompileWorker by their PIDs, and a
- * long-running process (something from PS4 SDK) got a reused SCW PID,
- * resulting in compilation never ending.
+/**
+ * Read the start time of a process from /proc/<pid>/stat field 22 (starttime).
+ * Returns clock ticks since boot, or 0 on failure. PID + starttime uniquely
+ * identifies a process instance even across PID reuse.
  */
+static uint64 ReadProcessStartTime(pid_t Pid)
+{
+	// "/proc/" (6) + max PID digits (7) + "/stat" (5) + '\0' (1) = 19; 32 is generous
+	char StatPath[32];
+	FCStringAnsi::Sprintf(StatPath, "/proc/%d/stat", static_cast<int>(Pid));
+
+	FILE* StatFile = fopen(StatPath, "r");
+	if (StatFile == nullptr)
+	{
+		return 0;
+	}
+
+	// /proc/<pid>/stat is a single line; 1024 is generous for any process name
+	char Line[1024];
+	bool bReadOk = (fgets(Line, sizeof(Line), StatFile) != nullptr);
+	fclose(StatFile);
+
+	if (!bReadOk)
+	{
+		return 0;
+	}
+
+	// Field 2 is (comm) which can contain spaces and parentheses.
+	// Find the last ')' to safely skip past it, then count fields from field 3.
+	const char* CloseParen = strrchr(Line, ')');
+	if (CloseParen == nullptr)
+	{
+		return 0;
+	}
+
+	// Field 22 (starttime) is 20 fields after field 2.
+	// After ')' there is a space, then field 3 starts.
+	const char* Pos = CloseParen + 1;
+	for (int Field = 3; Field < 22; ++Field)
+	{
+		while (*Pos == ' ')
+		{
+			++Pos;
+		}
+		if (*Pos == '\0')
+		{
+			return 0;
+		}
+		while (*Pos != ' ' && *Pos != '\0')
+		{
+			++Pos;
+		}
+	}
+	while (*Pos == ' ')
+	{
+		++Pos;
+	}
+
+	if (*Pos == '\0')
+	{
+		return 0;
+	}
+
+	return static_cast<uint64>(strtoull(Pos, nullptr, 10));
+}
+
+/**
+ * Validate that an OpenProcess handle still refers to the same process.
+ * For CreateProc handles (ProcInfo != nullptr), always succeeds.
+ * For OpenProcess handles, compares the stored starttime against the current
+ * value in /proc to detect PID reuse. Sets OutPid on success.
+ */
+static bool ValidateOpenProcessHandle(const FProcHandle& Handle, pid_t& OutPid)
+{
+	if (Handle.GetProcessInfo() != nullptr)
+	{
+		OutPid = Handle.GetProcessInfo()->GetProcessId();
+		return true;
+	}
+
+	if (Handle.Get() == -1)
+	{
+		return false;
+	}
+
+	OutPid = static_cast<pid_t>(Handle.Get());
+
+	// If we didn't capture a starttime (e.g. /proc was unavailable), skip validation
+	if (Handle.OpenedStartTime == 0)
+	{
+		return true;
+	}
+
+	uint64 CurrentStartTime = ReadProcessStartTime(OutPid);
+	if (CurrentStartTime == 0)
+	{
+		// Process no longer exists (can't read /proc/<pid>/stat)
+		return false;
+	}
+
+	if (CurrentStartTime != Handle.OpenedStartTime)
+	{
+		UE_LOGF(LogHAL, Warning, "OpenProcess handle for pid %d detected PID reuse (starttime %" UINT64_FMT " vs %" UINT64_FMT "). Ignoring stale handle.",
+			static_cast<int32>(OutPid), Handle.OpenedStartTime, CurrentStartTime);
+		return false;
+	}
+
+	return true;
+}
+
 FProcHandle FUnixPlatformProcess::OpenProcess(uint32 ProcessID)
 {
 	pid_t Pid = static_cast< pid_t >(ProcessID);
@@ -1231,7 +1335,12 @@ FProcHandle FUnixPlatformProcess::OpenProcess(uint32 ProcessID)
 	// errno == EPERM: don't have permissions to send signal
 	// errno == ESRCH: proc doesn't exist
 	bool bIsRunning = (KillResult == 0);
-	return FProcHandle(bIsRunning ? Pid : -1);
+	FProcHandle Handle(bIsRunning ? Pid : -1);
+	if (bIsRunning)
+	{
+		Handle.OpenedStartTime = ReadProcessStartTime(Pid);
+	}
+	return Handle;
 }
 
 /** Initialization constructor. */
@@ -1386,25 +1495,21 @@ void FProcState::Wait()
 
 bool FUnixPlatformProcess::IsProcRunning( FProcHandle & ProcessHandle )
 {
-	bool bIsRunning = false;
 	FProcState * ProcInfo = ProcessHandle.GetProcessInfo();
-
 	if (ProcInfo)
 	{
-		bIsRunning = ProcInfo->IsRunning();
+		return ProcInfo->IsRunning();
 	}
-	else if (ProcessHandle.Get() != -1)
+
+	pid_t Pid;
+	if (!ValidateOpenProcessHandle(ProcessHandle, Pid))
 	{
-		// Process opened with OpenProcess() call (we only have pid)
-		int KillResult = kill(ProcessHandle.Get(), 0);	// no actual signal is sent
-		check(KillResult != -1 || errno != EINVAL);
-
-		// errno == EPERM: don't have permissions to send signal
-		// errno == ESRCH: proc doesn't exist
-		bIsRunning = (KillResult == 0);
+		return false;
 	}
 
-	return bIsRunning;
+	int KillResult = kill(Pid, 0);
+	check(KillResult != -1 || errno != EINVAL);
+	return (KillResult == 0);
 }
 
 void FUnixPlatformProcess::WaitForProc( FProcHandle & ProcessHandle )
@@ -1414,9 +1519,51 @@ void FUnixPlatformProcess::WaitForProc( FProcHandle & ProcessHandle )
 	{
 		ProcInfo->Wait();
 	}
-	else if (ProcessHandle.Get() != -1)
+	else
 	{
-		STUBBED("FUnixPlatformProcess::WaitForProc() : Waiting on OpenProcess() handle not implemented yet");
+		pid_t Pid;
+		if (!ValidateOpenProcessHandle(ProcessHandle, Pid))
+		{
+			return;
+		}
+
+		// Poll /proc/<pid>/status until the process disappears or becomes a zombie.
+		// "/proc/" (6) + max PID digits (7, up to 4194304) + "/status" (7) + '\0' (1) = 21; 48 is generous
+		char StatusPath[48];
+		FCStringAnsi::Sprintf(StatusPath, "/proc/%d/status", static_cast<int>(Pid));
+		while (true)
+		{
+			FILE* StatusFile = fopen(StatusPath, "r");
+			if (StatusFile == nullptr)
+			{
+				break; // process no longer exists
+			}
+
+			bool bIsZombie = false;
+			// Longest line in /proc/pid/status is typically under 80 chars; 256 is generous
+			char Line[256];
+			while (fgets(Line, sizeof(Line), StatusFile) != nullptr)
+			{
+				if (strncmp(Line, "State:", 6) == 0)
+				{
+					// State line format: "State:\t<char> (<description>)"
+					const char* StateChar = Line + 6;
+					while (*StateChar != '\0' && (*StateChar == '\t' || *StateChar == ' '))
+					{
+						++StateChar;
+					}
+					bIsZombie = (*StateChar == 'Z');
+					break;
+				}
+			}
+			fclose(StatusFile);
+
+			if (bIsZombie)
+			{
+				break;
+			}
+			FPlatformProcess::Sleep(0.05f);
+		}
 	}
 }
 
@@ -1431,21 +1578,142 @@ void FUnixPlatformProcess::CloseProc(FProcHandle & ProcessHandle)
 
 void FUnixPlatformProcess::TerminateProc( FProcHandle & ProcessHandle, bool KillTree )
 {
-	if (KillTree)
+	FProcState* ProcInfo = ProcessHandle.GetProcessInfo();
+
+	pid_t RootPid = -1;
+	if (ProcInfo != nullptr)
 	{
-		// TODO: enumerate the children
-		STUBBED("FUnixPlatformProcess::TerminateProc() : Killing a subtree is not implemented yet");
+		RootPid = ProcInfo->GetProcessId();
+	}
+	else if (!ValidateOpenProcessHandle(ProcessHandle, RootPid))
+	{
+		return;
 	}
 
-	FProcState * ProcInfo = ProcessHandle.GetProcessInfo();
-	if (ProcInfo)
+	if (KillTree && RootPid != -1)
 	{
-		int KillResult = kill(ProcInfo->GetProcessId(), SIGTERM);	// graceful
-		check(KillResult != -1 || errno != EINVAL);
+		// Iteratively collect all descendant PIDs via BFS, seeded by one /proc scan per pass.
+		// Two passes are used: the first finds the initial tree; the second catches any processes
+		// that were forked after the first scan but before their parent received SIGSTOP.
+		TArray<pid_t> ToKill;
+		ToKill.Add(RootPid);
+		if (kill(RootPid, SIGSTOP) == -1 && errno != ESRCH)
+		{
+			int ErrNo = errno;
+			UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGSTOP to root pid %d failed (errno=%d, %s)",
+				static_cast<int32>(RootPid), ErrNo, strerror(ErrNo));
+		}
+
+		// ESRCH always needs to be handled as processes can end before we finish each of the passes/stages
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			// Capture process id and parent id
+			TArray<TPair<pid_t, pid_t>> AllProcs;
+
+			DIR* ProcDir = opendir("/proc");
+			if (ProcDir == nullptr)
+			{
+				int ErrNo = errno;
+				UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: unable to open /proc (errno=%d, %s) -- will kill root process (pid %d) but cannot discover child processes.",
+					ErrNo, strerror(ErrNo), static_cast<int32>(RootPid));
+				break; // second pass would also fail
+			}
+			else
+			{
+				struct dirent* Entry;
+				while ((Entry = readdir(ProcDir)) != nullptr)
+				{
+					const char* Name = Entry->d_name;
+					if (!FCStringAnsi::IsNumeric(Name))
+					{
+						continue;
+					}
+
+					pid_t Pid = static_cast<pid_t>(FCStringAnsi::Atoi(Name));
+					if (Pid == 0)
+					{
+						continue;
+					}
+
+					// "/proc/" (6) + max PID digits (7) + "/status" (7) + '\0' (1) = 21; 48 is generous
+					char StatusPath[48];
+					FCStringAnsi::Sprintf(StatusPath, "/proc/%d/status", static_cast<int>(Pid));
+
+					FILE* StatusFile = fopen(StatusPath, "r");
+					if (StatusFile == nullptr)
+					{
+						continue;
+					}
+
+					pid_t ParentPid = -1;
+					char Line[128];
+					while (fgets(Line, sizeof(Line), StatusFile) != nullptr)
+					{
+						if (strncmp(Line, "PPid:", 5) == 0)
+						{
+							ParentPid = static_cast<pid_t>(FCStringAnsi::Atoi(Line + 5));
+							break;
+						}
+					}
+					fclose(StatusFile);
+
+					if (ParentPid >= 0)
+					{
+						AllProcs.Emplace(Pid, ParentPid);
+					}
+				}
+				closedir(ProcDir);
+			}
+
+			// BFS from every pid already in ToKill to discover new descendants.
+			// SIGSTOP each process immediately upon discovery to prevent it from forking.
+			for (int32 QueueIdx = 0; QueueIdx < ToKill.Num(); ++QueueIdx)
+			{
+				pid_t CurrentPid = ToKill[QueueIdx];
+				for (const TPair<pid_t, pid_t>& Proc : AllProcs)
+				{
+					if (Proc.Value == CurrentPid && !ToKill.Contains(Proc.Key))
+					{
+						ToKill.Add(Proc.Key);
+						if (kill(Proc.Key, SIGSTOP) == -1 && errno != ESRCH)
+						{
+							int ErrNo = errno;
+							UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGSTOP to pid %d failed (errno=%d, %s)",
+								static_cast<int32>(Proc.Key), ErrNo, strerror(ErrNo));
+						}
+					}
+				}
+			}
+		}
+
+		// Send SIGTERM to all the processes as a group before SIGCONT (which processes the SIGTERM) so the whole batch is kept together
+		for (int32 Index = ToKill.Num() - 1; Index >= 0; --Index)
+		{
+			if (kill(ToKill[Index], SIGTERM) == -1 && errno != ESRCH)
+			{
+				int ErrNo = errno;
+				UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGTERM to pid %d failed (errno=%d, %s)",
+					static_cast<int32>(ToKill[Index]), ErrNo, strerror(ErrNo));
+			}
+		}
+
+		// Resume all processes so the queued SIGTERM is delivered and they can exit gracefully.
+		for (int32 Index = ToKill.Num() - 1; Index >= 0; --Index)
+		{
+			if (kill(ToKill[Index], SIGCONT) == -1 && errno != ESRCH)
+			{
+				int ErrNo = errno;
+				UE_LOGF(LogHAL, Warning, "TerminateProc KillTree: SIGCONT to pid %d failed (errno=%d, %s)",
+					static_cast<int32>(ToKill[Index]), ErrNo, strerror(ErrNo));
+			}
+		}
+		return;
 	}
-	else if (ProcessHandle.Get() != -1)
+
+	if (RootPid != -1)
 	{
-		STUBBED("FUnixPlatformProcess::TerminateProc() : Terminating OpenProcess() handle not implemented");
+		int KillResult = kill(RootPid, SIGTERM);
+		check(KillResult != -1 || errno != EINVAL);
 	}
 }
 
@@ -2015,7 +2283,9 @@ bool FUnixPlatformProcess::GetProcReturnCode(FProcHandle& ProcHandle, int32* Ret
 	}
 	else if (ProcHandle.Get() != -1)
 	{
-		STUBBED("FUnixPlatformProcess::GetProcReturnCode() : Return code of OpenProcess() handle not implemented yet");
+		// Linux has no API to retrieve the exit code of a non-child process
+		UE_LOGF(LogHAL, Warning, "GetProcReturnCode: cannot retrieve exit code for OpenProcess() handle (pid %d) -- not the parent process.",
+			static_cast<int32>(ProcHandle.Get()));
 	}
 
 	return false;
