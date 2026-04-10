@@ -36,7 +36,7 @@ public:
 	
 protected:
 	/** Initialize a GroupSetAdapter for the given Mesh. */
-	ITriangleGroupSetAdapter(const FDynamicMesh3* InMesh);
+	UE_API ITriangleGroupSetAdapter(const FDynamicMesh3* InMesh);
 	/** The mesh this GroupSetAdapter references. */
 	const FDynamicMesh3* Mesh = nullptr;
 	/** Max Group ID. */
