@@ -256,15 +256,50 @@ struct FGatherMaskData
 			FLayerBlendTaskBuilder Builder;
 			if (Accum.NumContributingSections > 0)
 			{
-				// Pre-build the task with ScaleFactor=1.0. The builder adjusts
-				// ScaleFactor to the actual layer weight each frame 
+				// Build the task with ScaleFactor=1.0. The builder reconstructs it
+				// each frame with the actual layer weight, pre-multiplying per-bone,
+				// per-curve and per-attribute weights so the blend correctly scales
+				// the mask contribution.
 				TSharedPtr<FAnimNextBlendKeyframePerBoneWithScaleTask> Task =
 					StaticCastSharedPtr<FAnimNextBlendKeyframePerBoneWithScaleTask>(Accum.BuildBlendTask(1.0f));
 				if (Task)
 				{
-					Builder.BuildTask = [Task](double LayerWeight) -> TSharedPtr<FAnimNextEvaluationTask>
+					auto* AccumulationsMap = Accumulations;
+					FMaskLayerKey AccumKey = Key;
+					Builder.BuildTask = [Task, AccumulationsMap, AccumKey](double LayerWeight) -> TSharedPtr<FAnimNextEvaluationTask>
 					{
-						Task->ScaleFactor = static_cast<float>(LayerWeight);
+						FMaskLayerAccumulation* Accum = AccumulationsMap->Find(AccumKey);
+						if (!Accum)
+						{
+							return Task;
+						}
+
+						const float Scale = static_cast<float>(LayerWeight);
+
+						Accum->TaskBoneWeights.Reset();
+						Accum->TaskCurveWeights.Empty();
+						Accum->TaskAttributeWeights.Reset();
+
+						for (int32 i = 0; i < Accum->AccumulationBoneWeights.Num(); ++i)
+						{
+							Accum->TaskBoneWeights.Add((1.0f - Accum->AccumulationBoneWeights[i]) * Scale);
+						}
+
+						for (const TTuple<FName, float>& CurveWeight : Accum->CurveWeightsMap)
+						{
+							Accum->TaskCurveWeights.Add(UE::Anim::FCurveElement(CurveWeight.Key, (1.0f - CurveWeight.Value) * Scale));
+						}
+
+						for (const TTuple<UE::Anim::FAttributeId, float>& AttrWeight : Accum->AttributeWeightsMap)
+						{
+							Accum->TaskAttributeWeights.Add(FBlendProfileStandaloneCachedData::FMaskedAttributeWeight(
+								AttrWeight.Key, (1.0f - AttrWeight.Value) * Scale));
+						}
+
+						*Task = FAnimNextBlendKeyframePerBoneWithScaleTask::Make(
+							Accum->MaskSkeleton.Get(), &Accum->TaskBoneWeights,
+							&Accum->TaskCurveWeights, &Accum->TaskAttributeWeights, Scale);
+
 						return Task;
 					};
 				}

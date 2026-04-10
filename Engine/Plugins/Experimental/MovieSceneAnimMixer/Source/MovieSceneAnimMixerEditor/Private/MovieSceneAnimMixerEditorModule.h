@@ -13,11 +13,13 @@ class FAnimInstanceTargetMenuProvider;
 class FAnimBlueprintTargetMenuProvider;
 class FAnimNextInjectionTargetMenuProvider;
 class FMaskDecorationMenuProvider;
+class FLayerWeightDecorationMenuProvider;
 
 namespace UE::Sequencer
 {
 	class FRootMotionTargetDecorationEditor;
 	class FRootMotionSettingsDecorationEditor;
+	class FLayerWeightDecorationEditor;
 }
 
 namespace UE::MovieScene
@@ -52,9 +54,11 @@ namespace UE::MovieScene
 		TUniquePtr<UE::Sequencer::FRootMotionTargetDecorationEditor> RootMotionTargetDecorationEditor;
 		TUniquePtr<UE::Sequencer::FRootMotionSettingsDecorationEditor> RootMotionSettingsDecorationEditor;
 		TUniquePtr<Sequencer::FMovieSceneAnimationMaskDecorationEditor> AnimMaskingDecorationEditor;
+		TUniquePtr<UE::Sequencer::FLayerWeightDecorationEditor> LayerWeightDecorationEditor;
 
 		// Decoration menu providers
 		TUniquePtr<FMaskDecorationMenuProvider> MaskDecorationMenuProvider;
+		TUniquePtr<FLayerWeightDecorationMenuProvider> LayerWeightDecorationMenuProvider;
 		FAnimMixerRootMotionOffsetProvider AnimMixerRootMotionProvider;
 	};
 }

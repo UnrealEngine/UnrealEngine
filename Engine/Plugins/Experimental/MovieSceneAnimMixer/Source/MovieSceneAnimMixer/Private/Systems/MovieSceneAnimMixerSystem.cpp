@@ -89,6 +89,8 @@ struct FProgramBuildContext
 	// Layer blend task builders, keyed by MixerLayer for this specific mixer.
 	// Built from entities with {BoundObjectKey, MixerLayer, LayerBlendTask} matching this mixer's BoundObjectKey.
 	const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>* LayerBlendTaskMap = nullptr;
+	// Decoration-provided layer weights. Multiplied into LayerWeight before inter-layer blending.
+	const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, double>* DecorationLayerWeightMap = nullptr;
 };
 
 // Returns true if the entry passes the filter (i.e. should be considered for inclusion)
@@ -671,6 +673,16 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 
 		// ---- Level 2: Inter-layer blend ----
 		// Blend this layer's result with what's below on the stack.
+
+		// Apply decoration-provided layer weight (e.g. from a Layer Weight decoration)
+		if (Layer.IsValid() && Context.DecorationLayerWeightMap)
+		{
+			if (const double* DecWeight = Context.DecorationLayerWeightMap->Find(Layer))
+			{
+				LayerWeight *= *DecWeight;
+			}
+		}
+
 		TSharedPtr<FAnimNextEvaluationTask> LayerBlendTask;
 		if (Layer.IsValid() && Context.LayerBlendTaskMap)
 		{
@@ -780,6 +792,9 @@ namespace UE::MovieScene
 		// Layer blend task builders grouped by BoundObjectKey -> {MixerLayer -> Builder}
 		TMap<FObjectKey, TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>> LayerBlendBuilders;
 
+		// Decoration-provided layer weights grouped by BoundObjectKey -> {MixerLayer -> Weight}
+		TMap<FObjectKey, TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, double>> DecorationLayerWeights;
+
 		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InRootMotions, UMovieSceneEntitySystemLinker* InLinker, UMovieSceneAnimMixerSystem* InMixerSystem)
 			: Mixers(InMixers)
 			, RootMotions(InRootMotions)
@@ -807,6 +822,25 @@ namespace UE::MovieScene
 					if (MixerLayer && Builder.IsValid())
 					{
 						LayerBlendBuilders.FindOrAdd(BoundObjectKey).Add(MixerLayer, Builder);
+					}
+				}
+			);
+
+			// Build decoration layer weight lookup from layer weight section entities.
+			// These are tagged with LayerWeight and have their WeightResult evaluated
+			// by the standard weight/easing system.
+			FEntityTaskBuilder()
+			.Read(BuiltInComponents->BoundObjectKey)
+			.Read(AnimMixerComponents->MixerLayer)
+			.Read(BuiltInComponents->WeightResult)
+			.FilterAll({ AnimMixerComponents->Tags.LayerWeight })
+			.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
+			.Iterate_PerEntity(&Linker->EntityManager,
+				[this](FObjectKey BoundObjectKey, TObjectPtr<UMovieSceneAnimationMixerLayer> MixerLayer, double Weight)
+				{
+					if (MixerLayer)
+					{
+						DecorationLayerWeights.FindOrAdd(BoundObjectKey).Add(MixerLayer, Weight);
 					}
 				}
 			);
@@ -855,6 +889,9 @@ namespace UE::MovieScene
 			const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>* BlendMap =
 				LayerBlendBuilders.Find(MeshComponent.GetObject());
 			BuildContext.LayerBlendTaskMap = BlendMap;
+
+			// Look up decoration layer weights for this bound object
+			BuildContext.DecorationLayerWeightMap = DecorationLayerWeights.Find(MeshComponent.GetObject());
 
 			// Apply bake filter from the bake target if present.
 			FProgramBuildFilter BuildFilter;

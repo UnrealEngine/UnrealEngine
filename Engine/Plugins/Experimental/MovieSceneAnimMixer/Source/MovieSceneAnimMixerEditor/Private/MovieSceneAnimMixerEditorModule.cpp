@@ -4,6 +4,8 @@
 
 #include "AnimBlueprintExtension_SequencerMixerTarget.h"
 #include "AnimMixerDecorationMenuProviders.h"
+#include "LayerWeightDecorationEditor.h"
+#include "LayerWeightDecorationMenuProvider.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
 #include "AnimMixerTargetMenuProviders.h"
 #include "AnimTransitionSectionInterface.h"
@@ -257,9 +259,15 @@ namespace UE::MovieScene
 		AnimMaskingDecorationEditor = MakeUnique<FMovieSceneAnimationMaskDecorationEditor>();
 		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), AnimMaskingDecorationEditor.Get());
 
+		LayerWeightDecorationEditor = MakeUnique<UE::Sequencer::FLayerWeightDecorationEditor>();
+		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), LayerWeightDecorationEditor.Get());
+
 		// Register decoration menu providers
 		MaskDecorationMenuProvider = MakeUnique<FMaskDecorationMenuProvider>();
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneDecorationMenuProvider::GetModularFeatureName(), MaskDecorationMenuProvider.Get());
+
+		LayerWeightDecorationMenuProvider = MakeUnique<FLayerWeightDecorationMenuProvider>();
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneDecorationMenuProvider::GetModularFeatureName(), LayerWeightDecorationMenuProvider.Get());
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &AnimMixerRootMotionProvider);
 	}
 
@@ -281,11 +289,19 @@ namespace UE::MovieScene
 		{
 			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), AnimMaskingDecorationEditor.Get());
 		}
+		if (LayerWeightDecorationEditor)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), LayerWeightDecorationEditor.Get());
+		}
 
 		// Unregister decoration menu providers
 		if (MaskDecorationMenuProvider)
 		{
 			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneDecorationMenuProvider::GetModularFeatureName(), MaskDecorationMenuProvider.Get());
+		}
+		if (LayerWeightDecorationMenuProvider)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneDecorationMenuProvider::GetModularFeatureName(), LayerWeightDecorationMenuProvider.Get());
 		}
 
 		// Unregister target menu providers

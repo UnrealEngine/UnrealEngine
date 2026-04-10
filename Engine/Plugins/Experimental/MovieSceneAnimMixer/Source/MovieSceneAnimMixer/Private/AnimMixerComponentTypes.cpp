@@ -59,6 +59,7 @@ namespace UE::MovieScene
 
 		Tags.Transition = ComponentRegistry->NewTag(TEXT("Transition"));
 		Tags.SkipPoseWeight = ComponentRegistry->NewTag(TEXT("Skip Pose Weight"));
+		Tags.LayerWeight = ComponentRegistry->NewTag(TEXT("Layer Weight"));
 
 		ComponentRegistry->Factories.DuplicateChildComponent(Priority);
 		ComponentRegistry->Factories.DuplicateChildComponent(Target);
@@ -80,7 +81,7 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DefineChildComponent(Task, MixerEntry);
 
 		ComponentRegistry->Factories.DefineChildComponent(Tags.Transition, Tags.Transition);
-
+		ComponentRegistry->Factories.DefineChildComponent(Tags.LayerWeight, Tags.LayerWeight);
 	}
 
 }

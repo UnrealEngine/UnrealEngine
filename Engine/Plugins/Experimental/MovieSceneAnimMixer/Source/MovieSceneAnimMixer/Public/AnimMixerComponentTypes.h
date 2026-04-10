@@ -74,6 +74,7 @@ namespace UE::MovieScene
 		{
 			FComponentTypeID Transition;
 			FComponentTypeID SkipPoseWeight;
+			FComponentTypeID LayerWeight;
 		} Tags;
 
 
