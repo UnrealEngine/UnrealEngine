@@ -45,6 +45,9 @@
 #include "MessageLogModule.h"
 
 #include "Misc/ObjectThumbnail.inl"
+#include "Async/ParallelFor.h"
+
+#include <atomic>
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -107,31 +110,89 @@ namespace UE::MetaHuman
 		return bResult;
 	}
 
-	static bool WriteImageToArchiveAsPng(FImageView InImage, const FString& InImageName, TSharedPtr<FZipArchiveWriter> InArchiveWriter, const FString& OutputFolder)
+	struct FPendingImageWrite
 	{
-		TArray64<uint8> Data;
-		if (FImageUtils::CompressImage(Data, TEXT("png"), InImage))
+		FImage Image;
+		FString ImageName;
+		FString OutputFolder;
+	};
+
+	static bool FlushPendingImageWrites(TArray<FPendingImageWrite>& InPendingWrites, TSharedPtr<FZipArchiveWriter> InArchiveWriter)
+	{
+		const int32 Num = InPendingWrites.Num();
+		if (Num == 0)
 		{
-			if (InArchiveWriter)
-			{
-				InArchiveWriter->AddFile(InImageName + TEXT(".png"), Data, FDateTime::Now());
-			}
-			else
-			{
-				FString ImagePath = OutputFolder / InImageName + TEXT(".png");
-				if (!FFileHelper::SaveArrayToFile(Data, *ImagePath))
-				{
-					const FText Message = FText::Format(LOCTEXT("DCCExportFailure_SaveImage", "Failed to save image {0}."), FText::FromString(InImageName));
-					FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-					return false;
-				}
-			}
 			return true;
 		}
 
-		const FText Message = FText::Format(LOCTEXT("DCCExportFailure_CompressTimage", "Failed to compress image {0}."), FText::FromString(InImageName));
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-		return false;
+		TArray<TArray64<uint8>> CompressedData;
+		CompressedData.SetNum(Num);
+		std::atomic<int32> NumErrors{0};
+
+		// Parallel PNG compression
+		ParallelFor(Num, [&](int32 Index)
+		{
+			if (!FImageUtils::CompressImage(CompressedData[Index], TEXT("png"), InPendingWrites[Index].Image))
+			{
+				++NumErrors;
+			}
+		});
+
+		if (NumErrors > 0)
+		{
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				if (CompressedData[Index].IsEmpty())
+				{
+					const FText Message = FText::Format(LOCTEXT("DCCExportFailure_CompressTimage", "Failed to compress image {0}."), FText::FromString(InPendingWrites[Index].ImageName));
+					FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+				}
+			}
+			return false;
+		}
+
+		// Write results
+		if (InArchiveWriter)
+		{
+			// Archive writer is not thread-safe, sequential writes
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				InArchiveWriter->AddFile(InPendingWrites[Index].ImageName + TEXT(".png"), CompressedData[Index], FDateTime::Now());
+			}
+		}
+		else
+		{
+			// File saves are thread-safe (different files), parallelize
+			TArray<bool> SaveFailed;
+			SaveFailed.Init(false, Num);
+
+			ParallelFor(Num, [&](int32 Index)
+			{
+				const FString ImagePath = InPendingWrites[Index].OutputFolder / InPendingWrites[Index].ImageName + TEXT(".png");
+				if (!FFileHelper::SaveArrayToFile(CompressedData[Index], *ImagePath))
+				{
+					SaveFailed[Index] = true;
+				}
+			});
+
+			bool bAnySaveFailed = false;
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				if (SaveFailed[Index])
+				{
+					const FText Message = FText::Format(LOCTEXT("DCCExportFailure_SaveImage", "Failed to save image {0}."), FText::FromString(InPendingWrites[Index].ImageName));
+					FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+					bAnySaveFailed = true;
+				}
+			}
+
+			if (bAnySaveFailed)
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	static bool WriteToArchive(const FString& Filename, const FString& RootPackagePath, TSharedPtr<FZipArchiveWriter> ArchiveWriter, const FString& OutputFolder)
@@ -558,7 +619,7 @@ namespace UE::MetaHuman
 
 		return bResult;
 	}
-	static bool ExportBakedTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TSharedPtr<FZipArchiveWriter> InArchiveWriter, const FString& InMapsFolder, const FString& InTempAssetFolderPath, bool bInBakeMakeup, const FString& OutputFolder)
+	static bool ExportBakedTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TArray<FPendingImageWrite>& OutPendingWrites, const FString& InMapsFolder, const FString& InTempAssetFolderPath, bool bInBakeMakeup, const FString& OutputFolder)
 	{
 		TMap<EFaceTextureType, FImage> FaceTextures;
 		FImage BodyBaseColorTexture;
@@ -581,74 +642,52 @@ namespace UE::MetaHuman
 
 			const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
 			const FString OutFileName = InMapsFolder / TEXT("Head_") + TextureTypeName;
-			if (!WriteImageToArchiveAsPng(FaceTextureImage, OutFileName, InArchiveWriter, OutputFolder))
-			{
-				return false;
-			}
+			FImage FaceTextureCopy = FaceTextureImage;
+			OutPendingWrites.Add({MoveTemp(FaceTextureCopy), OutFileName, OutputFolder});
 		}
 
 		// Write the Body basecolor texture
 		const FString BodyBaseColorTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Body_Basecolor));
 		const FString OutBodyBaseColorFileName = InMapsFolder / BodyBaseColorTypeName;
-		if (!WriteImageToArchiveAsPng(BodyBaseColorTexture, OutBodyBaseColorFileName, InArchiveWriter, OutputFolder))
-		{
-			return false;
-		}
+		OutPendingWrites.Add({MoveTemp(BodyBaseColorTexture), OutBodyBaseColorFileName, OutputFolder});
 
 		// Write the Body normal texture
 		const FString BodyNormalTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Body_Normal));
 		const FString OutBodyNormalFileName = InMapsFolder / BodyNormalTypeName;
-		if (!WriteImageToArchiveAsPng(BodyNormalTexture, OutBodyNormalFileName, InArchiveWriter, OutputFolder))
-		{
-			return false;
-		}
+		OutPendingWrites.Add({MoveTemp(BodyNormalTexture), OutBodyNormalFileName, OutputFolder});
 
 		// Write the eye color texture
 		const FString OutEyeTextureFileName = InMapsFolder / TEXT("Eyes_Color");
-		if (!WriteImageToArchiveAsPng(EyeColorTexture, OutEyeTextureFileName, InArchiveWriter, OutputFolder))
-		{
-			return false;
-		}
+		OutPendingWrites.Add({MoveTemp(EyeColorTexture), OutEyeTextureFileName, OutputFolder});
 
 		// Write the face SRMF texture
 		const FString OutFaceSRMFFileName = InMapsFolder / TEXT("Head_SRMF");
-		if (!WriteImageToArchiveAsPng(FaceSRMFTexture, OutFaceSRMFFileName, InArchiveWriter, OutputFolder))
-		{
-			return false;
-		}
+		OutPendingWrites.Add({MoveTemp(FaceSRMFTexture), OutFaceSRMFFileName, OutputFolder});
 
 		// Write the body SRMF texture
 		const FString OutBodySRMFFileName = InMapsFolder / TEXT("Body_SRMF");
-		if (!WriteImageToArchiveAsPng(BodySRMFTexture, OutBodySRMFFileName, InArchiveWriter, OutputFolder))
-		{
-			return false;
-		}
+		OutPendingWrites.Add({MoveTemp(BodySRMFTexture), OutBodySRMFFileName, OutputFolder});
 
 		// Write the teeth color texture
 		const FString OutTeethColorFileName = InMapsFolder / TEXT("Teeth_Color");
-		if (!WriteImageToArchiveAsPng(TeethColorTexture, OutTeethColorFileName, InArchiveWriter, OutputFolder))
-		{
-			return false;
-		}
+		OutPendingWrites.Add({MoveTemp(TeethColorTexture), OutTeethColorFileName, OutputFolder});
 
 		// Write the teeth normal texture
 		const FString OutTeethNormalFileName = InMapsFolder / TEXT("Teeth_Normal");
-		if (!WriteImageToArchiveAsPng(TeethNormalTexture, OutTeethNormalFileName, InArchiveWriter, OutputFolder))
-		{
-			return false;
-		}
+		OutPendingWrites.Add({MoveTemp(TeethNormalTexture), OutTeethNormalFileName, OutputFolder});
 
 		return true;
 	}
 	
-	static bool ExportUnmodifiedTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, TSharedPtr<FZipArchiveWriter> ArchiveWriter, const FString& MapsFolder, const FString& DCCRootPath, const FString& OutputFolder)
+	static bool ExportUnmodifiedTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, TSharedPtr<FZipArchiveWriter> ArchiveWriter, const FString& MapsFolder, const FString& DCCRootPath, const FString& OutputFolder, TArray<FPendingImageWrite>& OutPendingWrites)
 	{
-		auto AddSourceTextureToArchive = [ArchiveWriter, OutputFolder](const FString& TextureTypeName, UTexture2D* Texture) -> bool
+		auto AddSourceTextureToArchive = [&OutPendingWrites, &OutputFolder](const FString& TextureTypeName, UTexture2D* Texture) -> bool
 			{
 				FImage TextureImage;
 				if (Texture && FImageUtils::GetTexture2DSourceImage(Texture, TextureImage))
 				{
-					return WriteImageToArchiveAsPng(TextureImage, TextureTypeName, ArchiveWriter, OutputFolder);
+					OutPendingWrites.Add({MoveTemp(TextureImage), TextureTypeName, OutputFolder});
+					return true;
 				}
 
 				const FText Message = FText::Format(LOCTEXT("DCCExportFailure_LoadTextureSource", "Failed to load source data for texture {0}."), FText::FromString(TextureTypeName));
@@ -709,7 +748,7 @@ namespace UE::MetaHuman
 	}
 
 	// Add a face thumbnail
-	static bool AddThumbnailToArchive(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, TSharedPtr<FZipArchiveWriter> ArchiveWriter, const FString& OutputFolder)
+	static bool AddThumbnailToArchive(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, TArray<FPendingImageWrite>& OutPendingWrites, const FString& OutputFolder)
 	{
 		const FString MetaHumanAssetName = InMetaHumanCharacter->GetName();
 		const UMetaHumanCharacter* CharacterConstPtr = InMetaHumanCharacter;
@@ -740,8 +779,9 @@ namespace UE::MetaHuman
 			// Thumbnail rendering enqueues a rendering command, wait until it's complete
 			FlushRenderingCommands();
 
-			FImageView ThumbnailImage = CharacterThumbnail.GetImage();
-			WriteImageToArchiveAsPng(ThumbnailImage, MetaHumanAssetName, ArchiveWriter, OutputFolder);
+			FImage ThumbnailImage;
+			CharacterThumbnail.GetImage().CopyTo(ThumbnailImage);
+			OutPendingWrites.Add({MoveTemp(ThumbnailImage), MetaHumanAssetName, OutputFolder});
 
 			// Restore the camera position
 			ThumbnailRenderer->CameraPosition = CurrentCameraPosition;
@@ -839,14 +879,17 @@ namespace UE::MetaHuman
 		}
 		ExportDCCTask.EnterProgressFrame();
 
-		if (!UE::MetaHuman::ExportBakedTextures(InMetaHumanCharacter, GeneratedAssets, ArchiveWriter, MapsFolder, TempAssetFolderPath, InExportParams.bBakeFaceMakeup, OutputFolder))
+		// Collect all image writes and flush them in parallel at the end
+		TArray<FPendingImageWrite> PendingImageWrites;
+
+		if (!UE::MetaHuman::ExportBakedTextures(InMetaHumanCharacter, GeneratedAssets, PendingImageWrites, MapsFolder, TempAssetFolderPath, InExportParams.bBakeFaceMakeup, OutputFolder))
 		{
 			return false;
 		}
 
 		ExportDCCTask.EnterProgressFrame();
 
-		if (!UE::MetaHuman::ExportUnmodifiedTextures(InMetaHumanCharacter, ArchiveWriter, MapsFolder, DCCRootPath, OutputFolder))
+		if (!UE::MetaHuman::ExportUnmodifiedTextures(InMetaHumanCharacter, ArchiveWriter, MapsFolder, DCCRootPath, OutputFolder, PendingImageWrites))
 		{
 			return false;
 		}
@@ -866,7 +909,13 @@ namespace UE::MetaHuman
 		}
 
 		// Add thumbnail
-		if (!UE::MetaHuman::AddThumbnailToArchive(InMetaHumanCharacter, ArchiveWriter, OutputFolder))
+		if (!UE::MetaHuman::AddThumbnailToArchive(InMetaHumanCharacter, PendingImageWrites, OutputFolder))
+		{
+			return false;
+		}
+
+		// Flush all pending image writes with parallel PNG compression
+		if (!UE::MetaHuman::FlushPendingImageWrites(PendingImageWrites, ArchiveWriter))
 		{
 			return false;
 		}
