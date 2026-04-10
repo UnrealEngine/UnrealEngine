@@ -43,8 +43,10 @@
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 	#include "Concepts/Arithmetic.h"
+	#include "Concepts/UEnum.h"
 	#include "Concepts/UnscopedEnum.h"
 	#include "Concepts/UObject.h"
+	#include "Concepts/UScriptStruct.h"
 	#include "Templates/Tuple.h"
 	#include "Traits/FunctionArity.h"
 	#include "UObject/DelegatePayloadSchema.h"
@@ -74,10 +76,10 @@ namespace UE::Core::Private
 	// Can't use TWeakObjectPtr directly here, so take a guess it being one by checking for one of its unique members
 	template <typename T>
 	concept CWeakPointerish =
-		requires(const T& Ptr)
-		{
-			Ptr.HasSameIndexAndSerialNumber(Ptr);
-		};
+		requires(const T & Ptr)
+	{
+		Ptr.HasSameIndexAndSerialNumber(Ptr);
+	};
 
 	// Wrapper for TWeakObjectPtr that implicitly converts to and from its raw pointer, for use in payload captures.
 	template <typename T, typename WeakPtrType>
@@ -88,7 +90,7 @@ namespace UE::Core::Private
 		{
 		}
 
-		UE_REWRITE operator T*() const
+		UE_REWRITE operator T* () const
 		{
 			return this->WeakObjPtr.Get();
 		}
@@ -121,19 +123,60 @@ namespace UE::Core::Private
 	// - Numeric types.
 	// - void (only for return types, not parameters, but C++ will stop you having a void parameter before getting here)
 	// - Strings and FNames.
-	template <typename WeakPtrType, UE::CUObject T>      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T*>          { using Type = TImplicitWeakObjectPtr<T, WeakPtrType>; };
-	template <typename WeakPtrType, UE::CArithmetic T>   struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
-	template <typename WeakPtrType, CWeakPointerish T>   struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
-	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, void>        { using Type = void; };
-	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FAnsiString> { using Type = FAnsiString; };
-	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FString>     { using Type = FString; };
-	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FUtf8String> { using Type = FUtf8String; };
-	template <typename WeakPtrType>                      struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FName>       { using Type = FName; };
+	template <typename WeakPtrType, UE::CUObject T>       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T*>          { using Type = TImplicitWeakObjectPtr<T, WeakPtrType>; };
+	template <typename WeakPtrType, UE::CArithmetic T>    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+	template <typename WeakPtrType, CWeakPointerish T>    struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, void>        { using Type = void; };
+	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FAnsiString> { using Type = FAnsiString; };
+	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FString>     { using Type = FString; };
+	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FUtf8String> { using Type = FUtf8String; };
+	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FName>       { using Type = FName; };
+	template <typename WeakPtrType>                       struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FText>       { using Type = FText; };
+	template <typename WeakPtrType, UE::CUScriptStruct T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+
+	template <typename WeakPtrType, UE::CUEnum T>
+	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>
+	{
 #if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
-	template <typename WeakPtrType, UE::CUnscopedEnum T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = TEnumAsByte<T>; };
+		using Type = std::conditional_t<UE::CUnscopedEnum<T>, TEnumAsByte<T>, T>;
 #else
-	template <typename WeakPtrType, UE::CUnscopedEnum T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+		using Type = T;
 #endif
+	};
+
+	template <typename WeakPtrType, typename T>
+	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, TOptional<T>>
+	{
+		using Type = TOptional<T>;
+
+		// If you get a compile error here, it's because you're trying to use an optional of an unsupported payload type
+		using Validation = typename TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>::Type;
+	};
+	template <typename WeakPtrType, typename T>
+	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, TArray<T>>
+	{
+		using Type = TArray<T>;
+
+		// If you get a compile error here, it's because you're trying to use an array of an unsupported payload type
+		using Validation = typename TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>::Type;
+	};
+	template <typename WeakPtrType, typename T>
+	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, TSet<T>>
+	{
+		using Type = TSet<T>;
+
+		// If you get a compile error here, it's because you're trying to use a set of an unsupported payload type
+		using Validation = typename TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>::Type;
+	};
+	template <typename WeakPtrType, typename KeyType, typename ValueType>
+	struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, TMap<KeyType, ValueType>>
+	{
+		using Type = TMap<KeyType, ValueType>;
+
+		// If you get a compile error here, it's because you're trying to use a map with keys or values of an unsupported payload type
+		using KeyValidation   = typename TDynamicDelegateParamPayloadCaptureType<WeakPtrType, KeyType>::Type;
+		using ValueValidation = typename TDynamicDelegateParamPayloadCaptureType<WeakPtrType, ValueType>::Type;
+	};
 
 	template <typename WeakPtrType, typename T>
 	using TDynamicDelegateParamPayloadCaptureType_T = typename TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>::Type;
