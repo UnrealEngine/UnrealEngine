@@ -3084,6 +3084,8 @@ void FReplicationReader::ResolveAndDispatchAttachments(FNetSerializationContext&
 		return;
 	}
 
+	Context.GetInternalContext()->RPCDoS = RPCDoS;
+
 	// Cache configurables before processing attachments
 	const bool bDispatchReliableAttachments = EnumHasAnyFlags(DispatchFlags, ENetObjectAttachmentDispatchFlags::Reliable);
 	const bool bDispatchUnreliableAttachments = EnumHasAnyFlags(DispatchFlags, ENetObjectAttachmentDispatchFlags::Unreliable);

@@ -25,7 +25,7 @@
 #include "Net/Core/NetCoreModule.h"
 #include "HAL/LowLevelMemStats.h"
 #include "Net/Core/PushModel/Types/PushModelPerNetDriverState.h"
-#include "Net/RPCDoSDetection.h"
+#include "Net/Core/Connection/RPCDoSDetection.h"
 #include "UObject/CoreNetContext.h"
 #include "UObject/RemoteExecutor.h"
 
@@ -1369,11 +1369,11 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& U
 
 		if (UNLIKELY(RPCDoS->ShouldMonitorReceivedRPC()))
 		{
-			ERPCNotifyResult Result = RPCDoS->NotifyReceivedRPC(Reader, UnmappedGuids, Object, Function, FunctionName);
+			ERPCNotifyResult Result = RPCDoS->NotifyReceivedRPC(Object, Function, FunctionName);
 
 			if (UNLIKELY(Result == ERPCNotifyResult::BlockRPC))
 			{
-				UE_LOGF(LogRepTraffic, Log, "      Blocked RPC: %ls", *FunctionName.ToString());
+				RPCDoS->TrackBlockedRPC(FunctionName);
 
 				return true;
 			}

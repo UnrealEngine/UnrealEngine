@@ -48,7 +48,7 @@ public:
 	 *
 	 * @param NetDriverName		The NetDriver name used for getting the correct config section
 	 */
-	static URPCDoSDetectionConfig* Get(FName NetDriverName);
+	static NETCORE_API URPCDoSDetectionConfig* Get(FName NetDriverName);
 
 	/**
 	 * Returns the section name used by this class in the config file

@@ -1647,6 +1647,23 @@ UObject* UReplicationSystem::GetConnectionUserData(uint32 ConnectionId) const
 	return nullptr;
 }
 
+void UReplicationSystem::SetConnectionRPCDoS(uint32 ConnectionId, FRPCDoSDetection* InRPCDoS)
+{
+	UE::Net::Private::FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
+	if (!ensureMsgf(Connections.IsValidConnection(ConnectionId), TEXT("Invalid ConnectionId %u passed to UReplicationSystem::SetConnectionRPCDoS."), ConnectionId))
+	{
+		return;
+	}
+
+	if (UE::Net::Private::FReplicationConnection* Connection = Connections.GetConnection(ConnectionId))
+	{
+		if (UE::Net::Private::FReplicationReader* Reader = Connection->ReplicationReader)
+		{
+			Reader->SetRPCDoS(InRPCDoS);
+		}
+	}
+}
+
 UObjectReplicationBridge* UReplicationSystem::GetReplicationBridge() const
 {
 	return ReplicationBridge;

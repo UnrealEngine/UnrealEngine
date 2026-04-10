@@ -23,6 +23,7 @@
 	#define UE_NUM_INLINE_REPLICATIONSYSTEMS 8
 #endif
 
+class FRPCDoSDetection;
 class UDataStreamManager;
 class UDataStream;
 class UFunction;
@@ -812,6 +813,8 @@ public:
 	 * @see SetConnectionUserData
 	 */
 	IRISCORE_API UObject* GetConnectionUserData(uint32 ConnectionId) const;
+
+	IRISCORE_API void SetConnectionRPCDoS(uint32 ConnectionId, FRPCDoSDetection* InRPCDoS);
 
 	bool IsReplicatingTransactionally() const { return bReplicateTransactionally; }
 

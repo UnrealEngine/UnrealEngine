@@ -15,6 +15,7 @@
 
 // Forward declaration
 class UObjectReplicationBridge;
+class FRPCDoSDetection;
 
 enum class EIrisAsyncLoadingPriority : uint8;
 
@@ -58,6 +59,8 @@ public:
 	// Init
 	void Init(const FReplicationParameters& Parameters);
 	void Deinit();
+
+	void SetRPCDoS(FRPCDoSDetection* InRPCDoS) { RPCDoS = InRPCDoS; }
 
 	// Read incoming replication data
 	void Read(FNetSerializationContext& Context);
@@ -311,6 +314,8 @@ private:
 
 	// Features that can aid in tracking down bitstream errors etc.
 	EReplicationDataStreamDebugFeatures StreamDebugFeatures = EReplicationDataStreamDebugFeatures::None;
+
+	FRPCDoSDetection* RPCDoS = nullptr;
 };
 
 }

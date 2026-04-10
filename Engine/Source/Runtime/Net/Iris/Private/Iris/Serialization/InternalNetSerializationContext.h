@@ -6,6 +6,7 @@
 #include "Iris/IrisConstants.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCacheFwd.h"
 
+class FRPCDoSDetection;
 class UReplicationSystem;
 class UObject;
 class UIrisObjectReferencePackageMap;
@@ -64,6 +65,9 @@ public:
 
 	// If true, always quantize a static object reference using the object's path
 	uint32 bForceObjectPathSerialization : 1 = 0;
+
+	// RPC DoS Detection instance for the owning connection (set per-connection, used during RPC dispatch)
+	FRPCDoSDetection* RPCDoS = nullptr;
 };
 
 inline FInternalNetSerializationContext::FInternalNetSerializationContext()

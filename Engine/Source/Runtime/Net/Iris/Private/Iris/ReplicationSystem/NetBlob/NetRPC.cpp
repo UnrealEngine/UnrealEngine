@@ -3,7 +3,7 @@
 #include "Iris/ReplicationSystem/NetBlob/NetRPC.h"
 
 #include "HAL/IConsoleManager.h"
-
+#include "Net/Core/Connection/RPCDoSDetection.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "Net/Core/Misc/NetContext.h"
@@ -494,6 +494,33 @@ FNetRPC* FNetRPC::Create(UReplicationSystem* ReplicationSystem, const FNetBlobCr
 	return NetRPC;
 }
 
+class FNetRPCDoSScope
+{
+public:
+	FNetRPCDoSScope(FRPCDoSDetection* InRPCDoS)
+		: RPCDoS(InRPCDoS)
+	{
+	}
+
+	~FNetRPCDoSScope()
+	{
+		if (bEnabled && RPCDoS != nullptr)
+		{
+			RPCDoS->PostReceivedRPC();
+		}
+	}
+
+	void SetEnabled(bool bInEnabled)
+	{
+		bEnabled = bInEnabled;
+	}
+
+private:
+	FRPCDoSDetection* RPCDoS = nullptr;
+
+	bool bEnabled = false;
+};
+
 void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 {
 #if UE_NET_IRIS_CSV_STATS
@@ -599,6 +626,34 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		}
 		
 		UE_CLOG(bLogRpc, LogIrisRpc, Verbose, TEXT("Calling %hs RPC function %s for %s : %s"), (Function->FunctionFlags & FUNC_NetReliable ? "reliable" : "unreliable"), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName());
+	}
+
+	FRPCDoSDetection* RPCDoS = Context.GetInternalContext()->RPCDoS;
+	FNetRPCDoSScope RPCDoSScope(RPCDoS);
+
+	if (RPCDoS != nullptr && bIsServer && RPCDoS->IsRPCDoSDetectionEnabled() /* && !Connection->IsReplay() */)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RPCDosDetection_Iris);
+
+		FName FunctionName = Function->GetFName();
+
+		RPCDoSScope.SetEnabled(true);
+
+		if (UNLIKELY(RPCDoS->ShouldMonitorReceivedRPC()))
+		{
+			ERPCNotifyResult Result = RPCDoS->NotifyReceivedRPC(Object, Function, FunctionName);
+
+			if (UNLIKELY(Result == ERPCNotifyResult::BlockRPC))
+			{
+				RPCDoS->TrackBlockedRPC(FunctionName);
+
+				return;
+			}
+		}
+		else
+		{
+			RPCDoS->LightweightReceivedRPC(Function, FunctionName);
+		}
 	}
 
 	// Setup function parameters
