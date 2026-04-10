@@ -9,6 +9,7 @@
 #include "DataflowInstance.generated.h"
 
 class FAssetRegistryTagsContext;
+class UDataflowAttachment;
 
 namespace UE::Dataflow::Private
 {
@@ -342,6 +343,9 @@ namespace UE::Dataflow::InstanceUtils
 
 	/** Get the Dataflow instance interface from a UObject */
 	DATAFLOWENGINE_API IDataflowInstanceInterface* GetDataflowInterfaceFromObject(UObject* Obj);
+
+	/** Get the Dataflow attachment from a UObject */
+	DATAFLOWENGINE_API UDataflowAttachment* GetDataflowAttachmentFromObject(const UObject* Obj);
 
 	/** Get the Dataflow instance interface from a const UObject */
 	DATAFLOWENGINE_API const IDataflowInstanceInterface* GetDataflowInterfaceFromObject(const UObject* Obj);

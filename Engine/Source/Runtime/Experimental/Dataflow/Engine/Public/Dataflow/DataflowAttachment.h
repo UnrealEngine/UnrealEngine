@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "Engine/AssetUserData.h"
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowInstance.h"
@@ -49,6 +50,23 @@ protected:
 	// IDataflowContentOwner
 	TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override PURE_VIRTUAL( UDataflowAttachment::CreateDataflowContent, return nullptr; );
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+};
+
+class UClass;
+
+struct FDataflowAttachmentFactory
+{
+public:
+	UE_API static FDataflowAttachmentFactory& Get();
+
+	using FCreateAttachmentFunction = TFunction<UDataflowAttachment*(UObject*)>;
+
+	UE_API void Register(FName ClassName, FCreateAttachmentFunction CreateFunction);
+
+	UE_API UDataflowAttachment* Create(UObject* Owner);
+
+private:
+	TMap<FName, FCreateAttachmentFunction> CreateFunctionsByName;
 };
 
 #undef UE_API

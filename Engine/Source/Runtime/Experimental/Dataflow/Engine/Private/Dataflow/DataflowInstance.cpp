@@ -26,6 +26,31 @@ namespace UE::Dataflow::InstanceUtils
 		return nullptr;
 	}
 
+	void AddDataflowAttachmentIfNeeded(UObject* InAsset)
+	{
+		if (const IDataflowInstanceInterface* DataflowInstanceInterface = Cast<IDataflowInstanceInterface>(InAsset))
+		{
+			// no attachement needed
+			return;
+		}
+
+		if (IInterface_AssetUserData* UserDataInterface = Cast<IInterface_AssetUserData>(InAsset))
+		{
+			if (!UserDataInterface->HasAssetUserDataOfClass(UDataflowAttachment::StaticClass()))
+			{
+				if (UDataflowAttachment* Attachement = FDataflowAttachmentFactory::Get().Create(InAsset))
+				{
+					UserDataInterface->AddAssetUserData(Attachement);
+				}
+			}
+		}
+	}
+
+	UDataflowAttachment* GetDataflowAttachmentFromObject(const UObject* Obj)
+	{
+		return GetDataflowAttachment(Obj);
+	}
+
 	IDataflowInstanceInterface* GetDataflowInterfaceFromObject(UObject* Obj)
 	{
 		// is the owning asset itself implement the dataflow instance interface
@@ -119,6 +144,8 @@ namespace UE::Dataflow::InstanceUtils
 
 	bool SetDataflowAssetOnObject(UDataflow* DataflowAsset, UObject* Obj)
 	{
+		AddDataflowAttachmentIfNeeded(Obj);
+
 		// check if the object implements IDataflowGeneratedAssetInterface
 		if (IDataflowInstanceInterface* Interface = GetDataflowInterfaceFromObject(Obj))
 		{

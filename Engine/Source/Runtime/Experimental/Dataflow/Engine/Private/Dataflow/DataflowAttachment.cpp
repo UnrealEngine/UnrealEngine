@@ -18,3 +18,29 @@ void UDataflowAttachment::PostLoad()
 	Super::PostLoad();
 	Instance.PostLoad();
 }
+
+//==============================================================================================
+
+/*static*/ FDataflowAttachmentFactory& FDataflowAttachmentFactory::Get()
+{
+	static FDataflowAttachmentFactory Instance;
+	return Instance;
+}
+
+void FDataflowAttachmentFactory::Register(FName ClassName, FCreateAttachmentFunction CreateFunction)
+{
+	CreateFunctionsByName.Add(ClassName, CreateFunction);
+}
+
+UDataflowAttachment* FDataflowAttachmentFactory::FDataflowAttachmentFactory::Create(UObject* Owner)
+{
+	const FName OwnerClassName = Owner->GetClass()->GetFName();
+	if (FCreateAttachmentFunction* Function = CreateFunctionsByName.Find(OwnerClassName))
+	{
+		if (Function->IsSet())
+		{
+			return (*Function)(Owner);
+		}
+	}
+	return nullptr;
+}
