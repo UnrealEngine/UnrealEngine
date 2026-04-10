@@ -19,12 +19,14 @@
 		{
 			"Name": "SemanticSearch",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"TargetAllowList": ["Editor"]
 		},
 		{
 			"Name": "SemanticSearchEditorIntegrations",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"TargetAllowList": ["Editor"]
 		}
 	]
 }
