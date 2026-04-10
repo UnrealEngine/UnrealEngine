@@ -81,7 +81,7 @@ public:
 	/**
 	 * Find Polygroups based on skin weights
 	 */
-	bool FindPolygroupsFromSkinWeights(const FPolygroupsFromSkinWeightsParams& InParams = FPolygroupsFromSkinWeightsParams())
+	bool FindPolygroupsFromSkinWeights(const FPolygroupsFromSkinWeightsParams& InParams)
 	{
 		using namespace UE::AnimationCore;
 		
