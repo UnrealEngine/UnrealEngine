@@ -425,7 +425,12 @@ FExpressionInput FExpressionInput::GetTracedInput() const
 
 FExpressionOutput* FExpressionInput::GetConnectedOutput() const
 {
-	return IsConnected() ? &Expression->GetOutputs()[OutputIndex] : nullptr;
+	if (IsConnected())
+	{
+		TArray<FExpressionOutput>& ExpressionOutputs = Expression->GetOutputs();
+		return ExpressionOutputs.IsValidIndex(OutputIndex) ? &ExpressionOutputs[OutputIndex] : nullptr;
+	}
+	return nullptr;
 }
 
 #endif // WITH_EDITOR
