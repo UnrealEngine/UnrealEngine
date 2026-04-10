@@ -306,8 +306,7 @@ TEST_CASE("FBindableBool.TextSerialize.NoBinding", "[UAF][unit][MustPass]")
 	FString Text;
 	FBindableBool Default;
 	Src.ExportTextItem(Text, Default, nullptr, 0, nullptr);
-	// __Binding=() is always exported (empty marker forces RigVM parent pin update).
-	CHECK(Text.Contains(TEXT("__Binding=()")));
+	CHECK_FALSE(Text.Contains(TEXT("__Binding")));
 
 	FBindableBool Dst = TextRoundTrip(Src);
 	CHECK(Dst.GetConstantValue() == true);

@@ -589,22 +589,13 @@ static const TCHAR* BindingPropertyName = TEXT("__Binding");
 
 void FBindableValueBase::ExportBindingText(FString& ValueStr, const FUAFPropertyBinding* InBinding, int32 PortFlags)
 {
-	// Always export __Binding, even when empty. When the RigVM controller processes
-	// SetPinDefaultValue for a struct pin, it distributes values to sub-pins. If ALL
-	// text properties map to sub-pins, the parent pin's DefaultValue is NOT updated.
-	// By always including __Binding (which has no sub-pin), the controller detects a
-	// "skipped" property and updates the parent pin's DefaultValue -- ensuring that
-	// cleared bindings are persisted correctly.
-	FString BindingText;
-	if (InBinding)
+	if (!InBinding)
 	{
-		FUAFPropertyBinding::StaticStruct()->ExportText(BindingText, InBinding, nullptr, nullptr, PortFlags, nullptr, true);
-	}
-	else
-	{
-		BindingText = TEXT("()");
+		return;
 	}
 
+	FString BindingText;
+	FUAFPropertyBinding::StaticStruct()->ExportText(BindingText, InBinding, nullptr, nullptr, PortFlags, nullptr, true);
 	// Insert __Binding=(...) before the closing )
 	if (ValueStr.Len() > 0 && ValueStr[ValueStr.Len() - 1] == TCHAR(')'))
 	{
@@ -759,23 +750,14 @@ bool FBindableValueBase::ImportBindingText(const TCHAR*& Buffer, TUniquePtr<FUAF
 		if (*ValueStart == TCHAR('='))
 		{
 			ValueStart++;
-			// __Binding=() is the "no binding" marker (always exported to force RigVM
-			// parent pin updates). Treat it the same as no __Binding at all.
-			if (FCString::Strncmp(ValueStart, TEXT("()"), 2) == 0)
-			{
-				OutBinding.Reset();
-			}
-			else
-			{
-				OutBinding = MakeUnique<FUAFPropertyBinding>();
-				FUAFPropertyBinding::StaticStruct()->ImportText(ValueStart,
-					OutBinding.Get(),
-					nullptr,
-					PortFlags,
-					GLog,
-					TEXT("FUAFPropertyBinding"),
-					/*bAllowNativeOverride=*/false);
-			}
+			OutBinding = MakeUnique<FUAFPropertyBinding>();
+			FUAFPropertyBinding::StaticStruct()->ImportText(ValueStart,
+				OutBinding.Get(),
+				nullptr,
+				PortFlags,
+				GLog,
+				TEXT("FUAFPropertyBinding"),
+				/*bAllowNativeOverride=*/false);
 		}
 	}
 	else

@@ -376,19 +376,43 @@ void FBindableValueCustomization::CustomizeHeader(
 		return bResult;
 	};
 
-	// Clears the binding by modifying raw data directly and firing a property change notification.
-	// Direct modification is used instead of SetValueFromFormattedString because the latter
-	// fails silently for property handles backed by FStructOnScope (e.g. trait properties).
-	auto ClearBindingDirect = [](TSharedPtr<IPropertyHandle> Handle)
+	// Clears the binding via copy + export + SetValueFromFormattedString.
+	// We must NOT modify raw data before SetValueFromFormattedString, because the property
+	// system compares the new text against the current in-memory state. If they match (because
+	// we already mutated raw data), no change is detected and the pin default is never updated.
+	auto ClearBinding = [Handle = PropertyHandle]()
 	{
-		Handle->NotifyPreChange();
-		Handle->EnumerateRawData(
-			[](void* RawData, const int32, const int32) -> bool
+		const FStructProperty* StructProp = CastField<FStructProperty>(Handle->GetProperty());
+		if (!StructProp)
+		{
+			return;
+		}
+
+		FString TextValue;
+		Handle->EnumerateConstRawData(
+			[&TextValue, StructProp](const void* RawData, const int32, const int32) -> bool
 			{
-				static_cast<FBindableValueBase*>(RawData)->ClearBinding();
-				return true;
+				UScriptStruct* Struct = StructProp->Struct;
+				const int32 StructSize = Struct->GetStructureSize();
+
+				TArray<uint8> CopyBuf;
+				CopyBuf.SetNumUninitialized(StructSize);
+				Struct->InitializeStruct(CopyBuf.GetData());
+				Struct->CopyScriptStruct(CopyBuf.GetData(), RawData);
+				static_cast<FBindableValueBase*>(static_cast<void*>(CopyBuf.GetData()))->ClearBinding();
+
+				TArray<uint8> DefaultBuf;
+				DefaultBuf.SetNumUninitialized(StructSize);
+				Struct->InitializeStruct(DefaultBuf.GetData());
+
+				Struct->ExportText(TextValue, CopyBuf.GetData(), DefaultBuf.GetData(), nullptr, 0, nullptr, true);
+
+				Struct->DestroyStruct(DefaultBuf.GetData());
+				Struct->DestroyStruct(CopyBuf.GetData());
+				return false;
 			});
-		Handle->NotifyPostChange(EPropertyChangeType::ValueSet);
+
+		Handle->SetValueFromFormattedString(TextValue);
 	};
 
 	// -----------------------------------------------------------------------
@@ -448,36 +472,62 @@ void FBindableValueCustomization::CustomizeHeader(
 		PickerArgs.CompatibleTypes = { TargetParamType };
 	}
 
-	// Helper: sets a binding by modifying raw data directly and firing a property change notification.
-	// Direct modification is used instead of SetValueFromFormattedString because the latter
-	// fails silently for property handles backed by FStructOnScope (e.g. trait properties).
-	// The notification triggers SetOnPropertyValueChangedWithData callbacks which export the
-	// full struct value (including binding via custom ExportTextItem) to the RigVM pin.
-	auto SetBindingDirect = [](TSharedPtr<IPropertyHandle> Handle, const FUAFPropertyBinding& InBinding)
+	// Helper: sets a binding by exporting from a copy and calling SetValueFromFormattedString.
+	// We must NOT modify the property handle's raw data before SetValueFromFormattedString,
+	// because the property system compares the new text against the current in-memory state.
+	// If they match (because we already mutated raw data), no change is detected and the
+	// AnimNext editor's UpdatePinDefaultValue callback never fires.
+	auto SetBindingViaText = [](TSharedPtr<IPropertyHandle> Handle, const FUAFPropertyBinding& InBinding)
 	{
-		Handle->NotifyPreChange();
-		Handle->EnumerateRawData(
-			[&InBinding](void* RawData, const int32, const int32) -> bool
+		const FStructProperty* StructProp = CastField<FStructProperty>(Handle->GetProperty());
+		if (!StructProp)
+		{
+			return;
+		}
+
+		FString TextValue;
+		Handle->EnumerateConstRawData(
+			[&TextValue, &InBinding, StructProp](const void* RawData, const int32, const int32) -> bool
 			{
-				static_cast<FBindableValueBase*>(RawData)->SetBinding(InBinding);
-				return true;
+				UScriptStruct* Struct = StructProp->Struct;
+				const int32 StructSize = Struct->GetStructureSize();
+
+				// Make a copy of the current value and set the binding on the copy
+				TArray<uint8> CopyBuf;
+				CopyBuf.SetNumUninitialized(StructSize);
+				Struct->InitializeStruct(CopyBuf.GetData());
+				Struct->CopyScriptStruct(CopyBuf.GetData(), RawData);
+				static_cast<FBindableValueBase*>(static_cast<void*>(CopyBuf.GetData()))->SetBinding(InBinding);
+
+				// Export text from the copy (property handle data is untouched)
+				TArray<uint8> DefaultBuf;
+				DefaultBuf.SetNumUninitialized(StructSize);
+				Struct->InitializeStruct(DefaultBuf.GetData());
+
+				Struct->ExportText(TextValue, CopyBuf.GetData(), DefaultBuf.GetData(), nullptr, 0, nullptr, /*bAllowNativeOverride=*/true);
+
+				Struct->DestroyStruct(DefaultBuf.GetData());
+				Struct->DestroyStruct(CopyBuf.GetData());
+				return false; // first instance only
 			});
-		Handle->NotifyPostChange(EPropertyChangeType::ValueSet);
+
+		// Text differs from current state → property system detects the change → fires notification
+		Handle->SetValueFromFormattedString(TextValue);
 	};
 
 	// Write a Variable binding.
 	PickerArgs.OnVariablePicked = FOnVariablePicked::CreateLambda(
-		[this, SetBindingDirect](const FAnimNextSoftVariableReference& SoftRef, const FAnimNextParamType& /*Type*/)
+		[this, SetBindingViaText](const FAnimNextSoftVariableReference& SoftRef, const FAnimNextParamType& /*Type*/)
 		{
 			FUAFPropertyBinding NewBinding;
 			NewBinding.SourceType     = EUAFBindingSourceType::Variable;
 			NewBinding.SourceVariable = FAnimNextVariableReference(SoftRef);
-			SetBindingDirect(PropertyHandle, NewBinding);
+			SetBindingViaText(PropertyHandle, NewBinding);
 		});
 
 	// Write a SubProperty binding.
 	PickerArgs.OnSubPropertyVariablePicked = FOnSubPropertyVariablePicked::CreateLambda(
-		[this, SetBindingDirect](
+		[this, SetBindingViaText](
 			const FAnimNextSoftVariableReference& TopVarRef,
 			const TArray<FName>&                  SubPropertyPath,
 			const FAnimNextParamType& /*LeafType*/)
@@ -489,7 +539,7 @@ void FBindableValueCustomization::CustomizeHeader(
 			{
 				NewBinding.SubPropertyPath.AddPathSegment(Seg);
 			}
-			SetBindingDirect(PropertyHandle, NewBinding);
+			SetBindingViaText(PropertyHandle, NewBinding);
 
 			FSlateApplication::Get().DismissAllMenus();
 		});
@@ -554,17 +604,6 @@ void FBindableValueCustomization::CustomizeHeader(
 	// -----------------------------------------------------------------------
 
 	ConstantValueHandle = PropertyHandle->GetChildHandle(FName("ConstantValue"));
-
-	// When the constant value changes through the widget, also notify the parent FBindableXxx
-	// handle. This ensures that external callbacks (e.g. trait pin default update) that are
-	// registered on the parent handle see the change and export the full struct value.
-	if (ConstantValueHandle.IsValid())
-	{
-		ConstantValueHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this]()
-		{
-			PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-		}));
-	}
 
 	TSharedRef<SWidget> ConstantWidget = SNullWidget::NullWidget;
 	if (ConstantValueHandle.IsValid())
@@ -833,7 +872,7 @@ void FBindableValueCustomization::CustomizeHeader(
 				]
 			]
 			.OnGetMenuContent_Lambda(
-				[this, PickerArgs, SetBindingDirect, TargetParamType]() -> TSharedRef<SWidget>
+				[this, PickerArgs, SetBindingViaText, TargetParamType]() -> TSharedRef<SWidget>
 			{
 				TSharedRef<SWidgetSwitcher> Switcher = SNew(SWidgetSwitcher);
 
@@ -858,7 +897,7 @@ void FBindableValueCustomization::CustomizeHeader(
 						return IsFunctionCompatibleWithBindableType(InHeader, TargetParamType);
 					})
 					.OnRigVMFunctionPicked_Lambda(
-						[Handle = PropertyHandle, SetBindingDirect, WeakAsset = CurrentRigVMAsset]
+						[Handle = PropertyHandle, SetBindingViaText, WeakAsset = CurrentRigVMAsset]
 						(const FRigVMGraphFunctionHeader& InHeader)
 					{
 						if (!InHeader.IsValid())
@@ -870,7 +909,7 @@ void FBindableValueCustomization::CustomizeHeader(
 						FUAFPropertyBinding NewBinding;
 						NewBinding.SourceType = EUAFBindingSourceType::Function;
 						NewBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(InHeader, Asset);
-						SetBindingDirect(Handle, NewBinding);
+						SetBindingViaText(Handle, NewBinding);
 					})
 				];
 
@@ -916,9 +955,9 @@ void FBindableValueCustomization::CustomizeHeader(
 			{
 				return HasBinding() ? EVisibility::Visible : EVisibility::Collapsed;
 			})
-			.OnClicked_Lambda([this, ClearBindingDirect]() -> FReply
+			.OnClicked_Lambda([ClearBinding]() -> FReply
 			{
-				ClearBindingDirect(PropertyHandle);
+				ClearBinding();
 				return FReply::Handled();
 			})
 			[
@@ -932,7 +971,7 @@ void FBindableValueCustomization::CustomizeHeader(
 	// Right-click "Clear Binding" context menu action on the detail row.
 	InHeaderRow.AddCustomContextMenuAction(
 		FUIAction(
-			FExecuteAction::CreateLambda([this, ClearBindingDirect]() { ClearBindingDirect(PropertyHandle); }),
+			FExecuteAction::CreateLambda([ClearBinding]() { ClearBinding(); }),
 			FCanExecuteAction::CreateLambda([HasBinding]() { return HasBinding(); })),
 		LOCTEXT("ClearBindingAction",        "Clear Binding"),
 		LOCTEXT("ClearBindingActionTooltip", "Remove the variable binding from this property"),

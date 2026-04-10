@@ -28,7 +28,6 @@
 #include "Variables/AnimNextSoftFunctionPtr.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "HierarchyTable.h"
-#include "BindableValue/UAFBindableTypes.h"
 #include "CrashReporter/CrashReporterHandler.h"
 #include "Factory/SystemFactory.h"
 #include "Features/IModularFeatures.h"
@@ -93,19 +92,6 @@ namespace UE::UAF
 			FAnimNextGraphLODPose::StaticStruct(),
 			FAnimNextGraphReferencePose::StaticStruct(),
 			FUAFValueBundle::StaticStruct(),
-			FBindableBool::StaticStruct(),
-			FBindableFloat::StaticStruct(),
-			FBindableDouble::StaticStruct(),
-			FBindableInt32::StaticStruct(),
-			FBindableInt64::StaticStruct(),
-			FBindableByte::StaticStruct(),
-			FBindableName::StaticStruct(),
-			FBindableVector::StaticStruct(),
-			FBindableQuat::StaticStruct(),
-			FBindableTransform::StaticStruct(),
-			FBindableEnum::StaticStruct(),
-			FBindableStruct::StaticStruct(),
-			FBindableObject::StaticStruct(),
 		};
 
 		RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
