@@ -100,12 +100,7 @@ void UMassPhysicsBodyInstancesBatcher::Execute(FMassEntityManager& EntityManager
 
 			// Build the source shared fragment hash
 			FHashBuilder HashBuilder;
-			auto AddFragmentToHash = [&HashBuilder](const void* FragmentPtr)
-				{
-					HashBuilder.AppendRaw(&FragmentPtr, sizeof(&FragmentPtr));
-				};
-			AddFragmentToHash(&StaticMeshFragment);
-			HashBuilder.Append(BodyType);
+			HashBuilder << &StaticMeshFragment << BodyType;
 
 			// Find if the batch info already exists, if not add it
 			FBatchInfo* BatchInfo;
