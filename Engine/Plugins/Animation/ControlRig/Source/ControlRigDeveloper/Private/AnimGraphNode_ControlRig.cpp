@@ -510,7 +510,18 @@ void UAnimGraphNode_ControlRig::PreloadRequiredAssets()
 		const FModularRigModel& Model = Node.ControlRigAssetReference.GetModularRigModel();
 		Model.ForEachModule([this](const FRigModuleReference* Module) -> bool
 		{
-			(void) Module->ControlRigAssetReference.LoadSynchronous();
+				// Need to make sure rig modules are loaded before compiling the AnimBP
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				if (!Module->Class_DEPRECATED.IsNull())
+				{
+					(void)Module->Class_DEPRECATED.LoadSynchronous();
+				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				else if (Module->ControlRigAssetReference.IsValid())
+				{
+					constexpr bool bForceLoad = true;
+					(void)Module->ControlRigAssetReference.LoadSynchronous(bForceLoad);
+				}
 			return true;
 		});
 	}
