@@ -1696,6 +1696,10 @@ void URigVMEdGraphSchema::GetGraphDisplayInformation(const UEdGraph& Graph, /*ou
 						NodePath.RemoveFromEnd(NodePathSuffix);
 						NodePath.RemoveFromStart(FRigVMClient::RigVMModelPrefix);
 						NodePath.TrimStartAndEndInline();
+						if (NodePath.IsEmpty())
+						{
+							NodePath = TEXT("Rig Graph");
+						}
 						DisplayInfo.DisplayName = FText::FromString(NodePath);
 						DisplayInfo.PlainName = DisplayInfo.DisplayName;
 					}
