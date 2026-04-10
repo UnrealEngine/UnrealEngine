@@ -5,6 +5,7 @@
 #include "GameplayTagsEditorModule.h"
 #include "GameplayTagsManager.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayTagsToolset)
@@ -143,4 +144,35 @@ void UGameplayTagsToolset::RenameTag(const FString& OldTagName, const FString& N
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Failed to rename gameplay tag '%s' to '%s'."), *OldTagName, *NewTagName));
 	}
+}
+
+TArray<FString> UGameplayTagsToolset::FindReferencersByTag(const FString& TagName)
+{
+	if (TagName.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Tag name cannot be empty."));
+		return TArray<FString>();
+	}
+
+	const FGameplayTag Tag = UGameplayTagsManager::Get().RequestGameplayTag(FName(*TagName), false);
+	if (!Tag.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Gameplay tag '%s' does not exist."), *TagName));
+		return TArray<FString>();
+	}
+
+	const FAssetIdentifier TagIdentifier(FGameplayTag::StaticStruct(), Tag.GetTagName());
+
+	TArray<FAssetIdentifier> Referencers;
+	IAssetRegistry::Get()->GetReferencers(TagIdentifier, Referencers,
+		UE::AssetRegistry::EDependencyCategory::SearchableName);
+
+	TArray<FString> Result;
+	Result.Reserve(Referencers.Num());
+	for (const FAssetIdentifier& Id : Referencers)
+	{
+		Result.Add(Id.PackageName.ToString());
+	}
+	return Result;
 }

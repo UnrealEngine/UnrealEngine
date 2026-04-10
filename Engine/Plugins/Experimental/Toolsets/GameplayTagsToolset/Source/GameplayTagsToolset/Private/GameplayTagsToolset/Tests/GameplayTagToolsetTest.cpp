@@ -1,10 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CoreMinimal.h"
+#include "GameplayTagsToolset/Tests/GameplayTagToolsetTest.h"
+
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
 #include "Containers/Array.h"
+#include "CoreMinimal.h"
+#include "EditorAssetLibrary.h"
 #include "GameplayTagsManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Templates/UniquePtr.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
@@ -276,6 +283,101 @@ void FGameplayTagsToolsetSpec::Define()
 					UGameplayTagsToolset::RenameTag(TestTagName, FString());
 				});
 			ExpectException();
+		});
+	});
+
+	Describe(TEXT("FindReferencersByTag"), [this]()
+	{
+		It(TEXT("Returns empty array for a tag with no referencers"), [this]()
+		{
+			FString TagName = AddTestTag(TEXT(".norefs"));
+			ExceptionHandler->CaptureErrorsIn([this, &TagName]()
+				{
+					TArray<FString> Referencers =
+						UGameplayTagsToolset::FindReferencersByTag(TagName);
+					TestEqual("Empty", Referencers.Num(), 0);
+				});
+			ExpectNoException();
+		});
+
+		It(TEXT("Fails for a non-existent tag"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+				{
+					TArray<FString> Referencers =
+						UGameplayTagsToolset::FindReferencersByTag(NonExistentTag);
+					TestEqual("Empty", Referencers.Num(), 0);
+				});
+			ExpectExceptionContains(NonExistentTag);
+		});
+
+		It(TEXT("Fails with an empty tag name"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+				{
+					UGameplayTagsToolset::FindReferencersByTag(FString());
+				});
+			ExpectException();
+		});
+
+		It(TEXT("Returns referencers for a tag used by a saved asset"), [this]()
+		{
+			FString TagName = AddTestTag(TEXT(".hasrefs"));
+
+			// Mount a transient content path for test assets.
+			const FString MountPoint = TEXT("/Automation/");
+			FPackageName::RegisterMountPoint(
+				*MountPoint, FPaths::AutomationTransientDir());
+
+			// Create a minimal asset that contains our test tag via
+			// the editor asset pipeline (avoids data validation issues
+			// with raw UPackage::SavePackage).
+			const FString AssetName = TEXT("TagRefTestAsset");
+			const FString PackagePath = MountPoint + AssetName;
+			IAssetTools& AssetTools =
+				FAssetToolsModule::GetModule().Get();
+			UObject* CreatedAsset = AssetTools.CreateAsset(
+				AssetName, MountPoint,
+				UGameplayTagTestAsset::StaticClass(), nullptr);
+			if (!TestNotNull(TEXT("Asset created"), CreatedAsset))
+			{
+				return;
+			}
+
+			UGameplayTagTestAsset* TestAsset =
+				CastChecked<UGameplayTagTestAsset>(CreatedAsset);
+			TestAsset->Tags.AddTag(
+				UGameplayTagsManager::Get().RequestGameplayTag(
+					FName(*TagName)));
+
+			// Save through the editor library so the asset registry
+			// picks up the searchable name.
+			UEditorAssetLibrary::SaveAsset(PackagePath);
+
+			// Ensure the asset registry has processed the saved file's
+			// searchable name dependencies before we query.
+			const FString FilePath =
+				FPaths::AutomationTransientDir() / TEXT("TagRefTestAsset.uasset");
+			IAssetRegistry& AssetRegistry =
+				FModuleManager::LoadModuleChecked<FAssetRegistryModule>(
+					TEXT("AssetRegistry")).Get();
+			AssetRegistry.ScanFilesSynchronous({FilePath}, true /* bForceRescan */);
+
+			// Query and verify.
+			ExceptionHandler->CaptureErrorsIn([this, &TagName, &PackagePath]()
+				{
+					TArray<FString> Referencers =
+						UGameplayTagsToolset::FindReferencersByTag(TagName);
+					TestTrue("Has referencers", Referencers.Num() > 0);
+					TestTrue("Contains test asset",
+						Referencers.Contains(PackagePath));
+				});
+			ExpectNoException();
+
+			// Cleanup.
+			UEditorAssetLibrary::DeleteAsset(PackagePath);
+			FPackageName::UnRegisterMountPoint(*MountPoint,
+				FPaths::AutomationTransientDir());
 		});
 	});
 }

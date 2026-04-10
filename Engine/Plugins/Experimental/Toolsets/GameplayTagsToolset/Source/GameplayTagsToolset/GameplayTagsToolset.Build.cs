@@ -14,7 +14,9 @@ public class GameplayTagsToolset : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AssetRegistry",
 			"CoreUObject",
+			"EditorScriptingUtilities",
 			"Engine",
 			"GameplayTags",
 			"GameplayTagsEditor",

@@ -79,4 +79,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GameplayTags")
 	static void RenameTag(const FString& OldTagName, const FString& NewTagName);
+
+	/**
+	 * Returns assets that reference a gameplay tag.
+	 * @param TagName The fully-qualified gameplay tag to search for, e.g. "Character.State.Dead".
+	 * @return A list of package paths that reference the tag.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GameplayTags")
+	static TArray<FString> FindReferencersByTag(const FString& TagName);
 };
