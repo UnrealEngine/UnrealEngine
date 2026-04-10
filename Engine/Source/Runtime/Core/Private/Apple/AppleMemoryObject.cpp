@@ -62,8 +62,10 @@ NS_ASSUME_NONNULL_BEGIN
 {
 	// Denied!
 	return;
-	
+
+	PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS	
 	[super dealloc];
+	PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS	
 }
 
 - (nullable NSMethodSignature *)methodSignatureForSelector:(SEL)sel
@@ -142,9 +144,11 @@ NS_ASSUME_NONNULL_BEGIN
 	}
 	return;
 	
+	PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS	
 	// Deliberately unreachable code to silence clang's error about not calling super - which in all other
 	// cases will be correct.
 	[super dealloc];
+	PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS	
 }
 
 @end
