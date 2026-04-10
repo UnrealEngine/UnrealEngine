@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using EpicGames.Core;
 
 namespace EpicGames.Horde.Storage.Bundles.V2
@@ -20,7 +21,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		readonly BundleHandle _bundleHandle;
 		readonly PacketHandle _packetHandle;
 		readonly IMemoryAllocator<byte> _allocator;
-		readonly object _lockObject;
+		readonly Lock _lockObject;
 
 		IRefCountedHandle<Memory<byte>> _bufferHandle;
 		Memory<byte> _buffer;
@@ -48,7 +49,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PacketWriter(BundleHandle bundleHandle, PacketHandle packetHandle, IMemoryAllocator<byte> allocator, object lockObject)
+		public PacketWriter(BundleHandle bundleHandle, PacketHandle packetHandle, IMemoryAllocator<byte> allocator, Lock lockObject)
 		{
 			_bundleHandle = bundleHandle;
 			_packetHandle = packetHandle;
@@ -156,8 +157,6 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 				PacketExport export = new(_buffer.Slice(offset, length));
 				PacketExportHeader header = export.GetHeader();
-
-				BlobType type = _types[header.TypeIdx];
 
 				IBlobRef[] imports = new IBlobRef[header.Imports.Length];
 				for (int idx = 0; idx < header.Imports.Length; idx++)

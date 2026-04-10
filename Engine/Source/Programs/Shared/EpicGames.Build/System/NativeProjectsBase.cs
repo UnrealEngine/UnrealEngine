@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -17,7 +18,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Object used for synchronizing access to static fields
 		/// </summary>
-		static protected object LockObject = new();
+		static protected Lock LockObject = new();
 
 		/// <summary>
 		/// The native project base directories

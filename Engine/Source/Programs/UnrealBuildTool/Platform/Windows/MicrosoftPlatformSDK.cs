@@ -11,6 +11,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.Setup.Configuration;
@@ -107,7 +108,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static IReadOnlyList<VisualStudioInstallation>? CachedVisualStudioInstallations;
 
-		private static readonly object CachedVisualStudioInstallationsLock = new();
+		private static readonly Lock CachedVisualStudioInstallationsLock = new();
 
 		/// <summary>
 		/// Cache of DIA SDK installation directories

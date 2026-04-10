@@ -5,6 +5,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
+using System.Threading;
 
 namespace EpicGames.Analytics
 {
@@ -14,7 +15,7 @@ namespace EpicGames.Analytics
 	/// <typeparam name="T">The record type to validate against.</typeparam>
 	public static class ColumnValidator<T>
 	{
-		private static readonly object s_initLock = new();
+		private static readonly Lock s_initLock = new();
 		private static HashSet<string>? s_columnKeys = null;
 		private static HashSet<string>? s_propertyKeys = null;
 

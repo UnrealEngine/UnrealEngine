@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -92,7 +93,7 @@ namespace UnrealBuildTool
 	{
 		readonly DirectoryReference RootDir;
 		Process? BackgroundProcess;
-		readonly object BackgroundProcessDisposeLock = new();
+		readonly Lock BackgroundProcessDisposeLock = new();
 		readonly Lazy<bool> BackgroundProcessDone;
 		readonly HashSet<FileReference> Files;
 		readonly List<DirectoryReference> Directories;

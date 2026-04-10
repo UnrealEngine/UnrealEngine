@@ -2,6 +2,7 @@
 
 using System;
 using System.Text;
+using System.Threading;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
@@ -19,7 +20,7 @@ namespace UnrealBuildTool
 		// TODO: This isn't true nesting support, as it assumes that all new ScopedTimers are within the previous scope.
 		// This doesn't account for totally unrelated timers, so this should probably use some context-local storage to deal with this.
 		static int Indent = 0;
-		static readonly object IndentLock = new object();
+		static readonly Lock IndentLock = new();
 
 		/// <summary>
 		/// Constructor
@@ -27,7 +28,7 @@ namespace UnrealBuildTool
 		/// <param name="Name">Name of the block being measured</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <param name="InLevel">Verbosity for output messages</param>
-		/// <param name="bIncreaseIndent">Whether gobal indent should be increased or not; set to false when running a scope in parallel. Message will still be printed indented relative to parent scope.</param>
+		/// <param name="bIncreaseIndent">Whether global indent should be increased or not; set to false when running a scope in parallel. Message will still be printed indented relative to parent scope.</param>
 		public ScopedTimer(string Name, ILogger Logger, LogLevel InLevel = LogLevel.Debug, bool bIncreaseIndent = true)
 		{
 			this.Name = Name;

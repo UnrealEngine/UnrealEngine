@@ -149,7 +149,7 @@ namespace EpicGames.Horde.Logs
 		readonly LogChunkSequenceBuilder _indexTextBuilder;
 
 		// Lock object for access to the fields above
-		readonly object _lockObject = new();
+		readonly Lock _lockObject = new();
 
 		// Inner log device; used for messaging encoding errors.
 		readonly ILogger _logger;

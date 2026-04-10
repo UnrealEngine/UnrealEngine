@@ -169,7 +169,7 @@ namespace EpicGames.Horde.Storage
 				=> _inner.UpdateMetadataAsync(request, cancellationToken);
 		}
 
-		object LockObject => _items;
+		private readonly Lock _lockObject = new();
 
 		readonly MemoryMappedFileCache _memoryMappedFileCache;
 		readonly FileObjectStore _objectStore;
@@ -281,7 +281,7 @@ namespace EpicGames.Horde.Storage
 			for (; ; )
 			{
 				PendingItem? pendingItem;
-				lock (LockObject)
+				lock (_lockObject)
 				{
 					Item? item;
 					if (_keyToItem.TryGetValue(key, out item))
@@ -320,7 +320,7 @@ namespace EpicGames.Horde.Storage
 			Interlocked.Add(ref _fetchTimeTicks, openFinishTicks - openStartTicks);
 
 			long cleanStartTicks = openFinishTicks;
-			lock (LockObject)
+			lock (_lockObject)
 			{
 				_size += totalLength;
 
@@ -352,7 +352,7 @@ namespace EpicGames.Horde.Storage
 
 			long writeStartTicks = cleanFinishTicks;
 			await _objectStore.WriteAsync(key, stream, cancellationToken: cancellationToken);
-			lock (LockObject)
+			lock (_lockObject)
 			{
 				Item item = new(key, totalLength);
 				_items.AddFirst(item.ListNode);

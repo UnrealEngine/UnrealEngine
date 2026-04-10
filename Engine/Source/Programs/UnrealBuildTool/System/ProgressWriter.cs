@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -36,7 +37,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		int CurrentProgressValue = -1;
 
-		private readonly object LockObject = new();
+		private readonly Lock LockObject = new();
 
 		/// <summary>
 		/// Constructor

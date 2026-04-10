@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Threading;
 
 namespace EpicGames.Horde.Compute;
 
@@ -11,7 +12,7 @@ namespace EpicGames.Horde.Compute;
 /// </summary>
 public class RequestIdAllocator
 {
-	private readonly object _lock = new();
+	private readonly Lock _lock = new();
 	private readonly List<string> _pendingIds = [];
 	private readonly List<string> _batchIds = [];
 	private readonly string _allocatorId;

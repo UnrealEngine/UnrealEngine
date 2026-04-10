@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Threading;
 using EpicGames.Core;
 using EpicGames.Serialization.Converters;
 
@@ -201,7 +202,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Object used for locking access to shared objects
 		/// </summary>
-		static readonly object s_lockObject = new();
+		static readonly Lock s_lockObject = new();
 
 		/// <summary>
 		/// Cache of property to converter

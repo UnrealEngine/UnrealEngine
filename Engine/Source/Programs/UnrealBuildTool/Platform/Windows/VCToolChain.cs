@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Threading;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.CodeAnalysis;
@@ -2680,7 +2681,7 @@ namespace UnrealBuildTool
 			OptionalUpdateSxSManifest(Target, MakefileBuilder, ExeDir);
 		}
 
-		private static readonly ConcurrentDictionary<FileReference, object> ManifestLocks = [];
+		private static readonly ConcurrentDictionary<FileReference, Lock> ManifestLocks = [];
 
 		protected static void OptionalUpdateSxSManifest(ReadOnlyTargetRules Target, TargetMakefileBuilder MakefileBuilder, DirectoryReference ExeDir)
 		{
@@ -2703,7 +2704,7 @@ namespace UnrealBuildTool
 				FileReference IntermediateManifest = GetSxSIntermediateManifest(Target, ExeDir);
 				FileReference TemplateManifest = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", AssemblyName, AssemblyName + ".manifest");
 
-				object Lock = ManifestLocks.GetOrAdd(IntermediateManifest, _ => new object());
+				Lock Lock = ManifestLocks.GetOrAdd(IntermediateManifest, _ => new());
 				lock (Lock)
 				{
 					XDocument XmlManifest;

@@ -40,7 +40,7 @@ namespace UnrealBuildTool
 #pragma warning restore CA2213
 		string? _sessionHyperlink;
 
-		readonly object _sessionLock = new();
+		readonly Lock _sessionLock = new();
 
 		readonly Dictionary<UnrealBuildAcceleratorCacheConfig, ICacheClient> _cacheClients = [];
 		readonly List<IUBAAgentCoordinator> _agentCoordinators = new();
@@ -806,7 +806,7 @@ namespace UnrealBuildTool
 			internal IScheduler? _scheduler;
 			internal ISessionServer? _session;
 			internal IServer? _server;
-			private readonly object _lockObject = new();
+			private readonly Lock _lockObject = new();
 
 			public void Reset()
 			{

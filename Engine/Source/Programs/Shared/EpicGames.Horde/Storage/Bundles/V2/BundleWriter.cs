@@ -55,7 +55,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		// Bundle that has not yet been written to storage.
 		internal sealed class PendingBundleHandle : BundleHandle, IDisposable
 		{
-			public readonly object LockObject = new();
+			public readonly Lock LockObject = new();
 
 			readonly BundleWriter _outer;
 			readonly BundleStorageNamespace _storageNamespace;
@@ -256,7 +256,9 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				{
 					lock (LockObject)
 					{
+#pragma warning disable CA1508 // Avoid dead conditional code - need to re-check after locking.
 						if (_flushedHandle == null)
+#pragma warning restore CA1508
 						{
 							Debug.Assert(_encodedPacketWriter != null);
 							int fetchLength = length ?? (_encodedPacketWriter.Length - offset);
@@ -283,7 +285,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 		PendingBundleHandle _currentBundle;
 
-		readonly object _lockObject = new();
+		readonly Lock _lockObject = new();
 		Task _flushTask = Task.CompletedTask;
 
 		/// <summary>

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using EpicGames.Core;
 using UnrealBuildBase;
 
@@ -31,7 +32,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Object used for ensuring only one thread can create items in the cache at once
 		/// </summary>
-		static readonly object LockObject = new object();
+		static readonly Lock LockObject = new();
 
 		/// <summary>
 		/// File containing a list of macros to be used to generate a prelude file

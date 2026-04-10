@@ -15,7 +15,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Object used for controlling access to updating _lockObject
 		/// </summary>
-		readonly object _lockObject = new();
+		readonly Lock _lockObject = new();
 
 		/// <summary>
 		/// Number of jobs remaining in the queue. This is updated in an atomic way.

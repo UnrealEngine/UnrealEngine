@@ -129,7 +129,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		readonly BundleCache _cache;
 		readonly ILogger _logger;
 
-		readonly object _queueLock = new();
+		readonly Lock _queueLock = new();
 		readonly List<QueuedBundle> _queuedBundles = [];
 		readonly Dictionary<string, Task<ReadOnlyMemory<byte>>> _decodeTasks = new(StringComparer.Ordinal);
 

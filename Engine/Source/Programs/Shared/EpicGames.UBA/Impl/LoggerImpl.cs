@@ -22,7 +22,7 @@ namespace EpicGames.UBA.Impl
 		readonly BeginScopeCallback _beginScopeCallbackDelegate;
 		readonly EndScopeCallback _endScopeCallbackDelegate;
 		readonly LogCallback _logCallbackDelegate;
-		readonly object _lock = new();
+		readonly Lock _lock = new();
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -82,10 +82,10 @@ namespace EpicGames.UBA.Impl
 		public nint GetHandle() => _handle;
 
 		/// <inheritdoc/>
-		public void BeginScope() => Monitor.Enter(_lock);
+		public void BeginScope() => _lock.Enter();
 
 		/// <inheritdoc/>
-		public void EndScope() => Monitor.Exit(_lock);
+		public void EndScope() => _lock.Exit();
 
 		/// <inheritdoc/>
 		public void Log(LogEntryType type, string message)

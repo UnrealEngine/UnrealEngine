@@ -148,7 +148,7 @@ namespace EpicGames.Core
 			}
 		}
 
-		readonly object _lockObject = new();
+		readonly Lock _lockObject = new();
 		readonly Dictionary<FileReference, MappedFile> _pathToMappedFile = [];
 		readonly LinkedList<MappedFile> _mappedFiles = new();
 

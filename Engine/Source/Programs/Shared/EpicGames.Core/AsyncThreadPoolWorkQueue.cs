@@ -17,7 +17,7 @@ public sealed class AsyncThreadPoolWorkQueue : IDisposable
 	/// <summary>
 	/// Object used for controlling access to updating _lockObject
 	/// </summary>
-	private readonly object _lockObject = new();
+	private readonly Lock _lockObject = new();
 
 	/// <summary>
 	/// Event which indicates whether the queue is empty.

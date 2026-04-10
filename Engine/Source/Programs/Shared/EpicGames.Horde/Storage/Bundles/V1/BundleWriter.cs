@@ -214,7 +214,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			readonly int _maxPacketSize;
 			readonly BundleCompressionFormat _compressionFormat;
 
-			readonly object _lockObject = new();
+			readonly Lock _lockObject = new();
 
 			// The current packet being built
 			IMemoryOwner<byte>? _currentPacket;

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Build.Locator;
 
@@ -14,7 +15,7 @@ namespace EpicGames.MsBuild;
 public static class MsBuildSupport
 {
 	private static bool s_hasRegisteredMsBuildPath = false;
-	private static readonly object s_lock = new();
+	private static readonly Lock s_lock = new();
 
 	/// <summary>
 	/// Register our bundled dotnet installation to be used by Microsoft.Build

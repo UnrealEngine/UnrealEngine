@@ -46,7 +46,7 @@ namespace EpicGames.OIDC
 
 	public class OidcTokenManager : IOidcTokenManager
 	{
-		private readonly object _lockObject = new();
+		private readonly Lock _lockObject = new();
 		private readonly Dictionary<string, OidcTokenClient> _tokenClients = new(StringComparer.OrdinalIgnoreCase);
 		private readonly ITokenStore _tokenStore;
 

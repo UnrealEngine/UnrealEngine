@@ -40,7 +40,7 @@ namespace EpicGames.Horde.Storage.Nodes
 	/// </summary>
 	class UpdateStats : IUpdateStats
 	{
-		readonly object _lockObject = new();
+		readonly Lock _lockObject = new();
 		readonly Stopwatch _timer = Stopwatch.StartNew();
 		readonly IProgress<IUpdateStats>? _progress;
 		long _lastTotalSize;

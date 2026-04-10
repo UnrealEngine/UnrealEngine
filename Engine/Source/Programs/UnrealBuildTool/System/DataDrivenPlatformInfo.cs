@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using EpicGames.Core;
 using UnrealBuildBase;
 
@@ -63,7 +64,7 @@ namespace UnrealBuildTool
 #pragma warning restore CA1034
 
 		static IReadOnlyDictionary<string, ConfigDataDrivenPlatformInfo>? PlatformInfos = null;
-		static readonly object LockObject = new object();
+		static readonly Lock LockObject = new();
 
 		/// <summary>
 		/// Return all data driven infos found

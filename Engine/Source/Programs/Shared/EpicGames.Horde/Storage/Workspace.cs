@@ -1990,7 +1990,7 @@ namespace EpicGames.Horde.Storage
 		{
 			public bool AnyChanges { get; private set; }
 
-			readonly object _lockObject = new();
+			readonly Lock _lockObject = new();
 
 			public override void DirectoryAdded(string path, DirectoryState parentDir, DirectoryInfo subDirInfo)
 				=> WriteLine($"{FormatPath(path)}/ (added)", ConsoleColor.Green);

@@ -374,7 +374,7 @@ namespace EpicGames.Horde.Compute
 			}
 		}
 
-		readonly object _lockObject = new();
+		readonly Lock _lockObject = new();
 
 		bool _complete;
 		bool _isClosing;

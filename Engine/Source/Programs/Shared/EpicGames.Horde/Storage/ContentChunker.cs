@@ -312,7 +312,7 @@ namespace EpicGames.Horde.Storage
 
 		class RingBuffer
 		{
-			readonly object _lockObject = new();
+			readonly Lock _lockObject = new();
 
 			int _head;
 			int _size;

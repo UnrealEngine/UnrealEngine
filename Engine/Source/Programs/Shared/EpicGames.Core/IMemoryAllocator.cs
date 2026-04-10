@@ -254,7 +254,7 @@ namespace EpicGames.Core
 				=> $"{_tag ?? "???"} ({_allocation?.Memory.Length ?? 0} bytes)";
 		}
 
-		readonly object _lockObject = new();
+		readonly Lock _lockObject = new();
 		readonly IMemoryAllocator<byte> _inner;
 		long _allocatedSize;
 		readonly LinkedList<MemoryAllocation> _allocations = new();

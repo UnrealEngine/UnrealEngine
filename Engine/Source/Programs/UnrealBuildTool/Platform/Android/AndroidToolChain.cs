@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -1060,7 +1061,7 @@ namespace UnrealBuildTool
 		}
 
 		// cache the location of NDK tools
-		protected static object CtorLock = new();
+		protected static Lock CtorLock = new();
 		protected static string? ClangPath;
 		protected static string ToolchainParamsArm64 = "";
 		protected static string ToolchainParamsx64 = "";

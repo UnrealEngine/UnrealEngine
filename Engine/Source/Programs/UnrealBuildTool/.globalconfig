@@ -157,6 +157,9 @@ dotnet_diagnostic.IDE0005.severity = warning
 # IDE0270: Null check can be simplified (if null check)
 dotnet_diagnostic.IDE0270.severity = silent
 
+# IDE0330: Prefer 'System.Threading.Lock'
+dotnet_diagnostic.IDE0330.severity = warning
+
 # IDE0090: 'new' expression can be simplified
 dotnet_diagnostic.IDE0090.severity = silent
 

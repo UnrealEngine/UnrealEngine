@@ -10,6 +10,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
@@ -932,7 +933,7 @@ namespace EpicGames.Core
 		}
 
 		private readonly LoggerScopeCollection _scopeCollection = new();
-		private readonly object _syncObject = new();
+		private readonly Lock _syncObject = new();
 
 		/// <summary>
 		/// Minimum level for outputting messages

@@ -474,7 +474,7 @@ namespace UnrealBuildTool
 		readonly ManualResetEventSlim _initDoneEvent = new();
 
 		bool _initDone;
-		readonly object _startLock = new();
+		readonly Lock _startLock = new();
 		IUbaAgentCoordinatorScheduler? _scheduler;
 
 		ServiceProvider? _serviceProvider;

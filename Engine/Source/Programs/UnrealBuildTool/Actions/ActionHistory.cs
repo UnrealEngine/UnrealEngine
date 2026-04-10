@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -220,7 +221,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Used to ensure exclusive access to the layers list
 		/// </summary>
-		readonly object LockObject = new object();
+		readonly Lock LockObject = new();
 
 		/// <summary>
 		/// Map of filename to layer
@@ -360,7 +361,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The lock object for this history
 		/// </summary>
-		readonly object LockObject = new object();
+		readonly Lock LockObject = new();
 
 		/// <summary>
 		/// List of partitions

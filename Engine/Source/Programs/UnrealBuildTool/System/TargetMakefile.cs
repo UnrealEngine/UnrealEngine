@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
@@ -987,7 +988,7 @@ namespace UnrealBuildTool
 				});
 
 				bool isValid2 = true;
-				object isValidLock2 = new();
+				Lock isValidLock2 = new();
 				string reasonNotLoaded2 = "";
 
 				// First collect file timestamps by caching directories. This is much faster than letting each file do a GetFileAttribute

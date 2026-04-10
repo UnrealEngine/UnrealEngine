@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTracing.Util;
@@ -45,7 +46,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Lock for creating engine rule assembly
 		/// </summary>
-		private static readonly object EngineRulesAssemblyLock = new();
+		private static readonly Lock EngineRulesAssemblyLock = new();
 
 		/// <summary>
 		/// The cached rules assembly for engine modules and targets.

@@ -29,7 +29,7 @@ namespace UnrealBuildTool
 		private readonly ConcurrentBag<TimingData> AggregateIncludes = new ConcurrentBag<TimingData>();
 		private readonly ConcurrentBag<TimingData> AggregateClasses = new ConcurrentBag<TimingData>();
 		private readonly ConcurrentBag<TimingData> AggregateFunctions = new ConcurrentBag<TimingData>();
-		private readonly object AddFileLock = new object();
+		private readonly Lock AddFileLock = new();
 
 		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
