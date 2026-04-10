@@ -1543,8 +1543,14 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		FButtonBinding(EKeys::MiddleMouseButton).TriggersStart()
 	});
 
-	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
+	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
 	{
+		if (OnPreCanInteractDelegate.IsBound())
+		{
+			FGizmoInteractionDescription Desc({.Ray=PressPos, .bIndirect=true});
+			OnPreCanInteractDelegate.Broadcast(Desc);
+		}
+			
 		static const FInputRayHit InvalidRayHit;
 		// HACK: This lets this behavior win as a tiebreaker vs viewport interactions with the same binding priorities
 		static const FInputRayHit ValidRayHit(UE_LARGE_WORLD_MAX);
@@ -1613,8 +1619,14 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		FButtonBinding(EKeys::MiddleMouseButton).Required(false).TriggersStart(),
 	});
 
-	IndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
+	IndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
 	{
+		if (OnPreCanInteractDelegate.IsBound())
+		{
+			FGizmoInteractionDescription Desc({.Ray=PressPos, .bIndirect=true});
+			OnPreCanInteractDelegate.Broadcast(Desc);
+		}
+		
 		static const FInputRayHit InvalidRayHit;
 		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
 
@@ -4934,6 +4946,12 @@ void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& InReleasePos, bool b
 
 	PendingDragFunction.Reset();
 	EndDeltas();
+	
+	if (OnPostInteractionDelegate.IsBound())
+	{
+		FGizmoInteractionDescription Desc({.Ray=InReleasePos, .bIndirect=bIndirectManipulation});
+		OnPostInteractionDelegate.Broadcast(Desc);
+	}
 }
 
 void UEditorTRSGizmo::OnTerminateSingleClickAndDragSequence()

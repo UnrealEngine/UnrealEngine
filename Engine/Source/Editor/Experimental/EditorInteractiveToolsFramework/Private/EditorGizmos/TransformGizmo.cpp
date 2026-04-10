@@ -262,8 +262,14 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	MiddleClickDragBehavior->Initialize();
 	MiddleClickDragBehavior->SetDefaultPriority(INDIRECT_GIZMO_PRIORITY);
 	MiddleClickDragBehavior->SetUseMiddleMouseButton();
-	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
+	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
 	{
+		if (OnPreCanInteractDelegate.IsBound())
+		{
+			FGizmoInteractionDescription Desc({.Ray=PressPos, .bIndirect=true});
+			OnPreCanInteractDelegate.Broadcast(Desc);
+		}
+		
 		static const FInputRayHit InvalidRayHit;
 		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
 		return CanInteract() ? ValidRayHit : InvalidRayHit;
@@ -271,10 +277,11 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	MiddleClickDragBehavior->OnClickPressFunc = [this](const FInputDeviceRay& InPressPos)
 	{
 		bIndirectManipulation = true;
-		if (LastHitPart == ETransformGizmoPartIdentifier::Default)
+		if (LastHitPart != ETransformGizmoPartIdentifier::Default && LastHitPart != GetCurrentModeLastHitPart())
 		{
-			LastHitPart = GetCurrentModeLastHitPart();
+			UpdateInteractingState(false, LastHitPart, true);
 		}
+		LastHitPart = GetCurrentModeLastHitPart();
 		return OnClickPress(InPressPos);
 	};
 	MiddleClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
@@ -310,8 +317,14 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	}
 	MultiIndirectClickDragBehavior->EnableButton(EKeys::RightMouseButton);
 	MultiIndirectClickDragBehavior->ModifierCheckFunc = FInputDeviceState::IsCtrlKeyDown;
-	MultiIndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
+	MultiIndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
 	{
+		if (OnPreCanInteractDelegate.IsBound())
+		{
+			FGizmoInteractionDescription Desc({.Ray=PressPos, .bIndirect=true});
+			OnPreCanInteractDelegate.Broadcast(Desc);
+		}
+		
 		static const FInputRayHit InvalidRayHit;
 		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
 		return CanInteract() ? ValidRayHit : InvalidRayHit;
@@ -2281,6 +2294,12 @@ void UTransformGizmo::OnClickRelease(const FInputDeviceRay& ReleasePos)
 	}
 
 	PendingDragFunction.Reset();
+	
+	if (OnPostInteractionDelegate.IsBound())
+	{
+		FGizmoInteractionDescription Desc({.Ray=ReleasePos, .bIndirect=bIndirectManipulation});
+		OnPostInteractionDelegate.Broadcast(Desc);
+	}
 }
 
 void UTransformGizmo::OnTerminateDragSequence()
@@ -3765,6 +3784,16 @@ void UTransformGizmo::ApplyScaleDelta(const FVector& InScaleDelta)
 	const FVector NewScale = StartScale + InScaleDelta;
 	CurrentTransform.SetScale3D(NewScale);
 	ActiveTarget->SetTransform(CurrentTransform);
+}
+
+FOnGizmoInteraction& UTransformGizmo::OnPreCanInteract()
+{
+	return OnPreCanInteractDelegate;
+}
+	
+FOnGizmoInteraction& UTransformGizmo::OnPostInteraction()
+{
+	return OnPostInteractionDelegate;
 }
 
 #undef LOCTEXT_NAMESPACE

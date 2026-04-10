@@ -361,6 +361,19 @@ struct FGizmosParameters
 };
 
 /**
+ * FGizmoInteractionDescription provides a way to pass some interaction description in and out before/after starting/ending a gizmo manipulation
+ */
+struct UE_INTERNAL FGizmoInteractionDescription
+{
+	// ray based on the current input device
+	FInputDeviceRay Ray;
+	// whether the interaction is direct or indirect
+	bool bIndirect = false;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnGizmoInteraction, const FGizmoInteractionDescription&);
+
+/**
  * UTransformGizmo provides standard Transformation Gizmo interactions,
  * applied to a UTransformProxy target object. By default the Gizmo will be
  * a standard XYZ translate/rotate Gizmo (axis and plane translation).
@@ -1294,6 +1307,20 @@ protected:
 
 	/** Used to check if the gimbal mode is currently active (this is updated when ticking the gizmo) */
 	bool bGimbalRotationMode = false;
+	
+	/** pre-click delegate called before a click & drag interaction can start. */
+	UE_INTERNAL FOnGizmoInteraction OnPreCanInteractDelegate;
+	
+	/** conditional post-release delegate after a click & drag interaction ends. */
+	UE_INTERNAL FOnGizmoInteraction OnPostInteractionDelegate;
+	
+public:
+	
+	/** Delegate to a pre-click called delegate before a click & drag interaction can start. */
+	UE_INTERNAL UE_API FOnGizmoInteraction& OnPreCanInteract();
+	
+	/** Delegate to a conditional post-release delegate after a click & drag interaction ends. */
+	UE_INTERNAL UE_API FOnGizmoInteraction& OnPostInteraction();
 	
 private:
 
