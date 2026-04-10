@@ -1515,18 +1515,15 @@ bool FMassEntityManager::DoesEntityHaveElement(FMassEntityHandle Entity, TNotNul
 
 void FMassEntityManager::BatchAddElementToEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType)
 {
-	const bool bIsAddableElement = UE::Mass::Private::IsElement(ElementType)
+	testableCheckfReturn(UE::Mass::Private::IsElement(ElementType)
 		&& !UE::Mass::IsA<FMassSharedFragment>(ElementType)
-		&& !UE::Mass::IsA<FMassConstSharedFragment>(ElementType);
-	testableCheckf(bIsAddableElement
+		&& !UE::Mass::IsA<FMassConstSharedFragment>(ElementType)
+		&& !UE::Mass::IsA<FMassChunkFragment>(ElementType)
+		, return
 		, TEXT("%hs: Only tags, fragments, and sparse elements can be added via this API."
-			" Shared fragments require a value - use AddSharedFragmentToEntity"
-			" or AddConstSharedFragmentToEntity instead. Type provided: %s")
+			" Shared fragments require a value, chunk fragments require dedicated APIs."
+			" Type provided: %s")
 		, __FUNCTION__, *ElementType->GetName());
-	if (!bIsAddableElement)
-	{
-		return;
-	}
 
 	TArray<FMassArchetypeEntityCollection> EntityCollections;
 	UE::Mass::Utils::CreateEntityCollections(*this, Entities, FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates, EntityCollections);
@@ -1547,18 +1544,15 @@ void FMassEntityManager::BatchAddElementToEntities(TConstArrayView<FMassEntityHa
 
 void FMassEntityManager::AddElementToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
 {
-	const bool bIsAddableElement = UE::Mass::Private::IsElement(ElementType)
+	testableCheckfReturn(UE::Mass::Private::IsElement(ElementType)
 		&& !UE::Mass::IsA<FMassSharedFragment>(ElementType)
-		&& !UE::Mass::IsA<FMassConstSharedFragment>(ElementType);
-	testableCheckf(bIsAddableElement
+		&& !UE::Mass::IsA<FMassConstSharedFragment>(ElementType)
+		&& !UE::Mass::IsA<FMassChunkFragment>(ElementType)
+		, return
 		, TEXT("%hs: Only tags, fragments, and sparse elements can be added via this API."
-			" Shared fragments require a value - use AddSharedFragmentToEntity"
-			" or AddConstSharedFragmentToEntity instead. Type provided: %s")
+			" Shared fragments require a value, chunk fragments require dedicated APIs."
+			" Type provided: %s")
 		, __FUNCTION__, *ElementType->GetName());
-	if (!bIsAddableElement)
-	{
-		return;
-	}
 
 	if (UE::Mass::IsSparse(ElementType))
 	{
@@ -1885,6 +1879,16 @@ bool FMassEntityManager::RemoveSharedFragmentFromEntity(const FMassEntityHandle 
 void FMassEntityManager::BatchChangeCompositionForEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassElementBitSet& ElementsToAdd, const FMassElementBitSet& ElementsToRemove)
 {
 	CHECK_SYNC_API();
+
+	// Adding shared or sparse element types via this API is not supported — shared fragments require
+	// values (use AddSharedFragmentToEntity), sparse elements have separate storage,
+	// and chunk fragments require dedicated APIs.
+	// Removing shared fragments is supported (extracted below and passed to BatchMoveEntitiesToAnotherArchetype).
+	testableCheckfReturn(ElementsToAdd.ContainsOnlyTagsAndFragments() && ElementsToAdd.GetSparseElements().IsEmpty()
+		, return
+		, TEXT("%hs: ElementsToAdd contains shared, chunk, or sparse element types."
+			" Only non-sparse tags and fragments can be added via this API.")
+		, __FUNCTION__);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchChangeCompositionForEntities);
 
