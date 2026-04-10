@@ -771,7 +771,7 @@ TSharedRef<IToolTip> FTransformGizmoEditorSettingsCustomization::GeneratePresetT
 		.Padding(0.0f, 4.0f, 0.0f, 0.0f)
 		[
 			SNew(SBox)
-			.MinDesiredWidth(350.0f)
+			.MinDesiredWidth(450.0f)
 			[
 				ListView
 			]
