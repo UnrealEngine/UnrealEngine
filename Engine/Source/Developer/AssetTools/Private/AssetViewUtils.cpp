@@ -452,9 +452,10 @@ bool AssetViewUtils::DeleteFolders(const FDeleteFolderParameters& InOptions)
 	bool bSuccess = false;
 	if ( NumAssetsInPaths == 0 )
 	{
-		// There were no assets, allow the folder delete.
+		// There were no assets found, allow the empty folders deletion without any confirmation
 		ObjectTools::FDeleteItemsParameters Options;
 		Options.FoldersToDelete = InOptions.PathsToDelete;
+		Options.bShowConfirmation = false;
 		bSuccess = ObjectTools::DeleteItems(Options).FoldersDeleted == InOptions.PathsToDelete.Num();
 	}
 	else
