@@ -601,6 +601,361 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 		}
 
 		#endregion
+
+		#region ToFlatJsonDict
+
+		/// <summary>Helper: add a row with optional csvid, platform metadata, and a frametime stat.</summary>
+		private static void AddRow(SummaryTable table, string csvId, string platform, double frametime)
+		{
+			var row = new SummaryTableRowData();
+			if (csvId != null) row.Add(SummaryTableElement.Type.CsvMetadata, "csvid", csvId);
+			row.Add(SummaryTableElement.Type.CsvMetadata, "platform", platform);
+			row.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", frametime);
+			table.AddRowData(row, true, false, false, false);
+		}
+
+		/// <summary>Helper: sort by platform then collate.</summary>
+		private static SummaryTable SortAndCollateByPlatform(SummaryTable table, bool addMinMax = false)
+		{
+			var sorted = table.SortRows(new List<string> { "platform" }, false);
+			return sorted.CollateSortedTable(
+				new List<string> { "platform" }, addMinMax,
+				StringCollationVisibility.Auto, DateCollationVisibility.Newest);
+		}
+
+		/// <summary>Helper: build a 3-row table (2x windows + 1x linux).</summary>
+		private static SummaryTable BuildThreeRowTable()
+		{
+			var table = new SummaryTable();
+			AddRow(table, "run_001", "windows", 16.0);
+			AddRow(table, "run_002", "windows", 20.0);
+			AddRow(table, "run_003", "linux", 33.0);
+			return table;
+		}
+
+		/// <summary>Helper: build a 2-row table (2x windows, same platform for collation).</summary>
+		private static SummaryTable BuildTwoWindowsRowTable()
+		{
+			var table = new SummaryTable();
+			AddRow(table, "run_001", "windows", 16.0);
+			AddRow(table, "run_002", "windows", 20.0);
+			return table;
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_KeysByCsvId()
+		{
+			var dict = BuildTwoWindowsRowTable().ToFlatJsonDict();
+
+			Assert.Equal(2, dict.Count);
+			Assert.True(dict.ContainsKey("run_001"));
+			Assert.True(dict.ContainsKey("run_002"));
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_FallsBackToRowIndex_WhenNoCsvId()
+		{
+			var table = new SummaryTable();
+			AddRow(table, null, "windows", 16.0);
+			AddRow(table, null, "linux", 20.0);
+
+			var dict = table.ToFlatJsonDict();
+
+			Assert.Equal(2, dict.Count);
+			Assert.True(dict.ContainsKey("0"));
+			Assert.True(dict.ContainsKey("1"));
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_IncludesNumericAndStringValues()
+		{
+			var table = new SummaryTable();
+			var row = new SummaryTableRowData();
+			row.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_001");
+			row.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+			row.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.6);
+			row.Add(SummaryTableElement.Type.CsvStatAverage, "drawcalls", 500.0);
+			table.AddRowData(row, true, false, false, false);
+
+			var dict = table.ToFlatJsonDict();
+			Dictionary<string, dynamic> rowDict = dict["run_001"];
+
+			Assert.Equal("windows", (string)rowDict["platform"]);
+			Assert.Equal(16.6m, (decimal)rowDict["frametime"]);
+			Assert.Equal(500.0m, (decimal)rowDict["drawcalls"]);
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_OmitsMaxValueSentinels()
+		{
+			var table = new SummaryTable();
+			// row1 has drawcalls, row2 doesn't — column will contain double.MaxValue sentinel
+			var row1 = new SummaryTableRowData();
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_001");
+			row1.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.0);
+			row1.Add(SummaryTableElement.Type.CsvStatAverage, "drawcalls", 500.0);
+			table.AddRowData(row1, true, false, false, false);
+
+			AddRow(table, "run_002", "windows", 20.0);
+
+			var dict = table.ToFlatJsonDict();
+			Dictionary<string, dynamic> row2Dict = dict["run_002"];
+
+			Assert.True(row2Dict.ContainsKey("frametime"));
+			Assert.False(row2Dict.ContainsKey("drawcalls"), "MaxValue sentinel should be omitted");
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_OmitsEmptyStrings()
+		{
+			var table = new SummaryTable();
+			var row1 = new SummaryTableRowData();
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_001");
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "config", "shipping");
+			table.AddRowData(row1, true, false, false, false);
+
+			var row2 = new SummaryTableRowData();
+			row2.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_002");
+			table.AddRowData(row2, true, false, false, false);
+
+			var dict = table.ToFlatJsonDict();
+			Assert.False(dict["run_002"].ContainsKey("config"), "Empty string values should be omitted");
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_OmitsInvisibleColumns()
+		{
+			var table = new SummaryTable();
+			var row = new SummaryTableRowData();
+			row.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_001");
+			row.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.0);
+			row.Add(SummaryTableElement.Type.CsvStatAverage, "hidden_stat", 99.0);
+			table.AddRowData(row, true, false, false, false);
+
+			table.GetColumnByName("hidden_stat").isVisible = false;
+
+			var dict = table.ToFlatJsonDict();
+			Dictionary<string, dynamic> rowDict = dict["run_001"];
+
+			Assert.True(rowDict.ContainsKey("frametime"));
+			Assert.False(rowDict.ContainsKey("hidden_stat"), "Invisible columns should be omitted");
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_CollatedTable_KeysBySortColumns()
+		{
+			var dict = SortAndCollateByPlatform(BuildThreeRowTable()).ToFlatJsonDict();
+
+			Assert.Equal(2, dict.Count);
+			Assert.True(dict.ContainsKey("linux"), "Collated key should be the sort column value");
+			Assert.True(dict.ContainsKey("windows"), "Collated key should be the sort column value");
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_CollatedTable_MultiSortKey_JoinsWithUnderscore()
+		{
+			var table = new SummaryTable();
+			var row1 = new SummaryTableRowData();
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_001");
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "config", "shipping");
+			row1.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.0);
+			table.AddRowData(row1, true, false, false, false);
+
+			var row2 = new SummaryTableRowData();
+			row2.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_002");
+			row2.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+			row2.Add(SummaryTableElement.Type.CsvMetadata, "config", "development");
+			row2.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 33.0);
+			table.AddRowData(row2, true, false, false, false);
+
+			var sorted = table.SortRows(new List<string> { "platform", "config" }, false);
+			var collated = sorted.CollateSortedTable(
+				new List<string> { "platform", "config" }, false,
+				StringCollationVisibility.Auto, DateCollationVisibility.Newest);
+
+			var dict = collated.ToFlatJsonDict();
+
+			Assert.Equal(2, dict.Count);
+			Assert.True(dict.ContainsKey("windows_development"));
+			Assert.True(dict.ContainsKey("windows_shipping"));
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_CollatedTable_AveragesNumericValues()
+		{
+			var dict = SortAndCollateByPlatform(BuildTwoWindowsRowTable()).ToFlatJsonDict();
+			// The avg of 16.0 and 20.0 is 18.0
+			Assert.Equal(18.0m, (decimal)dict["windows"]["Avg frametime"]);
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_CollatedTable_WithMinMax_IncludesAggregateColumns()
+		{
+			var dict = SortAndCollateByPlatform(BuildTwoWindowsRowTable(), addMinMax: true).ToFlatJsonDict();
+			Dictionary<string, dynamic> windowsRow = dict["windows"];
+
+			Assert.Equal(18.0m, (decimal)windowsRow["Avg frametime"]);
+			Assert.Equal(16.0m, (decimal)windowsRow["Min frametime"]);
+			Assert.Equal(20.0m, (decimal)windowsRow["Max frametime"]);
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_AfterSortAndFilter_OnlyIncludesFilteredColumns()
+		{
+			var table = new SummaryTable();
+			var row = new SummaryTableRowData();
+			row.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_001");
+			row.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.6);
+			row.Add(SummaryTableElement.Type.CsvStatAverage, "drawcalls", 500.0);
+			table.AddRowData(row, true, false, false, false);
+
+			var filtered = table.SortAndFilter(
+				new List<string> { "frametime" }, new List<string>(),
+				false, null, null, false, TableColumnSortMode.Default);
+
+			var dict = filtered.ToFlatJsonDict();
+			Dictionary<string, dynamic> rowDict = dict["run_001"];
+
+			Assert.True(rowDict.ContainsKey("frametime"));
+			Assert.False(rowDict.ContainsKey("drawcalls"), "Filtered-out columns should not appear in JSON");
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_IncludesCountColumn_InCollatedTable()
+		{
+			var dict = SortAndCollateByPlatform(BuildThreeRowTable()).ToFlatJsonDict();
+
+			Assert.Equal(2.0m, (decimal)dict["windows"]["Count"]);
+			Assert.Equal(1.0m, (decimal)dict["linux"]["Count"]);
+		}
+
+		[Fact]
+		public void ToFlatJsonDict_EmptyTable_ReturnsEmptyDict()
+		{
+			Assert.Empty(new SummaryTable().ToFlatJsonDict());
+		}
+
+		#endregion
+	}
+
+	public class SummaryTableJsonWriteTests : IDisposable
+	{
+		private readonly string _tempDir;
+
+		public SummaryTableJsonWriteTests()
+		{
+			_tempDir = Path.Combine(Path.GetTempPath(), "prt_json_test_" + Path.GetRandomFileName());
+			Directory.CreateDirectory(_tempDir);
+		}
+
+		public void Dispose()
+		{
+			if (Directory.Exists(_tempDir))
+			{
+				Directory.Delete(_tempDir, true);
+			}
+		}
+
+		private static Dictionary<string, dynamic> MakeSampleDict()
+		{
+			return new Dictionary<string, dynamic>
+			{
+				["run_001"] = new Dictionary<string, dynamic>
+				{
+					["frametime"] = new decimal(16.6),
+					["platform"] = "windows"
+				}
+			};
+		}
+
+		private string WriteAndRead(Dictionary<string, dynamic> dict, string name, bool stream = false, bool indent = true)
+		{
+			string filePath = Path.Combine(_tempDir, name);
+			SummaryTableDataJsonWriteHelper.WriteJsonFile(stream, filePath, dict, indent);
+			Assert.True(File.Exists(filePath));
+			return File.ReadAllText(filePath);
+		}
+
+		[Fact]
+		[Trait("Category", "FileIO")]
+		public void WriteJsonFile_ProducesValidJsonFile()
+		{
+			string content = WriteAndRead(MakeSampleDict(), "test_output.json");
+			Assert.Contains("run_001", content);
+			Assert.Contains("frametime", content);
+			Assert.Contains("16.6", content);
+			Assert.Contains("windows", content);
+		}
+
+		[Fact]
+		[Trait("Category", "FileIO")]
+		public void WriteJsonFile_NoIndent_ProducesCompactJson()
+		{
+			string content = WriteAndRead(MakeSampleDict(), "compact.json", indent: false);
+			Assert.DoesNotContain("\n", content.Trim());
+		}
+
+		[Fact]
+		[Trait("Category", "FileIO")]
+		public void WriteJsonFile_StreamMode_ProducesValidFile()
+		{
+			string content = WriteAndRead(MakeSampleDict(), "streamed.json", stream: true, indent: false);
+			Assert.Contains("run_001", content);
+		}
+
+		[Fact]
+		[Trait("Category", "FileIO")]
+		public void ToFlatJsonDict_RoundTrips_ThroughWriteJsonFile()
+		{
+			var table = new SummaryTable();
+			var row1 = new SummaryTableRowData();
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_001");
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+			row1.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.6);
+			table.AddRowData(row1, true, false, false, false);
+
+			var row2 = new SummaryTableRowData();
+			row2.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_002");
+			row2.Add(SummaryTableElement.Type.CsvMetadata, "platform", "linux");
+			row2.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 33.3);
+			table.AddRowData(row2, true, false, false, false);
+
+			string content = WriteAndRead(table.ToFlatJsonDict(), "roundtrip.json");
+			Assert.Contains("run_001", content);
+			Assert.Contains("run_002", content);
+			Assert.Contains("windows", content);
+			Assert.Contains("linux", content);
+		}
+
+		[Fact]
+		[Trait("Category", "FileIO")]
+		public void CollatedTable_RoundTrips_ThroughWriteJsonFile()
+		{
+			var table = new SummaryTable();
+			var row1 = new SummaryTableRowData();
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_001");
+			row1.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+			row1.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 16.0);
+			table.AddRowData(row1, true, false, false, false);
+
+			var row2 = new SummaryTableRowData();
+			row2.Add(SummaryTableElement.Type.CsvMetadata, "csvid", "run_002");
+			row2.Add(SummaryTableElement.Type.CsvMetadata, "platform", "windows");
+			row2.Add(SummaryTableElement.Type.CsvStatAverage, "frametime", 20.0);
+			table.AddRowData(row2, true, false, false, false);
+
+			var sorted = table.SortRows(new List<string> { "platform" }, false);
+			var collated = sorted.CollateSortedTable(
+				new List<string> { "platform" }, true,
+				StringCollationVisibility.Auto, DateCollationVisibility.Newest);
+
+			string content = WriteAndRead(collated.ToFlatJsonDict(), "collated.json");
+			Assert.Contains("windows", content);
+			Assert.Contains("Avg frametime", content);
+			Assert.Contains("Min frametime", content);
+			Assert.Contains("Max frametime", content);
+		}
 	}
 
 	public class TableUtilTests

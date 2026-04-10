@@ -24,10 +24,18 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.272.1";
+		private static string VersionString = "4.273.0";
 
 		public static string Get() { return VersionString; }
 	};
+
+	[Flags]
+	enum SummaryTableOutputFormat
+	{
+		Html		= 1 << 0,
+		Csv			= 1 << 1,
+		Json		= 1 << 2
+	}
 
 	class HashHelper
 	{
@@ -127,6 +135,7 @@ namespace PerfReportTool
 			"Optional bulk mode args: (use with -csvdir, -summaryTableCacheIn, -csvList, -prcList)\n" +
 			"  -recurse \n" +
 			"  -searchpattern <pattern>, e.g -searchpattern csvprofile*\n" +
+			"  -summaryTableOutputFormats <html|csv|json>\n : determines the output format(s) of the summary tables (default=html)" +
 			"  -customTable <comma separated fields> - sets or overrides the summary table metrics filter\n" +
 			"  -customTableSort <comma separated field row sort order> - overrides the summary table row sort\n" +
 			"  -noDetailedReports : skips individual report generation\n" +
@@ -134,7 +143,7 @@ namespace PerfReportTool
 			"  -collateTable : writes a collated table in addition to the main one, merging by row sort\n" +
 			"  -collateTableOnly : as -collateTable, but doesn't write the standard summary table.\n" +
 			"  -emailTable : writes a condensed email-friendly table (see the 'condensed' summary table)\n" +
-			"  -csvTable : writes the summary table in CSV format instead of html\n" +
+			"  -csvTable : (Deprecated, use -summaryTableOutputFormats csv) writes the summary table in CSV format instead of html\n" +
 			"  -summaryTableXML <XML filename>\n" +
 			"  -summaryTable <name> :\n" +
 			"     Selects a custom summary table type from the list in reportTypes.xml \n" +
@@ -210,13 +219,14 @@ namespace PerfReportTool
 			"  -regressionOutlierStdDevThreshold <n> (default = 4) : stddiv threshold for outliers (these are ignored)\n" +
 			"\n" +
 			"Json serialization:\n" +
-			"  -summaryTableToJson <path> : path (usually a json filename) to write summary table row data to\n" +
+			"  -summaryTableToJson <path> : path (usually a json filename) to write summary table row data to. This will write out the full csvs as json.\n" +
+			"								Use `-summaryTableOutputFormats json` to output a filtered summary table containing only the stats in the provided summary table.\n" +
 			"  -summaryTableToJsonSeparateFiles : writes separate files. -summaryTableToJson specifies the directory name\n" +
-			"  -summaryTableToJsonFastMode : exit after serializing json data (skips making summary tables)\n" +
+			"  -summaryTableToJsonFastMode : exit after serializing json data (skips making summary tables).\n" +
 			"  -summaryTableToJsonWriteAllElementData : write all element data, including tooltips, flags\n" +
 			"  -summaryTableToJsonMetadataOnly : only write CsvMetadata elements to json\n" +
-			"  -summaryTableToJsonFileStream : use a file stream to write Json. Experimental but can avoid OOMs\n" +
-			"  -summaryTableToJsonNoIndent : don't indent json output files\n" +
+			"  -summaryTableToJsonFileStream : use a file stream to write Json. Experimental but can avoid OOMs (also applies to `-summaryTableOutputFormats json`)\n" +
+			"  -summaryTableToJsonNoIndent : don't indent json output files (also applies to `-summaryTableOutputFormats json`)\n" +
 			"  -jsonToPrcs <json filename> : write PRCs. PRC files will be written to -summaryTableCache folder\n" +
 			"Telemetry Emission:\n" +
 			"  -summaryTableDataToTelemetry : publish the summary table as a telemetry event.\n" +
@@ -816,9 +826,15 @@ namespace PerfReportTool
 				{
 					summaryTableFilename = summaryTableFilename.Substring(0, summaryTableFilename.Length - 5);
 				}
-				bool bCsvTable = GetBoolArg("csvTable");
 				bool bCollateTable = GetBoolArg("collateTable");
 				bool bCollateTableOnly = GetBoolArg("collateTableOnly");
+
+				SummaryTableOutputFormat outputFormats = GetEnumArg<SummaryTableOutputFormat>("summaryTableOutputFormats", SummaryTableOutputFormat.Html);
+				if (GetBoolArg("csvTable"))
+				{
+					// Force exclusive for backwards compatiblity with previous behavior.
+					outputFormats = SummaryTableOutputFormat.Csv;
+				}
 
 				bCollateTable |= bCollateTableOnly;
 				string collatedTableFilename = summaryTableFilename + (bCollateTableOnly ? "" : "_Collated");
@@ -831,11 +847,11 @@ namespace PerfReportTool
 				SummaryTableInfo tableInfo = GetTableInfo(summaryTableName, customSummaryTableFilter, customSummaryTableRowSort);
 				if (!bCollateTableOnly)
 				{
-					WriteSummaryTableReport(outputDir, summaryTableFilename, summaryTable, tableInfo, false, bCsvTable, bSpreadsheetFriendlyStrings, null, telemetrySessionLabel, telemetryTestIdentity);
+					WriteSummaryTableReport(outputDir, summaryTableFilename, summaryTable, tableInfo, false, outputFormats, bSpreadsheetFriendlyStrings, null, telemetrySessionLabel, telemetryTestIdentity);
 				}
 				if (bCollateTable)
 				{
-					WriteSummaryTableReport(outputDir, collatedTableFilename, summaryTable, tableInfo, true, bCsvTable, bSpreadsheetFriendlyStrings, weightByColumnName, telemetrySessionLabel, telemetryTestIdentity);
+					WriteSummaryTableReport(outputDir, collatedTableFilename, summaryTable, tableInfo, true, outputFormats, bSpreadsheetFriendlyStrings, weightByColumnName, telemetrySessionLabel, telemetryTestIdentity);
 				}
 
 				// EmailTable is hardcoded to use the condensed type
@@ -847,7 +863,7 @@ namespace PerfReportTool
 						condensedSummaryTableName = "condensed";
 					}
 					tableInfo = GetTableInfo(condensedSummaryTableName, customSummaryTableFilter, customSummaryTableRowSort);
-					WriteSummaryTableReport(outputDir, summaryTableFilename + "_Email", summaryTable, tableInfo, true, false, bSpreadsheetFriendlyStrings, weightByColumnName);
+					WriteSummaryTableReport(outputDir, summaryTableFilename + "_Email", summaryTable, tableInfo, true, SummaryTableOutputFormat.Html, bSpreadsheetFriendlyStrings, weightByColumnName);
 				}
 				perfLog.LogTiming("WriteSummaryTable");
 			}
@@ -901,15 +917,15 @@ namespace PerfReportTool
 			return tableInfo;
 		}
 
-		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, List<string> columnFilterList, List<string> rowSortList, bool bCollated, bool bToCSV, bool bSpreadsheetFriendlyStrings, List<SummarySectionBoundaryInfo> sectionBoundaries, string weightByColumnName)
+		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, List<string> columnFilterList, List<string> rowSortList, bool bCollated, SummaryTableOutputFormat outputFormats, bool bSpreadsheetFriendlyStrings, List<SummarySectionBoundaryInfo> sectionBoundaries, string weightByColumnName)
 		{
 			SummaryTableInfo tableInfo = new SummaryTableInfo();
 			tableInfo.columnFilterList = columnFilterList;
 			tableInfo.rowSortList = rowSortList;
-			WriteSummaryTableReport(outputDir, filenameWithoutExtension, table, tableInfo, bCollated, bToCSV, bSpreadsheetFriendlyStrings, weightByColumnName);
+			WriteSummaryTableReport(outputDir, filenameWithoutExtension, table, tableInfo, bCollated, outputFormats, bSpreadsheetFriendlyStrings, weightByColumnName);
 		}
 
-		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, SummaryTableInfo tableInfo, bool bCollated, bool bToCSV, bool bSpreadsheetFriendlyStrings, string weightByColumnNameOverride, string telemetrySessionLabel = null, string telemetryTestIdentity = null)
+		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, SummaryTableInfo tableInfo, bool bCollated, SummaryTableOutputFormat outputFormats, bool bSpreadsheetFriendlyStrings, string weightByColumnNameOverride, string telemetrySessionLabel = null, string telemetryTestIdentity = null)
 		{
 			string weightByColumnName = weightByColumnNameOverride != null ? weightByColumnNameOverride : tableInfo.weightByColumn;
 			if (GetBoolArg("noWeightedAvg"))
@@ -969,11 +985,13 @@ namespace PerfReportTool
 				DateCollationVisibility dateCollationVisibility = GetEnumArg("collatedDateVisibility", tableInfo.dateCollationVisibility);
 				filteredTable = filteredTable.CollateSortedTable(tableInfo.rowSortList, addMinMaxColumns, stringCollationVisibility, dateCollationVisibility);
 			}
-			if (bToCSV)
+
+			if (outputFormats.HasFlag(SummaryTableOutputFormat.Csv))
 			{
 				filteredTable.WriteToCSV(filenameWithoutExtension + ".csv");
 			}
-			else
+
+			if (outputFormats.HasFlag(SummaryTableOutputFormat.Html))
 			{
 				filteredTable.ApplyDisplayNameMapping(statDisplayNameMapping);
 				string VersionString = GetBoolArg("noWatermarks") ? "" : Version.Get();
@@ -1002,6 +1020,12 @@ namespace PerfReportTool
 					tableInfo.summaryTableStyle,
 					GetBoolArg("summaryTableJsData")
 				);
+			}
+
+			if (outputFormats.HasFlag(SummaryTableOutputFormat.Json))
+			{
+				Dictionary<string, dynamic> jsonDict = filteredTable.ToFlatJsonDict();
+				SummaryTableDataJsonWriteHelper.WriteJsonFile(GetBoolArg("summaryTableToJsonFileStream"), filenameWithoutExtension + ".json", jsonDict, !GetBoolArg("summaryTableToJsonNoIndent"));
 			}
 
 			bool summaryTableDataToTelemetry = GetBoolArg("summaryTableDataToTelemetry") || GetBoolArg("summaryTableDataToTelemetryVerbose");

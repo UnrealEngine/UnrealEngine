@@ -1665,6 +1665,66 @@ namespace PerfSummaries
 			return newTable;
 		}
 
+		public Dictionary<string, dynamic> ToFlatJsonDict()
+		{
+			Dictionary<string, dynamic> result = new Dictionary<string, dynamic>();
+
+			SummaryTableColumn csvIdColumn = columnLookup.Get("csvid");
+			List<SummaryTableColumn> sortByColumns = columns.Where(c => c.isSortByColumn).ToList();
+
+			for (int rowIndex = 0; rowIndex < rowCount; rowIndex++)
+			{
+				string rowKey;
+				if (isCollated && sortByColumns.Count > 0)
+				{
+					rowKey = string.Join("_", sortByColumns.Select(c => c.GetStringValue(rowIndex)));
+				}
+				else if (csvIdColumn != null)
+				{
+					rowKey = csvIdColumn.GetStringValue(rowIndex);
+				}
+				else
+				{
+					rowKey = rowIndex.ToString();
+				}
+
+				Dictionary<string, dynamic> rowDict = new Dictionary<string, dynamic>();
+				foreach (SummaryTableColumn column in columns)
+				{
+					if (!column.isVisible)
+					{
+						continue;
+					}
+					if (column.isNumeric)
+					{
+						double val = column.GetValue(rowIndex);
+						if (val == double.MaxValue)
+						{
+							continue;
+						}
+						try
+						{
+							rowDict[column.name] = new decimal(val);
+						}
+						catch (OverflowException)
+						{
+							rowDict[column.name] = val;
+						}
+					}
+					else
+					{
+						string val = column.GetStringValue(rowIndex);
+						if (!string.IsNullOrEmpty(val))
+						{
+							rowDict[column.name] = val;
+						}
+					}
+				}
+				result[rowKey] = rowDict;
+			}
+			return result;
+		}
+
 		// Finds a particular aggregate column corresponding to a specified column
 		private SummaryTableColumn GetAggregateColumn(SummaryTableColumn inColumn, ColumnAggregateType aggregateType)
 		{

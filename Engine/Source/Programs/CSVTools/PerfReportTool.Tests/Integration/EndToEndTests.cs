@@ -447,5 +447,169 @@ namespace PerfReportTool.Tests.Integration
 		}
 
 		#endregion
+
+		#region Filtered/Collated JSON tests (via -summaryTableOutputFormats=json)
+
+		/// <summary>
+		/// Helper: run with -summaryTableOutputFormats=json via PRC cache.
+		/// For collated output, pass bCollated=true which adds -collateTableOnly.
+		/// Returns parsed JSON root and raw output.
+		/// </summary>
+		private (Dictionary<string, JsonElement> root, string output) RunOutputFormatJsonFromCache(
+			string cacheName, bool bCollated, string extraArgs = "")
+		{
+			string cacheDir = GeneratePerfPrcCache(cacheName);
+			string jsonOutputDir = Path.Combine(_outputDir, cacheName + "_out");
+			Directory.CreateDirectory(jsonOutputDir);
+
+			string collateArg = bCollated ? "-collateTableOnly" : "";
+			var (exitCode, output) = RunPerfReportTool(
+				$"-summarytablecachein \"{cacheDir}\" " +
+				$"-summaryTableOutputFormats json " +
+				$"{collateArg} " +
+				$"-nodetailedreports -nowatermarks " +
+				$"-precacheThreads 1 " +
+				$"-o \"{jsonOutputDir}\" " +
+				extraArgs,
+				timeoutMs: 120000);
+
+			Assert.DoesNotContain("[ERROR]", output);
+
+			string jsonPath = Path.Combine(jsonOutputDir, "SummaryTable.json");
+			Assert.True(File.Exists(jsonPath), $"JSON not generated for {cacheName} at {jsonPath}");
+
+			string content = File.ReadAllText(jsonPath);
+			var root = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(content);
+			Assert.NotNull(root);
+			return (root, output);
+		}
+
+		[Fact]
+		public void SummaryTableOutputFormatsJson_ProducesFlatJson()
+		{
+			_fixture.RequireTestData();
+
+			var (root, _) = RunOutputFormatJsonFromCache("JsonFiltered", bCollated: false);
+
+			Assert.True(root.Count > 0, "JSON should contain at least one entry");
+
+			// Flat format: no type-sectioned nesting like CsvStatAverage/CsvMetadata
+			foreach (var entry in root)
+			{
+				var rowDict = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(entry.Value.GetRawText());
+				Assert.False(rowDict.ContainsKey("CsvStatAverage"),
+					"Output format JSON should use flat format, not type-sectioned format");
+				Assert.False(rowDict.ContainsKey("CsvMetadata"),
+					"Output format JSON should use flat format, not type-sectioned format");
+			}
+		}
+
+		[Fact]
+		public void SummaryTableOutputFormatsJson_OnlyIncludesFilteredStats()
+		{
+			_fixture.RequireTestData();
+
+			string cacheDir = GeneratePerfPrcCache("JsonFilteredStats");
+
+			// Unfiltered (old -summaryTableToJson path which dumps all row data)
+			string unfilteredPath = Path.Combine(_outputDir, "Unfiltered.json");
+			RunPerfReportTool(
+				$"-summarytablecachein \"{cacheDir}\" " +
+				$"-summarytabletojsonfastmode " +
+				$"-summaryTableToJson \"{unfilteredPath}\" " +
+				$"-precacheThreads 1",
+				timeoutMs: 120000);
+
+			// Filtered (via -summaryTableOutputFormats=json)
+			string filteredOutputDir = Path.Combine(_outputDir, "FilteredStats_out");
+			Directory.CreateDirectory(filteredOutputDir);
+			RunPerfReportTool(
+				$"-summarytablecachein \"{cacheDir}\" " +
+				$"-summaryTableOutputFormats json " +
+				$"-nodetailedreports -nowatermarks " +
+				$"-precacheThreads 1 " +
+				$"-o \"{filteredOutputDir}\"",
+				timeoutMs: 120000);
+
+			Assert.True(File.Exists(unfilteredPath), "Unfiltered JSON not generated");
+			string filteredPath = Path.Combine(filteredOutputDir, "SummaryTable.json");
+			Assert.True(File.Exists(filteredPath), "Filtered JSON not generated");
+
+			string unfilteredContent = File.ReadAllText(unfilteredPath);
+			string filteredContent = File.ReadAllText(filteredPath);
+
+			// The filtered file should be smaller since it only includes stats from the summary table filter
+			Assert.True(filteredContent.Length < unfilteredContent.Length,
+				"Filtered JSON should contain less data than unfiltered JSON");
+		}
+
+		[Fact]
+		public void SummaryTableOutputFormatsJson_Collated_ProducesCollatedFlatJson()
+		{
+			_fixture.RequireTestData();
+
+			var (root, _) = RunOutputFormatJsonFromCache("JsonCollated", bCollated: true);
+
+			Assert.True(root.Count > 0, "JSON should contain at least one collated entry");
+
+			// Collated rows should have aggregate column names and a Count field
+			bool foundAvgColumn = false;
+			bool foundCountColumn = false;
+			foreach (var entry in root)
+			{
+				var rowDict = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(entry.Value.GetRawText());
+				foreach (string key in rowDict.Keys)
+				{
+					if (key.StartsWith("Avg ")) foundAvgColumn = true;
+					if (key == "Count") foundCountColumn = true;
+				}
+				// Flat format, not type-sectioned
+				Assert.False(rowDict.ContainsKey("CsvStatAverage"),
+					"Collated JSON should use flat format, not type-sectioned format");
+			}
+			Assert.True(foundAvgColumn, "Collated JSON should contain Avg-prefixed columns");
+			Assert.True(foundCountColumn, "Collated JSON should contain a Count column");
+		}
+
+		[Fact]
+		public void SummaryTableOutputFormatsJson_Collated_FewerRowsThanNonCollated()
+		{
+			_fixture.RequireTestData();
+
+			string cacheDir = GeneratePerfPrcCache("JsonCollatedRows");
+
+			// Non-collated
+			string filteredOutputDir = Path.Combine(_outputDir, "FilteredRows_out");
+			Directory.CreateDirectory(filteredOutputDir);
+			RunPerfReportTool(
+				$"-summarytablecachein \"{cacheDir}\" " +
+				$"-summaryTableOutputFormats json " +
+				$"-nodetailedreports -nowatermarks " +
+				$"-precacheThreads 1 -o \"{filteredOutputDir}\"",
+				timeoutMs: 120000);
+
+			// Collated
+			string collatedOutputDir = Path.Combine(_outputDir, "CollatedRows_out");
+			Directory.CreateDirectory(collatedOutputDir);
+			RunPerfReportTool(
+				$"-summarytablecachein \"{cacheDir}\" " +
+				$"-summaryTableOutputFormats json -collateTableOnly " +
+				$"-nodetailedreports -nowatermarks " +
+				$"-precacheThreads 1 -o \"{collatedOutputDir}\"",
+				timeoutMs: 120000);
+
+			string filteredPath = Path.Combine(filteredOutputDir, "SummaryTable.json");
+			string collatedPath = Path.Combine(collatedOutputDir, "SummaryTable.json");
+			Assert.True(File.Exists(filteredPath));
+			Assert.True(File.Exists(collatedPath));
+
+			var filteredRoot = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(File.ReadAllText(filteredPath));
+			var collatedRoot = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(File.ReadAllText(collatedPath));
+
+			Assert.True(collatedRoot.Count <= filteredRoot.Count,
+				$"Collated rows ({collatedRoot.Count}) should be <= filtered rows ({filteredRoot.Count})");
+		}
+
+		#endregion
 	}
 }

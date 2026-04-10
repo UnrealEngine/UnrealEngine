@@ -260,6 +260,87 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 		#endregion
 	}
 
+	[Flags]
+	public enum TestFlags
+	{
+		None  = 0,
+		Alpha = 1,
+		Beta  = 2,
+		Gamma = 4,
+		Delta = 8,
+	}
+
+	// Minimal subclass to expose protected CommandLineTool methods for testing
+	public class TestableCommandLineTool : CommandLineTool
+	{
+		public TestableCommandLineTool(string[] args)
+		{
+			ReadCommandLine(args);
+		}
+
+		public T TestGetEnumArg<T>(string key, T defaultValue) where T : System.Enum
+			=> GetEnumArg(key, defaultValue);
+	}
+
+	public class GetEnumArgTests
+	{
+		[Fact]
+		public void SingleValue_ReturnsThatFlag()
+		{
+			var tool = new TestableCommandLineTool(new[] { "-flags", "Alpha" });
+			Assert.Equal(TestFlags.Alpha, tool.TestGetEnumArg("flags", TestFlags.None));
+		}
+
+		[Fact]
+		public void MultipleValues_ReturnsOrCombined()
+		{
+			var tool = new TestableCommandLineTool(new[] { "-flags", "Alpha,Gamma" });
+			Assert.Equal(TestFlags.Alpha | TestFlags.Gamma, tool.TestGetEnumArg("flags", TestFlags.None));
+		}
+
+		[Fact]
+		public void AllValues_ReturnsFullCombination()
+		{
+			var tool = new TestableCommandLineTool(new[] { "-flags", "Alpha,Beta,Gamma,Delta" });
+			Assert.Equal(TestFlags.Alpha | TestFlags.Beta | TestFlags.Gamma | TestFlags.Delta, tool.TestGetEnumArg("flags", TestFlags.None));
+		}
+
+		[Fact]
+		public void CaseInsensitive_ParsesCorrectly()
+		{
+			var tool = new TestableCommandLineTool(new[] { "-flags", "alpha,BETA,gAmMa" });
+			Assert.Equal(TestFlags.Alpha | TestFlags.Beta | TestFlags.Gamma, tool.TestGetEnumArg("flags", TestFlags.None));
+		}
+
+		[Fact]
+		public void WhitespaceAroundValues_IsTrimmed()
+		{
+			var tool = new TestableCommandLineTool(new[] { "-flags", "Alpha , Beta , Gamma" });
+			Assert.Equal(TestFlags.Alpha | TestFlags.Beta | TestFlags.Gamma, tool.TestGetEnumArg("flags", TestFlags.None));
+		}
+
+		[Fact]
+		public void MissingArg_ReturnsDefault()
+		{
+			var tool = new TestableCommandLineTool(new[] { "-other", "value" });
+			Assert.Equal(TestFlags.Beta, tool.TestGetEnumArg("flags", TestFlags.Beta));
+		}
+
+		[Fact]
+		public void UnrecognizedValue_ReturnsDefault()
+		{
+			var tool = new TestableCommandLineTool(new[] { "-flags", "Bogus" });
+			Assert.Equal(TestFlags.Beta, tool.TestGetEnumArg("flags", TestFlags.Beta));
+		}
+
+		[Fact]
+		public void DuplicateValues_SameAsOnce()
+		{
+			var tool = new TestableCommandLineTool(new[] { "-flags", "Alpha,Alpha,Alpha" });
+			Assert.Equal(TestFlags.Alpha, tool.TestGetEnumArg("flags", TestFlags.None));
+		}
+	}
+
 	public class PerfLogTests
 	{
 		[Fact]
