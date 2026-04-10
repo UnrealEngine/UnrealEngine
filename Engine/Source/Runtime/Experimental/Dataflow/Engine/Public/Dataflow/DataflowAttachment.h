@@ -39,6 +39,10 @@ public:
 	// UObject
 	UE_API virtual void PostLoad() override;
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	/** Provides trhe path to the preview actor to be used in the corresponding Dataflow editor */
+	UE_API virtual FString GetPreviewActorPath() const;
+
 private:
 
 	// Dataflow instance for the attachment when editing.

@@ -37,4 +37,8 @@ TObjectPtr<UDataflowBaseContent> UPhysicsAssetDataflowAttachment::CreateDataflow
 	return BaseContent;
 }
 
+FString UPhysicsAssetDataflowAttachment::GetPreviewActorPath() const
+{
+	return TEXT("/ChaosRigidAsset/BP_PhysicsAssetPreview.BP_PhysicsAssetPreview_C");
+}
 

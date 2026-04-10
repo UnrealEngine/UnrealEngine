@@ -417,14 +417,13 @@ namespace UE::DataflowAssetDefinitionHelpers
 							if (UDataflowEditor* const AssetEditor = NewObject<UDataflowEditor>(AssetEditorSubsystem, NAME_None, RF_Transient))
 							{
 								// TODO(dataflow) : should probably read the setting from the attachment if available
-								const TSubclassOf<AActor> ActorClass; // = StaticLoadClass(AActor::StaticClass(), nullptr,
-									//TEXT("/ChaosClothAssetEditor/BP_ClothPreview.BP_ClothPreview_C"), nullptr, LOAD_None, nullptr);
-								AssetEditor->Initialize({ Attachment }, ActorClass);
+								const FString PreviewActorClassPath = Attachment->GetPreviewActorPath();
+								const TSubclassOf<AActor> PreviewActorClass = StaticLoadClass(AActor::StaticClass(), nullptr, PreviewActorClassPath, nullptr, LOAD_None, nullptr);
+								AssetEditor->Initialize({ Attachment }, PreviewActorClass);
 							}
 						}
 					}
 				}
-
 			}
 		}
 	}

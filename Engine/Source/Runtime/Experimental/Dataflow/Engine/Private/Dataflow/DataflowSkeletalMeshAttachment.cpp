@@ -35,3 +35,8 @@ TObjectPtr<UDataflowBaseContent> UDataflowSkeletalMeshAttachment::CreateDataflow
 
 	return BaseContent;
 }
+
+FString UDataflowSkeletalMeshAttachment::GetPreviewActorPath() const
+{
+	return TEXT("/Dataflow/BP_SkeletalMeshPreview.BP_SkeletalMeshPreview_C");
+}

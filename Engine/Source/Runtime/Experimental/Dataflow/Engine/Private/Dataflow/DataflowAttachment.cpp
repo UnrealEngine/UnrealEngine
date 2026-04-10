@@ -19,6 +19,13 @@ void UDataflowAttachment::PostLoad()
 	Instance.PostLoad();
 }
 
+// Provides trhe path to the preview actor to be used in the corresponding Dataflow editor
+FString UDataflowAttachment::GetPreviewActorPath() const
+{
+	return FString();
+}
+
+
 //==============================================================================================
 
 /*static*/ FDataflowAttachmentFactory& FDataflowAttachmentFactory::Get()
@@ -44,3 +51,4 @@ UDataflowAttachment* FDataflowAttachmentFactory::FDataflowAttachmentFactory::Cre
 	}
 	return nullptr;
 }
+
