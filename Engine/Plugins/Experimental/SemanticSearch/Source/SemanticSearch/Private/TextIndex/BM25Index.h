@@ -51,6 +51,9 @@ public:
 	/** Deserialize a BM25 index from an archive. Returns null on version mismatch or corrupt data. */
 	static TUniquePtr<FBM25Index> Deserialize(FArchive& Ar);
 
+	/** Estimate the memory footprint of this index in bytes. */
+	int64 EstimateMemoryBytes() const;
+
 private:
 	struct FPostingEntry
 	{

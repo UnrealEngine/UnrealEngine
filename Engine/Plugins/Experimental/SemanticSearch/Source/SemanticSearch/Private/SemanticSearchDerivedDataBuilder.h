@@ -10,6 +10,7 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #include "HAL/CriticalSection.h"
+#include "IO/IoHash.h"
 #include "Templates/SharedPointer.h"
 #include <atomic>
 
@@ -52,20 +53,29 @@ public:
 	void GetEmbeddingData(TUniqueFunction<void (FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 	void GetCaptionData(TUniqueFunction<void (FCaptionDerivedData&& CaptionData, FString&& ErrorMessage)>&& InOnDataAvailable);
 
+	/** Retrieve quantized embedding data from DDC. On miss, builds by fetching the float embedding and quantizing. */
+	void GetQuantizedEmbeddingData(const FIoHash& CodebookHash,
+		TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>&& InOnDataAvailable,
+		bool bBuildOnMiss = true);
+
 	void CacheData();
 
 	static DerivedData::FCacheKey GenerateCacheKey(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor);
+	static DerivedData::FCacheKey GenerateQuantizedCacheKey(const DerivedData::FCacheKey& BaseCacheKey, const FIoHash& CodebookHash);
 	static DerivedData::FCacheBucket GetCacheKeyBucket(const TSharedRef<IAssetProcessor>& InAssetProcessor);
 
 private:
 
 	void BuildDerivedData();
+	void BuildQuantizedDerivedData(const FIoHash& CodebookHash, bool bBuildOnMiss);
 	void BroadcastQueuedRequests(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage);
 	void BroadcastQueuedCaptionRequest(FCaptionDerivedData&& CaptionData, FString&& ErrorMessage);
 	void BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage);
+	void BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage);
 
 	TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> NoLock_GetCaptionRequests();
 	TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> NoLock_GetEmbeddingRequest();
+	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> NoLock_GetQuantizedRequests();
 
 
 	TSharedRef<const FAssetData> Asset;
@@ -78,8 +88,10 @@ private:
 	bool bIsBuildingDerivedData = false;
 	TQueue<TUniqueFunction<void (FEmbeddingDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedEmbeddingRequests;
 	TQueue<TUniqueFunction<void (FCaptionDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedCaptionRequests;
+	TQueue<TUniqueFunction<void (FQuantizedEmbeddingDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedQuantizedRequests;
 	std::atomic<bool> HasActiveEmbeddingRequest = false;
 	std::atomic<bool> HasActiveCaptionRequest = false;
+	std::atomic<bool> HasActiveQuantizedRequest = false;
 };
 }
 }

@@ -382,6 +382,32 @@ int64 FBM25Index::GetCount() const
 	return DocLengths.Num();
 }
 
+int64 FBM25Index::EstimateMemoryBytes() const
+{
+	FReadScopeLock ReadLock(IndexLock);
+
+	int64 Bytes = 0;
+
+	// PostingLists: TMap overhead + per-entry arrays
+	Bytes += PostingLists.GetAllocatedSize();
+	for (const auto& [Hash, Postings] : PostingLists)
+	{
+		Bytes += Postings.GetAllocatedSize();
+	}
+
+	// DocLengths
+	Bytes += DocLengths.GetAllocatedSize();
+
+	// DocTokens: TMap overhead + per-doc token arrays
+	Bytes += DocTokens.GetAllocatedSize();
+	for (const auto& [ID, Tokens] : DocTokens)
+	{
+		Bytes += Tokens.GetAllocatedSize();
+	}
+
+	return Bytes;
+}
+
 bool FBM25Index::Contains(int64 ID) const
 {
 	FReadScopeLock ReadLock(IndexLock);

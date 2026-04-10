@@ -6,11 +6,25 @@
 #include "Interfaces/IEmbeddingProvider.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "Settings/SemanticSearchSettings.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
 namespace UE::SemanticSearch
 {
+	struct FSemanticSearchIndexStats
+	{
+		ESemanticSearchIndexType IndexType = ESemanticSearchIndexType::Flat;
+		int32 VectorCount = 0;
+		int32 BM25Count = 0;
+		int32 Dimension = 0;
+		int64 EstimatedVectorMemoryBytes = 0;
+		int64 EstimatedBM25MemoryBytes = 0;
+		bool bIsTrained = false;
+		int32 SupportedAssetCount = 0;
+		int32 FailedCount = 0;
+	};
+
 	class ISemanticSearchModule : public IModuleInterface
 	{
 	public:
@@ -33,5 +47,13 @@ namespace UE::SemanticSearch
 
 		/** Returns true if the given package path is in a folder configured for indexing. */
 		SEMANTICSEARCH_API static bool IsInIndexedFolder(FStringView PackagePath);
+		/** Get current index statistics. */
+		virtual FSemanticSearchIndexStats GetIndexStats() const = 0;
+
+		/** Switch to a different index type. Re-indexes all assets. */
+		virtual void SwitchIndexType(ESemanticSearchIndexType NewType) = 0;
+
+		/** Retrain the current quantized index from scratch (new codebook). No-op for flat index. */
+		virtual void RetrainIndex() = 0;
 	};
 }

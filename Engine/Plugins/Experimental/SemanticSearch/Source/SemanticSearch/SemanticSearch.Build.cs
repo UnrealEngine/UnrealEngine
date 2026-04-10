@@ -23,6 +23,7 @@ public class SemanticSearch : ModuleRules
 				"ImageCore",
 				"Json",
 				"PhysicsCore",
+				"Projects",
 				"Slate",
 				"UnrealEd",
 				"DeveloperSettings",

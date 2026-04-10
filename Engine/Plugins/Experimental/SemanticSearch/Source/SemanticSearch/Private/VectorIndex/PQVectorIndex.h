@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Interfaces/IVectorIndex.h"
+#include "Interfaces/IQuantizedVectorIndex.h"
 #include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
 
@@ -26,7 +26,7 @@ namespace UE::SemanticSearch
  * @param InSubvectorSize  Number of dimensions per subquantizer. Dimension must be divisible by this.
  * @param InNBits          Bits per subquantizer code (8 = 256 centroids per subvector).
  */
-class FPQVectorIndex : public IVectorIndex
+class FPQVectorIndex : public IQuantizedVectorIndex
 {
 public:
 	FPQVectorIndex(int32 InDimension, int32 InSubvectorSize = 8, int32 InNBits = 8);
@@ -45,8 +45,11 @@ public:
 	virtual int32 GetDimension() const override { return Dimension; }
 	virtual TArray<uint8> Serialize() const override;
 	virtual TArray<uint8> Quantize(TConstArrayView<float> Vectors, int64 NumVectors) const override;
-	virtual bool SupportsQuantization() const override { return true; }
 	virtual void AddQuantized(TConstArrayView<int64> IDs, TConstArrayView<uint8> Codes) override;
+	virtual bool Contains(int64 ID) const override;
+	virtual bool TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const override;
+	virtual bool Update(int64 OldID, int64 NewID) override;
+	virtual int64 EstimateMemoryBytes() const override;
 
 	/** Number of subquantizers (Dimension / SubvectorSize). */
 	int32 GetNumSubquantizers() const { return NumSubquantizers; }
@@ -57,8 +60,9 @@ public:
 	/** Bits per subquantizer code. */
 	int32 GetNBits() const { return NBits; }
 
-	/** Serialize just the PQ codebook (centroids, M, nbits). */
-	TArray<uint8> SerializeCodebook() const;
+	// IQuantizedVectorIndex overrides
+	virtual TArray<uint8> SerializeCodebook() const override;
+	virtual FIoHash GetCodebookHash() const override;
 
 	/** Create a trained empty index from a serialized codebook. */
 	static TUniquePtr<FPQVectorIndex> DeserializeCodebook(TConstArrayView<uint8> Data, int32 ExpectedDimension);
@@ -67,14 +71,16 @@ public:
 	static TUniquePtr<FPQVectorIndex> Deserialize(TConstArrayView<uint8> Data, int32 ExpectedDimension);
 
 private:
-	FPQVectorIndex(int32 InDimension, int32 InSubvectorSize, int32 InNBits, faiss::IndexIDMap* InIndex);
+	FPQVectorIndex(int32 InDimension, int32 InSubvectorSize, int32 InNBits, faiss::IndexIDMap2* InIndex);
 
 	int32 Dimension;
 	int32 SubvectorSize;
 	int32 NumSubquantizers;  // = Dimension / SubvectorSize
 	int32 NBits;
-	faiss::IndexIDMap* IndexWithIDs = nullptr;
+	faiss::IndexIDMap2* IndexWithIDs = nullptr;
 	mutable FRWLock IndexLock;
+	mutable FIoHash CachedCodebookHash;
+	mutable bool bCodebookHashCached = false;
 };
 
 } // namespace UE::SemanticSearch

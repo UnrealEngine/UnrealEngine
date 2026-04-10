@@ -151,6 +151,21 @@ namespace UE::SemanticSearch
 		});
 	}
 
+	bool FAssetProcessorManager::GetQuantizedEmbeddingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
+		TUniqueFunction<void(FAssetQuantizedEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss)
+	{
+		return GetOrCreateTask(InAssetData, [&InOnDataAvailable, &CodebookHash, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)
+		{
+			Task->GetQuantizedEmbeddingData(CodebookHash,
+				[OnDataAvailable = MoveTemp(InOnDataAvailable)](Private::FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage) mutable
+				{
+					FAssetQuantizedEmbeddingResult Result;
+					Result.QuantizedCodes = MoveTemp(QuantizedData.QuantizedEmbedding);
+					OnDataAvailable(MoveTemp(Result), MoveTemp(ErrorMessage));
+				}, bBuildOnMiss);
+		});
+	}
+
 	bool FAssetProcessorManager::GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss)
 	{
 		return GetOrCreateTask(InAssetData, [&InOnDataAvailable, bBuildOnMiss](const TSharedRef<Private::FSemanticSearchBuildCacheTask>& Task)

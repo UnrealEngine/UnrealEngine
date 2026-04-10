@@ -52,43 +52,14 @@ public:
 	/** Serialize the full index to a byte array. */
 	virtual TArray<uint8> Serialize() const = 0;
 
-	/** Whether this index supports quantization (Quantize/AddQuantized). */
+	/** Whether this index supports quantization. If true, can static_cast to IQuantizedVectorIndex. */
 	virtual bool SupportsQuantization() const { return false; }
-
-	/**
-	 * Quantize vectors into compressed form (e.g. PQ codes).
-	 * check(SupportsQuantization()) — crashes if not supported.
-	 */
-	virtual TArray<uint8> Quantize(TConstArrayView<float> Vectors, int64 NumVectors) const
-	{
-		checkf(false, TEXT("Quantize called on index that does not support quantization"));
-		return {};
-	}
-
-	TArray<uint8> Quantize(TConstArrayView<float> Vector) const
-	{
-		return Quantize(Vector, 1);
-	}
-
-	/**
-	 * Add pre-quantized vectors directly, skipping encoding.
-	 * check(SupportsQuantization()) — crashes if not supported.
-	 */
-	virtual void AddQuantized(TConstArrayView<int64> IDs, TConstArrayView<uint8> Codes)
-	{
-		checkf(false, TEXT("AddQuantized called on index that does not support quantization"));
-	}
 
 	// --- Inline single-item helpers ---
 
 	void Add(int64 ID, TConstArrayView<float> Vector)
 	{
 		Add(TConstArrayView<int64>(&ID, 1), Vector);
-	}
-
-	void AddQuantized(int64 ID, TConstArrayView<uint8> Codes)
-	{
-		AddQuantized(TConstArrayView<int64>(&ID, 1), Codes);
 	}
 
 	bool Remove(int64 ID)
@@ -104,6 +75,9 @@ public:
 
 	/** Retrieve the embedding for a given ID. Returns false if not supported or ID not found. */
 	virtual bool TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const { return false; }
+
+	/** Estimated memory usage in bytes. Returns 0 if not implemented. */
+	virtual int64 EstimateMemoryBytes() const { return 0; }
 
 	/**
 	 * Re-key a vector from OldID to NewID, preserving the embedding data.

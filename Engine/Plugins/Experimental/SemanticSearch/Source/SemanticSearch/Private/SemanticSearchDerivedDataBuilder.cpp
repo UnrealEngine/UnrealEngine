@@ -2,12 +2,14 @@
 
 #include "SemanticSearchDerivedDataBuilder.h"
 
+#include "AssetProcessorManager.h"
 #include "Containers/SharedString.h"
 #include "HybridSearchIndex.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Containers/StringFwd.h"
 #include "DerivedDataCache.h"
 #include "Interfaces/IAssetProcessor.h"
+#include "Interfaces/IQuantizedVectorIndex.h"
 #include "Interfaces/IVectorIndex.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeRWLock.h"
@@ -182,6 +184,54 @@ void FSemanticSearchBuildCacheTask::GetCaptionData(TUniqueFunction<void(FCaption
 		});
 }
 
+void FSemanticSearchBuildCacheTask::GetQuantizedEmbeddingData(
+	const FIoHash& CodebookHash,
+	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>&& InOnDataAvailable,
+	bool bBuildOnMiss)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetQuantizedEmbeddingData");
+
+	{
+		QueuedQuantizedRequests.Enqueue(MoveTemp(InOnDataAvailable));
+		bool bPreviousValue = false;
+		HasActiveQuantizedRequest.compare_exchange_strong(bPreviousValue, true);
+		if (bPreviousValue)
+		{
+			return;
+		}
+	}
+
+	DerivedData::FCacheKey QuantizedKey = GenerateQuantizedCacheKey(AssetKey, CodebookHash);
+
+	using namespace DerivedData;
+
+	FCacheGetChunkRequest Request;
+	Request.Name = DDCRequestName;
+	Request.Key = QuantizedKey;
+	Request.Id = GetQuantizedEmbeddingDatachunkId();
+	Request.Policy = GetCachePolicy();
+
+	FRequestBarrier Barrier(*this);
+	GetCache().GetChunks({ Request }, *this,
+		[this, CodebookHash, bBuildOnMiss](FCacheGetChunkResponse&& Response) mutable
+		{
+			if (Response.Status == EStatus::Ok && Response.RawData.GetSize() > 0)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetQuantizedEmbeddingData::DDCHit");
+				FQuantizedEmbeddingDerivedData Data;
+				FMemoryReaderView Reader(Response.RawData.GetView(), true);
+				SerializeQuantizedEmbedding(Data, Reader);
+				Response.RawData.Reset();
+				BroadcastQueuedQuantizedRequest(MoveTemp(Data), FString());
+			}
+			else
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::GetQuantizedEmbeddingData::DDCMiss");
+				BuildQuantizedDerivedData(CodebookHash, bBuildOnMiss);
+			}
+		});
+}
+
 void FSemanticSearchBuildCacheTask::CacheData()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::CacheData");
@@ -232,6 +282,23 @@ DerivedData::FCacheKey FSemanticSearchBuildCacheTask::GenerateCacheKey(const FAs
 	return CacheKey;
 }
 
+DerivedData::FCacheKey FSemanticSearchBuildCacheTask::GenerateQuantizedCacheKey(
+	const DerivedData::FCacheKey& BaseCacheKey, const FIoHash& CodebookHash)
+{
+	FMemoryHasherBlake3 HashWriter;
+
+	// Combine base key hash with codebook hash
+	FIoHash BaseHash = BaseCacheKey.Hash;
+	HashWriter << BaseHash;
+	FIoHash MutableCodebookHash = CodebookHash;
+	HashWriter << MutableCodebookHash;
+
+	DerivedData::FCacheKey QuantizedKey;
+	QuantizedKey.Hash = HashWriter.Finalize();
+	QuantizedKey.Bucket = BaseCacheKey.Bucket;
+	return QuantizedKey;
+}
+
 DerivedData::FCacheBucket FSemanticSearchBuildCacheTask::GetCacheKeyBucket(const TSharedRef<IAssetProcessor>& InAssetProcessor)
 {
 	TStringBuilder<256> Builder;
@@ -278,16 +345,6 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 											FEmbeddingDerivedData EmbeddingDerivedData;
 											EmbeddingDerivedData.Embedding = Embedding.Embedding;
 
-											// Quantize the embedding if the active index supports it (PQ).
-											FQuantizedEmbeddingDerivedData QuantizedEmbeddingData;
-											if (TSharedPtr<IVectorIndex> VectorIndex = FHybridSearchIndex::Get().GetVectorIndex())
-											{
-												if (VectorIndex->SupportsQuantization() && VectorIndex->IsTrained())
-												{
-													QuantizedEmbeddingData.QuantizedEmbedding = VectorIndex->Quantize(EmbeddingDerivedData.Embedding);
-												}
-											}
-
 											if (AssetKey == GenerateCacheKey(*Asset, AssetProcessor))
 											{
 												using namespace DerivedData;
@@ -308,15 +365,6 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 													FMemoryWriter Writer(Buffer);
 													SerializeEmbedding(EmbeddingDerivedData, Writer);
 													RecordBuilder.AddValue(GetEmbeddingDatachunkId(), MakeSharedBufferFromArray(MoveTemp(Buffer)));
-												}
-
-												// Save quantized embedding (PQ codes) if available
-												if (QuantizedEmbeddingData.QuantizedEmbedding.Num() > 0)
-												{
-													TArray<uint8> Buffer;
-													FMemoryWriter Writer(Buffer);
-													SerializeQuantizedEmbedding(QuantizedEmbeddingData, Writer);
-													RecordBuilder.AddValue(GetQuantizedEmbeddingDatachunkId(), MakeSharedBufferFromArray(MoveTemp(Buffer)));
 												}
 
 												DerivedData::FCachePutRequest PutRequest{ DDCRequestName, RecordBuilder.Build(), GetCachePolicy() | ECachePolicy::SkipData };
@@ -540,6 +588,120 @@ void FSemanticSearchBuildCacheTask::BroadcastQueuedRequests(FEmbeddingDerivedDat
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastAllRequests::DispatchCaption");
 		CaptionCallback(MoveTemp(CaptionData), MoveTemp(ErrorMessage));
 	}
+}
+
+TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> FSemanticSearchBuildCacheTask::NoLock_GetQuantizedRequests()
+{
+	TArray<TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>, TInlineAllocator<4>> Callbacks;
+	bool bPreviousValue = true;
+	HasActiveQuantizedRequest.compare_exchange_strong(bPreviousValue, false);
+	if (bPreviousValue)
+	{
+		TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> Callback;
+		while (QueuedQuantizedRequests.Dequeue(Callback))
+		{
+			Callbacks.Add(MoveTemp(Callback));
+		}
+	}
+
+	if (Callbacks.IsEmpty())
+	{
+		return {};
+	}
+
+	return [Callbacks = MoveTemp(Callbacks)](FQuantizedEmbeddingDerivedData&& Data, FString&& ErrorMessage) mutable
+	{
+		FQuantizedEmbeddingDerivedData CopiedData;
+		FQuantizedEmbeddingDerivedData* DataToUse = &Data;
+		FString CopiedErrorMessage;
+		FString* ErrorMessageToUse = &ErrorMessage;
+		int32 Count = 0;
+
+		for (TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>& Callback : Callbacks)
+		{
+			++Count;
+			if (Callback)
+			{
+				bool bSwapCurrentToCopied = Count < Callbacks.Num();
+				if (bSwapCurrentToCopied)
+				{
+					CopiedData = *DataToUse;
+					CopiedErrorMessage = *ErrorMessageToUse;
+				}
+
+				Callback(MoveTemp(*DataToUse), MoveTemp(*ErrorMessageToUse));
+
+				if (bSwapCurrentToCopied)
+				{
+					DataToUse = &CopiedData;
+					ErrorMessageToUse = &CopiedErrorMessage;
+				}
+				else
+				{
+					break;
+				}
+			}
+		}
+	};
+}
+
+void FSemanticSearchBuildCacheTask::BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BroadcastQuantizedRequest");
+	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> QuantizedCallback = NoLock_GetQuantizedRequests();
+
+	if (QuantizedCallback)
+	{
+		QuantizedCallback(MoveTemp(QuantizedData), MoveTemp(ErrorMessage));
+	}
+}
+
+void FSemanticSearchBuildCacheTask::BuildQuantizedDerivedData(const FIoHash& CodebookHash, bool bBuildOnMiss)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildQuantizedDerivedData");
+
+	// Get the float embedding (DDC hit in most cases, or triggers full BuildDerivedData if bBuildOnMiss)
+	GetEmbeddingData([this, CodebookHash](FEmbeddingDerivedData&& EmbeddingData, FString&& Error)
+		{
+			if (!Error.IsEmpty() || EmbeddingData.Embedding.IsEmpty())
+			{
+				BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData(), MoveTemp(Error));
+				return;
+			}
+
+			// Quantize using active index
+			TSharedPtr<IVectorIndex> VectorIndex = FHybridSearchIndex::Get().GetVectorIndex();
+			if (!VectorIndex || !VectorIndex->SupportsQuantization() || !VectorIndex->IsTrained())
+			{
+				BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData(), FString(TEXT("No trained quantized index")));
+				return;
+			}
+
+			auto* QuantizedIdx = static_cast<IQuantizedVectorIndex*>(VectorIndex.Get());
+			FQuantizedEmbeddingDerivedData QuantizedData;
+			QuantizedData.QuantizedEmbedding = QuantizedIdx->Quantize(EmbeddingData.Embedding);
+
+			// Write to DDC
+			using namespace DerivedData;
+			FCacheKey QuantizedKey = GenerateQuantizedCacheKey(AssetKey, CodebookHash);
+			FCacheRecordBuilder RecordBuilder(QuantizedKey);
+			TArray<uint8> Buffer;
+			FMemoryWriter Writer(Buffer);
+			SerializeQuantizedEmbedding(QuantizedData, Writer);
+			RecordBuilder.AddValue(GetQuantizedEmbeddingDatachunkId(), MakeSharedBufferFromArray(MoveTemp(Buffer)));
+
+			FCachePutRequest PutRequest{ DDCRequestName, RecordBuilder.Build(), GetCachePolicy() | ECachePolicy::SkipData };
+			GetCache().Put({ PutRequest }, *this,
+				[AssetPtr = Asset](FCachePutResponse&& Response)
+				{
+					if (Response.Status != DerivedData::EStatus::Ok)
+					{
+						UE_LOGF(LogSemanticSearch, Warning, "Failed to store quantized codes in DDC for: %ls", *AssetPtr->GetObjectPathString());
+					}
+				});
+
+			BroadcastQueuedQuantizedRequest(MoveTemp(QuantizedData), FString());
+		}, bBuildOnMiss);
 }
 
 }

@@ -6,12 +6,17 @@
 #include "AssetProcessors/AssetProcessorUtils.h"
 #include "HybridSearchIndex.h"
 #include "TextIndex/BM25Index.h"
+#include "Interfaces/IQuantizedVectorIndex.h"
+#include "VectorIndex/VectorIndexFactory.h"
 
 #include "Modules/ModuleManager.h"
 #include "RemoteEmbeddingProvider.h"
 #include "Async/Async.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "HAL/ConsoleManager.h"
 #include "Misc/Paths.h"
@@ -124,47 +129,98 @@ void FSemanticSearchModule::ShutdownModule()
 
 void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss)
 {
+	if (!FAssetProcessorManager::Get().GetProcessorForAsset(AssetData))
+	{
+		return;
+	}
 	OnIndexingStarted();
 
-	bool bStarted = FAssetProcessorManager::Get().GetEmbeddingData(AssetData,
-		[Asset = FAssetData(AssetData), bBuildOnMiss](FAssetEmbeddingResult&& EmbeddingResult, FString&& Error) mutable
+	// Check up front if we're on a quantized index
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	TSharedPtr<IVectorIndex> VectorIndex = Index.GetVectorIndex();
+	const bool bQuantized = VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained();
+
+	// Step 1: Fetch caption (always needed for both flat and quantized paths)
+	bool bStarted = FAssetProcessorManager::Get().GetCaptionData(AssetData,
+		[Asset = FAssetData(AssetData), bBuildOnMiss, bQuantized](FAssetCaptionResult&& CaptionResult, FString&& CaptionError) mutable
 		{
-			if (!Error.IsEmpty() || EmbeddingResult.Embedding.IsEmpty())
+			if (bQuantized)
 			{
-				FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset));
-				if (bBuildOnMiss)
+				// Step 2a (quantized): Get quantized codes (DDC hit or build on miss)
+				FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+				TSharedPtr<IVectorIndex> VectorIndex = Index.GetVectorIndex();
+				if (VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained())
 				{
-					UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
-						*Asset.GetObjectPathString(),
-						Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+					auto* QuantizedIndex = static_cast<IQuantizedVectorIndex*>(VectorIndex.Get());
+					FIoHash CodebookHash = QuantizedIndex->GetCodebookHash();
+
+					bool bStarted = FAssetProcessorManager::Get().GetQuantizedEmbeddingData(Asset, CodebookHash,
+						[Asset, CaptionResult = MoveTemp(CaptionResult)](
+							FAssetQuantizedEmbeddingResult&& QuantizedResult, FString&& QuantizedError) mutable
+						{
+							if (QuantizedResult.QuantizedCodes.Num() > 0)
+							{
+								FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+								Index.Remove(Asset);
+								Index.AddQuantized(Asset, QuantizedResult.QuantizedCodes, CaptionResult.Caption, CaptionResult.Keywords);
+
+								UE_LOG(LogSemanticSearch, Log, TEXT("Indexed %s (quantized, index size: %lld)"),
+									*Asset.GetObjectPathString(),
+									Index.GetVectorIndex() ? Index.GetVectorIndex()->GetCount() : 0);
+								FSemanticSearchModule::Get().OnIndexingFinished(true);
+							}
+							else
+							{
+								FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset));
+								UE_LOG(LogSemanticSearch, Warning, TEXT("Failed to get quantized codes for %s: %s"),
+									*Asset.GetObjectPathString(), *QuantizedError);
+								FSemanticSearchModule::Get().OnIndexingFinished(false);
+							}
+						}, bBuildOnMiss);
+					if (!bStarted)
+					{
+						FSemanticSearchModule::Get().OnIndexingFinished(false);
+					}
+					return;
 				}
-				FSemanticSearchModule::Get().OnIndexingFinished(false);
-				return;
 			}
 
-			FAssetProcessorManager::Get().GetCaptionData(Asset,
-				[Asset, Embedding = MoveTemp(EmbeddingResult.Embedding)](FAssetCaptionResult&& CaptionResult, FString&& CaptionError) mutable
+			// Step 2b (flat or index changed): fetch embedding and add
+			bool bStarted = FAssetProcessorManager::Get().GetEmbeddingData(Asset,
+				[Asset, CaptionResult = MoveTemp(CaptionResult), bBuildOnMiss](
+					FAssetEmbeddingResult&& EmbeddingResult, FString&& Error) mutable
 				{
+					if (!Error.IsEmpty() || EmbeddingResult.Embedding.IsEmpty())
+					{
+						FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset));
+						if (bBuildOnMiss)
+						{
+							UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
+								*Asset.GetObjectPathString(),
+								Error.IsEmpty() ? TEXT("empty embedding") : *Error);
+						}
+						FSemanticSearchModule::Get().OnIndexingFinished(false);
+						return;
+					}
+
 					FHybridSearchIndex& Index = FHybridSearchIndex::Get();
 					Index.Remove(Asset);
-					Index.Add(Asset, Embedding, CaptionResult.Caption, CaptionResult.Keywords);
+					Index.Add(Asset, EmbeddingResult.Embedding, CaptionResult.Caption, CaptionResult.Keywords);
+
 					UE_LOG(LogSemanticSearch, Log, TEXT("Indexed %s (%d dims, index size: %lld)"),
-						*Asset.GetObjectPathString(), Embedding.Num(),
+						*Asset.GetObjectPathString(), EmbeddingResult.Embedding.Num(),
 						Index.GetVectorIndex() ? Index.GetVectorIndex()->GetCount() : 0);
 					FSemanticSearchModule::Get().OnIndexingFinished(true);
-				});
-		}, bBuildOnMiss);
+				}, bBuildOnMiss);
+			if (!bStarted)
+			{
+				FSemanticSearchModule::Get().OnIndexingFinished(false);
+			}
+		});
 
 	if (!bStarted)
 	{
-		// Unsupported asset type
-		--IndexingTotal;
-		UpdateProgressNotification();
-
-		if (IndexingCompleted + IndexingFailed >= IndexingTotal)
-		{
-			DismissProgressNotification();
-		}
+		FSemanticSearchModule::Get().OnIndexingFinished(false);
 	}
 }
 
@@ -412,9 +468,17 @@ void FSemanticSearchModule::DismissProgressNotification()
 		FSlateNotificationManager::Get().CancelProgressNotification(ProgressHandle);
 		ProgressHandle = FProgressNotificationHandle();
 	}
+
+	if (IndexingCompleted >= SaveIndexThreshold)
+	{
+		SaveIndex();
+	}
+
 	IndexingTotal = 0;
 	IndexingCompleted = 0;
 	IndexingFailed = 0;
+
+	FHybridSearchIndex::Get().OnIndexChanged.Broadcast(true);
 }
 
 void FSemanticSearchModule::OnFilesLoaded()
@@ -440,6 +504,262 @@ void FSemanticSearchModule::OnFilesLoaded()
 			FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::SaveIndex),
 			PeriodicSaveIntervalSeconds, /*bLoop=*/true);
 	}
+}
+
+FSemanticSearchIndexStats FSemanticSearchModule::GetIndexStats() const
+{
+	FSemanticSearchIndexStats Stats;
+
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	Stats.IndexType = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
+
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	TSharedPtr<IVectorIndex> VectorIndex = Index.GetVectorIndex();
+	if (VectorIndex)
+	{
+		Stats.VectorCount = static_cast<int32>(VectorIndex->GetCount());
+		Stats.Dimension = VectorIndex->GetDimension();
+		Stats.bIsTrained = VectorIndex->IsTrained();
+		Stats.EstimatedVectorMemoryBytes = VectorIndex->EstimateMemoryBytes();
+	}
+
+	Stats.BM25Count = static_cast<int32>(Index.GetBM25Index().GetCount());
+	Stats.EstimatedBM25MemoryBytes = Index.GetBM25Index().EstimateMemoryBytes();
+	Stats.FailedCount = Index.GetFailedCount();
+	Stats.SupportedAssetCount = FAssetProcessorManager::Get().GetSupportedAssetCount();
+
+	return Stats;
+}
+
+void FSemanticSearchModule::SwitchIndexType(ESemanticSearchIndexType NewType)
+{
+	if (bIsSwitchingIndexType)
+	{
+		UE_LOG(LogSemanticSearch, Warning, TEXT("SwitchIndexType: Already switching, ignoring request"));
+		return;
+	}
+
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	if (!Settings || Settings->IndexType == NewType)
+	{
+		return;
+	}
+
+	if (NewType == ESemanticSearchIndexType::Flat)
+	{
+		SwitchToFlatIndex();
+	}
+	else
+	{
+		SwitchToQuantizedIndex(NewType);
+	}
+}
+
+void FSemanticSearchModule::SwitchToFlatIndex()
+{
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	TSharedPtr<IVectorIndex> CurrentIndex = FHybridSearchIndex::Get().GetVectorIndex();
+	const int32 Dimension = CurrentIndex ? CurrentIndex->GetDimension() : 0;
+
+	// Create new empty flat index and swap it in
+	TSharedPtr<IVectorIndex> NewIndex = CreateVectorIndex(ESemanticSearchIndexType::Flat, Dimension, Settings);
+	FHybridSearchIndex::Get().SetVectorIndex(NewIndex);
+
+	USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
+	MutableSettings->IndexType = ESemanticSearchIndexType::Flat;
+	MutableSettings->SaveConfig();
+
+	UE_LOG(LogSemanticSearch, Log, TEXT("Switched to Flat index, re-indexing all assets from DDC..."));
+	bIsSwitchingIndexType = false;
+
+	// Re-index all assets — TriggerIndexing fetches embeddings from DDC
+	IndexAllAssets();
+}
+
+void FSemanticSearchModule::SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain)
+{
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	TSharedPtr<IVectorIndex> CurrentIndex = Index.GetVectorIndex();
+	const int32 Dimension = CurrentIndex ? CurrentIndex->GetDimension() : 0;
+
+	if (Dimension == 0)
+	{
+		UE_LOG(LogSemanticSearch, Warning, TEXT("SwitchToQuantizedIndex: Current index dimension zero, cannot switch"));
+		bIsSwitchingIndexType = false;
+		FHybridSearchIndex::Get().OnIndexChanged.Broadcast(false);
+		return;
+	}
+
+	// Try to load existing codebook to skip training (unless forced)
+	TSharedPtr<IVectorIndex> NewIndex;
+	if (!bForceTrain)
+	{
+		const FString CodebookPath = FHybridSearchIndex::GetCodebookPath(NewType);
+		TArray<uint8> CodebookData;
+		if (FFileHelper::LoadFileToArray(CodebookData, *CodebookPath))
+		{
+			NewIndex = DeserializeCodebook(NewType, CodebookData, Dimension);
+			if (NewIndex)
+			{
+				UE_LOG(LogSemanticSearch, Log, TEXT("Loaded existing codebook from %s, skipping training"), *CodebookPath);
+			}
+		}
+	}
+
+	if (NewIndex)
+	{
+		// Codebook loaded — swap in the trained index and re-index from DDC
+		Index.SetVectorIndex(NewIndex);
+
+		USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
+		MutableSettings->IndexType = NewType;
+		MutableSettings->SaveConfig();
+
+		UE_LOG(LogSemanticSearch, Log, TEXT("Switched to quantized index with existing codebook, re-indexing from DDC..."));
+		bIsSwitchingIndexType = false;
+
+		// TriggerIndexing will use the quantized fast path (DDC codes) when available
+		IndexAllAssets();
+	}
+	else
+	{
+		// No codebook — need to train. Collect vectors from current index for training.
+		if (!CurrentIndex || CurrentIndex->GetCount() == 0)
+		{
+			UE_LOG(LogSemanticSearch, Warning, TEXT("SwitchToQuantizedIndex: No vectors available for training"));
+			bIsSwitchingIndexType = false;
+			FHybridSearchIndex::Get().OnIndexChanged.Broadcast(false);
+			return;
+		}
+
+		const int64 Count = CurrentIndex->GetCount();
+		TArray<float> TrainingVectors;
+		TrainingVectors.Reserve(Count * Dimension);
+		TArray<int64> AllIDs;
+		AllIDs.Reserve(Count);
+
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		TArray<FAssetData> AllAssets;
+		AssetRegistry.GetAllAssets(AllAssets, /*bIncludeOnlyOnDiskAssets=*/true);
+
+		for (const FAssetData& Asset : AllAssets)
+		{
+			if (Asset.IsRedirector() || !IsInIndexedFolder(Asset))
+			{
+				continue;
+			}
+
+			const int64 ID = GetAssetIndexID(Asset);
+			if (!CurrentIndex->Contains(ID))
+			{
+				continue;
+			}
+
+			TArray<float> Embedding;
+			if (CurrentIndex->TryGetEmbedding(ID, Embedding))
+			{
+				AllIDs.Add(ID);
+				TrainingVectors.Append(Embedding);
+			}
+		}
+
+		if (AllIDs.Num() == 0)
+		{
+			UE_LOG(LogSemanticSearch, Warning, TEXT("SwitchToQuantizedIndex: Could not retrieve any vectors for training"));
+			bIsSwitchingIndexType = false;
+			FHybridSearchIndex::Get().OnIndexChanged.Broadcast(false);
+			return;
+		}
+
+		NewIndex = CreateVectorIndex(NewType, Dimension, Settings);
+
+		UE_LOG(LogSemanticSearch, Log, TEXT("Training quantized index (type=%d) with %d vectors (dim=%d)..."),
+			static_cast<uint8>(NewType), AllIDs.Num(), Dimension);
+
+		FProgressNotificationHandle SwitchProgress = FSlateNotificationManager::Get().StartProgressNotification(
+			NSLOCTEXT("SemanticSearch", "TrainingIndex", "Training quantized index..."), 0);
+
+		// Train on background thread, then swap and re-index from DDC on game thread
+		Async(EAsyncExecution::ThreadPool,
+			[this, NewType, NewIndex, TrainingVectors = MoveTemp(TrainingVectors), NumVectors = AllIDs.Num(), SwitchProgress]() mutable
+			{
+				NewIndex->Train(TrainingVectors, NumVectors);
+
+				auto* QuantizedIndex = static_cast<IQuantizedVectorIndex*>(NewIndex.Get());
+
+				// Save codebook
+				const FString CodebookPath = FHybridSearchIndex::GetCodebookPath(NewType);
+				if (!CodebookPath.IsEmpty())
+				{
+					TArray<uint8> CodebookData = QuantizedIndex->SerializeCodebook();
+					FString CodebookDir = FPaths::GetPath(CodebookPath);
+					IFileManager::Get().MakeDirectory(*CodebookDir, /*bTree=*/true);
+					if (FFileHelper::SaveArrayToFile(CodebookData, *CodebookPath))
+					{
+						UE_LOG(LogSemanticSearch, Log, TEXT("Saved codebook to %s"), *CodebookPath);
+					}
+					else
+					{
+						UE_LOG(LogSemanticSearch, Warning, TEXT("Failed to save codebook to %s"), *CodebookPath);
+					}
+				}
+
+				// Finalize on game thread — swap index and re-index all assets from DDC
+				AsyncTask(ENamedThreads::GameThread,
+					[this, NewType, NewIndex = MoveTemp(NewIndex), NumVectors, SwitchProgress]() mutable
+					{
+						FHybridSearchIndex::Get().SetVectorIndex(NewIndex);
+
+						USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
+						MutableSettings->IndexType = NewType;
+						MutableSettings->SaveConfig();
+
+						FSlateNotificationManager::Get().CancelProgressNotification(SwitchProgress);
+						bIsSwitchingIndexType = false;
+
+						UE_LOG(LogSemanticSearch, Log, TEXT("Quantized index trained, re-indexing %d assets from DDC..."), NumVectors);
+
+						IndexAllAssets();
+					});
+			});
+	}
+}
+
+void FSemanticSearchModule::IndexAllAssets()
+{
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	TArray<FAssetData> AllAssets;
+	AssetRegistry.GetAllAssets(AllAssets, /*bIncludeOnlyOnDiskAssets=*/true);
+
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+
+	for (const FAssetData& Asset : AllAssets)
+	{
+		if (Asset.IsRedirector() || !IsInIndexedFolder(Asset))
+		{
+			continue;
+		}
+		TriggerIndexing(Asset, Settings && Settings->bBuildUncachedOnStartup);
+	}
+}
+
+void FSemanticSearchModule::RetrainIndex()
+{
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	if (!Settings || Settings->IndexType == ESemanticSearchIndexType::Flat)
+	{
+		UE_LOG(LogSemanticSearch, Warning, TEXT("RetrainIndex: Current index is Flat, nothing to retrain"));
+		return;
+	}
+
+	if (bIsSwitchingIndexType)
+	{
+		UE_LOG(LogSemanticSearch, Warning, TEXT("RetrainIndex: Already switching/retraining, ignoring request"));
+		return;
+	}
+
+	SwitchToQuantizedIndex(Settings->IndexType, /*bForceTrain=*/true);
 }
 
 void FSemanticSearchModule::SaveIndex()

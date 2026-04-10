@@ -31,9 +31,15 @@ public:
 
 	virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) override;
 	virtual void IndexAsset(const FAssetData& AssetData) override;
+	virtual FSemanticSearchIndexStats GetIndexStats() const override;
+	virtual void SwitchIndexType(ESemanticSearchIndexType NewType) override;
+	virtual void RetrainIndex() override;
 
 private:
+	void SwitchToFlatIndex();
+	void SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain = false);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
+	void IndexAllAssets();
 
 	void OnAssetAdded(const FAssetData& AssetData);
 	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
@@ -64,6 +70,12 @@ private:
 	int32 IndexingFailed = 0;
 	FTimerHandle DismissTimerHandle;
 	FTimerHandle PeriodicSaveTimerHandle;
+
+	/** Guards against concurrent SwitchIndexType calls. Only accessed on game thread. */
+	bool bIsSwitchingIndexType = false;
+
+	/** Minimum number of completed indexing operations before auto-saving on dismiss. */
+	static constexpr int32 SaveIndexThreshold = 100;
 
 	/** Package hashes loaded from saved index, used for staleness checks during startup. */
 	TMap<int64, FIoHash> LoadedPackageHashes;

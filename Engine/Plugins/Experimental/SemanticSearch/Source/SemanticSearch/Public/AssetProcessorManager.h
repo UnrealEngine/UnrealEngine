@@ -10,6 +10,7 @@
 #include "DerivedDataCacheKey.h"
 #include "HAL/CriticalSection.h"
 #include "Interfaces/IAssetProcessor.h"
+#include "IO/IoHash.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -34,6 +35,11 @@ struct FAssetEmbeddingResult
 	TArray<float> Embedding;
 };
 
+struct FAssetQuantizedEmbeddingResult
+{
+	TArray<uint8> QuantizedCodes;
+};
+
 class FAssetProcessorManager
 {
 public:
@@ -43,6 +49,8 @@ public:
 	SEMANTICSEARCH_API bool StarCachingAsset(FAssetData&& InAssetData);
 	SEMANTICSEARCH_API bool GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&)>&& InOnDataAvailable);
 	SEMANTICSEARCH_API bool GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
+	SEMANTICSEARCH_API bool GetQuantizedEmbeddingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
+		TUniqueFunction<void(FAssetQuantizedEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 
 	/** Returns the processor for the asset's class. May return null. */
 	SEMANTICSEARCH_API TSharedPtr<IAssetProcessor> GetProcessorForAsset(const FAssetData& InAssetData) const;

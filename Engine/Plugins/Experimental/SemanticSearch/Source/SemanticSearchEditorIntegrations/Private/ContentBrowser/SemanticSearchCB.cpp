@@ -383,11 +383,8 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 
 					auto GetUnindexedCount = []() -> int32
 					{
-						const UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
-						const int32 Indexed = Index.GetIndexedCount();
-						const int32 Failed = Index.GetFailedCount();
-						const int32 TotalSupported = UE::SemanticSearch::FAssetProcessorManager::Get().GetSupportedAssetCount();
-						return FMath::Max(0, TotalSupported - Indexed - Failed);
+						const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
+						return FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount);
 					};
 
 					FToolMenuEntry& Entry = InSection.AddEntry(
@@ -411,11 +408,10 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 									.TextStyle(FAppStyle::Get(), "SmallText")
 									.Text_Lambda([]() -> FText
 									{
-										const UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
-										const int32 Indexed = Index.GetIndexedCount();
-										const int32 Failed = Index.GetFailedCount();
-										const int32 TotalSupported = UE::SemanticSearch::FAssetProcessorManager::Get().GetSupportedAssetCount();
-										const int32 Unindexed = FMath::Max(0, TotalSupported - Indexed - Failed);
+										const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
+										const int32 Indexed = Stats.VectorCount;
+										const int32 Failed = Stats.FailedCount;
+										const int32 Unindexed = FMath::Max(0, Stats.SupportedAssetCount - Indexed - Failed);
 										if (Failed > 0)
 										{
 											return FText::Format(

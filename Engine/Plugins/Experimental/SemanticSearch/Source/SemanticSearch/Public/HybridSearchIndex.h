@@ -8,9 +8,11 @@
 #include "Containers/StringView.h"
 #include "Interfaces/IVectorIndex.h"
 #include "IO/IoHash.h"
+#include "Settings/SemanticSearchSettings.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "HAL/CriticalSection.h"
+#include "Delegates/Delegate.h"
 
 struct FAssetData;
 
@@ -27,6 +29,8 @@ struct FHybridSearchResult
 
 class FBM25Index;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnIndexChanged, bool /*bSuccess*/);
+
 /**
  * Singleton that owns all search indices (vector + BM25) and fuses results
  * using Reciprocal Rank Fusion (RRF).
@@ -38,6 +42,9 @@ public:
 
 	/** Get the vector index (may be null before first Add). */
 	SEMANTICSEARCH_API TSharedPtr<IVectorIndex> GetVectorIndex() const;
+
+	/** Replace the vector index. Used during index type switching. */
+	SEMANTICSEARCH_API void SetVectorIndex(TSharedPtr<IVectorIndex> NewIndex);
 
 	/** Create the vector index if not yet initialized. */
 	void EnsureInitialized(int32 EmbeddingDimension);
@@ -55,13 +62,16 @@ public:
 		int32 K,
 		TConstArrayView<int64> IDFilter = {}) const;
 
-	/**
-	 * Add a single asset to both indices. Lazily creates vector index on first call.
-	 * @param QuantizedCodes  If non-empty and index is PQ, inserts pre-quantized codes directly (skips re-encoding).
-	 */
+	/** Add a single asset to both indices. Lazily creates vector index on first call. */
 	SEMANTICSEARCH_API void Add(const FAssetData& Asset,
-		TConstArrayView<float> Embedding, FStringView Caption, TConstArrayView<FString> Keywords,
-		TConstArrayView<uint8> QuantizedCodes = {});
+		TConstArrayView<float> Embedding, FStringView Caption, TConstArrayView<FString> Keywords);
+
+	/**
+	 * Add a single asset using only pre-quantized codes (no float embedding).
+	 * The vector index must already be initialized and trained.
+	 */
+	SEMANTICSEARCH_API void AddQuantized(const FAssetData& Asset,
+		TConstArrayView<uint8> QuantizedCodes, FStringView Caption, TConstArrayView<FString> Keywords);
 
 	/** Remove a single asset from both indices. */
 	SEMANTICSEARCH_API void Remove(const FAssetData& Asset);
@@ -108,6 +118,12 @@ public:
 	 * @param OutPackageHashes	Filled with per-asset PackageSavedHash from save time (for staleness checks).
 	 */
 	SEMANTICSEARCH_API bool LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes);
+
+	/** Get the path to the shared codebook file for the given index type (in plugin Resources/). */
+	SEMANTICSEARCH_API static FString GetCodebookPath(ESemanticSearchIndexType Type);
+
+	/** Broadcast when the index changes (e.g. after switching type or retraining). */
+	FOnIndexChanged OnIndexChanged;
 
 private:
 	FHybridSearchIndex();

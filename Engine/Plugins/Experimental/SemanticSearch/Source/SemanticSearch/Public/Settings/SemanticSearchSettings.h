@@ -9,7 +9,7 @@ UENUM()
 enum class ESemanticSearchIndexType : uint8
 {
 	Flat    UMETA(DisplayName = "Flat (Exact)"),
-	PQ      UMETA(DisplayName = "Product Quantization (Compressed)")
+	PQ      UMETA(DisplayName = "PQ (Compressed)")
 };
 
 UCLASS(config = EditorPerProjectUserSettings, DefaultConfig, meta = (DisplayName = "Semantic Search"))
@@ -39,8 +39,21 @@ public:
 		meta = (ToolTip = "When true, assets are automatically re-indexed when saved or updated on disk."))
 	bool bAutoIndexOnSave = true;
 
-	UPROPERTY(EditAnywhere, Config, Category = "Vector Index")
+	UPROPERTY(VisibleAnywhere, Config, Category = "Vector Index",
+		meta = (ToolTip = "Index type is managed via Tools > Semantic Search."))
 	ESemanticSearchIndexType IndexType = ESemanticSearchIndexType::Flat;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Vector Index",
+		meta = (EditCondition = "IndexType == ESemanticSearchIndexType::PQ", EditConditionHides,
+			ClampMin = "1", ClampMax = "64",
+			ToolTip = "Number of dimensions per subquantizer. Embedding dimension must be divisible by this."))
+	int32 PQSubvectorSize = 8;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Vector Index",
+		meta = (EditCondition = "IndexType == ESemanticSearchIndexType::PQ", EditConditionHides,
+			ClampMin = "4", ClampMax = "16",
+			ToolTip = "Bits per subquantizer code. 8 = 256 centroids per subvector."))
+	int32 PQNBits = 8;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Search")
 	bool bEnableHybridSearch = true;

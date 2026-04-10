@@ -5,15 +5,16 @@
 #include "SemanticSearchModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "Hash/Blake3.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeRWLock.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Interfaces/IQuantizedVectorIndex.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "TextIndex/BM25Index.h"
-#include "VectorIndex/FlatVectorIndex.h"
-#include "VectorIndex/PQVectorIndex.h"
+#include "VectorIndex/VectorIndexFactory.h"
 
 namespace UE::SemanticSearch
 {
@@ -51,13 +52,30 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 
-	if (Settings && Settings->IndexType == ESemanticSearchIndexType::PQ)
+	const ESemanticSearchIndexType Type = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
+	const FString CodebookPath = GetCodebookPath(Type);
+
+	if (!CodebookPath.IsEmpty())
 	{
-		VectorIndex = MakeShared<FPQVectorIndex>(EmbeddingDimension);
+		TArray<uint8> CodebookData;
+		if (FFileHelper::LoadFileToArray(CodebookData, *CodebookPath))
+		{
+			VectorIndex = DeserializeCodebook(Type, CodebookData, EmbeddingDimension);
+			if (VectorIndex)
+			{
+				UE_LOG(LogSemanticSearch, Log, TEXT("Loaded codebook from %s"), *CodebookPath);
+			}
+		}
+
+		if (!VectorIndex)
+		{
+			UE_LOG(LogSemanticSearch, Warning, TEXT("No valid codebook at %s, creating untrained index"), *CodebookPath);
+			VectorIndex = CreateVectorIndex(Type, EmbeddingDimension, Settings);
+		}
 	}
 	else
 	{
-		VectorIndex = MakeShared<FFlatVectorIndex>(EmbeddingDimension);
+		VectorIndex = CreateVectorIndex(Type, EmbeddingDimension, Settings);
 	}
 
 	bInitialized = true;
@@ -66,6 +84,16 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 TSharedPtr<IVectorIndex> FHybridSearchIndex::GetVectorIndex() const
 {
 	return VectorIndex;
+}
+
+void FHybridSearchIndex::SetVectorIndex(TSharedPtr<IVectorIndex> NewIndex)
+{
+	FWriteScopeLock WriteLock(IndexLock);
+	VectorIndex = MoveTemp(NewIndex);
+	if (VectorIndex)
+	{
+		bInitialized = true;
+	}
 }
 
 bool FHybridSearchIndex::IsHybridEnabled() const
@@ -116,8 +144,7 @@ void FHybridSearchIndex::Add(
 	const FAssetData& Asset,
 	TConstArrayView<float> Embedding,
 	FStringView Caption,
-	TConstArrayView<FString> Keywords,
-	TConstArrayView<uint8> QuantizedCodes)
+	TConstArrayView<FString> Keywords)
 {
 	const int64 ID = GetAssetIndexID(Asset);
 
@@ -127,17 +154,10 @@ void FHybridSearchIndex::Add(
 		EnsureInitialized(Embedding.Num());
 	}
 
-	// Add to vector index — use pre-quantized path if available
-	if (VectorIndex && VectorIndex->IsTrained() && Embedding.Num() > 0)
+	// Add to vector index
+	if (VectorIndex && Embedding.Num() > 0)
 	{
-		if (QuantizedCodes.Num() > 0 && VectorIndex->SupportsQuantization())
-		{
-			VectorIndex->AddQuantized(ID, QuantizedCodes);
-		}
-		else
-		{
-			VectorIndex->Add(ID, Embedding);
-		}
+		VectorIndex->Add(ID, Embedding);
 	}
 
 	// Add to BM25 index
@@ -147,6 +167,28 @@ void FHybridSearchIndex::Add(
 	}
 
 	// Clear any previous failure now that this asset indexed successfully
+	{
+		FScopeLock Lock(&FailedLock);
+		FailedAssets.Remove(ID);
+	}
+}
+
+void FHybridSearchIndex::AddQuantized(
+	const FAssetData& Asset,
+	TConstArrayView<uint8> QuantizedCodes,
+	FStringView Caption,
+	TConstArrayView<FString> Keywords)
+{
+	check(VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained());
+	const int64 ID = GetAssetIndexID(Asset);
+
+	static_cast<IQuantizedVectorIndex*>(VectorIndex.Get())->AddQuantized(ID, QuantizedCodes);
+
+	if (IsHybridEnabled())
+	{
+		BM25Index->Add(ID, Asset.GetObjectPathString(), Caption, Keywords);
+	}
+
 	{
 		FScopeLock Lock(&FailedLock);
 		FailedAssets.Remove(ID);
@@ -305,6 +347,23 @@ TArray<FHybridSearchResult> FHybridSearchIndex::Search(
 	return Results;
 }
 
+FString FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType Type)
+{
+	const FString Filename = GetCodebookFilename(Type);
+	if (Filename.IsEmpty())
+	{
+		return FString();
+	}
+
+	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("SemanticSearch"));
+	if (Plugin.IsValid())
+	{
+		return Plugin->GetBaseDir() / TEXT("Resources") / Filename;
+	}
+	// Fallback: hardcoded relative to plugin base dir
+	return FPaths::EnginePluginsDir() / TEXT("Experimental") / TEXT("SemanticSearch") / TEXT("Resources") / Filename;
+}
+
 bool FHybridSearchIndex::SaveToFile(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const
 {
 	FReadScopeLock ReadLock(IndexLock);
@@ -319,13 +378,20 @@ bool FHybridSearchIndex::SaveToFile(const FString& FilePath, TMap<int64, FIoHash
 	bool bWriteInitialized = bInitialized;
 	Ar << bWriteInitialized;
 
-	// Vector index type + data
+	// Vector index type + codebook hash
 	{
 		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 		uint8 IndexType = (bInitialized && VectorIndex && Settings)
 			? static_cast<uint8>(Settings->IndexType)
 			: static_cast<uint8>(ESemanticSearchIndexType::Flat);
 		Ar << IndexType;
+
+		FIoHash CodebookHash;
+		if (bInitialized && VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained())
+		{
+			CodebookHash = static_cast<IQuantizedVectorIndex*>(VectorIndex.Get())->GetCodebookHash();
+		}
+		Ar << CodebookHash;
 	}
 
 	if (bInitialized && VectorIndex)
@@ -364,8 +430,6 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 		return false;
 	}
 
-	FWriteScopeLock WriteLock(IndexLock);
-
 	FMemoryReader Ar(FileData);
 
 	uint32 Magic = 0;
@@ -382,6 +446,9 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 
 	uint8 IndexType = 0;
 	Ar << IndexType;
+
+	FIoHash SavedCodebookHash;
+	Ar << SavedCodebookHash;
 
 	int32 VectorDim = 0;
 	TArray<uint8> VectorData;
@@ -407,14 +474,28 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 			return false;
 		}
 
-		if (SavedType == ESemanticSearchIndexType::PQ)
+		// Validate codebook hash for compressed index types
+		if (SavedType != ESemanticSearchIndexType::Flat && SavedCodebookHash != FIoHash())
 		{
-			LoadedVectorIndex = TSharedPtr<IVectorIndex>(FPQVectorIndex::Deserialize(VectorData, VectorDim).Release());
+			const FString CodebookPath = GetCodebookPath(SavedType);
+			TArray<uint8> CodebookData;
+			if (FFileHelper::LoadFileToArray(CodebookData, *CodebookPath))
+			{
+				TSharedPtr<IVectorIndex> TempIndex = DeserializeCodebook(SavedType, CodebookData, VectorDim);
+				if (TempIndex && TempIndex->SupportsQuantization())
+				{
+					FIoHash CurrentCodebookHash = static_cast<IQuantizedVectorIndex*>(TempIndex.Get())->GetCodebookHash();
+					if (SavedCodebookHash != CurrentCodebookHash)
+					{
+						UE_LOG(LogSemanticSearch, Warning,
+							TEXT("Saved index codebook hash does not match current codebook, discarding saved index"));
+						return false;
+					}
+				}
+			}
 		}
-		else
-		{
-			LoadedVectorIndex = TSharedPtr<IVectorIndex>(FFlatVectorIndex::Deserialize(VectorData, VectorDim).Release());
-		}
+
+		LoadedVectorIndex = DeserializeVectorIndex(SavedType, VectorData, VectorDim);
 
 		if (!LoadedVectorIndex)
 		{
@@ -439,6 +520,7 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 	}
 
 	// All deserialization succeeded — swap into members atomically
+	FWriteScopeLock WriteLock(IndexLock);
 	bInitialized = LoadedInitialized;
 	VectorIndex = MoveTemp(LoadedVectorIndex);
 	BM25Index = MoveTemp(LoadedBM25);

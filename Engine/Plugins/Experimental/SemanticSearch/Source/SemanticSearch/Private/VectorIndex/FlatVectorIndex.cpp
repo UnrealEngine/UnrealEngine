@@ -123,6 +123,15 @@ bool FFlatVectorIndex::TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) co
 	return true;
 }
 
+int64 FFlatVectorIndex::EstimateMemoryBytes() const
+{
+	FReadScopeLock ReadLock(IndexLock);
+	const int64 Count = IndexWithIDs->ntotal;
+	// Raw vectors: Count * Dimension * sizeof(float)
+	// ID overhead: ~24 bytes/entry for id_map + rev_map hash entry
+	return Count * Dimension * sizeof(float) + Count * 24;
+}
+
 TArray<uint8> FFlatVectorIndex::Serialize() const
 {
 	FReadScopeLock ReadLock(IndexLock);
