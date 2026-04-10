@@ -15,6 +15,7 @@ struct FNDIParticleNeighborQueryInstanceData_GT
 	FIntVector	NumCells = FIntVector::ZeroValue;
 	uint32		MaxCellsPerParticle = 1;
 	bool		bCountOnly = false;
+	bool		bUsePersistentIDs = true;
 	bool		bNeedsRealloc = false;
 };
 
@@ -30,6 +31,7 @@ struct FNDIParticleNeighborQueryInstanceData_RT
 	uint64		AllocatedNumSlots = 0;
 	uint32		AllocatedNumCells = 0;
 	bool		bCountOnly = false;
+	bool		bUsePersistentIDs = true;
 	bool		bNeedsRealloc = false;
 
 	// Counting sort buffers
@@ -37,6 +39,8 @@ struct FNDIParticleNeighborQueryInstanceData_RT
 	FNiagaraPooledRWBuffer CellCountBuffer;			// numCells - particles per cell (histogram output)
 	FNiagaraPooledRWBuffer CellOffsetBuffer;		// numCells - prefix sum write offset per cell
 	FNiagaraPooledRWBuffer ParticleListBuffer;		// numSlots - final sorted particle indices
+	FNiagaraPooledRWBuffer AcquireTagBuffer;		// numSlots - AcquireTag per slot, written by AddParticle
+	FNiagaraPooledRWBuffer AcquireTagListBuffer;	// numSlots - sorted AcquireTag, written by Scatter, read by GetParticleNeighbor
 };
 
 struct FNiagaraDataInterfaceProxyParticleNeighborQuery : public FNiagaraDataInterfaceProxyRW
@@ -71,6 +75,10 @@ class UNiagaraDataInterfaceParticleNeighborQuery : public UNiagaraDataInterfaceG
 
 		// Write path AddParticle calls write to this
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	OutputCellId)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	OutputAcquireTag)
+
+		// Read path for sorted AcquireTag (alongside ParticleList)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>,	AcquireTagList)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
@@ -82,6 +90,13 @@ public:
 	  * Saves 2 GPU dispatches and ~2x buffer memory. */
 	UPROPERTY(EditAnywhere, Category = "Grid")
 	bool bCountOnly = false;
+
+	/** When enabled (default), AcquireTag is tracked through the counting sort for compaction-safe
+	  * neighbor lookups via GetPositionByID. The emitter must have Persistent IDs enabled.
+	  * When disabled, AcquireTag buffers are not allocated and GetParticleNeighbor returns 0 for
+	  * AcquireTag. Only disable if you know compaction will not reorder particles. */
+	UPROPERTY(EditAnywhere, Category = "Grid")
+	bool bUsePersistentIDs = true;
 
 	virtual void PostInitProperties() override
 	{
@@ -108,6 +123,10 @@ public:
 #endif
 	NIAGARA_API virtual void BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const override;
 	NIAGARA_API virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const override;
+
+#if WITH_EDITOR
+	NIAGARA_API virtual void GetFeedback(UNiagaraSystem* InAsset, UNiagaraComponent* InComponent, TArray<FNiagaraDataInterfaceError>& OutErrors, TArray<FNiagaraDataInterfaceFeedback>& OutWarnings, TArray<FNiagaraDataInterfaceFeedback>& OutInfo) override;
+#endif
 
 	virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override {}
 	NIAGARA_API virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;

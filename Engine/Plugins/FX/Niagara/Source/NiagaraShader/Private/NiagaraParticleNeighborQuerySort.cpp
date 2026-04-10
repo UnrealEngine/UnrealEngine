@@ -120,9 +120,12 @@ class FNiagaraParticleNeighborQueryScatterCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>,	CellIdBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	CellOffsetBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	ParticleListBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>,	AcquireTagBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	AcquireTagListBuffer)
 		SHADER_PARAMETER(uint32,						NumSlots)
 		SHADER_PARAMETER(uint32,						MaxCellsPerParticle)
 		SHADER_PARAMETER(uint32,						GroupsX)
+		SHADER_PARAMETER(uint32,						bCarryAcquireTag)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -268,7 +271,7 @@ void NiagaraParticleNeighborQuerySort::PrefixSum(FRDGBuilder& GraphBuilder, FRDG
 	PrefixSumRecursive(GraphBuilder, CellCountUAV->GetParent(), CellOffsetUAV, NumCells);
 }
 
-void NiagaraParticleNeighborQuerySort::Scatter(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef CellIdSRV, FRDGBufferUAVRef CellOffsetUAV, FRDGBufferUAVRef ParticleListUAV, uint32 NumSlots, uint32 MaxCellsPerParticle)
+void NiagaraParticleNeighborQuerySort::Scatter(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef CellIdSRV, FRDGBufferUAVRef CellOffsetUAV, FRDGBufferUAVRef ParticleListUAV, FRDGBufferSRVRef AcquireTagSRV, FRDGBufferUAVRef AcquireTagListUAV, uint32 NumSlots, uint32 MaxCellsPerParticle, bool bCarryAcquireTag)
 {
 	if (NumSlots == 0)
 	{
@@ -283,9 +286,12 @@ void NiagaraParticleNeighborQuerySort::Scatter(FRDGBuilder& GraphBuilder, FRDGBu
 	Parameters->CellIdBuffer = CellIdSRV;
 	Parameters->CellOffsetBuffer = CellOffsetUAV;
 	Parameters->ParticleListBuffer = ParticleListUAV;
+	Parameters->AcquireTagBuffer = AcquireTagSRV;
+	Parameters->AcquireTagListBuffer = AcquireTagListUAV;
 	Parameters->NumSlots = NumSlots;
 	Parameters->MaxCellsPerParticle = MaxCellsPerParticle;
 	Parameters->GroupsX = DispatchSize.X;
+	Parameters->bCarryAcquireTag = bCarryAcquireTag ? 1u : 0u;
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

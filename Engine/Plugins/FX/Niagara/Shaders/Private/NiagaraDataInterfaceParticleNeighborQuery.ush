@@ -15,6 +15,8 @@ Buffer<int>		{ParameterName}_CellCount;
 Buffer<int>		{ParameterName}_CellOffset;
 Buffer<int>		{ParameterName}_ParticleList;
 RWBuffer<int>	{ParameterName}_OutputCellId;
+RWBuffer<int>	{ParameterName}_OutputAcquireTag;
+Buffer<int>		{ParameterName}_AcquireTagList;
 
 #ifndef NEIGHBORGRID_INVALID_CELL
 #define NEIGHBORGRID_INVALID_CELL 0xFFFFFFFF
@@ -46,7 +48,7 @@ void MaxCellsPerParticle_{ParameterName}(out int OutMaxCellsPerParticle)
  * -----------------------------------------------------------------
  */
 
-void AddParticle_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, out bool Success)
+void AddParticle_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, int AcquireTag, out bool Success)
 {
 	Success = false;
 	if (!Enabled) return;
@@ -60,18 +62,19 @@ void AddParticle_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleInde
 		// Single-cell: 1 slot per particle, write to first slot
 		int SlotBase = ParticleIndex * {ParameterName}_MaxCellsPerParticleValue;
 		{ParameterName}_OutputCellId[SlotBase] = LinearIndex;
+		{ParameterName}_OutputAcquireTag[SlotBase] = AcquireTag;
 
 		Success = true;
 	}
 }
 
 // Exec-pin wrapper — Niagara appends _UEImpureCall to the generated function name for bRequiresExecPin functions
-void AddParticle_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, int In_ParticleIndex, out bool Out_Success)
+void AddParticle_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, int In_ParticleIndex, int In_AcquireTag, out bool Out_Success)
 {
-	AddParticle_{ParameterName}(In_Enabled, In_IndexPos, In_ParticleIndex, Out_Success);
+	AddParticle_{ParameterName}(In_Enabled, In_IndexPos, In_ParticleIndex, In_AcquireTag, Out_Success);
 }
 
-void AddParticleWithRadius_{ParameterName}(bool Enabled, float3 IndexPos, float Radius, int ParticleIndex, out bool Success)
+void AddParticleWithRadius_{ParameterName}(bool Enabled, float3 IndexPos, float Radius, int ParticleIndex, int AcquireTag, out bool Success)
 {
 	Success = false;
 	if (!Enabled) return;
@@ -89,6 +92,7 @@ void AddParticleWithRadius_{ParameterName}(bool Enabled, float3 IndexPos, float 
 		{
 			int LinearIndex = IndexToLinear_{ParameterName}(int3(x, y, z));
 			{ParameterName}_OutputCellId[SlotBase + Slot] = LinearIndex;
+			{ParameterName}_OutputAcquireTag[SlotBase + Slot] = AcquireTag;
 			Slot++;
 			Success = true;
 		}
@@ -96,12 +100,12 @@ void AddParticleWithRadius_{ParameterName}(bool Enabled, float3 IndexPos, float 
 }
 
 // Exec-pin wrapper
-void AddParticleWithRadius_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, float In_Radius, int In_ParticleIndex, out bool Out_Success)
+void AddParticleWithRadius_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, float In_Radius, int In_ParticleIndex, int In_AcquireTag, out bool Out_Success)
 {
-	AddParticleWithRadius_{ParameterName}(In_Enabled, In_IndexPos, In_Radius, In_ParticleIndex, Out_Success);
+	AddParticleWithRadius_{ParameterName}(In_Enabled, In_IndexPos, In_Radius, In_ParticleIndex, In_AcquireTag, Out_Success);
 }
 
-void AddParticleToOverlappedCells_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, out bool Success)
+void AddParticleToOverlappedCells_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, int AcquireTag, out bool Success)
 {
 	Success = false;
 	if (!Enabled) return;
@@ -118,6 +122,7 @@ void AddParticleToOverlappedCells_{ParameterName}(bool Enabled, float3 IndexPos,
 			all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells))
 		{
 			{ParameterName}_OutputCellId[SlotBase + Slot] = IndexToLinear_{ParameterName}(CellCoord);
+			{ParameterName}_OutputAcquireTag[SlotBase + Slot] = AcquireTag;
 			Slot++;
 			Success = true;
 		}
@@ -125,12 +130,12 @@ void AddParticleToOverlappedCells_{ParameterName}(bool Enabled, float3 IndexPos,
 }
 
 // Exec-pin wrapper
-void AddParticleToOverlappedCells_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, int In_ParticleIndex, out bool Out_Success)
+void AddParticleToOverlappedCells_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, int In_ParticleIndex, int In_AcquireTag, out bool Out_Success)
 {
-	AddParticleToOverlappedCells_{ParameterName}(In_Enabled, In_IndexPos, In_ParticleIndex, Out_Success);
+	AddParticleToOverlappedCells_{ParameterName}(In_Enabled, In_IndexPos, In_ParticleIndex, In_AcquireTag, Out_Success);
 }
 
-void AddParticleToNeighborCells_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, out bool Success)
+void AddParticleToNeighborCells_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, int AcquireTag, out bool Success)
 {
 	Success = false;
 	if (!Enabled) return;
@@ -147,6 +152,7 @@ void AddParticleToNeighborCells_{ParameterName}(bool Enabled, float3 IndexPos, i
 			all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells))
 		{
 			{ParameterName}_OutputCellId[SlotBase + Slot] = IndexToLinear_{ParameterName}(CellCoord);
+			{ParameterName}_OutputAcquireTag[SlotBase + Slot] = AcquireTag;
 			Slot++;
 			Success = true;
 		}
@@ -154,9 +160,9 @@ void AddParticleToNeighborCells_{ParameterName}(bool Enabled, float3 IndexPos, i
 }
 
 // Exec-pin wrapper
-void AddParticleToNeighborCells_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, int In_ParticleIndex, out bool Out_Success)
+void AddParticleToNeighborCells_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, int In_ParticleIndex, int In_AcquireTag, out bool Out_Success)
 {
-	AddParticleToNeighborCells_{ParameterName}(In_Enabled, In_IndexPos, In_ParticleIndex, Out_Success);
+	AddParticleToNeighborCells_{ParameterName}(In_Enabled, In_IndexPos, In_ParticleIndex, In_AcquireTag, Out_Success);
 }
 
 /* -----------------------------------------------------------------
@@ -176,7 +182,7 @@ void GetParticleNeighborCount_{ParameterName}(int IndexX, int IndexY, int IndexZ
 	OutCount = {ParameterName}_CellCount[LinearIndex];
 }
 
-void GetParticleNeighbor_{ParameterName}(int IndexX, int IndexY, int IndexZ, int NeighborIdx, out int OutParticleIdx)
+void GetParticleNeighbor_{ParameterName}(int IndexX, int IndexY, int IndexZ, int NeighborIdx, out int OutParticleIdx, out int OutAcquireTag)
 {
 	int3 CellCoord = int3(IndexX, IndexY, IndexZ);
 	bool bValidCell = all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells);
@@ -185,10 +191,12 @@ void GetParticleNeighbor_{ParameterName}(int IndexX, int IndexY, int IndexZ, int
 	if (!bValidCell || NeighborIdx >= Count || NeighborIdx < 0)
 	{
 		OutParticleIdx = -1;
+		OutAcquireTag = -1;
 		return;
 	}
 	// CellOffset was consumed by the scatter pass (atomicAdd), so the original prefix sum value
 	// is CellOffset[i] - CellCount[i].
 	int StartOffset = {ParameterName}_CellOffset[LinearIndex] - Count;
 	OutParticleIdx = {ParameterName}_ParticleList[StartOffset + NeighborIdx];
+	OutAcquireTag = {ParameterName}_AcquireTagList[StartOffset + NeighborIdx];
 }

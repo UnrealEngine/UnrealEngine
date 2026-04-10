@@ -312,9 +312,12 @@ void PrefixSumPropagateCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_G
 Buffer<int>		CellIdBuffer;
 RWBuffer<int>	CellOffsetBuffer;
 RWBuffer<int>	ParticleListBuffer;
+Buffer<int>		AcquireTagBuffer;
+RWBuffer<int>	AcquireTagListBuffer;
 uint			NumSlots;
 uint			MaxCellsPerParticle;
 uint			GroupsX;
+uint			bCarryAcquireTag;
 
 #ifdef USE_BITONIC_SCATTER
 
@@ -419,9 +422,13 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 		uint RunStartId = LocalId - LocalOffset;
 		uint WritePos = RunWriteBase[RunStartId] + LocalOffset;
 
-		// Write the particle index to the pre-computed position — no atomic needed
+		// Write the particle index and AcquireTag to the pre-computed position — no atomic needed
 		uint ParticleIndex = MySlotIndex / MaxCellsPerParticle;
 		ParticleListBuffer[WritePos] = ParticleIndex;
+		if (bCarryAcquireTag)
+		{
+			AcquireTagListBuffer[WritePos] = AcquireTagBuffer[MySlotIndex];
+		}
 	}
 #else
 	// Direct atomic path: one InterlockedAdd per valid slot.
@@ -439,6 +446,10 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 
 		uint ParticleIndex = SlotIndex / MaxCellsPerParticle;
 		ParticleListBuffer[WritePos] = ParticleIndex;
+		if (bCarryAcquireTag)
+		{
+			AcquireTagListBuffer[WritePos] = AcquireTagBuffer[SlotIndex];
+		}
 	}
 #endif
 }
