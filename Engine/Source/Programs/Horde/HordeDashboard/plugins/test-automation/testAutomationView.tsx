@@ -81,6 +81,7 @@ const TestChooser: React.FC = observer(() => {
 
     const testNames: ITag[] = streamTests.map(t => ({key: `@${t.toLowerCase()}`, name: `@${t}`}));
     const filterSelectedTests = useCallback((filterText: string, _: ITag[]): ITag[] => {
+        filterText = filterText.trim();
         if (filterText.length < 2) return [];
         const lowerText = filterText.toLowerCase();
         const closestNames = testNames.values().filter((tag) => (tag.key as string).indexOf(lowerText) >= 0).take(10).toArray();
@@ -138,6 +139,7 @@ const TagChooser: React.FC = observer(() => {
 
     const testTags: ITag[] = streamTags.map(t => ({key: t.toLowerCase(), name: `#${t}`}));
     const filterSelectedTags = useCallback((filterText: string, _: ITag[]): ITag[] => {
+        filterText = filterText.trim();
         if (filterText.startsWith("#")) filterText = filterText.substring(1);
         if (filterText.length < 2) return [];
         const lowerText = filterText.toLowerCase();

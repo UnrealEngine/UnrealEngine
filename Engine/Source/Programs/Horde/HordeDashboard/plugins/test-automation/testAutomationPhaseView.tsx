@@ -250,6 +250,7 @@ const PhaseFilter: React.FC<{phases: TestPhaseStatus[], selected?: string[], onC
     }, [phases]);
     
     const filterSelectedTests = useCallback((filterText: string): ITag[] => {
+        filterText = filterText.trim();
         if (filterText.length < 2) return [];
         const lowerText = filterText.toLowerCase();
         if (filterText.startsWith("#")) {

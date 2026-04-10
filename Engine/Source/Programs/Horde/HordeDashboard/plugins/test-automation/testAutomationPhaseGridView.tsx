@@ -161,6 +161,7 @@ const PhaseGroupFilter: React.FC<{groups: PhaseStatusGroup[], selected?: string[
     }, [groups]);
     
     const filterSelectedTests = useCallback((filterText: string): ITag[] => {
+        filterText = filterText.trim();
         if (filterText.length < 2) return [];
         const lowerText = filterText.toLowerCase();
         if (filterText.startsWith("#")) {
