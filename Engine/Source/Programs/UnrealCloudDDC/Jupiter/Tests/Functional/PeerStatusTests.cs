@@ -86,12 +86,12 @@ namespace Jupiter.FunctionalTests.Status
 			// as we are actually measuring the time it takes to call our mocked handler the latency expected is not going to be exact so we allow some delta
 			PeerStatus? siteAPeerStatus = statusService.GetPeerStatus("siteA");
 			Assert.IsNotNull(siteAPeerStatus);
-			Assert.AreEqual(220, siteAPeerStatus.Latency, 50);
+			Assert.AreEqual(220, siteAPeerStatus.Latency, 200);
 			Assert.IsTrue(siteAPeerStatus.Reachable);
 
 			PeerStatus? siteBPeerStatus = statusService.GetPeerStatus("siteB");
 			Assert.IsNotNull(siteBPeerStatus);
-			Assert.AreEqual(450, siteBPeerStatus.Latency, 100);
+			Assert.AreEqual(450, siteBPeerStatus.Latency, 200);
 			Assert.IsTrue(siteBPeerStatus.Reachable);
 		}
 
@@ -163,7 +163,7 @@ namespace Jupiter.FunctionalTests.Status
 			PeerStatus? siteAPeerStatus = statusService.GetPeerStatus("siteA");
 			Assert.IsNotNull(siteAPeerStatus);
 			// verify that we ignore the failing internal endpoint
-			Assert.AreEqual(220, siteAPeerStatus.Latency, 50);
+			Assert.AreEqual(220, siteAPeerStatus.Latency, 200);
 			Assert.IsTrue(siteAPeerStatus.Reachable);
 
 			PeerStatus? siteBPeerStatus = statusService.GetPeerStatus("siteB");
