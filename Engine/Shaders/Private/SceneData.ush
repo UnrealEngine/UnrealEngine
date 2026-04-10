@@ -1305,7 +1305,7 @@ FSceneDataIntermediates GetSceneDataIntermediatesUBO(uint DrawInstanceId)
 	Intermediates.InstanceData.WorldToLocal = Intermediates.Primitive.WorldToLocal;
 	Intermediates.InstanceData.NonUniformScale = Intermediates.Primitive.NonUniformScale;
 	Intermediates.InstanceData.InvNonUniformScale = Intermediates.Primitive.InvNonUniformScale;
-	Intermediates.InstanceData.DeterminantSign = GetPrimitive_DeterminantSign_FromFlags(Intermediates.InstanceData.Flags);
+	Intermediates.InstanceData.DeterminantSign = GetPrimitive_DeterminantSign_FromFlags(Intermediates.Primitive.Flags);
 #endif
 	Intermediates.InstanceData.LocalBoundsCenter = Intermediates.Primitive.InstanceLocalBoundsCenter;
 	Intermediates.InstanceData.LocalBoundsExtent = Intermediates.Primitive.InstanceLocalBoundsExtent;
