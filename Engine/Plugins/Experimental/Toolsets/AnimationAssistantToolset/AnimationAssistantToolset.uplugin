@@ -31,18 +31,6 @@
 		{
 			"Name": "ToolsetRegistry",
 			"Enabled": true
-		},
-		{
-			"Name": "LevelSequenceEditor",
-			"Enabled": true
-		},
-		{
-			"Name": "SequencerScripting",
-			"Enabled": true
-		},
-		{
-			"Name": "MovieSceneAnimMixer",
-			"Enabled": true
 		}
 	]
 }

@@ -74,13 +74,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
 	void SetPinnedNodes(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bInPinned);
 
-	// Expansion
-	UFUNCTION(BlueprintCallable, Category = "Sequencer Editor")
-	void SetExpansion(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bExpanded);
-
-	UFUNCTION(BlueprintPure, Category = "Sequencer Editor")
-	bool IsExpanded(FSequencerViewModelScriptingStruct InNode) const;
-
 protected:
 
 	UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FOutlinerViewModel> WeakOutliner;

@@ -343,32 +343,4 @@ void USequencerOutlinerScriptingObject::SetPinnedNodes(const TArray<FSequencerVi
 	}
 }
 
-void USequencerOutlinerScriptingObject::SetExpansion(const TArray<FSequencerViewModelScriptingStruct>& InNodes, bool bExpanded)
-{
-	using namespace UE::Sequencer;
-
-	for (const FSequencerViewModelScriptingStruct& Item : InNodes)
-	{
-		TViewModelPtr<IOutlinerExtension> OutlinerItem = Item.WeakViewModel.ImplicitPin();
-		if (OutlinerItem)
-		{
-			OutlinerItem->SetExpansion(bExpanded);
-		}
-	}
-}
-
-bool USequencerOutlinerScriptingObject::IsExpanded(FSequencerViewModelScriptingStruct InNode) const
-{
-	using namespace UE::Sequencer;
-
-	TViewModelPtr<IOutlinerExtension> OutlinerItem = InNode.WeakViewModel.ImplicitPin();
-	if (OutlinerItem)
-	{
-		return OutlinerItem->IsExpanded();
-	}
-
-	FFrame::KismetExecutionMessage(*LOCTEXT("ViewModelNotValid", "View Model is no longer valid.").ToString(), ELogVerbosity::Error);
-	return false;
-}
-
 #undef LOCTEXT_NAMESPACE

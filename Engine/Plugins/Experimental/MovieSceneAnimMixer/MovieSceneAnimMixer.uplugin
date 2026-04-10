@@ -46,11 +46,6 @@
 			"Name" : "MovieSceneAnimMixerEditor",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
-		},
-		{
-			"Name" : "MovieSceneAnimMixerScripting",
-			"Type" : "UncookedOnly",
-			"LoadingPhase" : "Default"
 		}
 	]
 }
