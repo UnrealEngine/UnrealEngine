@@ -19,8 +19,11 @@ namespace UE::Editor::DataStorage
 	// A row in the SRowDetails widget that represents a column on the TEDS row we are viewing
 	struct FRowDetailsItem
 	{
-		// The column we this row is displaying data for
-		TWeakObjectPtr<const UScriptStruct> ColumnType;
+		// The logical name of this item (composited from the matched columns or grabbed from the widget constructor)
+		FName Name;
+
+		// The columns this row is displaying data for
+		TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes;
 
 		// Widget for the column
 		IUiProvider::FWidgetConstructorPtr WidgetConstructor;
@@ -28,7 +31,7 @@ namespace UE::Editor::DataStorage
 		RowHandle Row = InvalidRowHandle;
 		RowHandle WidgetRow = InvalidRowHandle;
 
-		FRowDetailsItem(const TWeakObjectPtr<const UScriptStruct>& InColumnType, IUiProvider::FWidgetConstructorPtr InWidgetConstructor,
+		FRowDetailsItem(const FName& InItemName, const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumnTypes, IUiProvider::FWidgetConstructorPtr InWidgetConstructor,
 			RowHandle InRow);
 	};
 	
@@ -91,6 +94,7 @@ namespace UE::Editor::DataStorage
 	private:
 		
 		UE_API TSharedRef<ITableRow> CreateRow(RowDetailsItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
+		bool HasItem(const FName& ItemName) const;
 
 		TArray<TWeakObjectPtr<const UScriptStruct>> RequestedTedsColumns;
 		TSharedPtr<SListView<RowDetailsItemPtr>> ListView;
