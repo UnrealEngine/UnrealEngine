@@ -124,6 +124,7 @@ enum class EDirectorySuitability : uint8
 {
 	Suitable,
 	EmptyName,
+	NameTooLong,
 	DuplicateName,
 	InvalidPath,
 	DirectoryAlreadyExists
