@@ -2,6 +2,7 @@
 
 #include "Widgets/STaggedAssetBrowser.h"
 
+#include "SAssetPicker.h"
 #include "UserAssetTagEditorUtilities.h"
 #include "UserAssetTagsEditorModule.h"
 #include "ContentBrowserMenuContexts.h"
@@ -131,6 +132,11 @@ TArray<UClass*> STaggedAssetBrowser::GetDisplayedAssetTypes() const
 TAttribute<const FMainMRUFavoritesList*> STaggedAssetBrowser::GetFavoritesListAttribute() const
 {
 	return RecentAndFavoritesList;
+}
+
+TSharedPtr<SAssetPicker> STaggedAssetBrowser::GetAssetPicker() const
+{
+	return AssetBrowserContent.IsValid() ? AssetBrowserContent->GetAssetPicker() : nullptr;
 }
 
 void STaggedAssetBrowser::InitializeValues()

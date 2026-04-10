@@ -19,4 +19,12 @@ public:
 	/** The configuration used the UAF browser for setting up categories */
 	UPROPERTY(config, EditAnywhere, DisplayName = "UAF Browser Configuration", Category = UAF, meta = (AllowedClasses = "/Script/UserAssetTagsEditor.TaggedAssetBrowserConfiguration"))
 	FSoftObjectPath UAFBrowserCategoryConfiguration;
+
+	/** Additional plugin names to include in the UAF Browser filter bar beyond the auto-discovered project plugins. */
+	UPROPERTY(config, EditAnywhere, DisplayName = "Additional Browser Plugin Filters", Category = "UAF Browser Plugin Filters")
+	TArray<FName> AdditionalBrowserPluginFilters;
+
+	/** Plugin names to exclude from the auto-discovered project plugin list in the UAF Browser filter bar. */
+	UPROPERTY(config, EditAnywhere, DisplayName = "Excluded Browser Plugin Filters", Category = "UAF Browser Plugin Filters")
+	TArray<FName> ExcludedBrowserPluginFilters;
 };

@@ -201,6 +201,20 @@ TSharedPtr<FFrontendFilter> SFilterList::GetFrontendFilter(const FString& InName
 	return TSharedPtr<FFrontendFilter>();
 }
 
+void SFilterList::ActivateClassFilterByPath(const FTopLevelAssetPath& ClassPath)
+{
+	if (GetAssetTypeFilterCheckState(ClassPath) == ECheckBoxState::Checked)
+	{
+		// Checked means there's already a filter for it (checked in filter list), enable
+		ToggleAssetTypeFilterEnabled(ClassPath, true);
+	}
+	else
+	{
+		// Create and enable the filter if needed
+		SetAssetTypeFilterCheckState(ClassPath, ECheckBoxState::Checked, true);
+	}
+}
+
 TSharedRef<SWidget> SFilterList::ExternalMakeAddFilterMenu()
 {
 	return SAssetFilterBar<FAssetFilterType>::MakeAddFilterMenu();
