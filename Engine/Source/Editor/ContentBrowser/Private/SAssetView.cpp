@@ -4437,7 +4437,7 @@ void SAssetView::SortList(bool bSyncToSelection)
 	if ( !IsRenamingAsset() )
 	{
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive())
+		if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive() && AssetSearchOverride->IsSortOverridden())
 		{
 			AssetSearchOverride->SortItemList(FilteredAssetItems);
 		}

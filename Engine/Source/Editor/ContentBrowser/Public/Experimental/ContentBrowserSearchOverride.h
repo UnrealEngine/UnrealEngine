@@ -57,6 +57,12 @@ namespace UE::Editor::ContentBrowser::Extension
 		virtual void SortItemList(TArrayView<TSharedPtr<FAssetViewItem>> Items) = 0;
 
 		/**
+		 * Returns true if the override wants to handle sorting instead of the default
+		 * Content Browser sort manager. When false, SortItemList will not be called.
+		 */
+		virtual bool IsSortOverridden() const { return true; }
+
+		/**
 		 * Returns true while the override has async work in flight whose results
 		 * have not yet been published. The asset view will keep ticking while this is true.
 		 */

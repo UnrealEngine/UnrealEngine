@@ -89,6 +89,8 @@ namespace Private
 			}
 		}
 
+		virtual bool IsSortOverridden() const override { return !ActiveQuery.IsEmpty(); }
+
 		virtual void SortItemList(TArrayView<TSharedPtr<FAssetViewItem>> Items) override
 		{
 
@@ -257,8 +259,7 @@ namespace Private
 			PublishResults(MakeArrayView(LastMatchedItems));
 		}
 
-		// When no query is active, surface every item that has asset data.
-		// Folder items and other non-asset entries are excluded.
+		// When no query is active, surface every item that is a folder or has asset data.
 		void PublishPassThrough()
 		{
 			TArray<TSharedPtr<FAssetViewItem>> PassedItems;
@@ -266,7 +267,8 @@ namespace Private
 			for (const TSharedPtr<FAssetViewItem>& Item : CurrentItems)
 			{
 				FAssetData AssetData;
-				if (Item->GetItem().Legacy_TryGetAssetData(AssetData))
+				const FContentBrowserItem& ItemRef = Item->GetItem();
+				if (ItemRef.IsFolder() || ItemRef.Legacy_TryGetAssetData(AssetData))
 				{
 					PassedItems.Add(Item);
 				}
