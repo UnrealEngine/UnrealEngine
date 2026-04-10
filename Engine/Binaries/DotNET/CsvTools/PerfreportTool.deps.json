@@ -667,14 +667,6 @@
           }
         }
       },
-      "System.Linq.Async/6.0.3": {
-        "runtime": {
-          "lib/net6.0/System.Linq.Async.dll": {
-            "assemblyVersion": "6.0.0.0",
-            "fileVersion": "6.0.3.6811"
-          }
-        }
-      },
       "ZstdSharp.Port/0.8.6": {
         "runtime": {
           "lib/net9.0/ZstdSharp.dll": {
@@ -753,7 +745,6 @@
           "K4os.Compression.LZ4": "1.2.16",
           "Microsoft.Data.Sqlite": "8.0.20",
           "Microsoft.Extensions.Caching.Memory": "8.0.1",
-          "System.Linq.Async": "6.0.3",
           "ZstdSharp.Port": "0.8.6"
         },
         "runtime": {
@@ -1147,13 +1138,6 @@
       "sha512": "sha512-ne1843evDugl0md7Fjzy6QjJrzsjh46ZKbhf8GwBXb5f/gw97J4bxMs0NQKifDuThh/f0bZ0e62NPl1jzTuRqA==",
       "path": "system.io.hashing/8.0.0",
       "hashPath": "system.io.hashing.8.0.0.nupkg.sha512"
-    },
-    "System.Linq.Async/6.0.3": {
-      "type": "package",
-      "serviceable": true,
-      "sha512": "sha512-hSHiq2m1ky7zUQgTp+/2h1K3lABIQ+GltRixoclHPg/Sc1vnfeS6g/Uy5moOVZKrZJdQiFPFZd6OobBp3tZcFg==",
-      "path": "system.linq.async/6.0.3",
-      "hashPath": "system.linq.async.6.0.3.nupkg.sha512"
     },
     "ZstdSharp.Port/0.8.6": {
       "type": "package",

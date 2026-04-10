@@ -10891,7 +10891,7 @@
             <code>
             ○ Match if at the beginning of a line.<br/>
             ○ Match the string "#ROBOMERGE-AUTHOR:".<br/>
-            ○ Match a whitespace character greedily any number of times.<br/>
+            ○ Match a whitespace character atomically any number of times.<br/>
             ○ 1st capture group.<br/>
                 ○ Match any character other than a whitespace character atomically at least once.<br/>
             </code>
@@ -32064,6 +32064,33 @@
         </member>
         <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_hasTimeout">
             <summary>Whether <see cref="F:System.Text.RegularExpressions.Generated.Utilities.s_defaultTimeout"/> is non-infinite.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_1014EE921922E36A0EE1953914B525C71CD26CD5710CF8F44CEBEB3BCFC18781">
+            <summary>Supports searching for the string "#preflight".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_2634BD9DF5BA3DCC5417B66C6F3241FA1E18D9F588300A4F11F862A45ECDB374">
+            <summary>Supports searching for the string "#ROBOMERGE-BOT:".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_3FDBC14445ED6FC554C4BE60EDE7408685EC8C24A97DC59AC3B1664176113E23">
+            <summary>Supports searching for the string "#rb".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_7FE803A0F1EE4063DE3D34D1B0B56C32D79FE27E0A60737C92BA27C62D7C746D">
+            <summary>Supports searching for the string "#ROBOMERGE-OWNER:".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_86F4530405442E62489E0257248407D99CB4FC1A16E9B3B3AB0B20BC33C8F9A9">
+            <summary>Supports searching for the string "#ROBOMERGE-AUTHOR:".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_9437722BDE3A48B78B15F2555E8C7C367D9D193EA5A913A2A1E3B8BAA2D183D8">
+            <summary>Supports searching for the string "#virtualized".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_9D12FB9115662AE146967A97C5418127C998835BAFE901109AF4168BD17BC2E4">
+            <summary>Supports searching for the string "#jira".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_CB01B91F0B21C79C5A23CF1329A7DC186641A57544B3240C6A26B7EAC9DB6CF9">
+            <summary>Supports searching for the string "#ROBOMERGE-SOURCE:".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_DDF7B8DE4E234460D207EEBFCF7BD2E351608D00C8180B55F86BC6AFA0C96F8B">
+            <summary>Supports searching for the string "#tests".</summary>
         </member>
     </members>
 </doc>
