@@ -328,6 +328,7 @@ void UCommonUIActionRouterBase::Initialize(FSubsystemCollectionBase& Collection)
 		{
 			AnalogCursor = MakeAnalogCursor();
 			PostAnalogCursorCreate();
+			AnalogCursor->GetOnVirtualPointerVisibilityChanged().AddUObject(this, &UCommonUIActionRouterBase::HandleVirtualPointerVisibility);
 
 			if (bCheckGameViewportClientValid && !GEngine->GameViewportClientClass->IsChildOf<UCommonGameViewportClient>())
 			{
@@ -374,6 +375,12 @@ void UCommonUIActionRouterBase::Deinitialize()
 
 		SlateApplication.OnFocusChanging().RemoveAll(this);
 		SlateApplication.UnregisterInputPreProcessor(AnalogCursor);
+		if (AnalogCursor.IsValid())
+		{
+			AnalogCursor->GetOnVirtualPointerVisibilityChanged().RemoveAll(this);
+			AnalogCursor->Deinitialize();
+			AnalogCursor.Reset();
+		}
 
 #if WITH_EDITOR
 		ULocalPlayer* LocalPlayer = GetLocalPlayer();
@@ -862,7 +869,9 @@ bool UCommonUIActionRouterBase::ShouldAlwaysShowCursor() const
 	{
 		bUsingMouseForTouch |= GameViewportClient->GetUseMouseForTouch();
 	}
-	return bAlwaysShowCursor || bUsingMouseForTouch;
+	bool bUsingVirtualPointer = AnalogCursor.IsValid() ? AnalogCursor->IsUsingVirtualPointer()  : false;
+
+	return bAlwaysShowCursor || bUsingMouseForTouch || bUsingVirtualPointer;
 }
 
 ECommonInputMode UCommonUIActionRouterBase::GetActiveInputMode(ECommonInputMode DefaultInputMode) const
@@ -1063,6 +1072,11 @@ void UCommonUIActionRouterBase::HandlePostGarbageCollect()
 			}
 		}
 	}
+}
+
+void UCommonUIActionRouterBase::HandleVirtualPointerVisibility(bool bVisible)
+{
+	RefreshUIInputConfig();
 }
 
 const UCommonInputActionDomainTable* UCommonUIActionRouterBase::GetActionDomainTable() const

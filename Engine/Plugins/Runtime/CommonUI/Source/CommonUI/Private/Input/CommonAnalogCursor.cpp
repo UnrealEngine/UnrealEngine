@@ -22,6 +22,13 @@
 const float AnalogScrollUpdatePeriod = 0.1f;
 const float ScrollDeadZone = 0.2f;
 
+static TAutoConsoleVariable<bool> CVarCommonUIVirtualPointer(
+	TEXT("CommonUI.EnableVirtualPointer"),
+	false,
+	TEXT("Enable / Disable the common ui virtual pointer (software cursor) rendered inside the game viewport."),
+	ECVF_Default
+);
+
 static const TAutoConsoleVariable<bool> CVarShouldVirtualAcceptSimulateMouseButton(
 	TEXT("CommonUI.ShouldVirtualAcceptSimulateMouseButton"),
 	true,
@@ -121,7 +128,10 @@ TOptional<FPointerEvent> GetSimulatedMouseEventForOffscreenFocusedWidget(const F
 FCommonAnalogCursor::FCommonAnalogCursor(const UCommonUIActionRouterBase& InActionRouter)
 	: ActionRouter(InActionRouter)
 	, ActiveInputMethod(ECommonInputType::MouseAndKeyboard)
-{}
+	, bShowVirtualPointer(false)
+{
+	bEnableCommonUIVirtualPointer = CVarCommonUIVirtualPointer.AsVariable()->GetBool();
+}
 
 void FCommonAnalogCursor::Initialize()
 {
@@ -131,10 +141,20 @@ void FCommonAnalogCursor::Initialize()
 	PointerButtonDownKeys.Remove(EKeys::LeftMouseButton);
 	PointerButtonDownKeys.Remove(EKeys::RightMouseButton);
 	PointerButtonDownKeys.Remove(EKeys::MiddleMouseButton);
+	
+	CVarCommonUIVirtualPointer.AsVariable()->OnChangedDelegate().AddRaw(this, &FCommonAnalogCursor::HandleOnEnableVirtualPointerChanged);
 
 	UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
 	InputSubsystem.OnInputMethodChangedNative.AddSP(this, &FCommonAnalogCursor::HandleInputMethodChanged);
 	HandleInputMethodChanged(InputSubsystem.GetCurrentInputType());
+}
+
+void FCommonAnalogCursor::Deinitialize()
+{
+	CVarCommonUIVirtualPointer.AsVariable()->OnChangedDelegate().RemoveAll(this);
+
+	UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
+	InputSubsystem.OnInputMethodChangedNative.RemoveAll(this);
 }
 
 #if WITH_EDITOR
@@ -161,7 +181,7 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 			return;
 		}
 #endif
-		if (bIsAnalogMovementEnabled)
+		if (bIsAnalogMovementEnabled || IsUsingVirtualPointer())
 		{
 			LastCursorTarget.Reset();
 			const FVector2D NewPosition = CalculateTickedCursorPosition(DeltaTime, SlateApp, SlateUser);
@@ -426,7 +446,7 @@ bool FCommonAnalogCursor::HandleAnalogInputEvent(FSlateApplication& SlateApp, co
 	if (IsRelevantInput(InAnalogInputEvent))
 	{
 		bool bParentHandled = FAnalogCursor::HandleAnalogInputEvent(SlateApp, InAnalogInputEvent);
-		if (bIsAnalogMovementEnabled)
+		if (bIsAnalogMovementEnabled || IsUsingVirtualPointer())
 		{
 			return bParentHandled;
 		}
@@ -622,7 +642,7 @@ void FCommonAnalogCursor::HandleInputMethodChanged(ECommonInputType NewInputMeth
 	{
 		LastCursorTarget.Reset();
 	}
-	//RefreshCursorVisibility();
+	RefreshCursorVisibility();
 }
 
 void FCommonAnalogCursor::RefreshCursorSettings()
@@ -640,11 +660,23 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 	FSlateApplication& SlateApp = FSlateApplication::Get();
 	if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
 	{
-		const bool bShowCursor = bIsAnalogMovementEnabled || ActionRouter.ShouldAlwaysShowCursor() || ActiveInputMethod == ECommonInputType::MouseAndKeyboard;
+		const bool bVirtualPointerEnabled = IsUsingVirtualPointer();
+		const bool bShowCursor = bIsAnalogMovementEnabled || ActionRouter.ShouldAlwaysShowCursor() || ActiveInputMethod == ECommonInputType::MouseAndKeyboard || bVirtualPointerEnabled;
 
-		if (!bShowCursor)
+		if (!bShowCursor || bVirtualPointerEnabled)
 		{
 			SlateApp.SetPlatformCursorVisibility(false);
+		}
+		if (bVirtualPointerEnabled || (FSlateApplication::Get().IsFakingTouchEvents() && ActiveInputMethod == ECommonInputType::Touch))
+		{
+			if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
+			{
+				if (LocalPlayer->ViewportClient)
+				{
+					LocalPlayer->ViewportClient->SetUseSoftwareCursorWidgets(bVirtualPointerEnabled);
+					FSlateApplication::Get().QueryCursor();
+				}
+			}
 		}
 		SlateUser->SetCursorVisibility(bShowCursor);
 	}
@@ -652,7 +684,23 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 
 bool FCommonAnalogCursor::IsUsingGamepad() const
 {
-	return ActiveInputMethod == ECommonInputType::Gamepad;
+	return ActiveInputMethod == ECommonInputType::Gamepad || (FSlateApplication::Get().IsFakingTouchEvents() && ActiveInputMethod == ECommonInputType::Touch);
+}
+
+bool FCommonAnalogCursor::IsUsingVirtualPointer() const
+{
+	return IsUsingGamepad() && bEnableCommonUIVirtualPointer && bShowVirtualPointer;
+}
+
+void FCommonAnalogCursor::SetVirtualPointerVisibility(bool bVisible)
+{
+	bShowVirtualPointer = bVisible;
+	OnVirtualPointerVisibilityChanged.Broadcast(IsUsingVirtualPointer());
+}
+
+FVirtualPointerVisibilityChanged& FCommonAnalogCursor::GetOnVirtualPointerVisibilityChanged()
+{
+	return OnVirtualPointerVisibilityChanged;
 }
 
 bool FCommonAnalogCursor::ShouldHideCursor() const
@@ -722,6 +770,37 @@ FVector2D FCommonAnalogCursor::ClampPositionToViewport(const FVector2D& InPositi
 	}
 
 	return InPosition;
+}
+
+void FCommonAnalogCursor::HandleOnEnableVirtualPointerChanged(IConsoleVariable* ConsoleVariable)
+{
+	if (bEnableCommonUIVirtualPointer == ConsoleVariable->GetBool())
+	{
+		return;
+	}
+	bEnableCommonUIVirtualPointer = ConsoleVariable->GetBool();
+	OnVirtualPointerVisibilityChanged.Broadcast(IsUsingVirtualPointer());
+	UpdateInputPreProcessor();
+	RefreshCursorVisibility();
+}
+
+void FCommonAnalogCursor::UpdateInputPreProcessor()
+{
+	FSlateApplication& App = FSlateApplication::Get();
+
+	TSharedPtr<IInputProcessor> InputProcessor = SharedThis(this);
+
+	if (bEnableCommonUIVirtualPointer)
+	{
+		if (App.FindInputPreProcessor(InputProcessor, EInputPreProcessorType::Engine) == INDEX_NONE)
+		{
+			App.RegisterInputPreProcessor(InputProcessor);
+		}
+	}
+	else if (App.FindInputPreProcessor(InputProcessor, EInputPreProcessorType::Engine) != INDEX_NONE)
+	{
+		App.UnregisterInputPreProcessor(InputProcessor);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

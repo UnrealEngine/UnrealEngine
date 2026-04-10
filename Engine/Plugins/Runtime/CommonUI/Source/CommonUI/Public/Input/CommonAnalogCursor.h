@@ -20,6 +20,8 @@ struct FInputEvent;
 enum class ECommonInputType : uint8;
 enum EOrientation : int;
 
+DECLARE_EVENT_OneParam(FCommonAnalogCursor, FVirtualPointerVisibilityChanged, bool);
+
 /**
  * Analog cursor preprocessor that tastefully hijacks things a bit to support controller navigation by moving a hidden cursor around based on focus.
  *
@@ -36,6 +38,8 @@ public:
 		NewCursor->Initialize();
 		return NewCursor;
 	}
+
+	UE_API virtual void Deinitialize();
 
 	UE_API virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override;
 	UE_API virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override;
@@ -62,10 +66,15 @@ public:
 	
 	UE_API TWeakPtr<SWidget> GetLastCursorTarget() const;
 
+	UE_API bool IsUsingVirtualPointer() const;
+	UE_API void SetVirtualPointerVisibility(bool bVisible);
+
+	FVirtualPointerVisibilityChanged& GetOnVirtualPointerVisibilityChanged();
+
 protected:
 	UE_API FCommonAnalogCursor(const UCommonUIActionRouterBase& InActionRouter);
 	UE_API virtual void Initialize();
-	
+
 	UE_API virtual EOrientation DetermineScrollOrientation(const UWidget& Widget) const;
 
 	UE_API virtual bool IsRelevantInput(const FKeyEvent& KeyEvent) const override;
@@ -99,11 +108,17 @@ protected:
 	const UCommonUIActionRouterBase& ActionRouter;
 	ECommonInputType ActiveInputMethod;
 
+	bool bEnableCommonUIVirtualPointer = false;
 	bool bIsAnalogMovementEnabled = false;
 	
 	bool bShouldHandleRightAnalog = true;
-	
+
+	FVirtualPointerVisibilityChanged OnVirtualPointerVisibilityChanged;
+
 private:
+
+	UE_API void HandleOnEnableVirtualPointerChanged(IConsoleVariable* ConsoleVariable);
+	UE_API void UpdateInputPreProcessor();
 
 	/** The current set of pointer buttons being used as keys. */
 	TSet<FKey> PointerButtonDownKeys;
@@ -114,6 +129,8 @@ private:
 	TOptional<FKeyEvent> ActiveKeyUpEvent;
 
 	float TimeUntilScrollUpdate = 0.f;
+
+	bool bShowVirtualPointer = false;
 	
 #if !UE_BUILD_SHIPPING
 	enum EShoulderButtonFlags

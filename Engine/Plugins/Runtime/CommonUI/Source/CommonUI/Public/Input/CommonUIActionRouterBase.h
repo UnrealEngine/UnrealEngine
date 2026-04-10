@@ -201,6 +201,7 @@ private:
 	UE_API void HandleSlateFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
 
 	UE_API void HandlePostGarbageCollect();
+	UE_API void HandleVirtualPointerVisibility(bool bVisible);
 
 	UE_API const UCommonInputActionDomainTable* GetActionDomainTable() const;
 	UE_API bool ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
