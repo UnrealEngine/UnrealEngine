@@ -550,6 +550,14 @@ void SRetargetPoseViewport::SetRetargetAsset(UIKRetargeter* RetargetAsset)
 	TargetAnimInstance->ConfigureAnimInstance(ERetargetSourceOrTarget::Target, RetargetAsset, SourceComponent);
 }
 
+void SRetargetPoseViewport::SetOverrideSets(const TArray<FName>& InOverrideSets)
+{
+	if (TargetAnimInstance)
+	{
+		TargetAnimInstance->SetOverrideSets(InOverrideSets);
+	}
+}
+
 void SRetargetPoseViewport::PlayAnimation(UAnimationAsset* AnimationAsset)
 {
 	SourceComponent->EnablePreview(true, AnimationAsset);
@@ -903,6 +911,11 @@ SRetargetAnimAssetsWindow::SRetargetAnimAssetsWindow()
 	// get the global settings uobject
 	Settings = UBatchRetargetSettings::GetInstance();
 
+	// reset settings to defaults when opening a new dialog
+	Settings->bAutoGenerateRetargeter = true;
+	Settings->RetargetAsset = nullptr;
+	Settings->OverrideSetToApply = NAME_None;
+
 	// assign default retargeter
 	BatchContext.IKRetargetAsset = ProceduralAssets.Retargeter;
 
@@ -970,7 +983,7 @@ void SRetargetAnimAssetsWindow::Construct(const FArguments& InArgs)
 				.Value(0.6f)
 				[
 					SNew(SVerticalBox)
-					
+
 					+SVerticalBox::Slot()
 					[
 						SAssignNew(AssetBrowser, SRetargetExporterAssetBrowser, SharedThis(this))
@@ -1047,8 +1060,28 @@ void SRetargetAnimAssetsWindow::OnFinishedChangingSelectionProperties(const FPro
 		{
 			TargetMesh = Settings->RetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Target);
 		}
-		
+
+		// clear override set if it no longer exists on the new retargeter
+		if (Settings->RetargetAsset)
+		{
+			const TMap<FName, FRetargetOverrideSet>& ValidSets = Settings->RetargetAsset->GetOverrideSets();
+			if (!Settings->OverrideSetToApply.IsNone() && !ValidSets.Contains(Settings->OverrideSetToApply))
+			{
+				Settings->OverrideSetToApply = NAME_None;
+			}
+		}
+		else
+		{
+			Settings->OverrideSetToApply = NAME_None;
+		}
+
 		SetAssets(Settings->SourceSkeletalMesh, TargetMesh, Settings->RetargetAsset);
+	}
+
+	const bool ChangedOverrideSet = PropertyChangedEvent.Property->GetName() == "OverrideSetToApply";
+	if (ChangedOverrideSet)
+	{
+		ApplyOverrideSetToPreview();
 	}
 }
 
@@ -1083,6 +1116,13 @@ FReply SRetargetAnimAssetsWindow::OnExportAnimations()
 		{
 			BatchContext.AssetsToRetarget.Add(AssetObject);	
 		}
+	}
+
+	// apply override set to batch context
+	BatchContext.OverrideSetNames.Reset();
+	if (!Settings->OverrideSetToApply.IsNone())
+	{
+		BatchContext.OverrideSetNames.Add(Settings->OverrideSetToApply);
 	}
 
 	// run the batch retarget
@@ -1211,6 +1251,37 @@ FText SRetargetAnimAssetsWindow::GetWarningText() const
 	return FText::GetEmpty();
 }
 
+TArray<FString> UBatchRetargetSettings::GetOverrideSetOptions() const
+{
+	TArray<FString> Options;
+	Options.Add(TEXT("None"));
+
+	if (RetargetAsset)
+	{
+		const TMap<FName, FRetargetOverrideSet>& AllSets = RetargetAsset->GetOverrideSets();
+		for (const TTuple<FName, FRetargetOverrideSet>& Entry : AllSets)
+		{
+			Options.Add(Entry.Key.ToString());
+		}
+	}
+
+	return Options;
+}
+
+void SRetargetAnimAssetsWindow::ApplyOverrideSetToPreview()
+{
+	BatchContext.OverrideSetNames.Reset();
+	if (!Settings->OverrideSetToApply.IsNone())
+	{
+		BatchContext.OverrideSetNames.Add(Settings->OverrideSetToApply);
+	}
+
+	if (Viewport.IsValid())
+	{
+		Viewport->SetOverrideSets(BatchContext.OverrideSetNames);
+	}
+}
+
 void SRetargetAnimAssetsWindow::ShowWindow(TArray<UObject*> InSelectedAssets)
 {	
 	if(Window.IsValid())
@@ -1313,6 +1384,9 @@ void SRetargetAnimAssetsWindow::SetAssets(
 	Viewport->SetSkeletalMesh(SourceMesh, ERetargetSourceOrTarget::Source);
 	Viewport->SetSkeletalMesh(TargetMesh, ERetargetSourceOrTarget::Target);
 	Viewport->SetRetargetAsset(BatchContext.IKRetargetAsset);
+
+	// apply override set to preview
+	ApplyOverrideSetToPreview();
 
 	ShowAssetWarnings();
 	
