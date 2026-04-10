@@ -12,6 +12,7 @@ public class MetaHumanCrowdEditor : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
+			"AnimationBlueprintLibrary",
 			"Core",
 			"CoreUObject",
 			"Engine",

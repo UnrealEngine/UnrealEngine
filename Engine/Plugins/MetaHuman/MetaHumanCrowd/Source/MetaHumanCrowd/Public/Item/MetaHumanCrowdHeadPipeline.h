@@ -8,6 +8,7 @@
 #include "MetaHumanCrowdHeadPipeline.generated.h"
 
 class UDNA;
+class UAnimSequenceTransformProviderData;
 class UMetaHumanCharacter;
 class USkeletalMesh;
 
@@ -19,6 +20,10 @@ struct FMetaHumanCrowdHeadBuildOutput
 public:
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> HeadMesh;
+
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceTransformProviderData> BakedAnimRootProvider;
+
 };
 
 USTRUCT(BlueprintType)
@@ -29,6 +34,10 @@ struct FMetaHumanCrowdHeadAssemblyOutput
 public:
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> HeadMesh;
+
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceTransformProviderData> BakedAnimRootProvider;
+
 };
 
 UCLASS(Blueprintable, EditInlineNew)

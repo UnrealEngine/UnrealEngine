@@ -226,6 +226,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 			if (const FMetaHumanCrowdHeadAssemblyOutput* HeadAssemblyOutput = ItemAssemblyOutput.PipelineAssemblyOutput.GetPtr<FMetaHumanCrowdHeadAssemblyOutput>())
 			{
 				AssemblyOutput.FaceMesh = HeadAssemblyOutput->HeadMesh;
+				AssemblyOutput.BakedAnimRootProvider = HeadAssemblyOutput->BakedAnimRootProvider;
 				Result.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
 				Result.PostAssemblyParameters.Edit().Append(ItemAssemblyOutput.PostAssemblyParameters.Edit());
 			}

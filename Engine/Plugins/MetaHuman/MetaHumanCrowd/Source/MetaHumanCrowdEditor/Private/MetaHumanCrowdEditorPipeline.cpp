@@ -18,10 +18,15 @@
 #include "MetaHumanCrowdPipeline.h"
 #include "MetaHumanItemEditorPipeline.h"
 #include "MetaHumanStructHost.h"
+#include "MetaHumanCrowdAnimationConfig.h"
 
 #include "Engine/SkeletalMesh.h"
-#include "Logging/StructuredLog.h"
+#include "Logging/LogMacros.h"
 #include "SkeletalMeshTypes.h"
+#include "Misc/NotNull.h"
+#include "Animation/Skeleton.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimSequenceTransformProviderData.h"
 
 UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 {
@@ -318,7 +323,25 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	// Apply post pipeline steps to head meshes
 	for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& HeadGroomFitTarget : Locals.HeadGroomFitTargets)
 	{
-		if (USkeletalMesh* HeadMesh = HeadGroomFitTarget.Value.TargetMesh)
+		USkeletalMesh* HeadMesh = HeadGroomFitTarget.Value.TargetMesh;
+		if (!HeadMesh)
+		{
+			continue;
+		}
+
+		const FMetaHumanPaletteItemPath HeadItemPath(HeadGroomFitTarget.Key);
+		FMetaHumanPipelineBuiltData* HeadItemBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(HeadItemPath);
+		if (!HeadItemBuiltData)
+		{
+			continue;
+		}
+
+		FMetaHumanCrowdHeadBuildOutput* HeadBuildOutput = HeadItemBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdHeadBuildOutput>();
+		if (!HeadBuildOutput)
+		{
+			continue;
+		}
+
 		{
 			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(HeadMesh);
 
@@ -331,6 +354,115 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(HeadMesh);
 			UE::MetaHuman::CrowdEditorUtilities::RebindToSkeleton(HeadMesh, TargetSkeleton);
+		}
+
+		if (AnimationConfig)
+		{
+			const FString HeadCharacterName = HeadGroomFitTarget.Value.OptionalCharacter
+				? HeadGroomFitTarget.Value.OptionalCharacter->GetName()
+				: HeadMesh->GetName();
+
+			// Bake face animations (after RebindToSkeleton so the mesh is already on TargetSkeleton),
+			// then merge with the corresponding body animation into a single sequence on TargetSkeleton.
+			// Collect all merged sequences in order matching AnimationsToBake, then build one ASTPD.
+			TArray<TObjectPtr<UAnimSequence>> MergedSequences;
+
+			// TODO: No API currently available to set this directly, so using reflection here
+			FArrayProperty* SequencesProp = CastField<FArrayProperty>(UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("Sequences")));
+			if (!ensure(SequencesProp))
+			{
+				continue;
+			}
+
+			FStructProperty* SeqStructProp = CastField<FStructProperty>(SequencesProp->Inner);
+			if (!ensure(SeqStructProp))
+			{
+				continue;
+			}
+
+			FObjectPropertyBase* AnimSeqProp = CastField<FObjectPropertyBase>(SeqStructProp->Struct->FindPropertyByName(TEXT("Sequence")));
+			if (!ensure(AnimSeqProp))
+			{
+				continue;
+			}
+
+			FArrayProperty* LayersProp = CastField<FArrayProperty>(UAnimSequenceTransformProviderData::StaticClass()->FindPropertyByName(TEXT("Layers")));
+			if (!ensure(LayersProp))
+			{
+				continue;
+			}
+
+			for (const FMetaHumanCrowdBakeAnimationData& AnimEntry : AnimationConfig->AnimationsToBake)
+			{
+				if (AnimEntry.Name.IsNone() || (!AnimEntry.FaceAnimSequence && !AnimEntry.BodyAnimSequence))
+				{
+					continue;
+				}
+
+				// Bake face animation through PostProcess ABP (RigLogic) if provided.
+				UAnimSequence* BakedFaceAnim = nullptr;
+
+				if (AnimEntry.FaceAnimSequence)
+				{
+					const FString FaceAnimAssetName = FString::Format(TEXT("{0}_{1}_face"), { HeadCharacterName, AnimEntry.FaceAnimSequence->GetName() });
+					
+					// Use GetTransientPackage() so the intermediate face-only asset is never saved or unpacked.
+					BakedFaceAnim = UE::MetaHuman::CrowdEditorUtilities::BakeAnimation(
+						AnimEntry.FaceAnimSequence,
+						HeadMesh,
+						FaceAnimAssetName,
+						GetTransientPackage());
+
+					if (!BakedFaceAnim)
+					{
+						UE_LOGF(LogMetaHumanCrowdEditor, Warning, "Failed to bake face animation '%ls' for '%ls'. Merged animation will contain body tracks only.",
+							*AnimEntry.FaceAnimSequence->GetName(),
+							*HeadCharacterName);
+					}
+				}
+
+				// Merge body animation with baked face tracks on top.
+				const FString MergedAssetName = FString::Format(TEXT("{0}_{1}"), { HeadCharacterName, AnimEntry.Name.ToString() });
+
+				UAnimSequence* MergedAnimation = UE::MetaHuman::CrowdEditorUtilities::MergeAnimations(
+					BakedFaceAnim,
+					AnimEntry.BodyAnimSequence,
+					TargetSkeleton,
+					MergedAssetName,
+					Params.OuterForGeneratedAssets,
+					AnimationConfig->FaceRootBoneName);
+
+				if (MergedAnimation)
+				{
+					MergedSequences.Add(MergedAnimation);
+					HeadItemBuiltData->Metadata.Emplace(
+						MergedAnimation,
+						TEXT("Animations"),
+						MergedAssetName);
+				}
+			}
+
+			// Create the root ASTPD as a saved asset in the collection
+			if (!MergedSequences.IsEmpty())
+			{
+				UAnimSequenceTransformProviderData* RootProvider = NewObject<UAnimSequenceTransformProviderData>(Params.OuterForGeneratedAssets, *HeadCharacterName, RF_Public);
+
+				FScriptArrayHelper SequencesHelper(SequencesProp, SequencesProp->ContainerPtrToValuePtr<void>(RootProvider));
+
+				for (UAnimSequence* Sequence : MergedSequences)
+				{
+					const int32 NewIdx = SequencesHelper.AddValue();
+					AnimSeqProp->SetObjectPropertyValue_InContainer(SequencesHelper.GetRawPtr(NewIdx), Sequence);
+				}
+
+				// Adds one default-constructed FAnimSequenceTransformProviderLayer
+				FScriptArrayHelper LayersHelper(LayersProp, LayersProp->ContainerPtrToValuePtr<void>(RootProvider));
+				LayersHelper.AddValue();
+
+				HeadBuildOutput->BakedAnimRootProvider = RootProvider;
+
+				HeadItemBuiltData->Metadata.Emplace(RootProvider, TEXT("Animations"), HeadCharacterName);
+			}
 		}
 	}
 

@@ -7,6 +7,7 @@
 #include "MetaHumanCrowdEditorPipeline.generated.h"
 
 class USkeleton;
+class UMetaHumanCrowdAnimationConfig;
 
 UCLASS(EditInlineNew)
 class UMetaHumanCrowdEditorPipeline : public UMetaHumanCollectionEditorPipeline
@@ -69,6 +70,16 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	TObjectPtr<USkeleton> TargetSkeleton;
+
+	/**
+	 * Animation configuration asset defining which animations to bake and merge for this crowd collection.
+	 * Each entry specifies a face animation (baked through the character's RigLogic post-process ABP)
+	 * and/or a body animation, which are merged into a single sequence on the shared TargetSkeleton.
+	 * If not set, no animation baking is performed during BuildCollection.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	TObjectPtr<UMetaHumanCrowdAnimationConfig> AnimationConfig;
+
 
 private:
 	UPROPERTY()

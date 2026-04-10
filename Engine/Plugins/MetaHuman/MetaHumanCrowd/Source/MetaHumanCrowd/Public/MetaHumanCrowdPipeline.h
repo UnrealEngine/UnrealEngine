@@ -50,6 +50,9 @@ public:
 		
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TArray<FMetaHumanCrowdGroomAssemblyOutput> Grooms;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class UAnimSequenceTransformProviderData> BakedAnimRootProvider;
 };
 
 UCLASS(MinimalAPI, Abstract, Blueprintable, EditInlineNew)

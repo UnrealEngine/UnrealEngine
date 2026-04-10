@@ -75,6 +75,7 @@ void UMetaHumanCrowdHeadPipeline::AssembleItem(const FAssembleItemParams& Params
 	FMetaHumanCrowdHeadAssemblyOutput& HeadAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanCrowdHeadAssemblyOutput>();
 
 	HeadAssemblyOutput.HeadMesh = HeadBuildOutput.HeadMesh;
+	HeadAssemblyOutput.BakedAnimRootProvider = HeadBuildOutput.BakedAnimRootProvider;
 
 	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }
