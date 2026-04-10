@@ -15,6 +15,22 @@
 #include "EditorActorFolders.h"
 #endif
 
+void FPCGManagedResourceContainerHelper::ForgetAll()
+{
+	check(IsValid());
+	PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
+
+	for (TObjectPtr<UPCGManagedResource>& ManagedResource : Container->GeneratedResources)
+	{
+		if (UPCGManagedResource* ValidManagedResource = GetValid(ManagedResource))
+		{
+			ValidManagedResource->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+		}
+	}
+	
+	Container->GeneratedResources.Empty();
+}
+
 void FPCGManagedResourceContainerHelper::AddManagedResource(UPCGManagedResource* InManagedResource)
 {
 	check(IsValid());

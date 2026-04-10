@@ -306,9 +306,12 @@ void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InEx
 			PCGEditorModule->ClearExecutionMetadata(ExecutionSource);
 		}
 
-		// Mark source as invalid, request GC (non-blocking)
-		ExecutionSource->MarkAsGarbage();
-		GEngine->ForceGarbageCollection();
+		// Since the execution source is setup to be deleted after this execution, we need to forget all the managed resources of this source.
+		FPCGManagedResourceContainerHelper ManagedResourceContainerHelper(ExecutionSource);
+		if (ManagedResourceContainerHelper.IsValid())
+		{
+			ManagedResourceContainerHelper.ForgetAll();
+		}
 	}
 }
 

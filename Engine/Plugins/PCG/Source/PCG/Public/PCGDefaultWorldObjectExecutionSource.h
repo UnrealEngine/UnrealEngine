@@ -31,6 +31,11 @@ public:
 
 private:
 	TWeakObjectPtr<UObject> WorldObject = nullptr;
+
+	/** Managed resources need while the execution occurs. They will be forgotten when execution is completed*/
+	UPROPERTY()
+	FPCGManagedResourceContainer ManagedResourceContainer;
+	mutable FTransactionallySafeCriticalSection ManagedResourcesLock;
 };
 
 class FPCGDefaultWorldObjectExecutionState : public FPCGDefaultExecutionState
@@ -42,14 +47,10 @@ public:
 	PCG_API virtual FString GetDebugName() const override;
 	PCG_API virtual UWorld* GetWorld() const override;
 	PCG_API virtual UObject* GetTarget() const override;
-	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override { return &ManagedResourceContainer; }
-	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override { return &ManagedResourcesLock; }
+	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override { return GetTypedSource() ? &GetTypedSource()->ManagedResourceContainer : nullptr; }
+	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override { return GetTypedSource() ? &GetTypedSource()->ManagedResourcesLock : nullptr; }
 
 protected:
 	UPCGDefaultWorldObjectExecutionSource* GetTypedSource() const { return CastChecked<UPCGDefaultWorldObjectExecutionSource>(GetSource()); }
 	UObject* GetWorldObject() const { return GetTypedSource()->GetWorldObject(); }
-
-private:
-	FPCGManagedResourceContainer ManagedResourceContainer;
-	mutable FTransactionallySafeCriticalSection ManagedResourcesLock;
 };

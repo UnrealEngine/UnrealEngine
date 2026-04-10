@@ -75,6 +75,8 @@ struct FPCGManagedResourceContainerHelper final : public FPCGManagedResourceCons
 	{
 	}
 
+	PCG_API void ForgetAll();
+
 	PCG_API void AddManagedResource(UPCGManagedResource* InManagedResource);
 	PCG_API void CleanupUnusedManagedResources();
 	PCG_API void SetManagedResources(TArray<TObjectPtr<UPCGManagedResource>> InManagedResources);
