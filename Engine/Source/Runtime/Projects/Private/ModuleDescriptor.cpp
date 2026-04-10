@@ -757,8 +757,9 @@ bool FModuleDescriptor::IsLoadedInCurrentConfiguration() const
 	case EHostType::Program:
 		#if WITH_PLUGIN_SUPPORT && IS_PROGRAM
 			return true;
+		#else
+			break;
 		#endif
-		break;
 
 	case EHostType::ServerOnly:
 		return !FPlatformProperties::IsClientOnly();

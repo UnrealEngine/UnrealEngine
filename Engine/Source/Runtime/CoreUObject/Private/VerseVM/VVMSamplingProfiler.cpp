@@ -135,7 +135,7 @@ uint32 FSamplingProfiler::Run()
 
 		if (bStopRequested)
 		{
-			return 0;
+			break;
 		}
 
 		FPlatformProcess::Sleep(1.0f / 1000.0f);

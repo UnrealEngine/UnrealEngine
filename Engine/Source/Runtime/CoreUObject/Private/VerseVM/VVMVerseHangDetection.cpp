@@ -42,30 +42,36 @@ namespace VerseHangDetection
 
 float VerseHangThreshold()
 {
+	float HangThreshold = GVerseHangDetectionThresholdSeconds;
+
 #if !UE_BUILD_SHIPPING
 	if (::IsRunningCommandlet())
 	{
 		return GVerseHangDetectionThresholdSecondsDuringCook;
 	}
 
-	const bool bIncreaseHangThresholdForAutoRTFMTesting =
-		// The AutoRTFM sanitizer can significantly increase the runtime of Verse
-		// code as we are performing additional checks that transactional code
-		// behaves correctly with respect to memory, and thus we bump the hang
-		// threshold to compensate for this additional checking.
-		AUTORTFM_SANITIZER
+	constexpr float VeryLargeHangThreshold = 120.0f;
+
+	if (VeryLargeHangThreshold > GVerseHangDetectionThresholdSeconds)
+	{
+	// The AutoRTFM sanitizer can significantly increase the runtime of Verse
+	// code as we are performing additional checks that transactional code
+	// behaves correctly with respect to memory, and thus we bump the hang
+	// threshold to compensate for this additional checking.
+	#if AUTORTFM_SANITIZER
+		HangThreshold = VeryLargeHangThreshold;
+	#else
 		// If we are using the aborteroonie 'retry all transactions at least once to check we abort correctly' mode, we
 		// bump the hang threshold as we are running every transaction nest at least *twice*.
-		|| AutoRTFM::ForTheRuntime::GetRetryTransaction() != AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
-
-	if (bIncreaseHangThresholdForAutoRTFMTesting)
-	{
-		constexpr float VeryLargeHangThreshold = 120.0f;
-		return FMath::Max(GVerseHangDetectionThresholdSeconds, VeryLargeHangThreshold);
+		if (AutoRTFM::ForTheRuntime::GetRetryTransaction() != AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry)
+		{
+			HangThreshold = VeryLargeHangThreshold;
+		}
+	#endif
 	}
-#endif // UE_BUILD_SHIPPING
+#endif // !UE_BUILD_SHIPPING
 
-	return GVerseHangDetectionThresholdSeconds;
+	return HangThreshold;
 }
 
 bool IsComputationLimitExceeded(const double StartTime, double HangThreshold)

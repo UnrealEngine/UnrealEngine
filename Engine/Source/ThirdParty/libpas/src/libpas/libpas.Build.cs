@@ -13,6 +13,7 @@ public class libpas : ModuleRules
 		// Disable static analysis for now.
 		bDisableStaticAnalysis = true;
 
+		CppCompileWarningSettings.UnreachableCodeWarningLevel = WarningLevel.Off;
 		IWYUSupport = IWYUSupport.None;
 		UnityFileTypes |= UnityFileType.C;
 		CStandard = CStandardVersion.None;
