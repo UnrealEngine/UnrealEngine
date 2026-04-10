@@ -38,6 +38,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "ModelContextProtocolEngineTests",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "ModelContextProtocolEditorTests",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

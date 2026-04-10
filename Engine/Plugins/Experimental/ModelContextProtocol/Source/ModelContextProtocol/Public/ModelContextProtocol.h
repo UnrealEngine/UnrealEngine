@@ -44,6 +44,7 @@ namespace UE::ModelContextProtocol
 
 	static constexpr uint32 DefaultServerPort = 8000;
 	static constexpr const TCHAR* DefaultServerUrlPath = TEXT("/mcp");
+	static constexpr const TCHAR* DefaultServerName = TEXT("unreal-mcp");
 
 	/** Tool name validation result per MCP spec (2025-11-25). */
 	enum class EToolNameValidation : uint8
