@@ -11,7 +11,7 @@
 
 class UCompositeMeshComponent;
 
-/** Convenience compositing mesh actor. */
+/** Convenience compositing mesh actor. This actor must still be assigned to a plate layer. */
 UCLASS(MinimalAPI)
 class ACompositeMeshActor : public AActor
 {

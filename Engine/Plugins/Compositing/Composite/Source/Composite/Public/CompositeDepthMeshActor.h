@@ -11,7 +11,7 @@
 
 class UCompositeDepthMeshComponent;
 
-/** Convenience compositing depth mesh actor. */
+/** Convenience compositing depth mesh actor. This actor must still be assigned to a plate layer. */
 UCLASS(MinimalAPI)
 class ACompositeDepthMeshActor : public AActor
 {
