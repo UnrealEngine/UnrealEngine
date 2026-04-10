@@ -39,6 +39,12 @@ PP_DEFINE_PRIVATE_MEMBER_PTR(FBoolProperty, ByteOffset,	uint8);
 PP_DEFINE_PRIVATE_MEMBER_PTR(FBoolProperty, ByteMask,	uint8);
 PP_DEFINE_PRIVATE_MEMBER_PTR(FBoolProperty, FieldMask,	uint8);
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
+
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FEnumProperty_Private)
+PP_DEFINE_PRIVATE_MEMBER_PTR(FEnumProperty, UnderlyingProp, FNumericProperty*);
+PP_DEFINE_PRIVATE_MEMBER_PTR(FEnumProperty, Enum, TObjectPtr<UEnum>);
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
+
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace PlainProps::UE
@@ -46,6 +52,31 @@ namespace PlainProps::UE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings
+
+static void SaveSingleProperty(FMemberBuilder& Dst, const FMemberId& TypeNameMemberId, const FMemberId& PropertyMemberId, FProperty* InProperty, const FSaveContext& Ctx)
+{
+	const FName PropertyTypeName = InProperty ? InProperty->GetClass()->GetFName() : FName();
+	Dst.AddStruct(TypeNameMemberId, GUE.Structs.Name, SaveStruct(&PropertyTypeName, GUE.Structs.Name, Ctx));
+
+	if (InProperty)
+	{
+		FBindId Id = IndexPropertyMeta(InProperty);
+		Dst.AddStruct(PropertyMemberId, Id, SaveStruct(InProperty, Id, Ctx));
+	}
+}
+
+static void LoadSingleProperty(FMemberLoader& Members, FProperty*& Dst, const FProperty& Owner)
+{
+	FName PropertyTypeName;
+	LoadStruct(&PropertyTypeName, Members.GrabStruct());
+
+	if (!PropertyTypeName.IsNone())
+	{
+		Dst = CastField<FProperty>(FField::Construct(PropertyTypeName, &Owner, FName()));
+		FBindId Id = IndexPropertyMeta(Dst);
+		LoadStruct(Dst, Members.GrabStruct());
+	}
+}
 
 FPropertyBinding::FPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
 	: PropertyFlagsId(GetEnumId<Ids, EPropertyFlags>())
@@ -106,7 +137,7 @@ FBoolPropertyBinding::FBoolPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Sp
 void FBoolPropertyBinding::Save(FMemberBuilder& Dst, const FBoolProperty& Src, const FBoolProperty*, const FSaveContext& Ctx) const
 {
 	using namespace FBoolProperty_Private;
-	SaveSuper(Dst, &Src, FBindId(GUE.Properties.Property), Ctx);
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
 	Dst.Add(MemberIds[M::FieldSize], Src.*_FieldSize);
 	Dst.Add(MemberIds[M::ByteOffset], Src.*_ByteOffset);
 	Dst.Add(MemberIds[M::ByteMask], Src.*_ByteMask);
@@ -133,7 +164,7 @@ FStructPropertyBinding::FStructPropertyBinding(TCustomSpecifier<Ids, NumMembers>
 
 void FStructPropertyBinding::Save(FMemberBuilder& Dst, const FStructProperty& Src, const FStructProperty*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, FBindId(GUE.Properties.Property), Ctx);
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Struct], GUE.Structs.ObjectPtr, SaveStruct(&Src.Struct, GUE.Structs.ObjectPtr, Ctx));
 }
 
@@ -153,7 +184,7 @@ FClassPropertyBinding::FClassPropertyBinding(TCustomSpecifier<Ids, NumMembers>& 
 
 void FClassPropertyBinding::Save(FMemberBuilder& Dst, const FClassProperty& Src, const FClassProperty*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, FBindId(GUE.Properties.Property), Ctx);
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::MetaClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GUE.Structs.ObjectPtr, Ctx));
 }
 
@@ -180,7 +211,7 @@ FObjectPropertyBaseBinding::FObjectPropertyBaseBinding(TCustomSpecifier<Ids, Num
 
 void FObjectPropertyBaseBinding::Save(FMemberBuilder& Dst, const FObjectPropertyBase& Src, const FObjectPropertyBase*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, FBindId(GUE.Properties.Property), Ctx);
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::PropertyClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.PropertyClass, GUE.Structs.ObjectPtr, Ctx));
 }
 
@@ -189,6 +220,160 @@ void FObjectPropertyBaseBinding::Load(FObjectPropertyBase& Dst, FStructLoadView 
 	FMemberLoader Members(Src);
 	TryLoadSuper(&Dst, Members);
 	LoadStruct(&Dst.PropertyClass, Members.GrabStruct());
+	check(!Members.HasMore());
+}
+
+FArrayPropertyBinding::FArrayPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+{
+	Spec.Super = FDeclId(GUE.Properties.Property);
+	// Intentionally skip ArrayFlags (no support for blueprint UsesMemoryImageAllocator)
+	Spec.Members[M::InnerPropertyTypeName] = FDeclId(GUE.Structs.Name);
+	Spec.Members[M::InnerProperty] = SpecDynamicStruct;
+}
+
+void FArrayPropertyBinding::Save(FMemberBuilder& Dst, const FArrayProperty& Src, const FArrayProperty*, const FSaveContext& Ctx) const
+{
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+	
+	SaveSingleProperty(Dst, MemberIds[M::InnerPropertyTypeName], MemberIds[M::InnerProperty], Src.Inner, Ctx);
+}
+
+void FArrayPropertyBinding::Load(FArrayProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+	
+	LoadSingleProperty(Members, Dst.Inner, Dst);
+
+	check(!Members.HasMore());
+}
+
+FSetPropertyBinding::FSetPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+{
+	Spec.Super = FDeclId(GUE.Properties.Property);
+	Spec.Members[M::InnerPropertyTypeName] = FDeclId(GUE.Structs.Name);
+	Spec.Members[M::InnerProperty] = SpecDynamicStruct;
+}
+
+void FSetPropertyBinding::Save(FMemberBuilder& Dst, const FSetProperty& Src, const FSetProperty*, const FSaveContext& Ctx) const
+{
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+
+	SaveSingleProperty(Dst, MemberIds[M::InnerPropertyTypeName], MemberIds[M::InnerProperty], Src.ElementProp, Ctx);
+}
+
+void FSetPropertyBinding::Load(FSetProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+
+	LoadSingleProperty(Members, Dst.ElementProp, Dst);
+
+	check(!Members.HasMore());
+}
+
+FMapPropertyBinding::FMapPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+{
+	Spec.Super = FDeclId(GUE.Properties.Property);
+	Spec.Members[M::KeyPropertyTypeName] = FDeclId(GUE.Structs.Name);
+	Spec.Members[M::KeyProperty] = SpecDynamicStruct;
+	Spec.Members[M::ValuePropertyTypeName] = FDeclId(GUE.Structs.Name);
+	Spec.Members[M::ValueProperty] = SpecDynamicStruct;
+}
+
+void FMapPropertyBinding::Save(FMemberBuilder& Dst, const FMapProperty& Src, const FMapProperty*, const FSaveContext& Ctx) const
+{
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+
+	SaveSingleProperty(Dst, MemberIds[M::KeyPropertyTypeName], MemberIds[M::KeyProperty], Src.KeyProp, Ctx);
+	SaveSingleProperty(Dst, MemberIds[M::ValuePropertyTypeName], MemberIds[M::ValueProperty], Src.ValueProp, Ctx);
+}
+
+void FMapPropertyBinding::Load(FMapProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+
+	LoadSingleProperty(Members, Dst.KeyProp, Dst);
+	LoadSingleProperty(Members, Dst.ValueProp, Dst);
+
+	check(!Members.HasMore());
+}
+
+FOptionalPropertyBinding::FOptionalPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+{
+	Spec.Super = FDeclId(GUE.Properties.Property);
+	Spec.Members[M::ValuePropertyTypeName] = FDeclId(GUE.Structs.Name);
+	Spec.Members[M::ValueProperty] = SpecDynamicStruct;
+}
+
+void FOptionalPropertyBinding::Save(FMemberBuilder& Dst, const FOptionalProperty& Src, const FOptionalProperty* Default, const FSaveContext& Ctx) const
+{
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+	SaveSingleProperty(Dst, MemberIds[M::ValuePropertyTypeName], MemberIds[M::ValueProperty], Src.GetValueProperty(), Ctx);
+}
+
+void FOptionalPropertyBinding::Load(FOptionalProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+
+	FProperty* ValueProperty = nullptr;
+	LoadSingleProperty(Members, ValueProperty, Dst);
+	Dst.SetValueProperty(ValueProperty);
+
+	check(!Members.HasMore());
+}
+
+FBytePropertyBinding::FBytePropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+{
+	Spec.Super = FDeclId(GUE.Properties.Property);
+	Spec.Members[M::Enum] = FDeclId(GUE.Structs.ObjectPtr);
+}
+
+void FBytePropertyBinding::Save(FMemberBuilder& Dst, const FByteProperty& Src, const FByteProperty* Default, const FSaveContext& Ctx) const
+{
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::Enum], GUE.Structs.ObjectPtr, SaveStruct(&Src.Enum, GUE.Structs.ObjectPtr, Ctx));
+}
+
+void FBytePropertyBinding::Load(FByteProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+	LoadStruct(&Dst.Enum, Members.GrabStruct());
+	check(!Members.HasMore());
+}
+
+FEnumPropertyBinding::FEnumPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+{
+	Spec.Super = FDeclId(GUE.Properties.Property);
+	Spec.Members[M::UnderlyingPropertyTypeName] = FDeclId(GUE.Structs.Name);
+	Spec.Members[M::UnderlyingProperty] = SpecDynamicStruct;
+	Spec.Members[M::Enum] = FDeclId(GUE.Structs.ObjectPtr);
+}
+
+void FEnumPropertyBinding::Save(FMemberBuilder& Dst, const FEnumProperty& Src, const FEnumProperty* Default, const FSaveContext& Ctx) const
+{
+	using namespace FEnumProperty_Private;
+	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+
+	SaveSingleProperty(Dst, MemberIds[M::UnderlyingPropertyTypeName], MemberIds[M::UnderlyingProperty], Src.*_UnderlyingProp, Ctx);
+
+	Dst.AddStruct(MemberIds[M::Enum], GUE.Structs.ObjectPtr, SaveStruct(&(Src.*_Enum), GUE.Structs.ObjectPtr, Ctx));
+}
+
+void FEnumPropertyBinding::Load(FEnumProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	using namespace FEnumProperty_Private;
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+	
+	FProperty* UnderlyingProp = nullptr;
+	LoadSingleProperty(Members, UnderlyingProp, Dst);
+	Dst.*_UnderlyingProp = CastField<FNumericProperty>(UnderlyingProp);
+
+	LoadStruct(&(Dst.*_Enum), Members.GrabStruct());
 	check(!Members.HasMore());
 }
 
@@ -366,7 +551,7 @@ void UClassBinding::LoadInterfacesStatic(TArray<FImplementedInterface>& Interfac
 
 void UClassBinding::Save(FMemberBuilder& Dst, const UClass& Src, const UClass*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, FBindId(GUE.Structs.Struct), Ctx);
+	SaveSuper(Dst, &Src, GUE.Structs.Struct, Ctx);
 	EClassFlags SavedClassFlags = Src.ClassFlags & ~CLASS_ShouldNeverBeLoaded;
 	Dst.AddEnum(MemberIds[M::ClassFlags], ClassFlagsId, SavedClassFlags);
 	Dst.AddStruct(MemberIds[M::ClassWithin], GUE.Structs.ObjectPtr, SaveStruct(&Src.ClassWithin, GUE.Structs.ObjectPtr, Ctx));
@@ -446,7 +631,7 @@ UFunctionBinding::UFunctionBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
 
 void UFunctionBinding::Save(FMemberBuilder& Dst, const UFunction& Src, const UFunction*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, FBindId(GUE.Structs.Struct), Ctx);
+	SaveSuper(Dst, &Src, GUE.Structs.Struct, Ctx);
 	Dst.AddEnum(MemberIds[M::FunctionFlags], FunctionFlagsId, Src.FunctionFlags);
 	Dst.AddStruct(MemberIds[M::EventGraphFunction], GUE.Structs.ObjectPtr, SaveStruct(&Src.EventGraphFunction, GUE.Structs.ObjectPtr, Ctx));
 	Dst.Add(MemberIds[M::EventGraphCallOffset], Src.EventGraphCallOffset);
@@ -472,7 +657,7 @@ UScriptStructBinding::UScriptStructBinding(TCustomSpecifier<Ids, NumMembers>& Sp
 
 void UScriptStructBinding::Save(FMemberBuilder& Dst, const UScriptStruct& Src, const UScriptStruct*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, FBindId(GUE.Structs.Struct), Ctx);
+	SaveSuper(Dst, &Src, GUE.Structs.Struct, Ctx);
 	EStructFlags SavedStructFlags = EStructFlags(Src.StructFlags & ~STRUCT_ComputedFlags);
 	Dst.AddEnum(MemberIds[M::StructFlags], StructFlagsId, SavedStructFlags);
 }

@@ -310,6 +310,7 @@ FCommonPropertyStructIds::FCommonPropertyStructIds(const FCommonScopeIds& Scopes
 : Property(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FProperty")}))
 , EnumProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FEnumProperty")}))
 , BoolProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FBoolProperty")}))
+, ByteProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FByteProperty") }))
 , StructProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FStructProperty")}))
 , ClassProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FClassProperty")}))
 , ObjectPropertyBase(		Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FObjectPropertyBase")}))
@@ -4450,6 +4451,11 @@ FDualStructId IndexPropertyMeta(const FField* Property)
 	{
 		if (HasAny<CASTCLASS_FNumericProperty>(Flags))
 		{
+			if (HasAny<CASTCLASS_FByteProperty>(Flags))
+			{
+				return GUE.Properties.ByteProperty;
+			}
+
 			return GUE.Properties.Property;
 		}
 		return HasAny<CASTCLASS_FEnumProperty>(Flags)
@@ -4638,9 +4644,16 @@ static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 static void InitPropertiesMeta()
 {
 	GUE.Defaults.BindZeroes(GUE.Properties.Property, sizeof(FProperty), alignof(FProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.EnumProperty, sizeof(FEnumProperty), alignof(FEnumProperty));
 	GUE.Defaults.BindZeroes(GUE.Properties.BoolProperty, sizeof(FBoolProperty), alignof(FBoolProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.ByteProperty, sizeof(FByteProperty), alignof(FByteProperty));
 	GUE.Defaults.BindZeroes(GUE.Properties.StructProperty, sizeof(FStructProperty), alignof(FStructProperty));
 	GUE.Defaults.BindZeroes(GUE.Properties.ClassProperty, sizeof(FClassProperty), alignof(FClassProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.ObjectPropertyBase, sizeof(FObjectPropertyBase), alignof(FObjectPropertyBase));
+	GUE.Defaults.BindZeroes(GUE.Properties.ArrayProperty, sizeof(FArrayProperty), alignof(FArrayProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.SetProperty, sizeof(FSetProperty), alignof(FSetProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.MapProperty, sizeof(FMapProperty), alignof(FMapProperty));
+	GUE.Defaults.BindZeroes(GUE.Properties.OptionalProperty, sizeof(FOptionalProperty), alignof(FOptionalProperty));
 }
 
 static void InitBatchedProperties(EBatchType BatchType)
@@ -4734,9 +4747,15 @@ struct FPlainPropsBindingScope
 		, StructFlags()
 		, PropertyFlags()
 		, Property(GUE.Properties.Property)
+		, EnumProperty(GUE.Properties.EnumProperty)
 		, BoolProperty(GUE.Properties.BoolProperty)
+		, ByteProperty(GUE.Properties.ByteProperty)
 		, StructProperty(GUE.Properties.StructProperty)
 		, ClassProperty(GUE.Properties.ClassProperty)
+		, ArrayProperty(GUE.Properties.ArrayProperty)
+		, SetProperty(GUE.Properties.SetProperty)
+		, MapProperty(GUE.Properties.MapProperty)
+		, OptionalProperty(GUE.Properties.OptionalProperty)
 		, ObjectPropertyBase(GUE.Properties.ObjectPropertyBase)
 		, Struct(GUE.Structs.Struct)
 		, Class(GUE.Structs.Class)
@@ -4781,9 +4800,15 @@ struct FPlainPropsBindingScope
 	TScopedEnumDeclaration<EStructFlags, EEnumMode::Flag, FDefaultRuntime> StructFlags;
 	TScopedEnumDeclaration<EPropertyFlags, EEnumMode::Flag, FDefaultRuntime> PropertyFlags;
 	TScopedStructBinding<FProperty, FDefaultRuntime> Property;
+	TScopedStructBinding<FEnumProperty, FDefaultRuntime> EnumProperty;
 	TScopedStructBinding<FBoolProperty, FDefaultRuntime> BoolProperty;
+	TScopedStructBinding<FByteProperty, FDefaultRuntime> ByteProperty;
 	TScopedStructBinding<FStructProperty, FDefaultRuntime> StructProperty;
 	TScopedStructBinding<FClassProperty, FDefaultRuntime> ClassProperty;
+	TScopedStructBinding<FArrayProperty, FDefaultRuntime> ArrayProperty;
+	TScopedStructBinding<FSetProperty, FDefaultRuntime> SetProperty;
+	TScopedStructBinding<FMapProperty, FDefaultRuntime> MapProperty;
+	TScopedStructBinding<FOptionalProperty, FDefaultRuntime> OptionalProperty;
 	TScopedStructBinding<FObjectPropertyBase, FDefaultRuntime> ObjectPropertyBase;
 	TScopedStructBinding<UStruct, FDefaultRuntime> Struct;
 	TScopedStructBinding<UClass, FDefaultRuntime> Class;

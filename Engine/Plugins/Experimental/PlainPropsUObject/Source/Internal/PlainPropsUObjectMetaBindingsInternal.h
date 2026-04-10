@@ -257,6 +257,66 @@ struct FObjectPropertyBaseBinding : ICustomBinding
 	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
 };
 
+struct FArrayPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FArrayProperty, InnerPropertyTypeName, InnerProperty);
+	FArrayPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FSetPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FSetProperty, InnerPropertyTypeName, InnerProperty);
+	FSetPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FMapPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FMapProperty, KeyPropertyTypeName, KeyProperty, ValuePropertyTypeName, ValueProperty);
+	FMapPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FOptionalPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FOptionalProperty, ValuePropertyTypeName, ValueProperty);
+	FOptionalPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FBytePropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FByteProperty, Enum);
+	FBytePropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
+struct FEnumPropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FEnumProperty, UnderlyingPropertyTypeName, UnderlyingProperty, Enum);
+	FEnumPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native UField meta bindings
 
@@ -327,10 +387,16 @@ namespace PlainProps
 {
 // custom FProperty meta bindings
 template<> struct TCustomBind<FProperty> { using Type = UE::FPropertyBinding; };
+template<> struct TCustomBind<FEnumProperty> { using Type = UE::FEnumPropertyBinding; };
 template<> struct TCustomBind<FBoolProperty> { using Type = UE::FBoolPropertyBinding; };
+template<> struct TCustomBind<FByteProperty> { using Type = UE::FBytePropertyBinding; };
 template<> struct TCustomBind<FStructProperty> { using Type = UE::FStructPropertyBinding; };
 template<> struct TCustomBind<FClassProperty> { using Type = UE::FClassPropertyBinding; };
 template<> struct TCustomBind<FObjectPropertyBase> { using Type = UE::FObjectPropertyBaseBinding; };
+template<> struct TCustomBind<FArrayProperty> { using Type = UE::FArrayPropertyBinding; };
+template<> struct TCustomBind<FSetProperty> { using Type = UE::FSetPropertyBinding; };
+template<> struct TCustomBind<FMapProperty> { using Type = UE::FMapPropertyBinding; };
+template<> struct TCustomBind<FOptionalProperty> { using Type = UE::FOptionalPropertyBinding; };
 
 // custom UField meta bindings
 template<> struct TCustomBind<UStruct> { using Type = UE::UStructBinding; };

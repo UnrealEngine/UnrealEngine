@@ -90,6 +90,7 @@ struct FCommonPropertyStructIds
 	FDualStructId				Property;
 	FDualStructId				EnumProperty;
 	FDualStructId				BoolProperty;
+	FDualStructId				ByteProperty;
 	FDualStructId				StructProperty;
 	FDualStructId				ClassProperty;
 	FDualStructId				ObjectPropertyBase;
