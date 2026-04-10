@@ -153,6 +153,11 @@ void FRuntimeModule::StartRecording(const TConstArrayView<FString> Args)
 void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecordingStartCommand)
 {
 	using namespace UE::TraceBasedDebuggers;
+
+	// Reset the channels-enabled event so WaitForTraceChannelsEnabled will block
+	// until HandleTraceConnectionEstablished completes
+	TraceChannelsEnabledEvent->Reset();
+
 	if (!ensureAlwaysMsgf(!IsRecording(), TEXT("Received a recording start command while a recording is already active")))
 	{
 		UE_LOG_REF(LogCategory, Log, TEXT("[%hs] There is an active recording. Attempting to stop it..."), __func__)
@@ -320,6 +325,9 @@ void FRuntimeModule::StopRecording()
 
 	FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 	OnTraceStoppedDelegateHandle = FDelegateHandle();
+
+	// Reset the channels-enabled event since we are stopping
+	TraceChannelsEnabledEvent->Reset();
 
 	CurrentTransportMode = ETraceTransportMode::Invalid;
 
@@ -541,6 +549,10 @@ void FRuntimeModule::HandleTraceConnectionEstablished()
 
 	TraceConnectionDetailsUpdatedDelegate.Broadcast();
 
+	// Signal that trace channels are now enabled so any thread waiting
+	// in WaitForTraceChannelsEnabled can proceed
+	TraceChannelsEnabledEvent->Trigger();
+
 	// Add ticker to keep track of accumulated recording time
 	RecordingTimerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FRuntimeModule::RecordingTimerTick));
 }
@@ -596,6 +608,58 @@ bool FRuntimeModule::WaitForTraceSessionDisconnect()
 	}
 
 	return !FTraceAuxiliary::IsConnected();
+}
+
+bool FRuntimeModule::WaitForTraceChannelsEnabled(float MaxWaitTimeSeconds)
+{
+	// Fast path: channels already enabled
+	if (TraceChannelsEnabledEvent->Wait(0))
+	{
+		return true;
+	}
+
+	UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Waiting for trace channels to be enabled..."), __func__);
+
+#if WITH_EDITOR
+	FScopedSlowTask WaitForChannelsSlowTask(MaxWaitTimeSeconds,
+		LOCTEXT("WaitForTraceChannelsMessage", "Waiting for trace channels to be enabled..."));
+	WaitForChannelsSlowTask.MakeDialog(/*bShowCancelButton*/true, /*bAllowInPIE*/true);
+#endif
+
+	float CurrentWaitTime = 0.0f;
+	while (CurrentWaitTime < MaxWaitTimeSeconds)
+	{
+		constexpr float WaitIntervalSeconds = 0.1f;
+		constexpr uint32 WaitIntervalMs = 100;
+
+		if (TraceChannelsEnabledEvent->Wait(WaitIntervalMs))
+		{
+			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Trace channels enabled after %.1f seconds"), __func__, CurrentWaitTime);
+			return true;
+		}
+
+		CurrentWaitTime += WaitIntervalSeconds;
+
+#if WITH_EDITOR
+		WaitForChannelsSlowTask.EnterProgressFrame(WaitIntervalSeconds);
+		if (WaitForChannelsSlowTask.ShouldCancel())
+		{
+			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Cancelled waiting for trace channels to be enabled per user request after %.1f seconds"), __func__, CurrentWaitTime);
+			return false;
+		}
+#endif
+	}
+
+	// There's a small race window where the event could have been triggered between the last Wait(WaitIntervalMs) timing out and the loop condition re-evaluating.
+	// Let's do one last instantaneous check in case the event fired just after our last poll.
+	// Without it, we could get a false negative where the channels ARE enabled but the function returns false because the timing of the last poll just barely missed the trigger.
+	const bool bResult = TraceChannelsEnabledEvent->Wait(0);
+	if (!bResult)
+	{
+		UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Timed out waiting for trace channels to be enabled after %.1f seconds"), __func__, MaxWaitTimeSeconds);
+	}
+
+	return bResult;
 }
 
 void FRuntimeModule::SaveAndDisabledCurrentEnabledTraceChannels()

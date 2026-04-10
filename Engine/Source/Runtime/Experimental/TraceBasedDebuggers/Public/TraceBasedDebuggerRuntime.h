@@ -4,9 +4,10 @@
 
 #if WITH_TRACE_BASED_DEBUGGERS
 #include "Containers/Ticker.h"
+#include "HAL/Event.h"
+#include "Misc/Guid.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "TraceDataRelayTransport.h"
-#include "Misc/Guid.h"
 
 #define UE_API TRACEBASEDDEBUGGERS_API
 
@@ -102,6 +103,14 @@ public:
 
 	/** Returns the accumulated current send buffer size used by the relay transport system - This should be used for logging or UI feedback only */
 	UE_API int64 GetBufferedDataBytesSize() const;
+
+	/**
+	 * Blocks the calling thread until trace channels have been enabled after a recording has started, or until the timeout expires.
+	 * Intended for use on the game thread to synchronize PIE startup with asynchronous trace channel enablement.
+	 * @param MaxWaitTimeSeconds Maximum time to wait in seconds before giving up.
+	 * @return true if channels were enabled within the timeout, false otherwise.
+	 */
+	UE_API bool WaitForTraceChannelsEnabled(float MaxWaitTimeSeconds);
 
 	FSimpleMulticastDelegate& OnTraceConnectionDetailsUpdated()
 	{
@@ -240,6 +249,9 @@ private:
 
 	ETraceTransportMode CurrentTransportMode = ETraceTransportMode::Invalid;
 	bool bRequestedStop = false;
+
+	/** Event signaled when HandleTraceConnectionEstablished completes and trace channels are enabled */
+	FEventRef TraceChannelsEnabledEvent{EEventMode::ManualReset};
 };
 
 } // UE::TraceBasedDebuggers

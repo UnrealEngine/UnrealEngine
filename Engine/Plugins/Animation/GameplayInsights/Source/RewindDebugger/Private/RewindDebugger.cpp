@@ -228,6 +228,18 @@ void FRewindDebugger::OnPIEStarted(bool bSimulating)
 	if (ShouldAutoRecordOnPIE())
 	{
 		StartRecordingLocalSession();
+
+#if WITH_TRACE_BASED_DEBUGGERS
+		// Wait for trace channels to be enabled before PIE continues to BeginPlay.
+		// StartRecordingLocalSession triggers an async chain:
+		//   FRuntimeModule::StartRecording -> Trace worker thread -> HandleTraceConnectionEstablished -> EnableRequiredTraceChannels
+		// Without this wait, early lifecycle trace events (OnBeginPlay, etc.) are lost.
+		if (::RewindDebugger::FRewindDebuggerRuntime* Runtime = ::RewindDebugger::FRewindDebuggerRuntime::Instance())
+		{
+			constexpr float MaxWaitTimeSeconds = 3.0f;
+			Runtime->WaitForTraceChannelsEnabled(MaxWaitTimeSeconds);
+		}
+#endif // WITH_TRACE_BASED_DEBUGGERS
 	}
 }
 
