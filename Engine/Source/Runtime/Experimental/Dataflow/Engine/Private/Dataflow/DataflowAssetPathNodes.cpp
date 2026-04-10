@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowAssetPathNodes.h"
-#include "Dataflow/DataflowNodeFactory.h"
+
 #include "Dataflow/DataflowAnyTypeRegistry.h"
+#include "Dataflow/DataflowNodeFactory.h"
+#include "Dataflow/DataflowObjectInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowAssetPathNodes)
 
@@ -49,12 +51,21 @@ void FDataflowGetAssetPathNode::Evaluate(UE::Dataflow::FContext& Context, const 
 		TObjectPtr<UObject> InAsset = GetValue(Context, &Asset);
 		if (InAsset == nullptr)
 		{
+			// check if there's any bound asset to the context 
+			if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
+			{
+				InAsset = EngineContext->Owner;
+			}
+		}
+		if (InAsset == nullptr)
+		{
 			Context.Warning(LOCTEXT("NullAsset", "Asset is null, empty path will be returned"), this, Out);
-			
 		}
 		else
 		{
-			OutPath = InAsset->GetPathName();
+			// Make sure we get the main object and not a subObject ( that can happen in teh case of attachements ) 
+			FSoftObjectPath SoftPath(InAsset);
+			OutPath = SoftPath.GetAssetPath().ToString();
 		}
 		SetValue(Context, OutPath, &Path);
 	}

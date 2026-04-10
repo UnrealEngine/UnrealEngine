@@ -11,6 +11,7 @@
 
 /*
 * Get the path from an asset
+* If no asset is specified via the input or in the properties the asset bound to the dataflow will be used 
 */
 USTRUCT()
 struct FDataflowGetAssetPathNode : public FDataflowNode
