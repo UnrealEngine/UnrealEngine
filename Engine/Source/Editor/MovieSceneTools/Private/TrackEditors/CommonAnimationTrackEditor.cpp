@@ -2313,6 +2313,42 @@ static bool IsObjectEnabled(UMovieSceneSignedObject* Object)
 	return false;
 }
 
+namespace
+{
+	// Minimal concrete subclass to allow instantiating FCommonAnimationTrackEditor
+	// solely for use as the TrackEditor reference required by GetOrCreateLinkedAnimTrack.
+	class FLinkedAnimTrackEditorShim : public FCommonAnimationTrackEditor
+	{
+	public:
+		FLinkedAnimTrackEditorShim(TSharedRef<ISequencer> InSequencer)
+			: FCommonAnimationTrackEditor(InSequencer) {}
+		virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> TrackClass) const override
+		{ 
+			return true; 
+		}
+		virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const
+		{
+			return UMovieSceneSkeletalAnimationTrack::StaticClass();
+		}
+	};
+}
+
+UMovieSceneTrack* FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(
+	const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID)
+{
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
+	if (!SequencerPtr.IsValid())
+	{
+		return nullptr;
+	}
+	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID))
+	{
+		FLinkedAnimTrackEditorShim Shim(SequencerPtr.ToSharedRef());
+		return Provider->GetOrCreateLinkedAnimTrack(InSequencer, BindingID, Shim);
+	}
+	return nullptr;
+}
+
 bool FCommonAnimationTrackEditor::IsolateLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bIsolate)
 {
 	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID))

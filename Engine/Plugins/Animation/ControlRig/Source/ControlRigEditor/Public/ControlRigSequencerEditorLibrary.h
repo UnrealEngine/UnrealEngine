@@ -19,7 +19,6 @@
 #include "RigSpacePickerBakeSettings.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
 
-#include "MovieSceneScriptingChannel.h"
 
 #include "ControlRigSequencerEditorLibrary.generated.h"
 
@@ -35,6 +34,7 @@ struct FMergeAnimLayerSettings;
 class UControlRig;
 class UAnimLayer;
 class UAIESelectionSets;
+class UMovieSceneScriptingChannel;
 
 USTRUCT(BlueprintType)
 struct FControlRigSequencerBindingProxy
@@ -164,8 +164,8 @@ public:
 	static UE_API TArray<UMovieSceneTrack*> FindOrCreateControlRigComponentTrack(UWorld* World, ULevelSequence* LevelSequence, const FMovieSceneBindingProxy& InBinding);
 	
 	/*
-	 * Export Passed in Binding as an Anim Sequence, using open Level Sequence in Sequencer. Use this instead of 
-	 * USequencerToolsFunctionLibrary::ExportAnimSequence when you may be exporting an anim sequence from a Spawnable that can't be created dynamically 
+	 * Export Passed in Binding as an Anim Sequence, using open Level Sequence in Sequencer. Use this instead of
+	 * USequencerToolsFunctionLibrary::ExportAnimSequence when you may be exporting an anim sequence from a Spawnable that can't be created dynamically
 	 * in a closed system.
 	 *
 	 * @AnimSequence The AnimSequence to save into.
@@ -176,6 +176,34 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
 	static UE_API bool ExportAnimSequenceFromSequencer(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOption, const FMovieSceneBindingProxy& Binding, bool bCreateLink);
+
+	/**
+	 * Get the linked animation track for the given binding (read-only lookup).
+	 * @param InBinding The binding to look up
+	 * @return The linked UMovieSceneTrack, or nullptr if none exists
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API UMovieSceneTrack* GetLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding);
+
+	/**
+	 * Find or create the linked animation track for the given binding.
+	 * Creates the necessary track structure, linked anim sequence, and section if none exist.
+	 * @param InBinding The binding to find or create the linked track for
+	 * @return The linked UMovieSceneTrack, or nullptr on failure
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API UMovieSceneTrack* GetOrCreateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding);
+
+	/**
+	 * Isolate or un-isolate the linked animation track for the given binding.
+	 * When isolating: enables the linked anim track and disables other anim/control rig tracks.
+	 * When un-isolating: restores the previous evaluation state.
+	 * @param InBinding The binding whose linked track to isolate
+	 * @param bIsolate True to isolate, false to un-isolate
+	 * @return True if any track evaluation state was changed
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API bool IsolateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding, bool bIsolate);
 
 	/**
 	* Load anim sequence into this control rig section

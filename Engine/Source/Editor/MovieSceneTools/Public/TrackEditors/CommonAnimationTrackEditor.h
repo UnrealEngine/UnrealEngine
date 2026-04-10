@@ -161,6 +161,11 @@ public:
 	// update linked anim sections ranges after bake in case playback range changed
 	UE_API static void UpdateLinkedAnimSectionRange(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID);
 
+	/** Find or create the linked animation track for the given binding. If none exists, creates the
+	 *  necessary track structure, linked anim sequence, section, and disables evaluation on the track. */
+	UE_API static UMovieSceneTrack* GetOrCreateLinkedAnimTrack(
+		const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID);
+
 	/** Find the first linked anim track provider that can handle this binding. */
 	UE_API static IMovieSceneLinkedAnimTrackProvider* FindProviderForBinding(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID);
 
