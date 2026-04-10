@@ -9,6 +9,7 @@
 #include "SkeletalMeshAttributes.h"
 #include "SkeletonModifier.h"
 #include "ScopedTransaction.h"
+#include "SkeletalMeshTypes.h"
 #include "Misc/ITransaction.h"
 #include "SkeletalMeshEditorSubsystem.h"
 #include "Parameterization/MeshPlanarSymmetry.h"
@@ -231,98 +232,105 @@ void USkeletalMeshBackedDynamicMeshComponent::CommitToSkeletalMesh()
 	
 	USkeletalMesh* SkeletalMesh = WeakSkeletalMesh.Get();
 
-	TArray<FName> OldEngineGeneratedMorphTargets;
-	USkeletalMeshEditorSubsystem::GetMorphTargetsGeneratedByEngine(SkeletalMesh, OldEngineGeneratedMorphTargets);
-	
-	FScopedTransaction Transaction(LOCTEXT("ApplyChangesToAsset","Apply Changes To Skeletal Mesh"));
-
-	if (GetSkeletonChangeTracker().GetChangeCount() != 0)
 	{
-		USkeletonModifier* SkeletonModifier = NewObject<USkeletonModifier>();
-		SkeletonModifier->SetSkeletalMesh(SkeletalMesh);
+		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
 
-		SkeletonModifier->ExternalUpdate(GetRefSkeleton(), GetSkeletonChangeTracker().GetBoneIndexTracker());
-		SkeletonModifier->CommitSkeletonToSkeletalMesh();
-	}
-
-	USkeletalMeshToolTargetFactory* LocalFactory = NewObject<USkeletalMeshToolTargetFactory>();
-	LocalFactory->SetActiveEditingLOD(GetLOD());
-	USkeletalMeshToolTarget* LocalTarget = CastChecked<USkeletalMeshToolTarget>(LocalFactory->BuildTarget(SkeletalMesh, {}));
-
-	LocalTarget->CommitDynamicMesh(*GetMesh());
-
-	// Make sure morph targets are marked as engine generated correctly
-	// As soon as a morph is edited in engine, we want to mark it such that reimports in the future don't overwrite our edits.
-	{
-		TArray<FString> NewEngineGeneratedMorphTargets;
+		TArray<FName> OldEngineGeneratedMorphTargets;
+		USkeletalMeshEditorSubsystem::GetMorphTargetsGeneratedByEngine(SkeletalMesh, OldEngineGeneratedMorphTargets);
 	
-		for (const FName& OldEngineGeneratedMorphTarget : OldEngineGeneratedMorphTargets)
+		FScopedTransaction Transaction(LOCTEXT("ApplyChangesToAsset","Apply Changes To Skeletal Mesh"));
+
+		if (GetSkeletonChangeTracker().GetChangeCount() != 0)
 		{
-			FName CurrentName = GetMorphTargetChangeTracker().GetCurrentMorphTargetName(OldEngineGeneratedMorphTarget);
-			if (CurrentName != NAME_None)
+			USkeletonModifier* SkeletonModifier = NewObject<USkeletonModifier>();
+			SkeletonModifier->SetSkeletalMesh(SkeletalMesh);
+
+			SkeletonModifier->ExternalUpdate(GetRefSkeleton(), GetSkeletonChangeTracker().GetBoneIndexTracker());
+			SkeletonModifier->CommitSkeletonToSkeletalMesh();
+		}
+
+		USkeletalMeshToolTargetFactory* LocalFactory = NewObject<USkeletalMeshToolTargetFactory>();
+		LocalFactory->SetActiveEditingLOD(GetLOD());
+		USkeletalMeshToolTarget* LocalTarget = CastChecked<USkeletalMeshToolTarget>(LocalFactory->BuildTarget(SkeletalMesh, {}));
+
+		LocalTarget->CommitDynamicMesh(*GetMesh());
+
+		// Make sure morph targets are marked as engine generated correctly
+		// As soon as a morph is edited in engine, we want to mark it such that reimports in the future don't overwrite our edits.
+		{
+			TArray<FString> NewEngineGeneratedMorphTargets;
+	
+			for (const FName& OldEngineGeneratedMorphTarget : OldEngineGeneratedMorphTargets)
 			{
-				NewEngineGeneratedMorphTargets.AddUnique(CurrentName.ToString());
-				USkeletalMeshEditorSubsystem::SetMorphTargetsToGeneratedByEngine(SkeletalMesh, {CurrentName.ToString()});
+				FName CurrentName = GetMorphTargetChangeTracker().GetCurrentMorphTargetName(OldEngineGeneratedMorphTarget);
+				if (CurrentName != NAME_None)
+				{
+					NewEngineGeneratedMorphTargets.AddUnique(CurrentName.ToString());
+					USkeletalMeshEditorSubsystem::SetMorphTargetsToGeneratedByEngine(SkeletalMesh, {CurrentName.ToString()});
+				}
+			}
+	
+			for (const FName& EditedMorphTarget : GetMorphTargetChangeTracker().GetEditedMorphTargets())
+			{
+				NewEngineGeneratedMorphTargets.AddUnique(EditedMorphTarget.ToString());	
+			}
+	
+			USkeletalMeshEditorSubsystem::SetMorphTargetsToGeneratedByEngine(SkeletalMesh, NewEngineGeneratedMorphTargets);
+		}
+
+		// Also change related curves
+		{
+		
+			UAnimCurveMetaData* AnimCurveMetaData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
+			if (AnimCurveMetaData == nullptr)
+			{
+				AnimCurveMetaData = NewObject<UAnimCurveMetaData>(SkeletalMesh, NAME_None, RF_Transactional);
+				SkeletalMesh->AddAssetUserData(AnimCurveMetaData);
+			}
+
+			for (const FMorphTargetChangeTracker::FNameInfo& NameInfo : GetMorphTargetChangeTracker().GetCurvesToRename())
+			{
+				// Only rename if we have a morph flag set
+				if (FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(NameInfo.OldName))
+				{
+					if (CurveMetaData->Type.bMorphtarget)
+					{
+						AnimCurveMetaData->RenameCurveMetaData(NameInfo.OldName, NameInfo.NewName);
+					}
+				}	
+			}
+	
+			for (const FName OldCurve : GetMorphTargetChangeTracker().GetCurvesToRemove())
+			{
+				// Only remove if we have a morph flag set
+				if (FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(OldCurve))
+				{
+					if (CurveMetaData->Type.bMorphtarget)
+					{
+						AnimCurveMetaData->RemoveCurveMetaData(OldCurve);
+					}
+				}	
+			}
+	
+			for (const FName NewCurve : GetMorphTargetChangeTracker().GetCurvesToAdd())
+			{
+				AnimCurveMetaData->AddCurveMetaData(NewCurve);
+		
+				// Ensure we have a morph flag set
+				if (FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(NewCurve))
+				{
+					AnimCurveMetaData->Modify();
+					CurveMetaData->Type.bMorphtarget = true;
+				}	
 			}
 		}
-	
-		for (const FName& EditedMorphTarget : GetMorphTargetChangeTracker().GetEditedMorphTargets())
-		{
-			NewEngineGeneratedMorphTargets.AddUnique(EditedMorphTarget.ToString());	
-		}
-	
-		USkeletalMeshEditorSubsystem::SetMorphTargetsToGeneratedByEngine(SkeletalMesh, NewEngineGeneratedMorphTargets);
-	}
 
-	// Also change related curves
-	{
+		{
+			FTrackerChangeScope TrackerScope(this);
+			ResetTrackersDirect();
+		}
 		
-		UAnimCurveMetaData* AnimCurveMetaData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
-		if (AnimCurveMetaData == nullptr)
-		{
-			AnimCurveMetaData = NewObject<UAnimCurveMetaData>(SkeletalMesh, NAME_None, RF_Transactional);
-			SkeletalMesh->AddAssetUserData(AnimCurveMetaData);
-		}
-
-		for (const FMorphTargetChangeTracker::FNameInfo& NameInfo : GetMorphTargetChangeTracker().GetCurvesToRename())
-		{
-			// Only rename if we have a morph flag set
-			if (FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(NameInfo.OldName))
-			{
-				if (CurveMetaData->Type.bMorphtarget)
-				{
-					AnimCurveMetaData->RenameCurveMetaData(NameInfo.OldName, NameInfo.NewName);
-				}
-			}	
-		}
-	
-		for (const FName OldCurve : GetMorphTargetChangeTracker().GetCurvesToRemove())
-		{
-			// Only remove if we have a morph flag set
-			if (FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(OldCurve))
-			{
-				if (CurveMetaData->Type.bMorphtarget)
-				{
-					AnimCurveMetaData->RemoveCurveMetaData(OldCurve);
-				}
-			}	
-		}
-	
-		for (const FName NewCurve : GetMorphTargetChangeTracker().GetCurvesToAdd())
-		{
-			AnimCurveMetaData->AddCurveMetaData(NewCurve);
-		
-			// Ensure we have a morph flag set
-			if (FCurveMetaData* CurveMetaData = AnimCurveMetaData->GetCurveMetaData(NewCurve))
-			{
-				AnimCurveMetaData->Modify();
-				CurveMetaData->Type.bMorphtarget = true;
-			}	
-		}
-	}
-
-	FTrackerChangeScope(this);
-	ResetTrackersDirect();
+	} // FScopedSkeletalMeshPostEditChange exits, Skeletal Mesh build triggered
 	
 
 }
