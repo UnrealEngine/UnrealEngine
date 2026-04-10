@@ -4,18 +4,50 @@
 
 #include "Async/SharedMutex.h"
 #include "AutoRTFM.h"
-#include "Templates/SharedPointerFwd.h"
 
 #if UE_AUTORTFM
 #include "Async/TransactionallySafeMutexPool.h"
-#include "AutoRTFM/OpenWrapper.h"
-#include "Templates/SharedPointer.h"
 #endif
 
 namespace UE
 {
 
 #if UE_AUTORTFM
+
+namespace Private
+{
+
+template <typename MutexType, typename... ArgsType>
+concept CAllowsLockShared = requires(MutexType& M, ArgsType&&... Args)
+{
+	M.LockShared(std::forward<ArgsType>(Args)...);
+};
+
+template <typename MutexType, typename... ArgsType>
+concept CAllowsUnlockShared = requires(MutexType& M, ArgsType&&... Args)
+{
+	M.UnlockShared(std::forward<ArgsType>(Args)...);
+};
+
+template <typename MutexType, typename... ArgsType>
+concept CAllowsTryLockShared = requires(MutexType& M, ArgsType&&... Args)
+{
+	{ M.TryLockShared(std::forward<ArgsType>(Args)...) } -> std::same_as<bool>;
+};
+
+template <typename MutexType>
+concept CAllowsIsLocked = requires(MutexType& M)
+{
+	{ M.IsLocked() } -> std::same_as<bool>;
+};
+
+template <typename MutexType>
+concept CAllowsIsLockShared = requires(MutexType& M)
+{
+	{ M.IsLockShared() } -> std::same_as<bool>;
+};
+
+}  // namespace Private
 
 // A transactionally-safe shared lock that works in the following novel ways:
 // - In the open (non-transactional):
@@ -45,13 +77,14 @@ namespace UE
 //   Unlock          -------------
 //   -----------     SharedLock      <- Invalid because the transaction can potentially observe side
 //                                      effects of the open-threads writes!
-struct FTransactionallySafeSharedMutexDefinition
+template <typename LockType>
+struct TTransactionallySafeSharedMutexDefinition
 {
-	FTransactionallySafeSharedMutexDefinition() : State(UE::Private::TransactionallySafeMutexPool::New<FState>())
+	TTransactionallySafeSharedMutexDefinition() : State(UE::Private::TransactionallySafeMutexPool::New<FState>())
 	{
 	}
 
-	~FTransactionallySafeSharedMutexDefinition()
+	~TTransactionallySafeSharedMutexDefinition()
 	{
 		// Normally, State should never be null, but test "Locked Mutex In Destructed Object" expects
 		// that we can memzero a mutex safely. This doesn't crash, but leaks the mutex's State pointer.
@@ -62,7 +95,10 @@ struct FTransactionallySafeSharedMutexDefinition
 		}
 	}
 
-	void LockShared()
+
+	template <typename... ArgsType>
+		requires UE::Private::CAllowsLockShared<LockType, ArgsType&&...>
+	void LockShared(ArgsType&&... Args)
 	{
 		if (!AutoRTFM::IsIdle())
 		{
@@ -71,12 +107,14 @@ struct FTransactionallySafeSharedMutexDefinition
 		}
 		else
 		{
-			State->Mutex.LockShared();
+			State->Mutex.LockShared(std::forward<ArgsType>(Args)...);
 			ensure(0 == State->TransactionalLockCount);
 		}
 	}
 
-	void UnlockShared()
+	template <typename... ArgsType>
+		requires UE::Private::CAllowsUnlockShared<LockType, ArgsType&&...>
+	void UnlockShared(ArgsType&&... Args)
 	{
 		if (!AutoRTFM::IsIdle())
 		{
@@ -86,7 +124,7 @@ struct FTransactionallySafeSharedMutexDefinition
 		else
 		{
 			ensure(0 == State->TransactionalLockCount);
-			State->Mutex.UnlockShared();
+			State->Mutex.UnlockShared(std::forward<ArgsType>(Args)...);
 		}
 	}
 
@@ -123,15 +161,49 @@ struct FTransactionallySafeSharedMutexDefinition
 			: TryLockWithinTransaction();
 	}
 
-	[[nodiscard]] bool TryLockShared()
+	template <typename... ArgsType>
+		requires UE::Private::CAllowsTryLockShared<LockType, ArgsType&&...>
+	[[nodiscard]] bool TryLockShared(ArgsType&&... Args)
 	{
 		return AutoRTFM::IsIdle()
-			? State->Mutex.TryLockShared()
+			? State->Mutex.TryLockShared(std::forward<ArgsType>(Args)...)
 			: TryLockWithinTransaction();
 	}
 
+	/**
+	 * This method may give surprising results and should be used with caution!
+	 *
+	 * - You cannot safely use this function to determine whether Lock() will block.
+	 *   You may be in race with another thread which is also trying to lock the mutex.
+	 *
+	 * - If a Mutex is locked by the AutoRTFM thread, it will not fully release the mutex
+	 *   until the transaction fully succeeds or rolls back. Because of this, IsLocked may
+	 *   return true even after the mutex has been fully unlocked.
+	 */
+	AUTORTFM_OPEN [[nodiscard]] bool IsLocked() const
+		requires UE::Private::CAllowsIsLocked<LockType>
+	{
+ 		return State->Mutex.IsLocked();
+	}
+
+	/**
+	 * This method may give surprising results and should be used with caution!
+	 *
+	 * - You cannot safely use this function to determine whether LockShared() will block.
+	 *   You may be in race with another thread which is also trying to lock the mutex.
+	 *
+	 * - If a Mutex is locked by the AutoRTFM thread, it will not fully release the mutex
+	 *   until the transaction fully succeeds or rolls back. Because of this, IsLockShared may
+	 *   return true even after the mutex has been fully unlocked.
+	 */
+	AUTORTFM_OPEN [[nodiscard]] bool IsLockShared() const
+		requires UE::Private::CAllowsIsLockShared<LockType>
+	{
+		return State->Mutex.IsLockShared();
+	}
+
 private:
-	UE_NONCOPYABLE(FTransactionallySafeSharedMutexDefinition)
+	UE_NONCOPYABLE(TTransactionallySafeSharedMutexDefinition)
 
 	void LockWithinTransaction()
 	{
@@ -219,7 +291,7 @@ private:
 
 	struct FState final
 	{
-		::UE::FSharedMutex Mutex;
+		LockType Mutex;
 		uint32 TransactionalLockCount = 0;
 		uint32 RefCount = 1;
 
@@ -283,7 +355,7 @@ private:
 	FState* State = nullptr;
 };
 
-using FTransactionallySafeSharedMutex = ::UE::FTransactionallySafeSharedMutexDefinition;
+using FTransactionallySafeSharedMutex = ::UE::TTransactionallySafeSharedMutexDefinition<::UE::FSharedMutex>;
 
 #else
 using FTransactionallySafeSharedMutex = ::UE::FSharedMutex;

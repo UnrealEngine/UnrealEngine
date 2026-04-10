@@ -18,12 +18,6 @@
 #include <thread>
 #include <type_traits>
 
-template<typename T>
-concept CHasIsLockedMethod = requires(T Object) { { Object.IsLocked() } -> std::same_as<bool>; };
-
-template<typename T>
-concept CHasIsLockSharedMethod = requires(T Object) { { Object.IsLockShared() } -> std::same_as<bool>; };
-
 TEMPLATE_TEST_CASE("MutexTests", "", 
 	UE::FTransactionallySafeMutex,
 	UE::FTransactionallySafeRecursiveMutex,
@@ -49,13 +43,12 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		std::is_same_v<MutexType, UE::FTransactionallySafeSharedMutex>;
 
 	// Some mutex implementations do not currently support the IsLocked() method
-	constexpr bool bSupportsIsLocked = CHasIsLockedMethod<MutexType>;
-
-	// True if the mutex has a IsLockShared() method.
-	constexpr bool bSupportsIsLockShared = CHasIsLockSharedMethod<MutexType>;
+	constexpr bool bSupportsIsLocked = UE::Private::CAllowsIsLocked<MutexType>;
 
 	// True if the mutex supports recursive locking
-	constexpr bool bIsRecursive = std::is_same_v<MutexType, UE::FTransactionallySafeSharedRecursiveMutex>;
+	constexpr bool bIsRecursive =
+		std::is_same_v<MutexType, UE::FTransactionallySafeRecursiveMutex> ||
+		std::is_same_v<MutexType, UE::FTransactionallySafeSharedRecursiveMutex>;
 
 	// True if the mutex is shared
 	constexpr bool bIsShared =
@@ -76,7 +69,7 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			Mutex.Lock();
 		}
 	};
-	
+
 	auto RequireNotLocked = [](MutexType& Mutex)
 	{
 		if constexpr (bSupportsIsLocked)
@@ -92,19 +85,56 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 		}
 	};
 
-	auto RequireLockShared = [](MutexType& Mutex)
+	auto RequireLockSharedState = [](MutexType& Mutex, bool bState)
 	{
-		if constexpr (bSupportsIsLockShared)
+		if constexpr (bIsShared)
 		{
-			REQUIRE(Mutex.IsLockShared());
+			REQUIRE(Mutex.IsLockShared() == bState);
+		}
+		else
+		{
+			FAIL("unsupported lock type");
 		}
 	};
-	
-	auto RequireNotSharedLocked = [](MutexType& Mutex)
+	auto RequireLockShared = [&RequireLockSharedState](MutexType& Mutex)
 	{
-		if constexpr (bSupportsIsLockShared)
+		RequireLockSharedState(Mutex, true);
+	};
+	auto RequireNotSharedLocked = [&RequireLockSharedState](MutexType& Mutex)
+	{
+		RequireLockSharedState(Mutex, false);
+	};
+
+	auto TryLockShared = [](MutexType& Mutex, auto& Link) -> bool
+	{
+		if constexpr (bIsShared && bIsRecursive)
 		{
-			REQUIRE(!Mutex.IsLockShared());
+			return Mutex.TryLockShared(Link);
+		}
+		else if constexpr (bIsShared && !bIsRecursive)
+		{
+			return Mutex.TryLockShared();
+		}
+		else
+		{
+			FAIL("unsupported lock type");
+			return false;
+		}
+	};
+
+	auto UnlockShared = [](MutexType& Mutex, auto& Link)
+	{
+		if constexpr (bIsShared && bIsRecursive)
+		{
+			Mutex.UnlockShared(Link);
+		}
+		else if constexpr (bIsShared && !bIsRecursive)
+		{
+			Mutex.UnlockShared();
+		}
+		else
+		{
+			FAIL("unsupported lock type");
 		}
 	};
 	
@@ -1283,6 +1313,179 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 				RequireLocked(Mutex);
 			});
 			RequireNotLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
+	if constexpr (bIsShared)
+	{
+		SECTION("SharedLock()")
+		{
+			MutexType Mutex;
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+			{
+				UE::TSharedLock LockA(Mutex);
+				RequireNotLocked(Mutex);
+				RequireLockShared(Mutex);
+			}
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
+	if constexpr (bIsShared)
+	{
+		SECTION("TryLockShared, UnlockShared")
+		{
+			MutexType Mutex;
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+
+			UE::Core::Private::FSharedRecursiveMutexLink Link;
+			REQUIRE(TryLockShared(Mutex, Link));
+			RequireNotLocked(Mutex);
+			RequireLockShared(Mutex);
+
+			UnlockShared(Mutex, Link);
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
+	if constexpr (bIsShared)
+	{
+		SECTION("Commit(TryLockShared, UnlockShared)")
+		{
+			MutexType Mutex;
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				RequireNotLocked(Mutex);
+				RequireNotSharedLocked(Mutex);
+
+				UE::Core::Private::FSharedRecursiveMutexLink Link;
+				REQUIRE(TryLockShared(Mutex, Link));
+				RequireLocked(Mutex);  // a transactional LockShared is pessimized to a Lock
+
+				UnlockShared(Mutex, Link);
+				RequireLocked(Mutex);  // a transactional lock is held until the transaction completes
+			});
+
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
+	if constexpr (bIsShared)
+	{
+		SECTION("Abort(TryLockShared)")
+		{
+			MutexType Mutex;
+
+			AutoRTFM::Testing::Abort([&]
+			{
+				RequireNotLocked(Mutex);
+				RequireNotSharedLocked(Mutex);
+
+				UE::Core::Private::FSharedRecursiveMutexLink Link;
+				REQUIRE(TryLockShared(Mutex, Link));
+				RequireLocked(Mutex);  // a transactional LockShared is pessimized to a Lock
+
+				AutoRTFM::AbortTransaction();
+			});
+
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
+	if constexpr (bIsShared)
+	{
+		SECTION("Lock, TryLockShared, Unlock")
+		{
+			MutexType Mutex;
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+
+			{
+				UE::TScopeLock Lock(Mutex);
+				RequireLocked(Mutex);
+
+				UE::Core::Private::FSharedRecursiveMutexLink Link;
+				REQUIRE(!TryLockShared(Mutex, Link));
+				RequireLocked(Mutex);
+			}
+
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
+	if constexpr (bIsShared)
+	{
+		SECTION("Commit(Lock, TryLockShared, Unlock)")
+		{
+			MutexType Mutex;
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				RequireNotLocked(Mutex);
+				RequireNotSharedLocked(Mutex);
+
+				{
+					UE::TScopeLock Lock(Mutex);
+					RequireLocked(Mutex);
+
+					UE::Core::Private::FSharedRecursiveMutexLink Link;
+					REQUIRE(!TryLockShared(Mutex, Link));
+					RequireLocked(Mutex);
+				}
+			});
+
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
+	if constexpr (bIsShared)
+	{
+		SECTION("Abort(Lock, TryLockShared)")
+		{
+			MutexType Mutex;
+
+			AutoRTFM::Testing::Abort([&]
+			{
+				RequireNotLocked(Mutex);
+				RequireNotSharedLocked(Mutex);
+
+				{
+					UE::TScopeLock Lock(Mutex);
+					RequireLocked(Mutex);
+
+					UE::Core::Private::FSharedRecursiveMutexLink Link;
+					REQUIRE(!TryLockShared(Mutex, Link));
+					RequireLocked(Mutex);
+
+					AutoRTFM::AbortTransaction();
+				}
+			});
+
+			RequireNotLocked(Mutex);
+			RequireNotSharedLocked(Mutex);
 		}
 	}
 
