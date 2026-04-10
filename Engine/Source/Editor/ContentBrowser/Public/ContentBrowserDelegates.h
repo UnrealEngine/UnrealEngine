@@ -48,9 +48,6 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterItem, const FContentBrowse
 /** Called to check if an asset tag should be display in details view. Return false to exclude the asset from the view. */
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnShouldDisplayAssetTag, FName /*AssetType*/, FName /*TagName*/);
 
-/** Fired when the search box text changes. Allows embedding widgets to observe the search text without replacing the built-in search behavior. */
-DECLARE_DELEGATE_OneParam(FOnSearchTextChanged, const FText& /*InSearchText*/)
-
 /** Called to clear the selection of the specified assetdata or all selection if an invalid assetdata is passed */
 DECLARE_DELEGATE( FClearSelectionDelegate );
 

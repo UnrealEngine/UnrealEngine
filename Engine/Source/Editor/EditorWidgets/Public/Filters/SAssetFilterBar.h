@@ -788,7 +788,6 @@ public:
 			if(AssetFilter->GetCustomClassFilterData()->GetClassPathName() == InClassPath)
 			{
 				AssetFilter->SetEnabled(bEnable);
-				return;
 			}
 		}
 	}

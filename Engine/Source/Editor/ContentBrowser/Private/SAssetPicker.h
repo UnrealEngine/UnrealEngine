@@ -62,13 +62,7 @@ public:
 	void ExecuteRenameCommand();
 
 	TSharedPtr<SWidget> GetSearchBox() const;
-
-	/** Clears the search box text programmatically. Triggers OnSearchTextChanged -> OnSearchTextChangedDelegate. */
-	CONTENTBROWSER_API void ClearSearchText();
-
-	/** Returns the filter list widget, or nullptr if none was created. */
-	CONTENTBROWSER_API TSharedPtr<SFilterList> GetFilterList() const;
-
+	
 	/** Syncs the AssetPicker to select the provided items. */
 	void SyncToItems(TArrayView<const FContentBrowserItem> ItemsToSync, const bool bAllowImplicitSync = false, const bool bDisableFiltersThatHideAssets = true);
 
@@ -198,9 +192,6 @@ private:
 
 	/** Called when a folder is entered in the asset view */
 	FOnPathSelected OnFolderEnteredDelegate;
-
-	/** Fired when the search box text changes, forwarded from FAssetPickerConfig::OnSearchTextChanged. */
-	FOnSearchTextChanged OnSearchTextChangedDelegate;
 
 	/** Delegate to invoke when a context menu for an asset is opening. */
 	FOnGetAssetContextMenu OnGetAssetContextMenu;

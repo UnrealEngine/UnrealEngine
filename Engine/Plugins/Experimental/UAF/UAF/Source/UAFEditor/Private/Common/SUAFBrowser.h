@@ -3,9 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Common/UAFBrowserFrontendFilters.h"
 #include "ContentBrowserDelegates.h"
-#include "IContentBrowserSingleton.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -21,12 +19,10 @@ namespace UE::UAF::Editor
 	class IUAFAssetPreview;
 };
 
+class STaggedAssetBrowser;
 class UTaggedAssetBrowserSection;
 struct FAssetPickerConfig;
-class FFrontendFilter;
 class SHorizontalBox;
-class STaggedAssetBrowser;
-class SUAFBrowserFilterSuggestionStrip;
 
 namespace UE::UAF::Editor
 {
@@ -86,15 +82,6 @@ private:
 	/** Callback to override asset picker configs for our tagged asset browser */
 	void OnOverrideAssetPickerConfig(FAssetPickerConfig& Config);
 
-	/** Populates Config.ExtraFrontendFilters with plugin-based filters discovered from project settings and IPluginManager. */
-	void PopulatePluginFilters(FAssetPickerConfig& Config);
-
-	/** Called when the content area search box text changes; updates the suggestion strip. */
-	void OnContentSearchTextChanged(const FText& SearchText);
-
-	/** Called when any suggestion chip is clicked; returns keyboard focus to the search box. */
-	void OnFilterSuggestionSelected();
-
 	/** Callback to customize top bar of our asset browser. To add layout control buttons. */
 	void OnExtendAssetPickerTopBar(TSharedRef<SHorizontalBox> InAssetPickerTopBar);
 
@@ -142,9 +129,6 @@ private:
 
 private:
 
-	/** Intercepts Tab from the search box to redirect focus to the first suggestion chip. */
-	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-
 	/** Callback for when an asset is selected. */
 	void OnAssetSelected(const FAssetData& InAssetData);
 
@@ -161,6 +145,9 @@ private:
 
 	/** App Hosting this Browser, to query settings against */
 	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakHostingApp = nullptr;
+
+	/** The tagged asset browser widget, kept so we can query GetActiveSection() directly. */
+	TWeakPtr<STaggedAssetBrowser> TaggedAssetBrowserWidgetWeak;
 
 	/** The currently active section, updated via OnActiveSectionChanged. */
 	TWeakObjectPtr<const UTaggedAssetBrowserSection> CurrentActiveSection;
@@ -188,18 +175,6 @@ private:
 
 	/** Delegate fired to refresh asset browser whenever config .ini changes occur. */
 	FLoadAssetViewSettingsDelegate LoadAssetViewSettingsDelegate;
-
-	/** Plugin frontend filters added to the content area filter bar. Kept so we can match them against search text. */
-	TArray<TSharedRef<FFrontendFilter_UAFPlugin>> PluginFilters;
-
-	/** The tagged asset browser widget; held so we can access the asset picker and filter list directly. */
-	TSharedPtr<STaggedAssetBrowser> TaggedAssetBrowser;
-
-	/** Horizontally-scrolling strip of filter suggestion chips, shown when search text matches a known filter. */
-	TSharedPtr<SUAFBrowserFilterSuggestionStrip> SuggestionStrip;
-
-	/** Weak reference to the content area search box widget, captured when OnContentSearchTextChanged fires. Used to restore focus after a chip click. */
-	TWeakPtr<SWidget> WeakSearchBox;
 };
 
 } // namespace UE::UAF::Editor

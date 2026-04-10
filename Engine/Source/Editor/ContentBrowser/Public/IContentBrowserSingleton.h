@@ -23,7 +23,6 @@
 #include "Filters/SBasicFilterBar.h"
 
 class FViewport;
-class FFrontendFilter;
 class IPlugin;
 class SWidget;
 class UFactory;
@@ -283,9 +282,6 @@ struct FAssetPickerConfig
 	/** This delegate will be called in Details view when a new asset registry searchable tag is encountered, to
 	    determine if it should be displayed or not.  If it returns true or isn't bound, the tag will be displayed normally. */
 	FOnShouldDisplayAssetTag OnAssetTagWantsToBeDisplayed;
-
-	/** Fired when the search box text changes. Allows embedding widgets to observe the search text without replacing the built-in search behavior. */
-	FOnSearchTextChanged OnSearchTextChanged;
 
 	/** The default view mode */
 	EAssetViewType::Type InitialAssetViewType;
