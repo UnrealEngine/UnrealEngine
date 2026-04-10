@@ -84,7 +84,4 @@ EAssetCommandResult UAssetDefinition_OutfitAsset::OpenAssets(const FAssetOpenArg
 	return EAssetCommandResult::Unhandled;
 }
 
-// Register dataflow related right-click menu options
-DATAFLOW_REGISTER_ASSET_MENUS(UChaosOutfitAsset)
-
 #undef LOCTEXT_NAMESPACE

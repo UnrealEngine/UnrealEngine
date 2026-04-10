@@ -18,6 +18,7 @@
 #include "EditorModeRegistry.h"
 #include "Algo/AllOf.h"
 #include "ContentBrowserMenuContexts.h"
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dataflow/DataflowEditorModeUILayer.h"
 #include "Dataflow/DataflowEditor.h"
 #include "ComponentAssetBroker.h"
@@ -162,6 +163,9 @@ namespace UE::Chaos::ClothAsset
 
 		ClothAssetComponentBroker = MakeShareable(new FClothAssetComponentBroker);
 		FComponentAssetBrokerage::RegisterBroker(ClothAssetComponentBroker, UChaosClothComponent::StaticClass(), true, true);
+
+		DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UChaosClothAsset::StaticClass());
+
 	}
 
 	void FChaosClothAssetEditorModule::ShutdownModule()
@@ -175,6 +179,8 @@ namespace UE::Chaos::ClothAsset
 		{
 			Var->OnChangedDelegate().Remove(OnCVarChangedDelegateHandle);
 		}
+
+		UE::DataflowAssetDefinitionHelpers::UnregisterDataflowAssetMenus(DataflowMenusHandle);
 
 		Dataflow::FDataflowNodeDetailExtensionRegistry::GetInstance().DeregisterExtension(FClothSimulationNodeDetailExtender::Name);
 		Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance().DeregisterVisualization(FClothDataflowConstructionVisualization::Name);

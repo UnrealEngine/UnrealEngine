@@ -60,5 +60,7 @@ private:
 
 	// Styleset for flesh tool brushes/fonts etc.
 	TSharedPtr<FSlateStyleSet> StyleSet;
+
+	FDelegateHandle DataflowMenusHandle;
 };
 

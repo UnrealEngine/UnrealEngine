@@ -38,6 +38,8 @@
 #include "UObject/UObjectIterator.h"
 #include "HairStrandsFactory.h"
 
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
+
 IMPLEMENT_MODULE(FGroomEditor, HairStrandsEditor);
 
 #define LOCTEXT_NAMESPACE "GroomEditor"
@@ -158,10 +160,14 @@ void FGroomEditor::StartupModule()
 	UThumbnailManager::Get().RegisterCustomRenderer(UGroomBindingAsset::StaticClass(), UGroomBindingAssetThumbnailRenderer::StaticClass());
 
 	UE::Groom::RegisterGroomDataflowTemplatePath(TEXT("/HairStrands/Dataflow/Templates"));
+
+	DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UGroomAsset::StaticClass());
 }
 
 void FGroomEditor::ShutdownModule()
 {
+	UE::DataflowAssetDefinitionHelpers::UnregisterDataflowAssetMenus(DataflowMenusHandle);
+
 	UToolMenus::UnRegisterStartupCallback(this);
 	UToolMenus::UnregisterOwner(UE_MODULE_NAME);
 

@@ -13,6 +13,7 @@
 #include "ChaosFlesh/FleshActor.h"
 #include "ChaosFlesh/FleshAsset.h"
 #include "ChaosFlesh/FleshComponent.h"
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
 #include "Editor/FleshEditorStyle.h"
 
@@ -94,10 +95,13 @@ void IChaosFleshEditorPlugin::StartupModule()
 	FDataflowTemplateRegistry::Get().RegisterTemplateFolder(UFleshAsset::StaticClass(),
 		{ TEXT("/ChaosFlesh/Templates"), FSlateIcon("ChaosFleshEditorStyle", "ClassThumbnail.FleshAsset") });
 	
+	DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UFleshAsset::StaticClass());
+
 }
 
 void IChaosFleshEditorPlugin::ShutdownModule()
 {
+	UE::DataflowAssetDefinitionHelpers::UnregisterDataflowAssetMenus(DataflowMenusHandle);
 }
 
 IMPLEMENT_MODULE(IChaosFleshEditorPlugin, ChaosFleshEditor)

@@ -219,12 +219,6 @@ namespace MenuExtension_GeometryCollection
 						Section.AddMenuEntry("GeometryCollection_ConvertToSkeletalMesh", Label, ToolTip, Icon, UIAction);
 					}
 				}));
-
-			UE::DataflowAssetDefinitionHelpers::RegisterSetDataflowAssetMenu(UGeometryCollection::StaticClass());
-
-			UE::DataflowAssetDefinitionHelpers::RegisterEmbedDataflowAssetMenu(UGeometryCollection::StaticClass());
-
-			UE::DataflowAssetDefinitionHelpers::RegisterReEvaluateDataflowAssetMenu(UGeometryCollection::StaticClass());
 		});
 }
 

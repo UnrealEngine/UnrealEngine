@@ -77,5 +77,6 @@ private:
 
 	FLevelEditorModule::FLevelEditorMenuExtender ViewMenuExtender;
 	FDelegateHandle ViewMenuExtenderHandle;
+	FDelegateHandle DataflowMenusHandle;
 };
 

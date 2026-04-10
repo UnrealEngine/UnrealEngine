@@ -19,6 +19,7 @@ namespace UE::Chaos::ClothAsset
 
 		FDelegateHandle StartupCallbackDelegateHandle;
 		FDelegateHandle OnCVarChangedDelegateHandle;
+		FDelegateHandle DataflowMenusHandle;
 
 		void RegisterMenus();
 		

@@ -5,12 +5,14 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
+#include "Dataflow/DataflowAttachment.h"
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowEditorModule.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
 #include "Dataflow/SDataflowTemplatePicker.h"
+#include "Dataflow/DataflowSimulationScene.h"
 #include "Dialog/SMessageDialog.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserSingleton.h"
@@ -306,161 +308,32 @@ namespace UE::DataflowAssetDefinitionHelpers
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	static void ExecuteEmbedDataflow(const FToolMenuContext& InContext)
+	static void ExecuteEmbedDataflow(const TArray<FAssetData> Assets)
 	{
-		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+		for (const FAssetData& AssetData: Assets)
 		{
-			TArray<UObject*> SelectedAssets = Context->LoadSelectedObjects<UObject>();
-			if (!SelectedAssets.IsEmpty())
+			if (UObject* SelectedAsset = AssetData.GetAsset())
 			{
-				for (UObject* SelectedAsset : SelectedAssets)
+				UDataflow* NewDataflow = nullptr;
+				if (UE::DataflowAssetDefinitionHelpers::EmbedDataflowAsset(SelectedAsset, NewDataflow))
 				{
-					if (SelectedAsset)
-					{
-						UDataflow* NewDataflow = nullptr;
-						if (UE::DataflowAssetDefinitionHelpers::EmbedDataflowAsset(SelectedAsset, NewDataflow))
-						{
-							SelectedAsset->Modify();
-						}
-					}
+					SelectedAsset->Modify();
 				}
 			}
 		}
 	}
 
-	static bool CanExecuteEmbedDataflow(const FToolMenuContext& InContext)
+	static bool CanExecuteEmbedDataflow(const TArray<FAssetData> Assets)
 	{
-		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
+		for (const FAssetData& AssetData : Assets)
 		{
-			TArray<UObject*> SelectedAssets = Context->LoadSelectedObjects<UObject>();
-			if (!SelectedAssets.IsEmpty())
+			if (UObject* SelectedAsset = AssetData.GetAsset())
 			{
-				for (UObject* SelectedAsset : SelectedAssets)
+				if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SelectedAsset))
 				{
-					if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SelectedAsset))
+					if (UDataflow* DataflowObject = Interface->GetDataflowInstance().GetDataflowAsset())
 					{
-						if (UDataflow* DataflowObject = Interface->GetDataflowInstance().GetDataflowAsset())
-						{
-							if (DataflowObject->IsAsset())
-							{
-								return true;
-							}
-						}
-					}
-				}
-			}
-		}
-		return false;
-	}
-
-	void RegisterEmbedDataflowAssetMenu(UClass* AssetClass)
-	{
-		UToolMenus::RegisterStartupCallback(
-			FSimpleMulticastDelegate::FDelegate::CreateLambda([AssetClass]()
-				{
-					FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
-					UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(AssetClass);
-					FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
-					{
-						const TAttribute<FText> Label = LOCTEXT("EmbedDataflow_Label", "Embed Dataflow");
-						const TAttribute<FText> ToolTip = LOCTEXT("EmbedDataflow_Tooltip", "Embed the external Dataflow graph in the current asset, the external asset will remain but will be disconnected");
-						const TAttribute<FSlateIcon> Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
-
-						FToolUIAction UIAction;
-						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteEmbedDataflow);
-						UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteEmbedDataflow);
-						Section.AddMenuEntry("Dataflow_EmbedDataflow", Label, ToolTip, Icon, UIAction);
-					}
-				}));
-	}
-
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	static void ExecuteSetDataflow(const FToolMenuContext& InContext)
-	{
-		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
-		{
-			TArray<UObject*> SelectedAssets = Context->LoadSelectedObjects<UObject>();
-			if (!SelectedAssets.IsEmpty())
-			{
-				for (UObject* SelectedAsset : SelectedAssets)
-				{
-					if (SelectedAsset)
-					{
-						UE::DataflowAssetDefinitionHelpers::SetDataflowFromTemplatePicker(SelectedAsset);
-					}
-				}
-			}
-		}
-	}
-
-	static bool CanExecuteSetDataflow(const FToolMenuContext& InContext)
-	{
-		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
-		{
-			TArray<UObject*> SelectedAssets = Context->LoadSelectedObjects<UObject>();
-			// only enable when one asset is selected because this will open a dialog box for each of them 
-			return (SelectedAssets.Num() == 1);
-		}
-		return false;
-	}
-
-	void RegisterSetDataflowAssetMenu(UClass* AssetClass)
-	{
-		UToolMenus::RegisterStartupCallback(
-			FSimpleMulticastDelegate::FDelegate::CreateLambda([AssetClass]()
-				{
-					FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
-					UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(AssetClass);
-					FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
-					{
-						const TAttribute<FText> Label = LOCTEXT("SetDataflow_Label", "Set Dataflow...");
-						const TAttribute<FText> ToolTip = LOCTEXT("SetDataflow_Tooltip", "Select and set a dataflow graph for this asset. This will open the dataflow template selection dialog.");
-						const TAttribute<FSlateIcon> Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
-
-						FToolUIAction UIAction;
-						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteSetDataflow);
-						UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteSetDataflow);
-						Section.AddMenuEntry("Dataflow_SetDataflow", Label, ToolTip, Icon, UIAction);
-					}
-				}));
-	}
-
-	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	static void ExecuteReEvaluateDataflow(const FToolMenuContext& InContext)
-	{
-		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
-		{
-			TArray<UObject*> SelectedAssets = Context->LoadSelectedObjects<UObject>();
-			if (!SelectedAssets.IsEmpty())
-			{
-				for (UObject* SelectedAsset : SelectedAssets)
-				{
-					if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SelectedAsset))
-					{
-						if (Interface->GetDataflowInstance().UpdateOwnerAsset(/*bUpdateDependentAsset*/true))
-						{
-							SelectedAsset->Modify();
-						}
-					}
-				}
-			}
-		}
-	}
-
-	static bool CanReEvaluateDataflow(const FToolMenuContext& InContext)
-	{
-		if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext))
-		{
-			TArray<UObject*> SelectedAssets = Context->LoadSelectedObjects<UObject>();
-			if (!SelectedAssets.IsEmpty())
-			{
-				for (UObject* SelectedAsset : SelectedAssets)
-				{
-					if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SelectedAsset))
-					{
-						if (UDataflow* DataflowObject = Interface->GetDataflowInstance().GetDataflowAsset())
+						if (DataflowObject->IsAsset())
 						{
 							return true;
 						}
@@ -471,25 +344,197 @@ namespace UE::DataflowAssetDefinitionHelpers
 		return false;
 	}
 
-	void RegisterReEvaluateDataflowAssetMenu(UClass* AssetClass)
-	{
-		UToolMenus::RegisterStartupCallback(
-			FSimpleMulticastDelegate::FDelegate::CreateLambda([AssetClass]()
-				{
-					FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
-					UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(AssetClass);
-					FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
-					{
-						const TAttribute<FText> Label = LOCTEXT("ReEvaluateDataflow_Label", "Re-Evaluate Dataflow");
-						const TAttribute<FText> ToolTip = LOCTEXT("ReEvaluateDataflow_Tooltip", "Re-evaluate the associated Dataflow to regenerate the selected asset(s)");
-						const TAttribute<FSlateIcon> Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-						FToolUIAction UIAction;
-						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteReEvaluateDataflow);
-						UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanReEvaluateDataflow);
-						Section.AddMenuEntry("Dataflow_ReEvaluateDataflow", Label, ToolTip, Icon, UIAction);
+	static void ExecuteSetDataflow(const TArray<FAssetData> Assets)
+	{
+		for (const FAssetData& AssetData: Assets)
+		{
+			if (UObject* AssetBase = AssetData.GetAsset())
+			{
+				UE::DataflowAssetDefinitionHelpers::SetDataflowFromTemplatePicker(AssetBase);
+			}
+		}
+	}
+	
+	static bool CanExecuteSetDataflow(const TArray<FAssetData> Assets)
+	{
+		// only enable when one asset is selected because this will open a dialog box for each of them 
+		return (Assets.Num() == 1);
+	}
+
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	static void ExecuteReEvaluateDataflow(const TArray<FAssetData> Assets)
+	{
+		for (const FAssetData& AssetData : Assets)
+		{
+			if (UObject* SelectedAsset = AssetData.GetAsset())
+			{
+				if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SelectedAsset))
+				{
+					if (Interface->GetDataflowInstance().UpdateOwnerAsset(/*bUpdateDependentAsset*/true))
+					{
+						SelectedAsset->Modify();
 					}
-				}));
+				}
+			}
+		}
+	}
+
+	static bool CanReEvaluateDataflow(const TArray<FAssetData> Assets)
+	{
+		for (const FAssetData& AssetData : Assets)
+		{
+			if (UObject* SelectedAsset = AssetData.GetAsset())
+			{
+				if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SelectedAsset))
+				{
+					if (UDataflow* DataflowObject = Interface->GetDataflowInstance().GetDataflowAsset())
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	static void ExecuteOpenDataflowEditor(const TArray<FAssetData> Assets)
+	{
+		if (UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+		{
+			for (const FAssetData& AssetData : Assets)
+			{
+				if (UObject* SelectedAsset = AssetData.GetAsset())
+				{
+					if (UDataflowAttachment* Attachment = UE::Dataflow::InstanceUtils::GetDataflowAttachmentFromObject(SelectedAsset))
+					{
+						if (UDataflow* DataflowObject = Attachment->GetDataflowInstance().GetDataflowAsset())
+						{
+							if (UDataflowEditor* const AssetEditor = NewObject<UDataflowEditor>(AssetEditorSubsystem, NAME_None, RF_Transient))
+							{
+								// TODO(dataflow) : should probably read the setting from the attachment if available
+								const TSubclassOf<AActor> ActorClass; // = StaticLoadClass(AActor::StaticClass(), nullptr,
+									//TEXT("/ChaosClothAssetEditor/BP_ClothPreview.BP_ClothPreview_C"), nullptr, LOAD_None, nullptr);
+								AssetEditor->Initialize({ Attachment }, ActorClass);
+							}
+						}
+					}
+				}
+
+			}
+		}
+	}
+
+	static bool CanOpenDataflowEditor(const TArray<FAssetData> Assets)
+	{
+		for (const FAssetData& AssetData : Assets)
+		{
+			if (UObject* SelectedAsset = AssetData.GetAsset())
+			{
+				if (UDataflowAttachment* Attachment = UE::Dataflow::InstanceUtils::GetDataflowAttachmentFromObject(SelectedAsset))
+				{
+					if (UDataflow* DataflowObject = Attachment->GetDataflowInstance().GetDataflowAsset())
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	namespace Private
+	{
+		static void FillMenu(FMenuBuilder& MenuBuilder, const TArray<FAssetData> Assets, UClass* AssetClass)
+		{
+			if (Assets.Num() == 1 && Assets[0].IsInstanceOf(AssetClass))
+			{
+				MenuBuilder.BeginSection("DataflowActionsMenu_Dataflow", LOCTEXT("MenuSection", "DataFlow Actions"));
+
+				// Set Dataflow
+				{
+					FMenuEntryParams Params;
+					Params.DirectActions.ExecuteAction = FExecuteAction::CreateStatic(&ExecuteSetDataflow, Assets);
+					Params.DirectActions.CanExecuteAction = FCanExecuteAction::CreateStatic(&CanExecuteSetDataflow, Assets);
+					Params.LabelOverride = LOCTEXT("SetDataflow_Label", "Set Dataflow...");
+					Params.ToolTipOverride = LOCTEXT("SetDataflow_Tooltip", "Select and set a Dataflow graph for this asset. This will open the Dataflow template selection dialog.");
+					Params.IconOverride = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
+					MenuBuilder.AddMenuEntry(Params);
+				}
+
+				// Embed Dataflow
+				{
+					FMenuEntryParams Params;
+					Params.DirectActions.ExecuteAction = FExecuteAction::CreateStatic(&ExecuteEmbedDataflow, Assets);
+					Params.DirectActions.CanExecuteAction = FCanExecuteAction::CreateStatic(&CanExecuteEmbedDataflow, Assets);
+					Params.LabelOverride = LOCTEXT("EmbedDataflow_Label", "Embed Dataflow");
+					Params.ToolTipOverride = LOCTEXT("EmbedDataflow_Tooltip", "Embed the external Dataflow graph in the current asset, the external asset will remain but will be disconnected");
+					Params.IconOverride = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
+					MenuBuilder.AddMenuEntry(Params);
+				}
+
+				// Re-evaluate dataflow Dataflow
+				{
+					FMenuEntryParams Params;
+					Params.DirectActions.ExecuteAction = FExecuteAction::CreateStatic(&ExecuteReEvaluateDataflow, Assets);
+					Params.DirectActions.CanExecuteAction = FCanExecuteAction::CreateStatic(&CanReEvaluateDataflow, Assets);
+					Params.LabelOverride = LOCTEXT("ReEvaluateDataflow_Label", "Re-Evaluate Dataflow");
+					Params.ToolTipOverride = LOCTEXT("ReEvaluateDataflow_Tooltip", "Re-evaluate the associated Dataflow to regenerate the selected asset(s)");
+					Params.IconOverride = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
+					MenuBuilder.AddMenuEntry(Params);
+				}
+
+				// Open Dataflow Editor ( only for asset using the Dataflow Attachment mechanism)
+				{
+					FMenuEntryParams Params;
+					Params.DirectActions.ExecuteAction = FExecuteAction::CreateStatic(&ExecuteOpenDataflowEditor, Assets);
+					Params.DirectActions.IsActionVisibleDelegate = FCanExecuteAction::CreateStatic(&CanOpenDataflowEditor, Assets);
+					Params.LabelOverride = LOCTEXT("OpenDataflowEditor_Label", "Edit in Dataflow Editor");
+					Params.ToolTipOverride = LOCTEXT("OpenDataflowEditor_Tooltip", "Open the dataflow editor to edit the corresponding Dataflow graph");
+					Params.IconOverride = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
+					MenuBuilder.AddMenuEntry(Params);
+				}
+
+				MenuBuilder.EndSection();
+			}
+		}
+
+		static TSharedRef<FExtender> ExtendAssetContextMenu(const TArray<FAssetData>& Assets, UClass* AssetClass)
+		{
+			TSharedRef<FExtender> Extender = MakeShared<FExtender>();
+			Extender->AddMenuExtension("GetAssetActions", EExtensionHook::After, nullptr, FMenuExtensionDelegate::CreateStatic(&FillMenu, Assets, AssetClass));
+			return Extender;
+		}
+	}
+
+	FDelegateHandle RegisterDataflowAssetMenus(UClass* AssetClass)
+	{
+		FContentBrowserModule& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+		TArray<FContentBrowserMenuExtender_SelectedAssets>& AssetMenuExtenders = ContentBrowser.GetAllAssetViewContextMenuExtenders();
+		AssetMenuExtenders.Add(FContentBrowserMenuExtender_SelectedAssets::CreateStatic(&Private::ExtendAssetContextMenu, AssetClass));
+		return AssetMenuExtenders.Last().GetHandle();
+	}
+
+	void UnregisterDataflowAssetMenus(FDelegateHandle Handle)
+	{
+		if (Handle.IsValid() && FModuleManager::Get().IsModuleLoaded(TEXT("ContentBrowser")))
+		{
+			FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+			TArray<FContentBrowserMenuExtender_SelectedAssets>& AssetMenuExtenders = ContentBrowserModule.GetAllAssetViewContextMenuExtenders();
+
+			AssetMenuExtenders.RemoveAll([Handle](const FContentBrowserMenuExtender_SelectedAssets& InDelegate)
+				{
+					return InDelegate.GetHandle() == Handle;
+				});
+
+			Handle.Reset();
+		}
 	}
 
 	UObject* FactoryCreateNew(

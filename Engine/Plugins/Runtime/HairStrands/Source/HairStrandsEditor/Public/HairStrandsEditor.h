@@ -62,6 +62,7 @@ private:
 	FDelegateHandle TrackEditorBindingHandle;
 	FDelegateHandle PreviewPlatformChangedHandle;
 	FDelegateHandle PreviewFeatureLevelChangedHandle;
+	FDelegateHandle DataflowMenusHandle;
 
 public:
 

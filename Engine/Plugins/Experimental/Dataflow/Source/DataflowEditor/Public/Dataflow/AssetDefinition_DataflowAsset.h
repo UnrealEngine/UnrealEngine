@@ -42,14 +42,10 @@ namespace UE::DataflowAssetDefinitionHelpers
 	// Determine whether or not a UDataflow can be opened directly in the Dataflow Editor
 	DATAFLOWEDITOR_API bool CanOpenDataflowAssetInEditor(const UObject* DataflowAsset);
 
-	// Register a entry on the asset menu that will embed an external dataflow in the selected asset
-	DATAFLOWEDITOR_API void RegisterEmbedDataflowAssetMenu(UClass* AssetClass);
+	// Register Dataflow related menus
+	DATAFLOWEDITOR_API FDelegateHandle RegisterDataflowAssetMenus(UClass* AssetClass);
 
-	// Register a entry on the asset menu that will set a dataflow asset for the selected asset
-	DATAFLOWEDITOR_API void RegisterSetDataflowAssetMenu(UClass* AssetClass);
-
-	// Register a entry on the asset menu that will Re-Evaluate the assoiated dataflow for the selected asset
-	DATAFLOWEDITOR_API void RegisterReEvaluateDataflowAssetMenu(UClass* AssetClass);
+	DATAFLOWEDITOR_API void UnregisterDataflowAssetMenus(FDelegateHandle Handle);
 
 	// Create a new Dataflow based asset using the specified Dataflow template, an asset with an empty Dataflow if an empty path is provided, or an unbound asset if the path is nullptr.
 	// @note The Dataflow template is always duplicated to use with the new asset, even when not embedded.
@@ -63,17 +59,6 @@ namespace UE::DataflowAssetDefinitionHelpers
 		bool bEmbedDataflow,
 		const TCHAR* AssetPrefix);
 }
-
-#define DATAFLOW_REGISTER_ASSET_MENUS(AssetClassType) \
-	namespace MenuExtension_##AssetClassType \
-	{ \
-		static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []() \
-		{ \
-			UE::DataflowAssetDefinitionHelpers::RegisterSetDataflowAssetMenu(AssetClassType::StaticClass()); \
-			UE::DataflowAssetDefinitionHelpers::RegisterEmbedDataflowAssetMenu(AssetClassType::StaticClass()); \
-			UE::DataflowAssetDefinitionHelpers::RegisterReEvaluateDataflowAssetMenu(AssetClassType::StaticClass()); \
-		}); \
-	} 
 
 struct FDataflowInput;
 struct FDataflowOutput;

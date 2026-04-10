@@ -7,6 +7,7 @@
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosOutfitAsset/OutfitAssetEditorStyle.h"
 #include "ChaosOutfitAsset/OutfitEditorCommands.h"
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
@@ -79,6 +80,8 @@ namespace UE::Chaos::OutfitAsset
 					 .Icon = ChaosOutfitAssetIcon
 				});
 
+			DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UChaosOutfitAsset::StaticClass());
+
 			// TODO Register visualizations (see FChaosClothAssetEditorModule::StartupModule() in ChaosClothAssetEditorModule.cpp)
 		}
 
@@ -87,6 +90,8 @@ namespace UE::Chaos::OutfitAsset
 			if (UObjectInitialized())
 			{
 				// TODO Deregister visualizations (see FChaosClothAssetEditorModule::StartupModule() in ChaosClothAssetEditorModule.cpp)
+
+				UE::DataflowAssetDefinitionHelpers::UnregisterDataflowAssetMenus(DataflowMenusHandle);
 
 				UToolMenus::UnRegisterStartupCallback(StartupCallbackDelegateHandle);
 				FOutfitEditorCommands::Unregister();
@@ -205,6 +210,7 @@ private:
 		}
 
 		FDelegateHandle StartupCallbackDelegateHandle;
+		FDelegateHandle DataflowMenusHandle;
 	};
 } // namespace UE::Chaos::OutfitAsset
 

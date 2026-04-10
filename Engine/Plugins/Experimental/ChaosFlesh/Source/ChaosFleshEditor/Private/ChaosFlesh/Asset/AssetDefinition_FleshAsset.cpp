@@ -100,6 +100,4 @@ EAssetCommandResult UAssetDefinition_FleshAsset::OpenAssets(const FAssetOpenArgs
 	return EAssetCommandResult::Unhandled;
 }
 
-DATAFLOW_REGISTER_ASSET_MENUS(UFleshAsset);
-
 #undef LOCTEXT_NAMESPACE

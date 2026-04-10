@@ -8,6 +8,7 @@
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionConversion.h"
@@ -264,6 +265,8 @@ void IGeometryCollectionEditorPlugin::StartupModule()
 
 	FDataflowTemplateRegistry::Get().RegisterTemplateFolder(UGeometryCollection::StaticClass(),
 		{ TEXT("/GeometryCollectionPlugin/DataflowTemplates"), FSlateIcon("GeometryCollectionEditorStyle", "ClassThumbnail.GeometryCollection") });
+
+	DataflowMenusHandle = UE::DataflowAssetDefinitionHelpers::RegisterDataflowAssetMenus(UGeometryCollection::StaticClass());
 }
 
 
@@ -271,6 +274,8 @@ void IGeometryCollectionEditorPlugin::ShutdownModule()
 {
 	if (UObjectInitialized())
 	{
+		UE::DataflowAssetDefinitionHelpers::UnregisterDataflowAssetMenus(DataflowMenusHandle);
+
 		UThumbnailManager::Get().UnregisterCustomRenderer(UGeometryCollection::StaticClass());
 
 		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
