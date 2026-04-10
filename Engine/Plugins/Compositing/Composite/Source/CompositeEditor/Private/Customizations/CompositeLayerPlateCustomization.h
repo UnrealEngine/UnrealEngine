@@ -3,6 +3,9 @@
 #pragma once
 
 #include "IDetailCustomization.h"
+#include "Materials/Material.h"
+#include "UObject/SoftObjectPtr.h"
+#include "Styling/SlateTypes.h"
 
 class SWidget;
 class IDetailPropertyRow;
@@ -45,8 +48,35 @@ private:
 	/** Opens the active media profile in the media profile editor */
 	void OpenMediaProfile();
 	
+	/** Creates the widget to display for each actor in the Components column of the actor picker table */
+	TSharedRef<SWidget> GetCompositeMeshColumnWidget(const TSoftObjectPtr<AActor>& InActor, const FName& InColumnName);
+
+	/** Gets the label to display for each actor in the Components column of the actor picker table */
+	FText GetCompositeMeshComponentsLabel(TSoftObjectPtr<AActor> InActor) const;
+
 	/** Raised by the composite mesh actor list when building the Add Actor menu */
 	void OnExtendCompositeMeshAddMenu(FMenuBuilder& MenuBuilder);
+
+	/** Raised by the composite mesh actor list when building the context menu */
+	void OnExtendCompositeMeshContextMenu(FMenuBuilder& MenuBuilder, TArray<TSoftObjectPtr<AActor>>& SelectedActors);
+
+	/** Raised when the composite mesh actor's entry in the Component section of the context menu is toggled */
+	void OnCompositeMeshActorToggled(TSoftObjectPtr<AActor> InActor);
+	
+	/** Gets whether the composite mesh actor's entry in the Component section of the context menu can be toggled */
+	bool CanToggleCompositeMeshActor(TSoftObjectPtr<AActor> InActor) const;
+	
+	/** Gets the check state for the composite mesh actor's entry in the Component section of the context menu */
+	bool IsCompositeMeshActorChecked(TSoftObjectPtr<AActor> InActor) const;
+	
+	/** Raised when a composite mesh primitive entry is toggled in the Component section of the context menu */
+	void OnCompositeMeshPrimitiveToggled(TSoftObjectPtr<AActor> InActor, UPrimitiveComponent* InPrimitive);
+	
+	/** Gets whether a composite mesh primitive entry is checked in the Component section of the context menu */
+	bool IsCompositeMeshPrimitiveChecked(TSoftObjectPtr<AActor> InActor, UPrimitiveComponent* InPrimitive) const;
+		
+	/** Raised when a material should be appplied to an actor in the actor picker list */
+	void ApplyMaterialToActor(TSoftObjectPtr<AActor>& InActor, UMaterial* InMaterial);
 
 	/** Creates a composite mesh actor at the appropriate position in the level and adds it to the plate's composite meshes list */
 	void CreateCompositeMeshActor();

@@ -105,7 +105,38 @@ namespace UE
 					}
 				}
 			}
-
+			
+			FCompositeMeshPrimitiveReference* FindPrimitiveReferences(TArray<FCompositeMeshPrimitiveReference>& PrimitiveReferences, const TSoftObjectPtr<AActor>& InActor)
+			{
+				return PrimitiveReferences.FindByPredicate([&InActor](const FCompositeMeshPrimitiveReference& Item)
+				{
+					return Item.CompositeMeshActor == InActor;
+				});
+			}
+			
+			const FCompositeMeshPrimitiveReference* FindPrimitiveReferences(const TArray<FCompositeMeshPrimitiveReference>& PrimitiveReferences, const TSoftObjectPtr<AActor>& InActor)
+			{
+				return PrimitiveReferences.FindByPredicate([&InActor](const FCompositeMeshPrimitiveReference& Item)
+				{
+					return Item.CompositeMeshActor == InActor;
+				});
+			}
+			
+			void CleanUpPrimitiveReference(FCompositeMeshPrimitiveReference& PrimitiveReference)
+			{
+				// Don't try to clean up any soft pointers that aren't explicitly loaded
+				if (!PrimitiveReference.CompositeMeshActor.IsValid())
+				{
+					return;
+				}
+				
+				TInlineComponentArray<UPrimitiveComponent*> PrimComponents(PrimitiveReference.CompositeMeshActor.Get());
+				PrimitiveReference.CompositeMeshPrimitives.RemoveAll([&PrimComponents](const TSoftObjectPtr<UPrimitiveComponent>& Primitive)
+				{
+					return !Primitive.IsValid() || !PrimComponents.Contains(Primitive.Get());
+				});
+			}
+			
 			/** Return the texture size, depending on the texture type. */
 			static FIntPoint GetTextureSize(const UTexture* InTexture)
 			{
@@ -299,6 +330,15 @@ void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InC
 
 	CompositeMeshes = MoveTemp(InCompositeMeshes);
 
+	CompositeMeshPrimitives.Empty();
+	for (const TSoftObjectPtr<AActor>& Actor : CompositeMeshes)
+	{
+		FCompositeMeshPrimitiveReference NewPrimitiveReference;
+		NewPrimitiveReference.CompositeMeshActor = Actor;
+		
+		CompositeMeshPrimitives.Add(NewPrimitiveReference);
+	}
+
 	UpdateCompositeMeshes();
 }
 
@@ -409,6 +449,11 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 		if (bChangeWasRemoval)
 		{
+			CompositeMeshPrimitives.RemoveAll([this](const FCompositeMeshPrimitiveReference& Item)
+			{
+				return !CompositeMeshes.Contains(Item.CompositeMeshActor);
+			});
+
 			UE::Composite::Private::HandleRemovedCompositeMeshes(PreEditCompositeMeshes, CompositeMeshes, bControlMeshVisibility);
 		}
 		else
@@ -429,6 +474,17 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 						FSlateNotificationManager::Get().AddNotification(NotifyInfo)->SetCompletionState(SNotificationItem::CS_Fail);
 
 						NewCompositeMesh = nullptr;
+					}
+					else
+					{
+						FCompositeMeshPrimitiveReference* PrimitiveReference = UE::Composite::Private::FindPrimitiveReferences(CompositeMeshPrimitives, NewCompositeMesh);
+						if (!PrimitiveReference)
+						{
+							FCompositeMeshPrimitiveReference NewPrimitiveReference;
+							NewPrimitiveReference.CompositeMeshActor = NewCompositeMesh;
+							
+							CompositeMeshPrimitives.Add(NewPrimitiveReference);
+						}
 					}
 				}
 			}
@@ -701,7 +757,32 @@ TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitives() const
 			continue;
 		}
 
-		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(Actor.Get());
+		OutPrimitiveComponents.Append(GetPrimitivesForActor(Actor));
+	}
+
+	return OutPrimitiveComponents;
+}
+
+TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitivesForActor(TSoftObjectPtr<AActor> InActor) const
+{
+	if (!InActor.IsValid())
+	{
+		return TArray<UPrimitiveComponent*>();
+	}
+	
+	if (!CompositeMeshes.Contains(InActor))
+	{
+		return TArray<UPrimitiveComponent*>();
+	}
+	
+	const UCompositeCorePluginSettings* Settings = GetDefault<UCompositeCorePluginSettings>();
+	check(Settings);
+	
+	TArray<UPrimitiveComponent*> OutPrimitiveComponents = GetIncludedPrimitivesForActor(InActor);
+	if (OutPrimitiveComponents.IsEmpty())
+	{
+		// If no primitives were specifically included for the actor, return all valid primitives for the actor
+		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(InActor.Get());
 
 		for (UPrimitiveComponent* PrimitiveComponent : PrimComponents)
 		{
@@ -713,6 +794,116 @@ TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitives() const
 	}
 
 	return OutPrimitiveComponents;
+}
+
+TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetIncludedPrimitivesForActor(TSoftObjectPtr<AActor> InActor) const
+{
+	if (!InActor.IsValid())
+	{
+		return TArray<UPrimitiveComponent*>();
+	}
+	
+	if (!CompositeMeshes.Contains(InActor))
+	{
+		return TArray<UPrimitiveComponent*>();
+	}
+	
+	TArray<UPrimitiveComponent*> OutPrimitiveComponents;
+	if (const FCompositeMeshPrimitiveReference* PrimitiveReference = UE::Composite::Private::FindPrimitiveReferences(CompositeMeshPrimitives, InActor))
+	{
+		for (const TSoftObjectPtr<UPrimitiveComponent>& PrimitiveComponent : PrimitiveReference->CompositeMeshPrimitives)
+		{
+			if (!PrimitiveComponent.IsValid())
+			{
+				continue;
+			}
+		
+			OutPrimitiveComponents.Add(PrimitiveComponent.Get());
+		}
+	}
+	
+	return OutPrimitiveComponents;
+}
+
+void UCompositeLayerPlate::SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive, bool bInIncluded)
+{
+	AActor* PrimitiveOwner = InPrimitive->GetOwner();
+	if (!CompositeMeshes.Contains(PrimitiveOwner))
+	{
+		return;
+	}
+	
+	FCompositeMeshPrimitiveReference* PrimitiveReference = UE::Composite::Private::FindPrimitiveReferences(CompositeMeshPrimitives, PrimitiveOwner);
+	if (!PrimitiveReference)
+	{
+		FCompositeMeshPrimitiveReference NewPrimitiveReference;
+		NewPrimitiveReference.CompositeMeshActor = PrimitiveOwner;
+		
+		const int32 Index = CompositeMeshPrimitives.Add(NewPrimitiveReference);
+		PrimitiveReference = &CompositeMeshPrimitives[Index];
+	}
+	
+	const UCompositeCorePluginSettings* Settings = GetDefault<UCompositeCorePluginSettings>();
+	check(Settings);
+	if (!Settings->IsAllowedPrimitiveClass(InPrimitive))
+	{
+		return;
+	}
+	
+	// If there are no included primitives in the list before adding the new primitive, we must unregister all the actor's valid primitives
+	if (bInIncluded && PrimitiveReference->CompositeMeshPrimitives.IsEmpty())
+	{
+		TArray<UPrimitiveComponent*> AllPrimitives = GetPrimitivesForActor(PrimitiveOwner);
+		UnregisterCompositePrimitives(AllPrimitives);
+		for (UPrimitiveComponent* Primitive : AllPrimitives)
+		{
+			PrimitiveReference->CompositeMeshPrimitives.Remove(Primitive);
+
+			Primitive->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
+
+			if (bControlMeshVisibility)
+			{
+				UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, true);
+			}
+		}
+	}
+	
+	if (bInIncluded && !PrimitiveReference->CompositeMeshPrimitives.Contains(InPrimitive))
+	{
+		PrimitiveReference->CompositeMeshPrimitives.Add(InPrimitive);
+		
+		UCompositeAssetUserData* AssetUserData = NewObject<UCompositeAssetUserData>(InPrimitive);
+		AssetUserData->OnPostEditChangeOwner.BindUObject(this, &UCompositeLayerPlate::UpdatePrimitiveComponent);
+		InPrimitive->AddAssetUserData(AssetUserData);
+		TryRegisterCompositePrimitives({ InPrimitive });
+		UpdatePrimitiveComponent(*InPrimitive);
+	}
+	else if (!bInIncluded && PrimitiveReference->CompositeMeshPrimitives.Contains(InPrimitive))
+	{
+		UnregisterCompositePrimitives({ InPrimitive });
+		PrimitiveReference->CompositeMeshPrimitives.Remove(InPrimitive);
+
+		InPrimitive->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
+
+		if (bControlMeshVisibility)
+		{
+			UE::Composite::Private::SetCompositeMeshVisibility(*InPrimitive, true);
+		}
+	}
+	
+	// If there are no primitives specifically included, all primitives in the actor are used as composite mesh primitives, so configure all of them
+	if (!bInIncluded && PrimitiveReference->CompositeMeshPrimitives.IsEmpty())
+	{
+		TArray<UPrimitiveComponent*> AllPrimitives = GetPrimitivesForActor(PrimitiveOwner);
+		TryRegisterCompositePrimitives(AllPrimitives);
+		for (UPrimitiveComponent* Primitive : AllPrimitives)
+		{
+			UCompositeAssetUserData* AssetUserData = NewObject<UCompositeAssetUserData>(Primitive);
+			AssetUserData->OnPostEditChangeOwner.BindUObject(this, &UCompositeLayerPlate::UpdatePrimitiveComponent);
+			Primitive->AddAssetUserData(AssetUserData);
+			UpdatePrimitiveComponent(*Primitive);
+		}
+	}
 }
 
 int32 UCompositeLayerPlate::GetValidPrimitivesNum() const
@@ -728,14 +919,28 @@ int32 UCompositeLayerPlate::GetValidPrimitivesNum() const
 		{
 			continue;
 		}
-
-		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(Actor.Get());
-
-		for (UPrimitiveComponent* PrimitiveComponent : PrimComponents)
+		
+		// If there is an entry in CompositeMeshPrimitives for the actor, use only the primitives in that entry; otherwise, use all primitives from the actor
+		if (const FCompositeMeshPrimitiveReference* PrimitiveReference = UE::Composite::Private::FindPrimitiveReferences(CompositeMeshPrimitives, Actor))
 		{
-			if (Settings->IsAllowedPrimitiveClass(PrimitiveComponent))
+			for (const TSoftObjectPtr<UPrimitiveComponent>& PrimitiveComponent : PrimitiveReference->CompositeMeshPrimitives)
 			{
-				++Count;
+				if (Settings->IsAllowedPrimitiveClass(PrimitiveComponent.Get()))
+				{
+					++Count;
+				}
+			}
+		}
+		else
+		{
+			TInlineComponentArray<UPrimitiveComponent*> PrimComponents(Actor.Get());
+
+			for (UPrimitiveComponent* PrimitiveComponent : PrimComponents)
+			{
+				if (Settings->IsAllowedPrimitiveClass(PrimitiveComponent))
+				{
+					++Count;
+				}
 			}
 		}
 	}
@@ -813,10 +1018,24 @@ void UCompositeLayerPlate::OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveContext
 	// We need to remove our asset user data before saving, as we do not need to save it out
 	// and only use it to know when the static mesh component changes.
 	UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes);
+
+	// Copy the existing CompositeMeshPrimitives to preserve any non-valid soft pointers. We do this to
+	// avoid having to save invalid soft pointers to primitive components while keeping them in memory so
+	// that actions like undoing the deletion of a primitive on a composite mesh actor can be preserved
+	PreSaveCompositeMeshPrimitives = CompositeMeshPrimitives;
+
+	// Clean up any invalid soft pointers to primitives in the list of composite mesh primitives
+	for (FCompositeMeshPrimitiveReference& PrimitiveReference : CompositeMeshPrimitives)
+	{
+		UE::Composite::Private::CleanUpPrimitiveReference(PrimitiveReference);
+	}
 }
 
 void UCompositeLayerPlate::OnPostSaveWorld(UWorld* InWorld, FObjectPostSaveContext ObjectSaveContext)
 {
+	CompositeMeshPrimitives = PreSaveCompositeMeshPrimitives;
+	PreSaveCompositeMeshPrimitives.Empty();
+
 	constexpr bool bRegisterOnly = true;
 	UpdateCompositeMeshes(bRegisterOnly);
 }
@@ -926,15 +1145,9 @@ void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 			continue;
 		}
 
-		for (UActorComponent* Component : MeshActor->GetComponents())
+		TArray<UPrimitiveComponent*> Primitives = GetPrimitivesForActor(MeshActor);
+		for (UPrimitiveComponent* PrimitiveComponent : Primitives)
 		{
-			UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
-
-			if (!IsValid(PrimitiveComponent))
-			{
-				continue;
-			}
-
 			// Track meshes so that we can update their material upon changes
 			if (!PrimitiveComponent->HasAssetUserDataOfClass(UCompositeAssetUserData::StaticClass()))
 			{
@@ -1033,19 +1246,17 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 				continue;
 			}
 
-			for (UActorComponent* Component : MeshActor->GetComponents())
+			TArray<UPrimitiveComponent*> PrimitivesForActor = GetPrimitivesForActor(MeshActor);
+			for (UPrimitiveComponent* PrimitiveComponent : PrimitivesForActor)
 			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				for (int32 ElementIndex = 0; ElementIndex < PrimitiveComponent->GetNumMaterials(); ++ElementIndex)
 				{
-					for (int32 ElementIndex = 0; ElementIndex < PrimitiveComponent->GetNumMaterials(); ++ElementIndex)
+					if (UMaterialInterface* MaterialInterface = PrimitiveComponent->GetMaterial(ElementIndex))
 					{
-						if (UMaterialInterface* MaterialInterface = PrimitiveComponent->GetMaterial(ElementIndex))
+						if (IsUsingAfterDOFTranslucency(MaterialInterface))
 						{
-							if (IsUsingAfterDOFTranslucency(MaterialInterface))
-							{
-								constexpr bool bOverride = true;
-								OverrideTranslucencyConsoleVariables(bOverride);
-							}
+							constexpr bool bOverride = true;
+							OverrideTranslucencyConsoleVariables(bOverride);
 						}
 					}
 				}

@@ -257,14 +257,17 @@ private:
 class SCompositeActorListItemRow : public SMultiColumnTableRow<SCompositeActorPickerTable::FActorListItemRef>
 {
 	using FActorListItemRef = SCompositeActorPickerTable::FActorListItemRef;
+	using FOnGenerateColumnWidget = SCompositeActorPickerTable::FOnGenerateColumnWidget;
 	
 public:
 	SLATE_BEGIN_ARGS(SCompositeActorListItemRow) { }
+		SLATE_EVENT(FOnGenerateColumnWidget, OnGenerateColumnWidget)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, const FActorListItemRef& InActorItem)
 	{
 		ActorItem = InActorItem;
+		OnGenerateColumnWidget = InArgs._OnGenerateColumnWidget;
 
 		STableRow<FActorListItemRef>::FArguments Args = FSuperRowType::FArguments()
 		   .Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
@@ -300,6 +303,10 @@ public:
 		else if (InColumnName == CompositeActorPickerTable::ActorListColumn_Type)
 		{
 			return SNew(STextBlock).Text(this, &SCompositeActorListItemRow::GetActorType);
+		}
+		else if (OnGenerateColumnWidget.IsBound() && ActorItem.IsValid() && ActorItem->Actor.IsValid())
+		{
+			return OnGenerateColumnWidget.Execute(ActorItem->Actor, InColumnName);
 		}
 
 		return SNullWidget::NullWidget;
@@ -341,6 +348,7 @@ private:
 	
 private:
 	FActorListItemRef ActorItem;
+	FOnGenerateColumnWidget OnGenerateColumnWidget;
 };
 
 FCompositeActorPickerListRef::FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList)
@@ -435,8 +443,10 @@ TSharedPtr<FSceneOutlinerFilters> SCompositeActorPickerTable::MakeDefaultSceneOu
 void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef)
 {
 	ActorListRef = InActorListRef;
+	OnExtendContextMenu = InArgs._OnExtendContextMenu;
 	OnLayoutSizeChanged = InArgs._OnLayoutSizeChanged;
 	bShowApplyMaterialSection = InArgs._ShowApplyMaterialSection;
+	OnApplyMaterialToActor = InArgs._OnApplyMaterialToActor;
 	
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SCompositeActorPickerTable::OnObjectPropertyChanged);
 	
@@ -447,6 +457,19 @@ void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FComp
 
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
+	
+	TSharedRef<SHeaderRow> HeaderRow = 
+		SNew(SHeaderRow)
+
+		+SHeaderRow::Column(CompositeActorPickerTable::ActorListColumn_ActorName)
+		.FillWidth(0.6)
+		.DefaultLabel(LOCTEXT("ActorNameColumnLabel", "Item Label"))
+
+		+SHeaderRow::Column(CompositeActorPickerTable::ActorListColumn_Type)
+		.FillWidth(0.4)
+		.DefaultLabel(LOCTEXT("ActorTypeColumnLabel", "Type"));
+	
+	InArgs._OnGenerateHeaderColumns.ExecuteIfBound(HeaderRow);
 	
 	ChildSlot
 	[
@@ -474,21 +497,12 @@ void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FComp
 			.OnDropped(this, &SCompositeActorPickerTable::OnListDropped)
 			[
 				SAssignNew(ListView, SListView<FActorListItemRef>)
-				.HeaderRow(
-					SNew(SHeaderRow)
-
-					+SHeaderRow::Column(CompositeActorPickerTable::ActorListColumn_ActorName)
-					.FillWidth(0.6)
-					.DefaultLabel(LOCTEXT("ActorNameColumnLabel", "Item Label"))
-
-					+SHeaderRow::Column(CompositeActorPickerTable::ActorListColumn_Type)
-					.FillWidth(0.4)
-					.DefaultLabel(LOCTEXT("ActorTypeColumnLabel", "Type"))
-				)
+				.HeaderRow(HeaderRow)
 				.ListItemsSource(&FilteredActorListItems)
-				.OnGenerateRow_Lambda([](FActorListItemRef InListItem, const TSharedRef<STableViewBase>& OwnerTable)
+				.OnGenerateRow_Lambda([OnGenerateColumnWidget = InArgs._OnGenerateColumnWidget](FActorListItemRef InListItem, const TSharedRef<STableViewBase>& OwnerTable)
 				{
-					return SNew(SCompositeActorListItemRow, OwnerTable, InListItem);
+					return SNew(SCompositeActorListItemRow, OwnerTable, InListItem)
+						.OnGenerateColumnWidget(OnGenerateColumnWidget);
 				})
 				.OnContextMenuOpening(this, &SCompositeActorPickerTable::CreateListContextMenu)
 			]
@@ -678,6 +692,18 @@ TSharedPtr<SWidget> SCompositeActorPickerTable::CreateListContextMenu()
 		MenuBuilder.BeginSection("Edit", LOCTEXT("Edit", "Edit"));
 		MenuBuilder.AddMenuEntry(FCompositeEditorCommands::Get().RemoveActor);
 		MenuBuilder.EndSection();
+		
+		if (OnExtendContextMenu.IsBound())
+		{
+			TArray<TSoftObjectPtr<AActor>> SelectedActors;
+			TArray<FActorListItemRef> SelectedItems = ListView->GetSelectedItems();
+			Algo::Transform(SelectedItems, SelectedActors, [](const FActorListItemRef& Item)
+			{
+				return Item->Actor;
+			});
+			
+			OnExtendContextMenu.ExecuteIfBound(MenuBuilder, SelectedActors);
+		}
 		
 		return MenuBuilder.MakeWidget();
 	}
@@ -899,15 +925,29 @@ void SCompositeActorPickerTable::ApplyMaterialToActors(const TCHAR* InMaterialPa
 	for (int32 Index : ActorIndicesToEdit)
 	{
 		TSoftObjectPtr<AActor>& Actor = (*ActorListRef.ActorList)[Index];
-		for (UActorComponent* Component : Actor->GetComponents())
+		if (!Actor.IsValid())
 		{
-			if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+			continue;
+		}
+		
+		// If the OnApplyMaterialToActor handler is bound, call that to allow custom apply logic. Otherwise, apply the material to 
+		// all the actor's primitive components
+		if (OnApplyMaterialToActor.IsBound())
+		{
+			OnApplyMaterialToActor.Execute(Actor, LoadedMaterial);
+		}
+		else
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
 			{
-				PrimitiveComponent->Modify();
-				const int32 MaterialCount = PrimitiveComponent->GetNumMaterials();
-				for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; MaterialIndex++)
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
 				{
-					PrimitiveComponent->SetMaterial(MaterialIndex, LoadedMaterial);
+					PrimitiveComponent->Modify();
+					const int32 MaterialCount = PrimitiveComponent->GetNumMaterials();
+					for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; MaterialIndex++)
+					{
+						PrimitiveComponent->SetMaterial(MaterialIndex, LoadedMaterial);
+					}
 				}
 			}
 		}

@@ -3,13 +3,17 @@
 #pragma once
 
 #include "EditorUndoClient.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/SCompoundWidget.h"
 
+class UMaterial;
 struct FSceneOutlinerFilters;
 class SCompositeActorPickerToolbar;
 class FMenuBuilder;
 class FUICommandList;
 template<typename T> class SListView;
+class SHeaderRow;
 
 /** Stores a pointer reference to a list of actors on a UObject to be managed by the actor picker */
 struct FCompositeActorPickerListRef
@@ -67,7 +71,11 @@ private:
 	using FActorListItemRef = TSharedPtr<FActorListItem>;
 
 public:
+	DECLARE_DELEGATE_OneParam(FOnGenerateHeaderColumns, TSharedRef<SHeaderRow> /* InHeaderRow */)
+	DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef<SWidget>, FOnGenerateColumnWidget, const TSoftObjectPtr<AActor>& /* InActor */, const FName& /* ColumnName */)
 	DECLARE_DELEGATE_OneParam(FOnExtendAddMenu, FMenuBuilder&);
+	DECLARE_DELEGATE_TwoParams(FOnExtendContextMenu, FMenuBuilder&, TArray<TSoftObjectPtr<AActor>>& /*SelectedActors*/);
+	DECLARE_DELEGATE_TwoParams(FOnApplyMaterialToActor, TSoftObjectPtr<AActor>& /* InActor */, UMaterial* /* InMaterial */);
 
 public:
 	/** Returns default scene outliner filters that check IsAllowedPrimitiveClass and optionally exclude ACompositeMeshActor. */
@@ -75,9 +83,13 @@ public:
 
 	SLATE_BEGIN_ARGS(SCompositeActorPickerTable) : _ShowApplyMaterialSection(false) { }
 		SLATE_ATTRIBUTE(TSharedPtr<FSceneOutlinerFilters>, SceneOutlinerFilters)
+		SLATE_EVENT(FOnGenerateHeaderColumns, OnGenerateHeaderColumns)
+		SLATE_EVENT(FOnGenerateColumnWidget, OnGenerateColumnWidget)
 		SLATE_EVENT(FOnExtendAddMenu, OnExtendAddMenu)
+		SLATE_EVENT(FOnExtendContextMenu, OnExtendContextMenu)
 		SLATE_EVENT(FSimpleDelegate, OnLayoutSizeChanged)
 		SLATE_ATTRIBUTE(bool, ShowApplyMaterialSection)
+		SLATE_EVENT(FOnApplyMaterialToActor, OnApplyMaterialToActor)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef);
@@ -159,11 +171,17 @@ private:
 	/** Raised when building the Add menu, allows the menu contents to be extended with additional entries */
 	FOnExtendAddMenu OnExtendAddMenu;
 
+	/** Raised when building the context menu for entries in the table, allows the context menu contents to be extended with additional entries */
+	FOnExtendContextMenu OnExtendContextMenu;
+
 	/** Raised when the number of items in the list view changes */
 	FSimpleDelegate OnLayoutSizeChanged;
 
 	/** Flag to enable the material application section for selected actors. */
 	TAttribute<bool> bShowApplyMaterialSection;
+
+	/** Raised when a material is being applied to an actor. Allows for custom logic on how the material is applied */
+	FOnApplyMaterialToActor OnApplyMaterialToActor;
 
 	friend class SCompositeActorPickerToolbar;
 	friend class SCompositeActorListItemRow;

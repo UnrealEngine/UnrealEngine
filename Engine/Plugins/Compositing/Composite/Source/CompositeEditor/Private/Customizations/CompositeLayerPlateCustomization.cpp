@@ -3,6 +3,7 @@
 #include "CompositeLayerPlateCustomization.h"
 
 #include "CompositeActor.h"
+#include "CompositeCoreSettings.h"
 #include "CompositeEditorStyle.h"
 #include "CompositeMeshActor.h"
 #include "DetailCategoryBuilder.h"
@@ -33,12 +34,15 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "FCompositeLayerPlateCustomization"
 
 namespace CompositeLayerPlateCustomization
 {
 	DECLARE_DELEGATE_TwoParams(FOnCustomizePropertyRow, const TSharedPtr<IPropertyHandle>&, IDetailPropertyRow&);
+	
+	static FName CompositeMeshListColumn_Components = "Components";
 }
 
 TSharedRef<IDetailCustomization> FCompositeLayerPlateCustomization::MakeInstance()
@@ -111,9 +115,19 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 				constexpr bool bExcludeCompositeMeshActors = false;
 				return SCompositeActorPickerTable::MakeDefaultSceneOutlinerFilters(bExcludeCompositeMeshActors);
 			})
+			.OnGenerateHeaderColumns_Lambda([](TSharedRef<SHeaderRow> InHeaderRow)
+			{
+				InHeaderRow->AddColumn(
+				SHeaderRow::Column(CompositeLayerPlateCustomization::CompositeMeshListColumn_Components)
+				.DefaultLabel(LOCTEXT("ComponentsColumnLabel", "Components"))
+				.FillWidth(0.4));
+			})
+			.OnGenerateColumnWidget(this, &FCompositeLayerPlateCustomization::GetCompositeMeshColumnWidget)
 			.OnExtendAddMenu(this, &FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu)
+			.OnExtendContextMenu(this, &FCompositeLayerPlateCustomization::OnExtendCompositeMeshContextMenu)
 			.OnLayoutSizeChanged(this, &FCompositeLayerPlateCustomization::OnLayoutSizeChanged)
 			.ShowApplyMaterialSection(true)
+			.OnApplyMaterialToActor(this, &FCompositeLayerPlateCustomization::ApplyMaterialToActor)
 		];
 		
 		IDetailGroup& PassesGroup = PlateCategory.AddGroup("Passes", LOCTEXT("PassesGroupName", "Passes"), false, true);
@@ -306,6 +320,50 @@ void FCompositeLayerPlateCustomization::OpenMediaProfile()
 	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ActiveMediaProfile);
 }
 
+TSharedRef<SWidget> FCompositeLayerPlateCustomization::GetCompositeMeshColumnWidget(const TSoftObjectPtr<AActor>& InActor, const FName& InColumnName)
+{
+	if (InColumnName == CompositeLayerPlateCustomization::CompositeMeshListColumn_Components)
+	{
+		return SNew(STextBlock).Text(this, &FCompositeLayerPlateCustomization::GetCompositeMeshComponentsLabel, InActor);
+	}
+	
+	return SNullWidget::NullWidget;
+}
+
+FText FCompositeLayerPlateCustomization::GetCompositeMeshComponentsLabel(TSoftObjectPtr<AActor> InActor) const
+{
+	if (!InActor.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+	
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+	
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Plates = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Plates.Num() != 1 || !Plates[0].IsValid())
+	{
+		return FText::GetEmpty();
+	}
+	
+	UCompositeLayerPlate* Plate = Plates[0].Get();
+	TArray<UPrimitiveComponent*> CompositeMeshPrimitives = Plate->GetIncludedPrimitivesForActor(InActor);
+	
+	if (CompositeMeshPrimitives.Num() > 1)
+	{
+		return FText::Format(LOCTEXT("MultipleComponentsLabelFormat", "{0} Components"), CompositeMeshPrimitives.Num());
+	}
+	if (CompositeMeshPrimitives.Num() == 1)
+	{
+		return FText::FromString(CompositeMeshPrimitives[0]->GetName());
+	}
+	
+	return FText::GetEmpty(); 
+}
+
 void FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.AddMenuEntry(
@@ -316,6 +374,229 @@ void FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu(FMenuBuilde
 			FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::CreateCompositeMeshActor),
 			FCanExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::CanCreateCompositeMeshActor))
 	);
+}
+
+void FCompositeLayerPlateCustomization::OnExtendCompositeMeshContextMenu(FMenuBuilder& MenuBuilder, TArray<TSoftObjectPtr<AActor>>& SelectedActors)
+{
+	if (SelectedActors.Num() != 1)
+	{
+		return;
+	}
+	
+	TSoftObjectPtr<AActor> Actor = SelectedActors[0];
+	if (!Actor.IsValid())
+	{
+		return;
+	}
+
+	MenuBuilder.BeginSection("ComponentSection", LOCTEXT("ComponentSectionLabel", "Component"));
+	{
+		FMenuEntryParams SelectedActorEntry;
+		SelectedActorEntry.LabelOverride = LOCTEXT("SelectedActorEntryLabel", "Selected Actor");
+		SelectedActorEntry.ToolTipOverride = LOCTEXT("SelectedActorEntryToolTip", "Select all components of this actor");
+		SelectedActorEntry.IconOverride = FSlateIconFinder::FindIconForClass(Actor->GetClass());
+		SelectedActorEntry.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
+		SelectedActorEntry.bShouldCloseWindowAfterMenuSelection = false;
+		SelectedActorEntry.DirectActions = FUIAction(
+			FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::OnCompositeMeshActorToggled, Actor),
+			FCanExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::CanToggleCompositeMeshActor, Actor),
+			FIsActionChecked::CreateSP(this, &FCompositeLayerPlateCustomization::IsCompositeMeshActorChecked, Actor));
+		
+		MenuBuilder.AddMenuEntry(SelectedActorEntry);
+		
+		MenuBuilder.AddSeparator();
+		
+		const UCompositeCorePluginSettings* Settings = GetDefault<UCompositeCorePluginSettings>();
+		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(Actor.Get());
+
+		for (UPrimitiveComponent* PrimitiveComponent : PrimComponents)
+		{
+			if (Settings && Settings->IsAllowedPrimitiveClass(PrimitiveComponent))
+			{
+				FMenuEntryParams ComponentEntry;
+				ComponentEntry.LabelOverride = FText::FromString(PrimitiveComponent->GetName());
+				ComponentEntry.IconOverride = FSlateIconFinder::FindIconForClass(PrimitiveComponent->GetClass());
+				ComponentEntry.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
+				ComponentEntry.bShouldCloseWindowAfterMenuSelection = false;
+				ComponentEntry.DirectActions = FUIAction(
+					FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::OnCompositeMeshPrimitiveToggled, Actor, PrimitiveComponent),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateSP(this, &FCompositeLayerPlateCustomization::IsCompositeMeshPrimitiveChecked, Actor, PrimitiveComponent));
+		
+				MenuBuilder.AddMenuEntry(ComponentEntry);
+			}
+		}
+	}
+	MenuBuilder.EndSection();
+}
+
+void FCompositeLayerPlateCustomization::OnCompositeMeshActorToggled(TSoftObjectPtr<AActor> InActor)
+{
+	if (!InActor.IsValid())
+	{
+		return;
+	}
+	
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
+	{
+		return;
+	}
+	
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Plates = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Plates.Num() != 1 || !Plates[0].IsValid())
+	{
+		return;
+	}
+	
+	UCompositeLayerPlate* Plate = Plates[0].Get();
+	TArray<UPrimitiveComponent*> CompositeMeshPrimitives = Plate->GetIncludedPrimitivesForActor(InActor);
+
+	FScopedTransaction Transaction(LOCTEXT("ToggleCompositeMeshPrimitives", "Toggle Composite Mesh Actor"));
+	Plate->Modify();
+	
+	// Toggling the whole actor means removing all specifically included primitives so that all valid primitives in the actor are used
+	for (UPrimitiveComponent* PrimitiveComponent : CompositeMeshPrimitives)
+	{
+		Plate->SetPrimitiveIncluded(PrimitiveComponent, false);
+	}
+}
+
+bool FCompositeLayerPlateCustomization::CanToggleCompositeMeshActor(TSoftObjectPtr<AActor> InActor) const
+{
+	if (!InActor.IsValid())
+	{
+		return false;
+	}
+	
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
+	{
+		return false;
+	}
+	
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Plates = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Plates.Num() != 1 || !Plates[0].IsValid())
+	{
+		return false;
+	}
+	
+	UCompositeLayerPlate* Plate = Plates[0].Get();
+	TArray<UPrimitiveComponent*> CompositeMeshPrimitives = Plate->GetIncludedPrimitivesForActor(InActor);
+	
+	return !CompositeMeshPrimitives.IsEmpty();
+}
+
+bool FCompositeLayerPlateCustomization::IsCompositeMeshActorChecked(TSoftObjectPtr<AActor> InActor) const
+{
+	if (!InActor.IsValid())
+	{
+		return false;
+	}
+	
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
+	{
+		return false;
+	}
+	
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Plates = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Plates.Num() != 1 || !Plates[0].IsValid())
+	{
+		return false;
+	}
+	
+	UCompositeLayerPlate* Plate = Plates[0].Get();
+	TArray<UPrimitiveComponent*> CompositeMeshPrimitives = Plate->GetIncludedPrimitivesForActor(InActor);
+	
+	return CompositeMeshPrimitives.IsEmpty();
+}
+
+void FCompositeLayerPlateCustomization::OnCompositeMeshPrimitiveToggled(TSoftObjectPtr<AActor> InActor, UPrimitiveComponent* InPrimitive)
+{
+	if (!InActor.IsValid())
+	{
+		return;
+	}
+	
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
+	{
+		return;
+	}
+	
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Plates = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Plates.Num() != 1 || !Plates[0].IsValid())
+	{
+		return;
+	}
+	
+	UCompositeLayerPlate* Plate = Plates[0].Get();
+	TArray<UPrimitiveComponent*> CompositeMeshPrimitives = Plate->GetIncludedPrimitivesForActor(InActor);
+	
+	FScopedTransaction Transaction(LOCTEXT("ToggleCompositeMeshPrimitives", "Toggle Composite Mesh Primitive"));
+	Plate->Modify();
+	
+	const bool bInclude = !CompositeMeshPrimitives.Contains(InPrimitive);
+	Plate->SetPrimitiveIncluded(InPrimitive, bInclude);
+}
+
+bool FCompositeLayerPlateCustomization::IsCompositeMeshPrimitiveChecked(TSoftObjectPtr<AActor> InActor, UPrimitiveComponent* InPrimitive) const
+{
+	if (!InActor.IsValid())
+	{
+		return false;
+	}
+	
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
+	{
+		return false;
+	}
+	
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Plates = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Plates.Num() != 1 || !Plates[0].IsValid())
+	{
+		return false;
+	}
+	
+	UCompositeLayerPlate* Plate = Plates[0].Get();
+	TArray<UPrimitiveComponent*> CompositeMeshPrimitives = Plate->GetIncludedPrimitivesForActor(InActor);
+	
+	return CompositeMeshPrimitives.Contains(InPrimitive);
+}
+
+void FCompositeLayerPlateCustomization::ApplyMaterialToActor(TSoftObjectPtr<AActor>& InActor, UMaterial* InMaterial)
+{
+	if (!InActor.IsValid())
+	{
+		return;
+	}
+	
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
+	{
+		return;
+	}
+	
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Plates = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Plates.Num() != 1 || !Plates[0].IsValid())
+	{
+		return;
+	}
+	
+	UCompositeLayerPlate* Plate = Plates[0].Get();
+	TArray<UPrimitiveComponent*> CompositeMeshPrimitives = Plate->GetPrimitivesForActor(InActor);
+	
+	for (UPrimitiveComponent* Primitive : CompositeMeshPrimitives)
+	{
+		Primitive->Modify();
+		const int32 MaterialCount = Primitive->GetNumMaterials();
+		for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; MaterialIndex++)
+		{
+			Primitive->SetMaterial(MaterialIndex, InMaterial);
+		}
+	}
 }
 
 void FCompositeLayerPlateCustomization::CreateCompositeMeshActor()

@@ -24,6 +24,20 @@ enum class ECompositePlateMode : uint8
 	CompositeMesh = 1 UMETA(ToolTip = "Sample the composite meshes rendered in a built-in custom render pass (default). Automatic fallback to Texture."),
 };
 
+USTRUCT()
+struct FCompositeMeshPrimitiveReference
+{
+	GENERATED_BODY()
+	
+	/** The actor whose primitives will be used for the composite meshes */
+	UPROPERTY()
+	TSoftObjectPtr<AActor> CompositeMeshActor;
+	
+	/** The primitives to use for the composite meshes */
+	UPROPERTY()
+	TArray<TSoftObjectPtr<UPrimitiveComponent>> CompositeMeshPrimitives;
+};
+
 /**
 * Convenience layer for media texture integration, with additional processing options.
 * 
@@ -75,6 +89,16 @@ public:
 	/** Get array of all composite mesh primitives. */
 	UE_API TArray<UPrimitiveComponent*> GetPrimitives() const;
 
+	/** Get list of composite mesh primitives for a specified composite mesh actor */
+	UE_API TArray<UPrimitiveComponent*> GetPrimitivesForActor(TSoftObjectPtr<AActor> InActor) const;
+
+	/** Gets the list of primitives that are specifically included for the composite mesh actor. Differs from GetPrimitivesForActor in that
+	 * this returns an empty list if no primitives are specifically included, whereas GetPrimitivesForActor falls back to all primitives */
+	UE_API TArray<UPrimitiveComponent*> GetIncludedPrimitivesForActor(TSoftObjectPtr<AActor> InActor) const;
+	
+	/** Sets whether a composite mesh actor's primitive should be included as a composite mesh primitive or not */
+	UE_API void SetPrimitiveIncluded(UPrimitiveComponent* InPrimitive, bool bInIncluded);
+	
 public:
 	//~ Begin UObject Interface
 	UE_API virtual void PostLoad() override;
@@ -133,6 +157,10 @@ private:
 	/** Actors whose primitive mesh components will be marked as primitive alpha holdout, and rendered separately with the projected (media) texture. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetCompositeMeshes, BlueprintSetter = SetCompositeMeshes, Category = "Composite", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> CompositeMeshes;
+
+	/** A list of actual primitives from the composite mesh actors that will be marked as primitive alpha holdout, and rendered separately with the projected (media) texture  */	
+	UPROPERTY()
+	TArray<FCompositeMeshPrimitiveReference> CompositeMeshPrimitives;
 
 public:
 	/** Media texture for compositing layer. */
@@ -262,6 +290,9 @@ private:
 	/** Pre-edit list of registered composite meshes. */
 	TArray<TSoftObjectPtr<AActor>> PreEditCompositeMeshes;
 
+	/** Transient copy of CompositeMeshPrimitives that keeps non-valid soft pointers during a save as they will be removed from CompositeMeshPrimitives during saving */
+	TArray<FCompositeMeshPrimitiveReference> PreSaveCompositeMeshPrimitives;
+	
 	/**
 	 * Called before a level saves.
 	 */
