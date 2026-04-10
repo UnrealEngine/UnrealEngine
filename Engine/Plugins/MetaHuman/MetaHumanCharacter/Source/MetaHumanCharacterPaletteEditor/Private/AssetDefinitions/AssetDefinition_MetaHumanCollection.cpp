@@ -37,16 +37,17 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanCollection::GetAss
 
 EAssetCommandResult UAssetDefinition_MetaHumanCollection::OpenAssets(const FAssetOpenArgs& InOpenArgs) const
 {
-	if (UMetaHumanCollection* Collection = InOpenArgs.LoadFirstValid<UMetaHumanCollection>())
+	EAssetCommandResult HandleResult = EAssetCommandResult::Unhandled;
+
+	for (UMetaHumanCollection* Collection : InOpenArgs.LoadObjects<UMetaHumanCollection>())
 	{
 		UMetaHumanCharacterPaletteAssetEditor* PaletteEditor = NewObject<UMetaHumanCharacterPaletteAssetEditor>(GetTransientPackage(), NAME_None, RF_Transient);
 		PaletteEditor->SetObjectToEdit(Collection);
 		PaletteEditor->Initialize();
-
-		return EAssetCommandResult::Handled;
+		HandleResult = EAssetCommandResult::Handled;
 	}
 
-	return EAssetCommandResult::Unhandled;
+	return HandleResult;
 }
 
 namespace MenuExtension_MetaHumanCollection

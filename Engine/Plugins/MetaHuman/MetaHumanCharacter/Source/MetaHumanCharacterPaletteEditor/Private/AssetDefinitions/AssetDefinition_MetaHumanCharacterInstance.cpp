@@ -36,7 +36,9 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanCharacterInstance:
 
 EAssetCommandResult UAssetDefinition_MetaHumanCharacterInstance::OpenAssets(const FAssetOpenArgs& InOpenArgs) const
 {
-	if (UMetaHumanCharacterInstance* Instance = InOpenArgs.LoadFirstValid<UMetaHumanCharacterInstance>())
+	EAssetCommandResult HandleResult = EAssetCommandResult::Unhandled;
+
+	for (UMetaHumanCharacterInstance* Instance : InOpenArgs.LoadObjects<UMetaHumanCharacterInstance>())
 	{
 		if (Instance->GetMetaHumanCollection() != nullptr)
 		{
@@ -44,11 +46,11 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacterInstance::OpenAssets(cons
 			PaletteEditor->SetObjectToEdit(Instance);
 			PaletteEditor->Initialize();
 
-			return EAssetCommandResult::Handled;
+			HandleResult = EAssetCommandResult::Handled;
 		}
 	}
 
-	return EAssetCommandResult::Unhandled;
+	return HandleResult;
 }
 
 namespace MenuExtension_MetaHumanInstance
