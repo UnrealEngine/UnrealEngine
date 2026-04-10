@@ -208,9 +208,6 @@ bool FOnlineSubsystemIOS::Init()
 		{
 			// Initialize the store country
 			StoreV2Interface->QueryStoreCountry();
-			
-			// Initialize the eligibility region
-			StoreV2Interface->QueryEligibilityRegion();
 		}
 	}
 

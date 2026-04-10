@@ -31,7 +31,6 @@ public:
 	virtual void GetOffers(TArray<FOnlineStoreOfferRef>& OutOffers) const override;
 	virtual TSharedPtr<FOnlineStoreOffer> GetOffer(const FUniqueOfferId& OfferId) const override;
 	virtual FString GetStoreCountry() const override;
-	virtual FString GetEligibilityRegion() const override;
 
 	// FOnlineStoreIOS
 
@@ -65,10 +64,6 @@ public:
 	 */
 	void QueryStoreCountry();
 	
-	/**
-	 * Starts an async request to get the marketplace kit eligibility region
-	 */
-	void QueryEligibilityRegion();
 
 private:
 	
@@ -120,10 +115,7 @@ private:
 	
 	FString StoreCountry;
 	TAtomic<bool> bIsStoreCountryInitialized = false;
-	
-	FString EligibilityRegion;
-	TAtomic<bool> bIsEligibilityRegionInitialized = false;
-	
+
 	/** Reference to the parent subsystem */
 	FOnlineSubsystemIOS* Subsystem;
 };

@@ -335,36 +335,10 @@ void FOnlineStoreIOS::QueryStoreCountry()
 			const FString CountryString(Country);
 			SharedThis->StoreCountry = CountryString;
 			SharedThis->bIsStoreCountryInitialized.Store(true);
+			
+			UE_LOG_ONLINE_STOREV2(Verbose, TEXT("Obtained store country: %s"), *CountryString);
 		}
 	}];
-}
-
-void FOnlineStoreIOS::QueryEligibilityRegion()
-{
-#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-	TWeakPtr<FOnlineStoreIOS> WeakThis = AsWeak();
-																													  
-	TDelegate<void(bool, FString)> Callback = TDelegate<void(bool, FString)>::CreateLambda(
-		[WeakThis](bool Success, FString Output)                                                                      
-		{                                                                                                             
-			if (TSharedPtr<FOnlineStoreIOS> SharedThis = WeakThis.Pin())                                          
-			{
-				if (Success)
-				{
-					SharedThis->EligibilityRegion = Output;                                                       
-				}                                                                                                 
-				else
-				{
-					SharedThis->EligibilityRegion = "";                                                       
-					UE_LOG_ONLINE_STOREV2(Warning, TEXT("Unable to obtain eligibility region: %s"), *Output);
-				}
-				SharedThis->bIsEligibilityRegionInitialized.Store(true);
-			}
-		}
-	);
-	
-	FMarketplaceKitModule::GetEligibilityRegionAsync(Callback);
-#endif // !PLATFORM_TVOS && !PLATFORM_VISIONOS
 }
 
 FString FOnlineStoreIOS::GetStoreCountry() const
@@ -375,17 +349,6 @@ FString FOnlineStoreIOS::GetStoreCountry() const
 	}
 	
 	UE_LOG_ONLINE_STOREV2(Warning, TEXT("Attempting to get store country before it is initialized!"));
-	return "";
-}
-
-FString FOnlineStoreIOS::GetEligibilityRegion() const
-{
-	if (bIsEligibilityRegionInitialized.Load())
-	{
-		return EligibilityRegion;
-	}
-	
-	UE_LOG_ONLINE_STOREV2(Warning, TEXT("Attempting to get eligibility region before it is initialized!"));
 	return "";
 }
 

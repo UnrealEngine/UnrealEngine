@@ -277,9 +277,4 @@ public:
 	* Return store country if it has been fetched.
 	*/
 	virtual FString GetStoreCountry() const { return ""; }
-	
-	/**
-	* Return eligibility region if it has been fetched.
-	*/
-	virtual FString GetEligibilityRegion() const { return ""; }
 };

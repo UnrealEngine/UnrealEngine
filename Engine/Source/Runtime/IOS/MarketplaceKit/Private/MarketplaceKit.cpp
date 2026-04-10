@@ -13,6 +13,14 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMarketplaceKit, Log, All);
 
+static TAutoConsoleVariable<bool> CVarForceEmptyEligibilityRegion(
+	TEXT("MarketplaceKit.ForceEmptyEligibilityRegion"),
+	false,
+	TEXT("Force GetEligibilityRegionStatic to return an empty string, simulating a device with no eligibility region.")
+);
+
+static FMarketplaceKitModule* GPendingEligibilityRegionSelf = nullptr;
+
 static bool IsMarketplaceKitWrapperAvailable()
 {
 	// Weak-linked symbols are nullptr if the framework isn't loaded
@@ -78,17 +86,22 @@ void FMarketplaceKitModule::StartupModule()
 
 	GConfig->GetString(TEXT("MarketplaceKit"), TEXT("TestFlightMarketplaceBundleId"), TestFlightMarketplaceBundleId, GEngineIni);
 	FParse::Value(FCommandLine::Get(), TEXT("TestFlightMarketplaceBundleId="), TestFlightMarketplaceBundleId);
-
+	
+	GConfig->GetString(TEXT("MarketplaceKit"), TEXT("TestOverrideEligibilityRegion"), TestOverrideEligibilityRegion, GEngineIni);
+	FParse::Value(FCommandLine::Get(), TEXT("TestOverrideEligibilityRegion="), TestOverrideEligibilityRegion);
+	
 	if (!IsMarketplaceKitWrapperAvailable())
 	{
 		UE_LOGF(LogMarketplaceKit, Warning, "MarketplaceKitWrapper framework not available, marketplace features will be disabled");
 	}
 
 	CacheValue();
+	GetEligibilityRegionAsync();
 }
 
 void FMarketplaceKitModule::ShutdownModule()
 {
+	GPendingEligibilityRegionSelf = nullptr;
 }
 
 bool FMarketplaceKitModule::SupportsDynamicReloading()
@@ -180,22 +193,67 @@ void FMarketplaceKitModule::RequestCTTokenAsync(TDelegate<void(bool Success, FSt
 	});
 }
 
-void FMarketplaceKitModule::GetEligibilityRegionAsync(TDelegate<void(bool Success, FString Output)> Callback)
+void FMarketplaceKitModule::GetEligibilityRegionAsync()
 {
+	// Check the symbol directly rather than IsMarketplaceKitWrapperAvailable() since that checks
+	// MKW_GetCurrent. If this symbol is unavailable, bCachedEligibilityRegionInitialized will
+	// never be set and GetEligibilityRegionStatic will silently return "".
 	if (!MKW_GetEligibilityRegion)
 	{
-		Callback.ExecuteIfBound(false, FString(TEXT("MarketplaceKitWrapper framework not loaded")));
+		UE_LOGF(LogMarketplaceKit, Warning, "CTC Reporting: Cannot initialize eligibility region.");
 		return;
 	}
+	
+	UE_LOGF(LogMarketplaceKit, Verbose, "CTC Reporting: Querying eligibility region");
 
-	static TDelegate<void(bool, FString)> PendingEligibilityRegionCallback;
-	PendingEligibilityRegionCallback = MoveTemp(Callback);
+	// File-scope static (rather than function-local like other callbacks in this file) so that
+	// ShutdownModule can null it out if the module is unloaded before the callback fires.
+	GPendingEligibilityRegionSelf = this;
 
 	MKW_GetEligibilityRegion([](bool Success, const char* Output)
 	{
-		PendingEligibilityRegionCallback.ExecuteIfBound(Success, FString(UTF8_TO_TCHAR(Output ? Output : "")));
-		PendingEligibilityRegionCallback.Unbind();
+		const FString OutputString(UTF8_TO_TCHAR(Output ? Output : ""));
+
+		if (GPendingEligibilityRegionSelf)
+		{
+			if (Success)
+			{
+				GPendingEligibilityRegionSelf->CachedEligibilityRegion = OutputString;
+			}
+
+			// Store with default seq_cst ordering ensures CachedEligibilityRegion is visible to
+			// any thread that subsequently loads bCachedEligibilityRegionInitialized and sees true.
+			GPendingEligibilityRegionSelf->bCachedEligibilityRegionInitialized.Store(true);
+			GPendingEligibilityRegionSelf = nullptr;
+
+			UE_LOGF(LogMarketplaceKit, Verbose, "CTC Reporting: [%ls] Obtained eligibility region [%ls]",
+					Success ? TEXT("SUCCESS") : TEXT("FAILURE"), *OutputString);
+		}
 	});
+}
+
+FString FMarketplaceKitModule::GetEligibilityRegionStatic()
+{
+	if (CVarForceEmptyEligibilityRegion.GetValueOnAnyThread())
+	{
+		UE_LOGF(LogMarketplaceKit, Verbose, "CTC Reporting: Force empty eligibility region is set, returning empty string.");
+		return FString();
+	}
+
+	if (FMarketplaceKitModule* Module = FModuleManager::LoadModulePtr<FMarketplaceKitModule>(TEXT("MarketplaceKit")))
+	{
+		if (!Module->TestOverrideEligibilityRegion.IsEmpty())
+		{
+			UE_LOGF(LogMarketplaceKit, Verbose, "CTC Reporting: Using overridden eligibility region [%ls]", *Module->TestOverrideEligibilityRegion);
+			return Module->TestOverrideEligibilityRegion;
+		}
+		
+		if (Module->bCachedEligibilityRegionInitialized.Load())
+		{
+			return Module->CachedEligibilityRegion;
+		}
+	}
+	return FString();
 }
 
 void FMarketplaceKitModule::GetCurrentType(EMarketplaceType& OutType, FString& OutName)

@@ -28,7 +28,7 @@ public:
 
 	void GetCurrentTypeAsync(TFunction<void(EMarketplaceType Type, const FString& Name)> Callback);
 	static void RequestCTTokenAsync(TDelegate<void(bool Success, FString Output)> Callback);
-	static void GetEligibilityRegionAsync(TDelegate<void(bool Success, FString Output)> Callback);
+	static FString GetEligibilityRegionStatic();
 
 	/* Returns the MarketplaceType, and BundleId */
 	void GetCurrentType(EMarketplaceType& OutType, FString& OutName);
@@ -45,6 +45,9 @@ public:
 	static bool IsTestFlightStatic();
 
 private:
+	void GetEligibilityRegionAsync();
+
+private:
 	bool bCachedTypeValid = false;
 	EMarketplaceType CachedType = EMarketplaceType::NotAvailable;
 	FString CachedName;
@@ -52,8 +55,12 @@ private:
 	EMarketplaceType TestFlightMarketplaceType = EMarketplaceType::TestFlight;
 	FString TestFlightMarketplaceBundleId;
 
+	FString TestOverrideEligibilityRegion;
+	FString CachedEligibilityRegion;
+	TAtomic<bool> bCachedEligibilityRegionInitialized = false;
+
 	void CacheValue();
-	
+
 	// Redirects TestFlight to an emulated Type/Name set by CVar for testing.
 	void GetEffectiveType(EMarketplaceType& OutType, FString& OutName);
 };
