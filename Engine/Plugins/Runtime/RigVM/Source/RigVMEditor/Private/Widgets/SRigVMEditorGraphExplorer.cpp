@@ -1312,7 +1312,7 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 		return TSharedPtr<SWidget>();
 	}
 
-	FMenuBuilder MenuBuilder(/*Close after selection*/true, Editor->GetToolkitCommands());
+	FMenuBuilder MenuBuilder(/*Close after selection*/true, UICommandList);
 	
 	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
 
@@ -1706,8 +1706,13 @@ void SRigVMEditorGraphExplorer::OnPasteLocalVariable()
 		FRigVMGraphVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, PPF_None, &Errors, FRigVMGraphVariableDescription::StaticStruct()->GetName());
 		if (Errors.IsEmpty())
 		{
-			ensure(false);
-			//Editor->OnPasteNewLocalVariable(Description);
+			if (URigVMGraph* FocusedGraph = Editor->GetFocusedModel())
+			{
+				if (URigVMController* Controller = Blueprint->GetRigVMClient()->GetController(FocusedGraph))
+				{
+					Controller->AddLocalVariable(Description.Name, Description.CPPType, Description.CPPTypeObject, Description.DefaultValue, true, true);
+				}
+			}
 			Refresh();
 		}
 	}
