@@ -67,13 +67,8 @@ THIRD_PARTY_INCLUDES_END
 
 // Define some platform-dependent file locations
 #if WITH_CEF3
-#	if CEF3_USE_EXPERIMENTAL_VERSION
-#		define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
-#		define CEF_VERSION_SUFFIX TEXT("+v2")
-#	else
-#		define CEF_VERSION_DIR TEXT("")
-#		define CEF_VERSION_SUFFIX TEXT("")
-#	endif
+#	define CEF_VERSION_DIR TEXT("/") TEXT(CEF_VERSION)
+#	define CEF_VERSION_SUFFIX TEXT("+v2")
 #	define CEF3_BIN_DIR TEXT("Binaries/ThirdParty/CEF3")
 #	if PLATFORM_WINDOWS && PLATFORM_CPU_ARM_FAMILY
 #		if PLATFORM_WINDOWS_ARM64EC
