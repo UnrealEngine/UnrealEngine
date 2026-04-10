@@ -167,7 +167,10 @@ void UDataflow::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 		Collector.AddReferencedObject(Target);
 	}
 
-	This->Dataflow->AddReferencedObjects(Collector);
+	if (This->Dataflow)
+	{
+		This->Dataflow->AddReferencedObjects(Collector);
+	}
 	Super::AddReferencedObjects(InThis, Collector);
 }
 
