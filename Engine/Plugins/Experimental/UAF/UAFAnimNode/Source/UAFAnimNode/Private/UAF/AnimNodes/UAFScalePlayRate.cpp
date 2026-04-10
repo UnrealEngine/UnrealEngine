@@ -3,7 +3,6 @@
 #include "UAF/AnimNodes/UAFScalePlayRate.h"
 
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
-#include "UAF/AnimOps/UAFNullAnimOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFScalePlayRate)
 
