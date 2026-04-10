@@ -482,7 +482,18 @@ FSlateInvalidationWidgetIndex FSlateInvalidationWidgetList::Internal_BuildWidget
 				const bool bShouldAdd = ShouldBeAdded(NewWidget);
 				if (bShouldAdd)
 				{
-					check(NewWidget.GetParentWidget().Get() == &Widget);
+					if (NewWidget.GetParentWidget().Get() != &Widget)
+					{
+						TStringBuilder<512> Builder;
+						Builder << TEXT("The widget '") << FReflectionMetaData::GetWidgetDebugInfo(NewWidget) << TEXT("' has the widget '")
+						<< FReflectionMetaData::GetWidgetPath(NewWidget.GetParentWidget().Get()) << TEXT("' as parent, but is also a child of widget '")
+						<< FReflectionMetaData::GetWidgetPath(Widget) << ("' This is not supported and may eventually crash. Please fix.");
+#if UE_BUILD_SHIPPING
+						UE_LOG(LogSlate, Error, TEXT("%s"), Builder.ToString());
+#else
+						UE_LOG(LogSlate, Fatal, TEXT("%s"), Builder.ToString());
+#endif
+					}
 					LeafMostChildIndex = Internal_BuildWidgetList_Recursive(NewWidget, NewIndex, LastestIndex, NewVisibility, bParentOrSelfVolatile);
 				}
 			});
