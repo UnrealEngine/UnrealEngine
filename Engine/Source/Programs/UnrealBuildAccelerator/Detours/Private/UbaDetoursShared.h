@@ -79,6 +79,7 @@ namespace uba
 	#if UBA_DEBUG_LOG_ENABLED
 	inline constexpr u32 LogBufSize = 16 * 1024;
 	extern FileHandle g_debugFile;
+	extern StringBuffer<MaxPath>& g_debugLogPath;
 	inline bool isLogging() { return g_debugFile != InvalidFileHandle; }
 	struct LogScope { LogScope(); ~LogScope(); void Flush(); };
 	void WriteDebugLogWithPrefix(const char* prefix, LogScope& scope, const tchar* command, const tchar* format, ...);

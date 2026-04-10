@@ -27,6 +27,10 @@ namespace uba
 	VARIABLE_MEM(ReaderWriterLock, g_consoleStringCs);
 	VARIABLE_MEM(Futex, g_trackInputsLock);
 
+	#if UBA_DEBUG_LOG_ENABLED
+	VARIABLE_MEM(StringBuffer<MaxPath>, g_debugLogPath);
+	#endif
+
 	bool g_conEnabled[2];
 	u32 g_rulesIndex;
 	ApplicationRules* g_rules;
@@ -55,6 +59,10 @@ namespace uba
 		g_exeDirMem.Create();
 		g_systemRootMem.Create();
 		g_systemTempMem.Create();
+
+		#if UBA_DEBUG_LOG_ENABLED
+		g_debugLogPathMem.Create();
+		#endif
 
 		g_vfsEntryCount = 0;
 		g_vfsMatchingLength = 0;
@@ -480,7 +488,6 @@ namespace uba
 		{
 			out.Append(TCV("\n   Failed to resolve callstack\n"));
 		}
-		// Note, we leave the lock even though we might not have it because we want to be able to report
 		g_communicationLock.Leave();
 	}
 
