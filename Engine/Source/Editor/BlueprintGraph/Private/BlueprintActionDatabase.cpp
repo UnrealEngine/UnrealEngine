@@ -1486,8 +1486,11 @@ void FBlueprintActionDatabase::RefreshClassActions(UClass* const Class)
 	bool const bHiddenClass		 = Class->HasAnyClassFlags(CLASS_Hidden);
 	bool const bIsBlueprintClass = (Cast<UBlueprintGeneratedClass>(Class) != nullptr);
 	bool const bIsLevelScript	 = Class->ClassGeneratedBy && Cast<UBlueprint>(Class->ClassGeneratedBy)->BlueprintType == EBlueprintType::BPTYPE_LevelScript;
+	// transient non native classes can't be persistently referenced - carve out for blueprint classes is for skeleton classes
+	// which are transient but serve as a proxy for the persistent generated class:
+	bool const bIsTransientClass = Class->HasAnyFlags(RF_Transient) && !Class->IsNative() && !bIsBlueprintClass;
 
-	if (bOutOfDateClass || bIsLevelScript || bHiddenClass)
+	if (bOutOfDateClass || bIsLevelScript || bHiddenClass || bIsTransientClass)
 	{
 		ActionRegistry.Remove(Class);
 		return;
