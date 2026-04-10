@@ -20,7 +20,7 @@
 #include "Net/Core/Trace/NetTrace.h"
 #include "Net/DataChannel.h"
 #include "Net/NetworkProfiler.h"
-#include "Net/RPCDoSDetection.h"
+#include "Net/Core/Connection/RPCDoSDetection.h"
 #include "Net/UnrealNetwork.h"
 
 #include "SocketSubsystem.h"
