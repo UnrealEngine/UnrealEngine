@@ -66,7 +66,7 @@ void FControlRigAssetReferenceDetails::CustomizeHeader(TSharedRef<IPropertyHandl
 		.NameContent()
 		[
 			SNew(STextBlock)
-				.Text(LOCTEXT("ControlRigAssetReference", "Control Rig Asset Reference"))
+				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(InStructPropertyHandle, &IPropertyHandle::GetPropertyDisplayName)))
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 		]
 		.ValueContent()
