@@ -75,22 +75,22 @@ void FMonocularAnimationPipelineModels::SetModelConfiguration(EHyprsenseRealtime
 		if (bUseCoreML)
 		{
 			FaceDetector = TEXT("/MetaHumanCoreML/GenericTracker/FaceDetector.FaceDetector");
-			FaceHeadPoseTracker = TEXT("/MetaHumanCoreML/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6");
-			FaceSolver = TEXT("/MetaHumanCoreML/RealtimeMono/generic_rig_solver_v0_5.generic_rig_solver_v0_5");
+			FaceHeadPoseTracker = TEXT("/MetaHumanCoreML/RealtimeMono/HeadPoseTracker.HeadPoseTracker");
+			FaceSolver = TEXT("/MetaHumanCoreML/RealtimeMono/GenericRigSolver.GenericRigSolver");
 		}
 		else
 		{
 			FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector");
-			FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6");
-			FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/generic_rig_solver_v0_5_pt_onnx_fp16.generic_rig_solver_v0_5_pt_onnx_fp16");
+			FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/HeadPoseTracker.HeadPoseTracker");
+			FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/GenericRigSolver.GenericRigSolver");
 		}
 		break;
 
 	case EHyprsenseRealtimeNodeModelConfiguration::StereoHMC:
 		// StereoHMC uses ONNX models only — CoreML stereo models not yet available
 		FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector");
-		FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6");
-		FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/troop_77jawpass_7eval_rleupgrades_curated_g2_jawsched_bal_crnr_bal_hmc_synth_onnx_fp16.troop_77jawpass_7eval_rleupgrades_curated_g2_jawsched_bal_crnr_bal_hmc_synth_onnx_fp16");
+		FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/HeadPoseTracker.HeadPoseTracker");
+		FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/StereoHMCRigSolver.StereoHMCRigSolver");
 		break;
 
 	default:
