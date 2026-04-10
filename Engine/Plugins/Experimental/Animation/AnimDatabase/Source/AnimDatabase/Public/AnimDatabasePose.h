@@ -780,6 +780,13 @@ namespace UE::AnimDatabase
 			const float AngularVelocitySmoothingThreshold = UE_PI / 8.0f,
 			const float ScalarVelocitySmoothingThreshold = 0.5f);
 
+		/** Update attributes in-place damping them toward the target attributes with the given smoothing time */
+		UE_API void DampAttributesInPlace(
+			const FPoseAttributeDataView& InOutAttributes,
+			const FPoseAttributeDataConstView& InTargetAttributes,
+			const float DeltaTime,
+			const float SmoothingTime);
+
 		/** Helper functions for performing contact pinning */
 		namespace ContactPinning
 		{

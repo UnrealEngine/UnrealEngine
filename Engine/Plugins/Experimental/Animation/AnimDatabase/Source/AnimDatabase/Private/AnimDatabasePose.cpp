@@ -3267,6 +3267,8 @@ namespace UE::AnimDatabase
 			const int32 FrameNum = InOutPose.GetFrameNum();
 			const int32 BoneNum = InOutPose.GetBoneNum();
 
+			const float Factor = 1.0f - FMath::InvExpApprox(DeltaTime / FMath::Max(PoseSmoothingTime, UE_SMALL_NUMBER));
+
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 			{
 				for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
@@ -3279,8 +3281,6 @@ namespace UE::AnimDatabase
 					const FVector3f BoneLocationIntegrated = DeltaTime * LinearVelocity + InOutPose.BoneLocations[FrameIdx][BoneIdx];
 					const FQuat4f BoneRotationIntegrated = FQuat4f::MakeFromRotationVector(DeltaTime * AngularVelocity) * InOutPose.BoneRotations[FrameIdx][BoneIdx];
 					const FVector3f BoneScaleIntegrated = Math::VectorExpSafe(DeltaTime * ScalarVelocity) * InOutPose.BoneScales[FrameIdx][BoneIdx];
-
-					const float Factor = 1.0f - FMath::InvExpApprox(DeltaTime / FMath::Max(PoseSmoothingTime, UE_SMALL_NUMBER));
 
 					InOutPose.BoneLocations[FrameIdx][BoneIdx] = FMath::Lerp(BoneLocationIntegrated, InTargetPose.BoneLocations[FrameIdx][BoneIdx], Factor);
 					InOutPose.BoneRotations[FrameIdx][BoneIdx] = FQuat4f::Slerp(BoneRotationIntegrated, InTargetPose.BoneRotations[FrameIdx][BoneIdx], Factor);
@@ -3387,6 +3387,101 @@ namespace UE::AnimDatabase
 					InOutPoses.BoneLocations[FrameIdx][BoneIdx] = FMath::Lerp(BoneLocationIntegrated, InOutPoses.BoneLocations[FrameIdx][BoneIdx], LinearVelocityFactor);
 					InOutPoses.BoneRotations[FrameIdx][BoneIdx] = FQuat4f::Slerp(BoneRotationIntegrated, InOutPoses.BoneRotations[FrameIdx][BoneIdx], AngularVelocityFactor);
 					InOutPoses.BoneScales[FrameIdx][BoneIdx] = Math::VectorEerp(BoneScaleIntegrated, InOutPoses.BoneScales[FrameIdx][BoneIdx], ScalarVelocityFactor);
+				}
+			}
+		}
+
+		void DampAttributesInPlace(
+			const FPoseAttributeDataView& InOutAttributes,
+			const FPoseAttributeDataConstView& InTargetAttributes,
+			const float DeltaTime,
+			const float SmoothingTime)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(AnimDatabase::PoseData::DampAttributesInPlace);
+
+			check(InOutAttributes.GetFrameNum() == InTargetAttributes.GetFrameNum());
+			check(Learning::Array::Equal(InOutAttributes.GetAttributeTypes(), InTargetAttributes.GetAttributeTypes()));
+
+			const int32 FrameNum = InOutAttributes.GetFrameNum();
+			const int32 AttributeNum = InOutAttributes.GetAttributeNum();
+
+			const float Factor = 1.0f - FMath::InvExpApprox(DeltaTime / FMath::Max(SmoothingTime, UE_SMALL_NUMBER));
+
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
+				{
+					const EAnimDatabaseAttributeType AttributeType = InOutAttributes.GetAttributeType(AttributeIdx);
+					const bool bCurrentActive = InOutAttributes.GetAttributeActive(FrameIdx, AttributeIdx);
+					const bool bTargetActive = InTargetAttributes.GetAttributeActive(FrameIdx, AttributeIdx);
+
+					InOutAttributes.SetAttributeActive(FrameIdx, AttributeIdx, bTargetActive);
+
+					if (bTargetActive && bCurrentActive)
+					{
+						switch (AttributeType)
+						{
+						case EAnimDatabaseAttributeType::Null: break;
+						case EAnimDatabaseAttributeType::Bool: InOutAttributes.SetBool(FrameIdx, AttributeIdx, InTargetAttributes.GetBool(FrameIdx, AttributeIdx)); break;
+						case EAnimDatabaseAttributeType::Float: InOutAttributes.SetFloat(FrameIdx, AttributeIdx, FMath::Lerp(InOutAttributes.GetFloat(FrameIdx, AttributeIdx), InTargetAttributes.GetFloat(FrameIdx, AttributeIdx), Factor)); break;
+						case EAnimDatabaseAttributeType::Angle: InOutAttributes.SetAngle(FrameIdx, AttributeIdx, InOutAttributes.GetAngle(FrameIdx, AttributeIdx) + Factor * FMath::FindDeltaAngleRadians(InOutAttributes.GetAngle(FrameIdx, AttributeIdx), InTargetAttributes.GetAngle(FrameIdx, AttributeIdx))); break;
+						case EAnimDatabaseAttributeType::Location: InOutAttributes.SetLocation(FrameIdx, AttributeIdx, FMath::Lerp(InOutAttributes.GetLocation(FrameIdx, AttributeIdx), InTargetAttributes.GetLocation(FrameIdx, AttributeIdx), Factor)); break;
+						case EAnimDatabaseAttributeType::Rotation: InOutAttributes.SetRotation(FrameIdx, AttributeIdx, FQuat4f::Slerp(InOutAttributes.GetRotation(FrameIdx, AttributeIdx), InTargetAttributes.GetRotation(FrameIdx, AttributeIdx), Factor)); break;
+						case EAnimDatabaseAttributeType::Scale: InOutAttributes.SetScale(FrameIdx, AttributeIdx, Math::VectorEerp(InOutAttributes.GetScale(FrameIdx, AttributeIdx), InTargetAttributes.GetScale(FrameIdx, AttributeIdx), Factor)); break;
+						case EAnimDatabaseAttributeType::LinearVelocity: InOutAttributes.SetLinearVelocity(FrameIdx, AttributeIdx, FMath::Lerp(InOutAttributes.GetLinearVelocity(FrameIdx, AttributeIdx), InTargetAttributes.GetLinearVelocity(FrameIdx, AttributeIdx), Factor)); break;
+						case EAnimDatabaseAttributeType::AngularVelocity: InOutAttributes.SetAngularVelocity(FrameIdx, AttributeIdx, FMath::Lerp(InOutAttributes.GetAngularVelocity(FrameIdx, AttributeIdx), InTargetAttributes.GetAngularVelocity(FrameIdx, AttributeIdx), Factor)); break;
+						case EAnimDatabaseAttributeType::ScalarVelocity: InOutAttributes.SetScalarVelocity(FrameIdx, AttributeIdx, FMath::Lerp(InOutAttributes.GetScalarVelocity(FrameIdx, AttributeIdx), InTargetAttributes.GetScalarVelocity(FrameIdx, AttributeIdx), Factor)); break;
+						case EAnimDatabaseAttributeType::Direction: InOutAttributes.SetDirection(FrameIdx, AttributeIdx, FMath::Lerp(InOutAttributes.GetDirection(FrameIdx, AttributeIdx), InTargetAttributes.GetDirection(FrameIdx, AttributeIdx), Factor).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::ForwardVector)); break;
+						case EAnimDatabaseAttributeType::Transform:
+						{
+							const FTransform3f TargetTransform = InTargetAttributes.GetTransform(FrameIdx, AttributeIdx);
+							const FTransform3f CurrentTransform = InOutAttributes.GetTransform(FrameIdx, AttributeIdx);
+							FTransform3f OutTransform = FTransform3f::Identity;
+							OutTransform.SetLocation(FMath::Lerp(CurrentTransform.GetLocation(), TargetTransform.GetLocation(), Factor));
+							OutTransform.SetRotation(FQuat4f::Slerp(CurrentTransform.GetRotation(), TargetTransform.GetRotation(), Factor));
+							OutTransform.SetScale3D(Math::VectorEerp(CurrentTransform.GetScale3D(), TargetTransform.GetScale3D(), Factor));
+							InOutAttributes.SetTransform(FrameIdx, AttributeIdx, OutTransform);
+							break;
+						}
+
+						case EAnimDatabaseAttributeType::Event:
+						{
+							bool bTargetEventKnown = false, bCurrentEventKnown = false;
+							float TargetTimeUntilEvent = UE_MAX_FLT, CurrentTimeUntilEvent = UE_MAX_FLT;
+							InTargetAttributes.GetEvent(bTargetEventKnown, TargetTimeUntilEvent, FrameIdx, AttributeIdx);
+							InOutAttributes.GetEvent(bCurrentEventKnown, CurrentTimeUntilEvent, FrameIdx, AttributeIdx);
+
+							if (bTargetEventKnown)
+							{
+								if (bCurrentEventKnown)
+								{
+									InOutAttributes.SetEvent(FrameIdx, AttributeIdx, true, FMath::Lerp(CurrentTimeUntilEvent, TargetTimeUntilEvent, Factor));
+								}
+								else
+								{
+									InOutAttributes.SetEvent(FrameIdx, AttributeIdx, true, TargetTimeUntilEvent);
+								}
+							}
+							else
+							{
+								InOutAttributes.SetEvent(FrameIdx, AttributeIdx, false, UE_MAX_FLT);
+							}
+							break;
+						}
+						default:
+							checkNoEntry();
+						}
+					}
+					else
+					{
+						UE::Learning::Array::Copy(
+							InOutAttributes.AttributeData[FrameIdx].Slice(
+								InOutAttributes.GetAttributeOffset(AttributeIdx),
+								InOutAttributes.GetAttributeSize(AttributeIdx)),
+							InTargetAttributes.AttributeData[FrameIdx].Slice(
+								InTargetAttributes.GetAttributeOffset(AttributeIdx),
+								InTargetAttributes.GetAttributeSize(AttributeIdx)));
+					}
 				}
 			}
 		}

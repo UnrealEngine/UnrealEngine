@@ -85,6 +85,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Curves)
 	TMap<FName, FName> BoneTransformMap;
 
+	/** Smoothing to apply to predicted attributes */
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float AttributeSmoothingTime = 0.0f;
+
 private:
 
 	/** Internal buffer of AnimNotifyEvents */

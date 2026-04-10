@@ -140,13 +140,18 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	const FAnimGenControlSchema& ControlSchema = ActiveController->ControlSchema;
 	const FAnimGenControlSchemaElement& ControlSchemaElement = ActiveController->ControlSchemaElement;
-	check(ControlSchema.ObservationSchema.IsValid() && ControlSchema.ObservationSchema->Schema.IsValid(ControlSchemaElement.SchemaElement));
+	check(ControlSchema.IsValid() && ControlSchema.IsElementValid(ControlSchemaElement));
 
-	if (!UAnimGenControls::ValidateControlObjectMatchesSchema(ControlSchema, ControlSchemaElement, ControlObject, ControlObjectElement))
+	if (!UAnimGenControls::ValidateControlObjectMatchesSchema(
+		ControlSchema,
+		ControlSchemaElement,
+		ControlObject,
+		ControlObjectElement))
 	{
 		if (ControlObject.IsValid())
 		{
 			FWriteScopeLock ObjectLock(ControlObject.ObservationObject->Lock);
+
 			ControlObject.ObservationObject->Object.Reset();
 		}
 
@@ -155,27 +160,38 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		return;
 	}
 
-	bControlsValid = true;
-
 	// Set Control Vector
 
 	{
 		FReadScopeLock ObjectLock(ControlObject.ObservationObject->Lock);
 
-		UE::Learning::Observation::SetVectorFromObject(
-			ControlVector[0],
-			ControlSchema.ObservationSchema->Schema,
-			ControlSchemaElement.SchemaElement,
-			ControlObject.ObservationObject->Object,
-			ControlObjectElement.ObjectElement);
+		if (ControlObject.IsValid() && ControlObject.IsElementValid(ControlObjectElement))
+		{
+			UE::Learning::Observation::SetVectorFromObject(
+				ControlVector[0],
+				ControlSchema.ObservationSchema->Schema,
+				ControlSchemaElement.SchemaElement,
+				ControlObject.ObservationObject->Object,
+				ControlObjectElement.ObjectElement);
+
+			bControlsValid = true;
+		}
+		else
+		{
+			bPoseStateRequiresReset = true;
+			bControlsValid = false;
+			return;
+		}
 	}
 
 	// Reset Control Object
 
 	{
 		FWriteScopeLock ObjectLock(ControlObject.ObservationObject->Lock);
+
 		ControlObject.ObservationObject->Object.Reset();
 	}
+
 
 	// Clamp Control Vectors
 
@@ -502,11 +518,11 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		{ (FQuat4f)PoseRootTransform.GetRotation() });
 
 	PoseState.CurrPoseData->RootData = OutputPoseData.RootData;
-	PoseState.CurrPoseData->AttributeData = OutputPoseData.AttributeData;
 
 	if (bPoseStateRequiresReset)
 	{
 		PoseState.CurrPoseData->LocalBoneData = OutputPoseData.LocalBoneData;
+		PoseState.CurrPoseData->AttributeData = OutputPoseData.AttributeData;
 	}
 	else
 	{
@@ -516,6 +532,12 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 			DeltaTime,
 			MinPoseSmoothingTime,
 			MaxPoseSmoothingTime);
+
+		UE::AnimDatabase::PoseData::DampAttributesInPlace(
+			PoseState.CurrPoseData->AttributeData.View(),
+			OutputPoseData.AttributeData.ConstView(),
+			DeltaTime,
+			AttributeSmoothingTime);
 	}
 
 	// Update Delta Time
