@@ -160,14 +160,6 @@ public:
 	 */	
 	static MOVIESCENE_API UCameraComponent* CameraComponentFromRuntimeObject(UObject* RuntimeObject);
 
-	/**
-	 * Set the runtime object movable
-	 *
-	 * @param Object The object to set the mobility for
-	 * @param Mobility The mobility of the runtime object
-	 */
-	static MOVIESCENE_API void SetRuntimeObjectMobility(UObject* Object, EComponentMobility::Type ComponentMobility = EComponentMobility::Movable);
-
 	/*
 	 * Get the duration for the given sound
 
