@@ -561,6 +561,15 @@ void UWorldPartition::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 			UEngine::CopyPropertiesForUnrelatedObjects(OldTransformerInstance, TransformerInstance.Instance, Params);
 		}
 	}
+
+	// Recreate EditorHash if it was externally nulled (e.g. by Valkyrie "Reset Property to Default")
+	if (!EditorHash)
+	{
+		if (UWorld* OuterWorld = GetWorld())
+		{
+			CreateOrRepairWorldPartition(OuterWorld->GetWorldSettings());
+		}
+	}
 }
 
 void UWorldPartition::PostDuplicate(EDuplicateMode::Type DuplicateMode)
@@ -2475,7 +2484,7 @@ bool UWorldPartition::ConvertContainerPathToEditorPath(const FActorContainerID& 
 
 FBox UWorldPartition::GetEditorWorldBounds() const
 {
-	if (ensure(EditorHash))
+	if (EditorHash)
 	{
 		if (IsStreamingEnabled())
 		{
@@ -2494,7 +2503,7 @@ FBox UWorldPartition::GetEditorWorldBounds() const
 
 FBox UWorldPartition::GetRuntimeWorldBounds() const
 {
-	if (ensure(EditorHash))
+	if (EditorHash)
 	{
 		if (IsStreamingEnabled())
 		{
