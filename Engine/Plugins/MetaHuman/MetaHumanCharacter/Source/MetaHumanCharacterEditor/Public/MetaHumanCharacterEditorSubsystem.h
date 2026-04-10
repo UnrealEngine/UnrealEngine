@@ -776,11 +776,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Assembly")
 	void BuildMetaHuman(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterEditorBuildParameters& InParams);
 
-	/**
-	 * Obtain a copy of the face and body materials used by the character
-	 */
-	void GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial, bool bInUseVirtualTextures);
-
 	/** Returns the material to apply to clothing when it should be translucent */
 	class UMaterialInterface* GetTranslucentClothingMaterial() const;
 

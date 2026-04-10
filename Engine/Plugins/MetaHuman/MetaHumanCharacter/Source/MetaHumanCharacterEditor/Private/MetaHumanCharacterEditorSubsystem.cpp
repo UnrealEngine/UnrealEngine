@@ -2174,33 +2174,6 @@ void UMetaHumanCharacterEditorSubsystem::BuildMetaHuman(UMetaHumanCharacter* InC
 		}
 	}
 }
-
-void UMetaHumanCharacterEditorSubsystem::GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial, bool bInUseVirtualTextures)
-{
-	check(IsObjectAddedForEditing(InCharacter));
-
-	const bool bUseFaceMaterialsWithVTSupport = bInUseVirtualTextures;
-	const bool bUseBodyMaterialsWithVTSupport = bInUseVirtualTextures;
-
-	OutFaceMaterials = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable, bUseFaceMaterialsWithVTSupport);
-	OutBodyMaterial = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable, bUseBodyMaterialsWithVTSupport);
-
-	FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(OutFaceMaterials, InCharacter->SynthesizedFaceTextures);
-	FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(OutFaceMaterials, OutBodyMaterial, InCharacter->SkinSettings);
-	FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(OutFaceMaterials, InCharacter->EyesSettings);
-	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Foundation, bUseFaceMaterialsWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Eyes, bUseFaceMaterialsWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Blush, bUseFaceMaterialsWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Lips, bUseFaceMaterialsWithVTSupport);
-
-	// Update the Body Material Parameters to match
-	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InCharacter->SkinSettings.Skin,
-																	   FaceTextureSynthesizer,
-																	   InCharacter->BodyTextures,
-																	   OutFaceMaterials,
-																	   OutBodyMaterial);
-}
-
 UMaterialInterface* UMetaHumanCharacterEditorSubsystem::GetTranslucentClothingMaterial() const
 {
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Clothing/MI_TranslucentClothing.MI_TranslucentClothing"));
