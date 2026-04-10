@@ -75851,66 +75851,6 @@
     <File Name="Engine/Plugins/Experimental/AvalancheSequenceNavigator/Resources/Icon128.png" Hash="44341cf7bdd98970407646cf9857fcdb33b33c43" />
     <File Name="Engine/Plugins/Experimental/BlueprintStats/Resources/Icon128.png" Hash="ae5f19f3383c30e49e57fce3cecd7805e0374837" />
     <File Name="Engine/Plugins/Experimental/Buoyancy/Resources/Icon128.png" Hash="dfea71cdff316b40585bcde9bc5638c554bdcd28" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Blueprints/BP_PlanetaryBodyTracker.uasset" Hash="9e0bb5f85971d261bf59b5f8455ab365a02fa4c1" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/DSCA_CelestialVault.uasset" Hash="d96367cc439ac79a90881a83e7aab16bff6029f7" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/DS_CelestialVault.uasset" Hash="928b4dec8b19714277425474ed696cdfc5f5c40c" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Data/CF_CelestialHighlightContrastCurve.uasset" Hash="3a2a2d766de272babdcaaf7e920b513fca501d32" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Data/DT_FictionalEasterEgg.uasset" Hash="565f6b165b32a4cabfd0a7cfa51abfb18264cfdb" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Data/DT_FictionalStars.uasset" Hash="face16ad0e757a0f29dd34ee4f63e3abce04647a" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Data/DT_HYGCatalog_10K.uasset" Hash="4f7ca26e8d2c5e7f3356c0e84c51046f5288b024" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Data/DT_HYGCatalog_Full.uasset" Hash="59ef84ff1a79740aa54247b1c6391ced0dbe4ca6" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Data/DT_SolarSystemPlanets.uasset" Hash="68e1f73478fab8228ac73e2a908be07c70974ba9" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Editor/MI_ArrowColorGrey.uasset" Hash="21f91fa13510d94a45ef52cbe390a14b03ea9997" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Editor/MI_ArrowColorRed.uasset" Hash="3846e9e6cc2faa39c1416459ce53d7877959e12c" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Editor/M_ArrowColor.uasset" Hash="7bcd745cd2f658527d13bd8827746ad1844bdf2e" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Editor/SM_Compass.uasset" Hash="ea55f5f71bb1405c69941d593e506c874795e196" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MF_BillboardSizeByPixelUnits.uasset" Hash="c0f42f0a55b532078b6568da9a497d29637dd47f" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MF_DirectionToLatLong.uasset" Hash="084ded1bfe09a3c07df74598b2243d27b4de86f4" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MF_ScalePlaneToMinScreenPixels.uasset" Hash="6a5e757e2ba5811df15de26db46f0c77d3d621cd" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MI_CelestialVault.uasset" Hash="70b00c0f10d20b30030f8c0ca0b4ac7855e3c14b" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MI_FictionalPlanets.uasset" Hash="50e6b4930d4312466dc6d6eb10bc0bae0832ee57" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MI_Moon.uasset" Hash="351478dcc3d7150a112cd1df2b126ea056d39a82" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MI_SolarSystemPlanets.uasset" Hash="fbd7633afb189d9ea258a9a40a2e9e4efd8bdb0f" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MI_Stars.uasset" Hash="60c2a1e794dc5f0cfd14cbc80bd65d9d5bc35272" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MI_StarsStar_EnergyConservative.uasset" Hash="a8954bf730d4a880c5680009969ce53baf8c9e3b" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/MPC_CelestialVault.uasset" Hash="b4b2b222d61b3535aef7a0e9434f9e7636027283" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/M_CelestialVault.uasset" Hash="096934da4d4c23059a4fab794147250883210b81" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/M_Moon.uasset" Hash="baaf7436c92ed2be05c4f204ab6c39a5bd48ff6f" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/M_Planets.uasset" Hash="8415375f18c9b393b4ff85057598433b9f5b59f4" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/M_Stars.uasset" Hash="3ea7ab81c07745fd2538453c77c6a47246857a38" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/M_Stars_Star_EnergyConservative.uasset" Hash="1da2f85e0efc0aba22fd94dc75a411536e498cdf" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/M_VelocityProxy.uasset" Hash="0235addeb5e06991b33894e36a2205d602bc28a7" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/m_SimpleVolumetricCloud_TOD.uasset" Hash="c05699955c6afdd5728830045e82900281836e95" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Materials/m_SimpleVolumetricCloud_TOD_Inst.uasset" Hash="f647717b4a3e2cf06084775992d10931fd5b45eb" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Meshes/SM_CelestialVault.uasset" Hash="4464fce3c7c07dd7ba8ec2aa6729f374aae03cf1" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Meshes/SM_Plane_FacingX.uasset" Hash="8d07294a872e7e63dc042237d7bffe341be2b178" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_Constellations.uasset" Hash="e7392cd84c2aa1a5b615a4ccd5e42aaaecaf638e" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_FictionalPlanets.uasset" Hash="983a9b7604caddeb495633a065dd306adc7d5c1b" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_MilkyWay.uasset" Hash="47aa40b63a3e4a48979656134f37eab965e6ac79" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_Moon_EquirectangularHalf.uasset" Hash="884e1defdcad3505db843ac4651e404308ba9185" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_Moon_EquirectangularHalf_N.uasset" Hash="3ea895920e72979c0aca75497a90d3c70d868457" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_RADEC_Grid.uasset" Hash="a88e90d7f92a8d236daf4be0db46efd7d7e1d239" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_SolarSystemPlanets.uasset" Hash="4ada21746da63203ef4e81ea0a29708d6610a078" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_5Branches.uasset" Hash="9d9250581cf74c9d124bbe55c56d280aa1e7fd44" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_CurvedCross.uasset" Hash="4eae9b9ebb302e37a5b4a17d09ba8ebf25a111c7" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Large_Cross.uasset" Hash="1bbdee04f75a3dbaa38356a2baf5c09e5360434e" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Large_CrossThin.uasset" Hash="b1091b70bba41f9564fc10f7425176da70899fb6" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Large_CurvedCross.uasset" Hash="5a21eccf03d36499c0ebcb65fa0f0a2ed800e113" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Large_DoubleCross.uasset" Hash="e3d6b390f8993856f862ed374b2777388aea84aa" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Large_Round.uasset" Hash="8afd6b766325b06e1441b24334e41fdf1457aff7" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Large_Sparkle.uasset" Hash="cb94a3e60e0620306a99b60418847178e87849e4" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Large_SparkleMore.uasset" Hash="714434be5b136da857318214664088c69314c31a" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Large_TiltedCross.uasset" Hash="d32f83b4ae2a0069bc8b5c4fa6a0e62c19181401" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Round.uasset" Hash="9e165da75b9866943cd77b945724d6e5d519a7cb" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/Textures/T_StarMask_Square.uasset" Hash="304538f192a3f645d9e27cb8ae3492880afc278b" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/UI/EUW_Queries.uasset" Hash="321b5335425eaac51e0fa59a54e09160fe3fdf56" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/UI/EUW_Utilities.uasset" Hash="4dd0ef0c44f0eedad80d27e592cc911810f2be35" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/UI/Moon_First.uasset" Hash="0c2275ea346056dfc8597e074f1b6cd8d0ccdcde" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/UI/Moon_Full.uasset" Hash="c629f7f7ce6a871fc012598322b4465b7f8fa3e3" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/UI/Moon_Last.uasset" Hash="08174d8e328db7094afd9b0bca6b1af7f678f699" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/UI/Moon_New.uasset" Hash="d7828b060db5e7ceb7a2c99733dcf8ce6853c017" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Content/UI/WBP_CelestialControls.uasset" Hash="55256052fc957ac0e40b2f45e0b012df538e7a93" />
-    <File Name="Engine/Plugins/Experimental/CelestialVault/Resources/Icon128.png" Hash="99f740da4aa44a5326357e9b0435beeaccb99ad6" />
     <File Name="Engine/Plugins/Experimental/ChaosCaching/Content/fracture.svg" Hash="ee184ae2d9bd7f2355b5df2e1b76e8dddde03380" />
     <File Name="Engine/Plugins/Experimental/ChaosCachingUSD/Source/ChaosCachingUSD/Resources/schema.usda" Hash="f3b25ab24c43f5c02ae629c7a878db27d20e58b0" />
     <File Name="Engine/Plugins/Experimental/ChaosDataflowSolver/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
@@ -86954,6 +86894,66 @@
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Content/SubmixEffects/SubmixEffectDelayPresetWidget.uasset" Hash="b349324360b75d843d8a4e04a034b96c57c64248" />
     <File Name="Engine/Plugins/Runtime/AudioWidgets/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Runtime/CableComponent/Resources/Icon128.png" Hash="008e39cb98f1a8fb3b5f2580353615f23a8762c8" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Blueprints/BP_PlanetaryBodyTracker.uasset" Hash="9e0bb5f85971d261bf59b5f8455ab365a02fa4c1" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/DSCA_CelestialVault.uasset" Hash="d96367cc439ac79a90881a83e7aab16bff6029f7" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/DS_CelestialVault.uasset" Hash="23f2c331b61f5a13423d35095535153f29919aa4" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Data/CF_CelestialHighlightContrastCurve.uasset" Hash="3a2a2d766de272babdcaaf7e920b513fca501d32" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Data/DT_FictionalEasterEgg.uasset" Hash="565f6b165b32a4cabfd0a7cfa51abfb18264cfdb" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Data/DT_FictionalStars.uasset" Hash="face16ad0e757a0f29dd34ee4f63e3abce04647a" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Data/DT_HYGCatalog_10K.uasset" Hash="4f7ca26e8d2c5e7f3356c0e84c51046f5288b024" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Data/DT_HYGCatalog_Full.uasset" Hash="59ef84ff1a79740aa54247b1c6391ced0dbe4ca6" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Data/DT_SolarSystemPlanets.uasset" Hash="68e1f73478fab8228ac73e2a908be07c70974ba9" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Editor/MI_ArrowColorGrey.uasset" Hash="21f91fa13510d94a45ef52cbe390a14b03ea9997" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Editor/MI_ArrowColorRed.uasset" Hash="3846e9e6cc2faa39c1416459ce53d7877959e12c" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Editor/M_ArrowColor.uasset" Hash="7bcd745cd2f658527d13bd8827746ad1844bdf2e" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Editor/SM_Compass.uasset" Hash="ea55f5f71bb1405c69941d593e506c874795e196" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MF_BillboardSizeByPixelUnits.uasset" Hash="c0f42f0a55b532078b6568da9a497d29637dd47f" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MF_DirectionToLatLong.uasset" Hash="084ded1bfe09a3c07df74598b2243d27b4de86f4" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MF_ScalePlaneToMinScreenPixels.uasset" Hash="6a5e757e2ba5811df15de26db46f0c77d3d621cd" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MI_CelestialVault.uasset" Hash="70b00c0f10d20b30030f8c0ca0b4ac7855e3c14b" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MI_FictionalPlanets.uasset" Hash="50e6b4930d4312466dc6d6eb10bc0bae0832ee57" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MI_Moon.uasset" Hash="351478dcc3d7150a112cd1df2b126ea056d39a82" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MI_SolarSystemPlanets.uasset" Hash="fbd7633afb189d9ea258a9a40a2e9e4efd8bdb0f" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MI_Stars.uasset" Hash="60c2a1e794dc5f0cfd14cbc80bd65d9d5bc35272" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MI_StarsStar_EnergyConservative.uasset" Hash="a8954bf730d4a880c5680009969ce53baf8c9e3b" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/MPC_CelestialVault.uasset" Hash="b4b2b222d61b3535aef7a0e9434f9e7636027283" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/M_CelestialVault.uasset" Hash="096934da4d4c23059a4fab794147250883210b81" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/M_Moon.uasset" Hash="baaf7436c92ed2be05c4f204ab6c39a5bd48ff6f" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/M_Planets.uasset" Hash="8415375f18c9b393b4ff85057598433b9f5b59f4" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/M_Stars.uasset" Hash="3ea7ab81c07745fd2538453c77c6a47246857a38" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/M_Stars_Star_EnergyConservative.uasset" Hash="1da2f85e0efc0aba22fd94dc75a411536e498cdf" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/M_VelocityProxy.uasset" Hash="0235addeb5e06991b33894e36a2205d602bc28a7" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/m_SimpleVolumetricCloud_TOD.uasset" Hash="c05699955c6afdd5728830045e82900281836e95" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Materials/m_SimpleVolumetricCloud_TOD_Inst.uasset" Hash="f647717b4a3e2cf06084775992d10931fd5b45eb" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Meshes/SM_CelestialVault.uasset" Hash="4464fce3c7c07dd7ba8ec2aa6729f374aae03cf1" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Meshes/SM_Plane_FacingX.uasset" Hash="8d07294a872e7e63dc042237d7bffe341be2b178" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_Constellations.uasset" Hash="e7392cd84c2aa1a5b615a4ccd5e42aaaecaf638e" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_FictionalPlanets.uasset" Hash="983a9b7604caddeb495633a065dd306adc7d5c1b" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_MilkyWay.uasset" Hash="47aa40b63a3e4a48979656134f37eab965e6ac79" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_Moon_EquirectangularHalf.uasset" Hash="884e1defdcad3505db843ac4651e404308ba9185" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_Moon_EquirectangularHalf_N.uasset" Hash="3ea895920e72979c0aca75497a90d3c70d868457" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_RADEC_Grid.uasset" Hash="a88e90d7f92a8d236daf4be0db46efd7d7e1d239" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_SolarSystemPlanets.uasset" Hash="4ada21746da63203ef4e81ea0a29708d6610a078" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_5Branches.uasset" Hash="9d9250581cf74c9d124bbe55c56d280aa1e7fd44" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_CurvedCross.uasset" Hash="4eae9b9ebb302e37a5b4a17d09ba8ebf25a111c7" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Large_Cross.uasset" Hash="1bbdee04f75a3dbaa38356a2baf5c09e5360434e" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Large_CrossThin.uasset" Hash="b1091b70bba41f9564fc10f7425176da70899fb6" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Large_CurvedCross.uasset" Hash="5a21eccf03d36499c0ebcb65fa0f0a2ed800e113" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Large_DoubleCross.uasset" Hash="e3d6b390f8993856f862ed374b2777388aea84aa" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Large_Round.uasset" Hash="8afd6b766325b06e1441b24334e41fdf1457aff7" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Large_Sparkle.uasset" Hash="cb94a3e60e0620306a99b60418847178e87849e4" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Large_SparkleMore.uasset" Hash="714434be5b136da857318214664088c69314c31a" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Large_TiltedCross.uasset" Hash="d32f83b4ae2a0069bc8b5c4fa6a0e62c19181401" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Round.uasset" Hash="9e165da75b9866943cd77b945724d6e5d519a7cb" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/Textures/T_StarMask_Square.uasset" Hash="304538f192a3f645d9e27cb8ae3492880afc278b" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/UI/EUW_Queries.uasset" Hash="321b5335425eaac51e0fa59a54e09160fe3fdf56" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/UI/EUW_Utilities.uasset" Hash="4dd0ef0c44f0eedad80d27e592cc911810f2be35" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/UI/Moon_First.uasset" Hash="0c2275ea346056dfc8597e074f1b6cd8d0ccdcde" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/UI/Moon_Full.uasset" Hash="c629f7f7ce6a871fc012598322b4465b7f8fa3e3" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/UI/Moon_Last.uasset" Hash="08174d8e328db7094afd9b0bca6b1af7f678f699" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/UI/Moon_New.uasset" Hash="d7828b060db5e7ceb7a2c99733dcf8ce6853c017" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Content/UI/WBP_CelestialControls.uasset" Hash="55256052fc957ac0e40b2f45e0b012df538e7a93" />
+    <File Name="Engine/Plugins/Runtime/CelestialVault/Resources/Icon128.png" Hash="99f740da4aa44a5326357e9b0435beeaccb99ad6" />
     <File Name="Engine/Plugins/Runtime/CommonUI/Content/DefaultMediaTexture.uasset" Hash="56552fb0906bfc513d325323847468d3a72d51b9" />
     <File Name="Engine/Plugins/Runtime/CommonUI/Content/GenericInputActionDataTable.uasset" Hash="11aeff655508760351a51e312c1bcaabc95fbce9" />
     <File Name="Engine/Plugins/Runtime/CommonUI/Content/GenericInputData.uasset" Hash="c0c2837ad983b9ab1dc57d9f8af83b56d284aba8" />
@@ -131369,6 +131369,7 @@
     <Blob Hash="23efd16064272777587cbd9ab43ab105ae4e83aa" Size="45551" PackHash="a491a89c5b99156fc56f09eae64a74b6790876c1" PackOffset="1146335" />
     <Blob Hash="23f2b498f21bb73fd53f950fb168f937968afebe" Size="3679" PackHash="2a407073506aa86983f438c69642d74a1cc26739" PackOffset="1313892" />
     <Blob Hash="23f2b5ca3b82efa4c02541192d6811ec7eecd119" Size="4024" PackHash="9aaef7d195c91ae7ab62050408b8081b10114ffa" PackOffset="2092706" />
+    <Blob Hash="23f2c331b61f5a13423d35095535153f29919aa4" Size="16104" PackHash="d28cc1889897f9008fb778090b3cf075d39f871e" PackOffset="8" />
     <Blob Hash="23f347d8322ae45215881df8e2983a5b720fb48c" Size="17720" PackHash="a10ea8f1f53e275996069c7f91269cb3aa7822b5" PackOffset="1967992" />
     <Blob Hash="23f474b1bc593053e51a881f8b9d26f1059b73fb" Size="28944" PackHash="399d473d514ce8fca42e1117c9a8b1978659dc5b" PackOffset="1612488" />
     <Blob Hash="23f549a14d691c5efc5df3b839600563ef702b34" Size="627" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="394166" />
@@ -167863,7 +167864,6 @@
     <Blob Hash="92874e673fcbba53adeeb029586bf095368ddbaf" Size="4984" PackHash="e7514c72d31ba8ec7315df29ad4261663567312c" PackOffset="2075147" />
     <Blob Hash="92880ab1f60e8c40c6c4f6ef9098c0d6d2c63487" Size="682126" PackHash="e3075a8379be3ef5ea337a258ac7a88059c2f051" PackOffset="8" />
     <Blob Hash="928a2eadcf4288c7b6194104d9a884fc03328261" Size="407824" PackHash="2e56dcfa9893a5f5a66e78d4ff0cbd29c8ccd828" PackOffset="1177496" />
-    <Blob Hash="928b4dec8b19714277425474ed696cdfc5f5c40c" Size="16104" PackHash="4eea311d286134af7474e2d61c77b15b6d25ed7e" PackOffset="8" />
     <Blob Hash="928e83da04ae29a2bd645af7312e51bd9d805db4" Size="182845" PackHash="4060937658cd08ac0a4c7deb520f198cd4b3c4a0" PackOffset="110626" />
     <Blob Hash="928e99ff623127722eb946ee0ec31e89c535ea4a" Size="18192" PackHash="975cb3f37761482ad4ee7c5e5e08d87b41ed8177" PackOffset="2031213" />
     <Blob Hash="928eaddbf8d521f559e87e3c6a40564358dc4b5d" Size="49559" PackHash="4665c51126a4e0d4b719b9963167e2f743fe9ab4" PackOffset="383509" />
@@ -213897,6 +213897,7 @@
     <Pack Hash="d2856043c09c3b9487f060fee6be07baeec73da0" Size="1009" CompressedSize="342" RemotePath="UnrealEngine-36939696" />
     <Pack Hash="d286f94dbbfd268ec625ed07ee1f1c8cbade19b1" Size="161391" CompressedSize="132167" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="d28a3bed549bc81ca7b0346ce346edf3effaaa05" Size="31887" CompressedSize="7931" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="d28cc1889897f9008fb778090b3cf075d39f871e" Size="16112" CompressedSize="4308" RemotePath="UnrealEngine-52595975" />
     <Pack Hash="d292729e71bdf7b0dfe9367148d16b19fa7a5da7" Size="3764930" CompressedSize="842595" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="d2953aad4e1f851cf33750799a1992a9417e5fdf" Size="8698" CompressedSize="8609" RemotePath="UnrealEngine-33530413" />
     <Pack Hash="d2a123791a32d30b6b95ad22395261d6fea1b363" Size="29041" CompressedSize="7824" RemotePath="UnrealEngine-25357016" />
