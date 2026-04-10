@@ -41,7 +41,7 @@
     <PackageReference Include="IdentityServer4.AccessTokenValidation" Version="3.0.1" />
 
     <PackageReference Include="Microsoft.AspNet.WebApi.Client" Version="6.0.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.5" />
 
     <PackageReference Include="Okta.AspNetCore" Version="4.6.1" />
     <!-- Adding explicit version of identity model to workaround deletion of a internal symbol used by Okta.AspNetCore -->
