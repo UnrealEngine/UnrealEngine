@@ -121,7 +121,16 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 		.HAlignHeader(HAlign_Left)
 		.VAlignHeader(VAlign_Center)
 		.FillWidth(1.f)
-		.MinSize(16.f);
+		.MinSize(16.f)
+
+	+ SHeaderRow::Column(SModularRigHierarchyTreeView::Column_ModuleTags)
+		.DefaultLabel(LOCTEXT("ModuleTagsColumnLabel", "Module Tags"))
+		.HAlignCell(HAlign_Left)
+		.VAlignCell(VAlign_Center)
+		.HAlignHeader(HAlign_Left)
+		.VAlignHeader(VAlign_Center)
+		.FillWidth(1.f)
+		.MinSize(16.f);	
 	
 	// Still apply the visibility manually, the header row only handles it once setup here
 	const bool bShowConnectorColumn = !Settings->ModularRigHierarchyHiddenColums.Contains(SModularRigHierarchyTreeView::Column_Connector);
@@ -130,6 +139,9 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 	const bool bShowModuleClassColumn = !Settings->ModularRigHierarchyHiddenColums.Contains(SModularRigHierarchyTreeView::Column_ModuleClass);
 	HeaderRowWidget->SetShowGeneratedColumn(SModularRigHierarchyTreeView::Column_ModuleClass, bShowModuleClassColumn);
 	
+	const bool bShowModuleTagsColumn = !Settings->ModularRigHierarchyHiddenColums.Contains(SModularRigHierarchyTreeView::Column_ModuleTags);
+	HeaderRowWidget->SetShowGeneratedColumn(SModularRigHierarchyTreeView::Column_ModuleTags, bShowModuleTagsColumn);
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)

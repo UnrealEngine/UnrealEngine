@@ -19,6 +19,7 @@ const FName SModularRigHierarchyTreeView::Column_Warnings = TEXT("Warnings");
 const FName SModularRigHierarchyTreeView::Column_Connector = TEXT("Connector");
 const FName SModularRigHierarchyTreeView::Column_ModuleName = TEXT("ModuleName");
 const FName SModularRigHierarchyTreeView::Column_ModuleClass = TEXT("ModuleClass");
+const FName SModularRigHierarchyTreeView::Column_ModuleTags = TEXT("ModuleTags");
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Allow to destruct deprecated OldSparseItemInfos
 SModularRigHierarchyTreeView::~SModularRigHierarchyTreeView()

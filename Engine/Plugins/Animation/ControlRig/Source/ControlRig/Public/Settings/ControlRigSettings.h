@@ -219,7 +219,7 @@ public:
 
 	/** Hidden columns in the modular rig hierarchy tree view */
 	UPROPERTY(config)
-	TArray<FName> ModularRigHierarchyHiddenColums = { "ModuleClass" };
+	TArray<FName> ModularRigHierarchyHiddenColums = { "ModuleClass", "ModuleTags" };
 
 	/** When true the Event Queue is reset to Forward Solve after compiling */
 	UPROPERTY(config)

@@ -2,6 +2,7 @@
 
 #include "SModularRigHierarchyTreeItem.h"
 
+#include "ControlRigEditorStyle.h"
 #include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
 #include "Editor/ModularRigHierarchyConnectorWarning.h"
 #include "Editor/SRigConnectorTargetWidget.h"
@@ -9,6 +10,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/WidgetPath.h"
 #include "Rigs/RigHierarchyController.h"
+#include "RigVMCore/RigVMVariant.h"
 #include "RigVMEditorAsset.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
@@ -117,11 +119,13 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const 
 	{
 		return CreateModuleClassWidget();
 	}
-	else
+	if (ColumnName == SModularRigHierarchyTreeView::Column_ModuleTags)
 	{
-		ensureMsgf(0, TEXT("Unhandled collumn name, creating null widget for Column %s"), *ColumnName.ToString());
-		return SNullWidget::NullWidget;
+		return CreateModuleTagsWidget();
 	}
+	
+	ensureMsgf(0, TEXT("Unhandled collumn name, creating null widget for Column %s"), *ColumnName.ToString());
+	return SNullWidget::NullWidget;	
 }
 
 TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateModuleNameWidget()
@@ -441,6 +445,43 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateModuleClassWidget()
 			.Text(this, &SModularRigHierarchyTreeItem::GetModuleAssetName)
 			.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
 		];
+}
+
+TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateModuleTagsWidget()
+{
+	const TScriptInterface<const IRigVMAssetInterface> AssetInterface = GetModuleRigVMAsset();
+	if (AssetInterface &&
+		!AssetInterface->GetAssetVariant().Tags.IsEmpty())
+	{
+		const TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox);
+		for (const FRigVMTag& AssetTag : AssetInterface->GetAssetVariant().Tags)
+		{
+			HorizontalBox->AddSlot()
+			.Padding(0.f, 2.f)
+			[
+				SNew(SBorder)
+				.Padding(2.f)
+				.BorderImage(FControlRigEditorStyle::Get().GetBrush(TEXT("ModularRig.Tree.RoundedBox")))
+				.BorderBackgroundColor(AssetTag.Color.CopyWithNewOpacity(0.45f))
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("NoBorder"))
+					.Padding(FMargin(0.f, 1.f))
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(AssetTag.GetLabel()))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"))
+						.ToolTipText(AssetTag.ToolTip)
+					]
+				]
+			];
+		}
+
+		return HorizontalBox;
+	}
+
+	return SNullWidget::NullWidget;
 }
 
 FText SModularRigHierarchyTreeItem::GetModuleNameTooltip() const

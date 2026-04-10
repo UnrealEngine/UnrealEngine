@@ -33,6 +33,7 @@ public:
 	static const FName Column_Warnings;
 	static const FName Column_Connector;
 	static const FName Column_ModuleClass;
+	static const FName Column_ModuleTags;
 
 	SLATE_BEGIN_ARGS(SModularRigHierarchyTreeView)
 		: _AutoScrollEnabled(false)

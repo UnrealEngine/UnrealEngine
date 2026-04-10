@@ -11,6 +11,7 @@
 
 class IRigVMEditorAssetInterface;
 class SRigHierarchySearchableTreeView;
+struct FRigVMTag;
 
 class SModularRigHierarchyTreeItem : 
 	public SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>
@@ -52,6 +53,9 @@ private:
 
 	/** Creates the widget for the module class column */
 	TSharedRef<SWidget> CreateModuleClassWidget();
+
+	/** Creates the widget for the module tags column */
+	TSharedRef<SWidget> CreateModuleTagsWidget();
 
 	TArray<FRigElementKey> GetTargetKeys() const;
 
