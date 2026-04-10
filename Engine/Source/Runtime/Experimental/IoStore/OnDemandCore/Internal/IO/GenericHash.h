@@ -10,6 +10,8 @@
 #include "Memory/MemoryView.h"
 #include "Serialization/Archive.h"
 
+#define UE_API IOSTOREONDEMANDCORE_API
+
 struct FIoHash;
 
 namespace UE
@@ -18,8 +20,8 @@ namespace UE
 namespace GenericHash
 {
 
-FString				ToHex(FMemoryView Memory);
-FStringBuilderBase& ToHex(FMemoryView Memory, FStringBuilderBase& Out);
+UE_API FString				ToHex(FMemoryView Memory);
+UE_API FStringBuilderBase&	ToHex(FMemoryView Memory, FStringBuilderBase& Out);
 
 } // namespace UE::GenericHash
 
@@ -114,3 +116,5 @@ using FHash160	= THash<160>;
 using FHash256	= THash<256>;
 
 } // namespace UE
+
+#undef UE_API
