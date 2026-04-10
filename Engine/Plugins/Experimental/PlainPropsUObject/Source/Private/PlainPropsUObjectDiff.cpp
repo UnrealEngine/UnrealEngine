@@ -2,6 +2,7 @@
 
 #include "PlainPropsUObjectDiffInternal.h"
 #include "PlainPropsInternalPrivateMemberPtr.h"
+#include "PlainPropsSaveOverridableInternal.h"
 #include "UObject/Class.h"
 #include "UObject/FieldPathProperty.h"
 #include "UObject/Object.h"
@@ -654,45 +655,107 @@ static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverridd
 	}
 }
 
-static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverriddenPropertyNode& B)
+struct FDiffNodeContext
+{
+	FDiffNodeContext(const UObject* A)
+	: ObjectA(A)
+	, CurrentStruct(A->GetClass())
+	{}
+
+	const UObject* ObjectA = nullptr;
+	UStruct* CurrentStruct = nullptr;
+	FPropertyVisitorPath VisitorPath;
+};
+
+FDiffNodeContext MakeNewContext(const FOverriddenPropertyNode& SubNodeA, const FDiffNodeContext& Ctx)
+{
+	const UObject* SubA = Ctx.ObjectA;
+	{
+		using namespace FOverriddenPropertyNodeIdDiff_Private;
+		SubA = (SubNodeA.GetNodeID().*_Object).Get();
+	}
+	FDiffNodeContext NewCtx(SubA ? SubA : Ctx.ObjectA);
+	NewCtx.VisitorPath = Ctx.VisitorPath;
+	FName PropertyName = GetOverridePropertyName(SubNodeA);
+	FProperty* Prop = Ctx.CurrentStruct->FindPropertyByName(PropertyName);
+	if (Prop)
+	{
+		FPropertyVisitorInfo PropInfo(Prop, Ctx.CurrentStruct);
+		NewCtx.VisitorPath.Push(PropInfo);
+		if (FStructProperty* StructProp = CastField<FStructProperty>(Prop))
+		{
+			NewCtx.CurrentStruct = StructProp->Struct;
+		}
+	}
+	return NewCtx;
+}
+
+static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverriddenPropertyNode& B, FDiffNodeContext& Ctx)
 {
 	EOverriddenPropertyOperation OpA = A.GetOperation();
 	EOverriddenPropertyOperation OpB = B.GetOperation();
 
-	if ((OpA == OpB) && EqualOverrideIds(A.GetNodeID(), B.GetNodeID()))
+	if (EqualOverrideIds(A.GetNodeID(), B.GetNodeID()))
 	{
 		const TArray<FOverriddenPropertyNode>& SubNodesA = A.GetSubPropertyNodes();
 		const TArray<FOverriddenPropertyNode>& SubNodesB = B.GetSubPropertyNodes();
 
-		if (SubNodesA.Num() == SubNodesB.Num())
+		if (OpA == OpB)
 		{
-			int Index = 0;
-
-			for (const FOverriddenPropertyNode& SubNodeA : SubNodesA)
+			if (SubNodesA.Num() == SubNodesB.Num())
 			{
-				// The sub-nodes might be in different order so find a match. This
-				// could be optimized, however, the sub-node count is generally low.
-				const FOverriddenPropertyNode* SubNodeB = nullptr;
-				for (const FOverriddenPropertyNode& Test : SubNodesB)
-				{
-					if (EqualOverrideIds(Test.GetNodeID(), SubNodeA.GetNodeID()))
-					{
-						SubNodeB = &Test;
-						break;
-					}
-				}
+				int Index = 0;
 
-				if (SubNodeB)
+				for (const FOverriddenPropertyNode& SubNodeA : SubNodesA)
 				{
-					if (DiffOverrideNodes(SubNodeA, *SubNodeB))
+					// The sub-nodes might be in different order so find a match. This
+					// could be optimized, however, the sub-node count is generally low.
+					const FOverriddenPropertyNode* SubNodeB = nullptr;
+					for (const FOverriddenPropertyNode& Test : SubNodesB)
+					{
+						if (EqualOverrideIds(Test.GetNodeID(), SubNodeA.GetNodeID()))
+						{
+							SubNodeB = &Test;
+							break;
+						}
+					}
+
+					if (SubNodeB)
+					{
+						FDiffNodeContext NewCtx = MakeNewContext(SubNodeA, Ctx);
+						if (DiffOverrideNodes(SubNodeA, *SubNodeB, NewCtx))
+						{
+							return true;
+						}
+					}
+					else
 					{
 						return true;
 					}
 				}
-				else
-				{
-					return true;
-				}
+			}
+			else
+			{
+				return true;
+			}
+		}
+		// Don't consider semantically identical overridden state betwen 'all overridden modified' and 'replaced'
+		// TPS doesn't reconstruct the state on load and hence needs to mark struct only modified in all overridden state
+		// to handle schema changes
+		else if (OpA == EOverriddenPropertyOperation::Modified && 
+			OpB == EOverriddenPropertyOperation::Replace)
+		{
+			EOverriddenState State = FOverridableManager::Get().GetOverriddenState(
+				const_cast<UObject*>(Ctx.ObjectA),
+				{},												// consider all properties
+				Ctx.VisitorPath,
+				nullptr,
+				true, 											// ignore added
+				[](TNotNull<const UObject*>) { return false; }  // ignore subobjects
+			);
+			if (State != EOverriddenState::AllOverridden)
+			{
+				return true;
 			}
 		}
 		else
@@ -708,11 +771,11 @@ static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverridde
 	return false;
 }
 
-static bool DiffOverrides(const FOverriddenPropertySet* A, const FOverriddenPropertySet* B)
+static bool DiffOverrides(const FOverriddenPropertySet* A, const FOverriddenPropertySet* B, FDiffNodeContext& Ctx)
 {
 	if (A && B)
 	{
-		return DiffOverrideNodes(A->GetRootOverriddenPropertyNode(), B->GetRootOverriddenPropertyNode());
+		return DiffOverrideNodes(A->GetRootOverriddenPropertyNode(), B->GetRootOverriddenPropertyNode(), Ctx);
 	}
 	
 	// When both overrides are NULL then the object does not support
@@ -752,7 +815,8 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 
 		Ctx.Visited.Reset();
 
-		if (DiffOverrides(OverrideManager.GetOverriddenProperties(A), OverrideManager.GetOverriddenProperties(*B)))
+		FDiffNodeContext NodeCtx(A);
+		if (DiffOverrides(OverrideManager.GetOverriddenProperties(A), OverrideManager.GetOverriddenProperties(*B), NodeCtx))
 		{
 			Ctx.OverrideDiffs.Emplace(A, *B);
 		}

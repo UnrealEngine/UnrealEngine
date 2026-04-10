@@ -23,25 +23,29 @@ namespace PlainProps::UE
 // Todo: This should be moved to an appropriate context that we can pass around.
 thread_local const FOverriddenPropertySet* TlsSaveOverrides = nullptr;
 
+FName GetOverridePropertyName(const FOverriddenPropertyNode& Override)
+{
+	FName Name;
+	const FOverriddenPropertyPath* Path = nullptr;
+	{
+		using namespace FOverriddenPropertyNodeID_Private;
+		Path = &(Override.GetNodeID().*_Path);
+	}
+	{
+		using namespace FOverriddenPropertyPath_Private;
+		Name = Path->IsEmpty() ? FName() : ((*Path).*_Path)[0];
+	}
+	return Name;
+}
+
 inline const FOverriddenPropertyNode* FindSubOverride(const FOverriddenPropertyNode& Override, FName MemberName)
 {
 	for (const FOverriddenPropertyNode& SubNode : Override.GetSubPropertyNodes())
 	{
-		const FOverriddenPropertyPath* Path = nullptr;
-
+		FName IdName = GetOverridePropertyName(SubNode);
+		if (IdName == MemberName)
 		{
-			using namespace FOverriddenPropertyNodeID_Private;
-			Path = &(SubNode.GetNodeID().*_Path);
-		}
-		
-		{
-			using namespace FOverriddenPropertyPath_Private;
-			FName IdName = Path->IsEmpty() ? FName() : ((*Path).*_Path)[0];
-
-			if (IdName == MemberName)
-			{
-				return &SubNode;
-			}
+			return &SubNode;
 		}
 	}
 	return nullptr;

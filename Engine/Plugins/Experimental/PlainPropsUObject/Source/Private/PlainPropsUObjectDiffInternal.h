@@ -85,7 +85,7 @@ struct FDiffObjectContext
 
 	// out
 	TArray<FDiffObjectNode> Diffs;
-	TArray< FDiffOverride> OverrideDiffs;
+	TArray<FDiffOverride> OverrideDiffs;
 	uint32 NumIgnoredDiffs = 0;
 };
 
