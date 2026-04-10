@@ -253,7 +253,8 @@ int32 GIaxHttpMaxInflight = 8;
 static FAutoConsoleVariableRef CVar_IaxHttpMaxInflight(
 	TEXT("iax.HttpMaxInflight"),
 	GIaxHttpMaxInflight,
-	TEXT("Number of requests to issue at once")
+	TEXT("Number of requests to issue at once"),
+	FConsoleVariableDelegate::CreateStatic(&OnHttpClientCVarChanged)
 );
 
 int32 GIaxHttpOneRequestsPerConnection = 1;
@@ -713,20 +714,46 @@ static bool HttpRequestSortPredicate(const FHttpRequest& LHS, const FHttpRequest
 uint32 FHttpRequest::NextSeqNo = 0;
 
 ////////////////////////////////////////////////////////////////////////////////
-FIoHttpRange GetTotalRange(FHttpRequest* Request)
+
+TArray<FIoOffsetAndLength> GetTotalRange(FHttpRequest* Request)
 {
-	FIoHttpRange TotalRange;
-	for (FHttpRequest* It = Request; It != nullptr; It = It->Next)
+	TArray<FIoOffsetAndLength> Ranges;
+
+	if (GHttpIoDispatcherMaxRangeKiB < 0)
 	{
-		// If the range is invalid we fetch the entire resource
-		if (It->Options.GetRange().IsValid() == false)
+		// If GHttpIoDispatcherMaxRangeKiB is negative then we will make multipart range request
+		// covering each request in the list. We can rely on the lower level systems to optimize
+		// the requests later.
+		for (FHttpRequest* It = Request; It != nullptr; It = It->Next)
 		{
-			return FIoHttpRange();
+			// If the range is invalid we fetch the entire resource
+			if (It->Options.GetRange().IsValid() == false)
+			{
+				return TArray<FIoOffsetAndLength>();
+			}
+
+			Ranges.Add(It->Options.GetRange().ToOffsetAndLength());
 		}
-		TotalRange += It->Options.GetRange();
+	}
+	else
+	{
+		// If GHttpIoDispatcherMaxRangeKiB is 0 or positive then we want to make a partial range request
+		// and should only produce a single range to read.
+		FIoHttpRange TotalRange;
+		for (FHttpRequest* It = Request; It != nullptr; It = It->Next)
+		{
+			// If the range is invalid we fetch the entire resource
+			if (It->Options.GetRange().IsValid() == false)
+			{
+				return TArray<FIoOffsetAndLength>();
+			}
+			TotalRange += It->Options.GetRange();
+		}
+
+		Ranges.Add(TotalRange.ToOffsetAndLength());
 	}
 
-	return TotalRange;
+	return Ranges;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -767,30 +794,6 @@ FHttpRequestList CreateBatch(
 	}
 
 	return Batch;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void DebugPrintRange(FHttpRequest* Requests, const UE::FIoHttpRange& TotalRange)
-{
-#if !UE_BUILD_SHIPPING 
-	if (Requests->Next == nullptr)
-	{
-		return; 
-	}
-
-	int32 Count = 0;
-	TStringBuilder<256> Sb;
-	for (FHttpRequest* It = Requests; It != nullptr; It = It->Next)
-	{
-		const UE::FIoHttpRange& Range = It->Options.GetRange();
-		Sb << TEXT("[") << Range.GetMin() << TEXT("-") << Range.GetMax() << TEXT("] ");
-		++Count;
-	}
-
-	Sb << TEXT("-> ") << TEXT("[") << TotalRange.GetMin() << TEXT("-") << TotalRange.GetMax() << TEXT("]");
-	UE_LOGF(LogHttpIoDispatcher, VeryVerbose, "Merging %d requests, %ls, total size = %.2lf KiB",
-		Count, Sb.ToString(), double(TotalRange.GetSize()) / 1024.0);
-#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1367,11 +1370,11 @@ private:
 	bool							ProcessHttpRequests();
 	void							CancelRemainingHttpRequests();
 	FHttpRequest*					DequeueHttpRequests();
-	void							CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, const FIoHttpRange& TotalRange);
-	void							CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>&& Headers, FIoBuffer Body, const FIoHttpRange& TotalRange, uint32 StatusCode, bool bCached);
-	void							CompleteRequest(FHttpRequest& Request, FIoBuffer& Body, const FIoHttpRange& TotalRange, uint32 StatusCode, bool bCached)
+	void							CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse);
+	void							CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>&& Headers, const FResponseBody& Data, uint32 StatusCode, bool bCached);
+	void							CompleteRequest(FHttpRequest& Request, const FIoBuffer& Body, uint32 StatusCode, bool bCached)
 									{
-										CompleteRequest(Request, TArray<FAnsiString>(), Body, TotalRange, StatusCode, bCached);
+										CompleteRequest(Request, TArray<FAnsiString>(), FResponseBody(Body), StatusCode, bCached);
 									}
 
 	void							ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId);
@@ -1801,7 +1804,7 @@ void FHttpDispatcher::CancelRequest(FIoHttpRequest Handle)
 		InflightRequestCount.fetch_add(1, std::memory_order_relaxed);
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request]
 		{
-			CompleteRequest(*Request, Request->Buffer, FIoHttpRange(), 0, false);
+			CompleteRequest(*Request, Request->Buffer, 0, false);
 		}, UE::Tasks::ETaskPriority::BackgroundLow);
 	}
 
@@ -1941,7 +1944,7 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request]
 		{
-			CompleteRequest(*Request, Request->Buffer, FIoHttpRange(), 200, true);
+			CompleteRequest(*Request, Request->Buffer, 200, true);
 		}, UE::Tasks::ETaskPriority::BackgroundLow);
 
 		return true;
@@ -1956,11 +1959,11 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 		{
 			if (Request->CacheStatus == EIoErrorCode::Ok)
 			{
-				CompleteRequest(*Request, Request->Buffer, FIoHttpRange(), 200, true);
+				CompleteRequest(*Request, Request->Buffer, 200, true);
 			}
 			else if ((Request->CacheStatus == EIoErrorCode::Cancelled) || Request->Flags.HasAny(EHttpRequestFlags::CancelRequested) || bStopRequested.load(std::memory_order_relaxed))
 			{
-				CompleteRequest(*Request, Request->Buffer, FIoHttpRange(), 0, false);
+				CompleteRequest(*Request, Request->Buffer, 0, false);
 			}
 			else
 			{
@@ -2018,7 +2021,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 				// then we are simulating an error.
 				const bool bWasCanceled = !HostGroup.IsConnected();
 				FOnDemandIoBackendStats::Get()->OnHttpCompleted(HttpRequest->GetHttpRequestType(), 0, 0, 0, 0, 0, bWasCanceled);
-				CompleteRequest(*HttpRequest, HttpRequest->Buffer, FIoHttpRange(), 0, false);
+				CompleteRequest(*HttpRequest, HttpRequest->Buffer, 0, false);
 
 				check(NextHttpRequest == nullptr);
 				NextHttpRequest = DequeueHttpRequests();
@@ -2029,7 +2032,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			HashString.Reset();
 
 			TArray<FAnsiString> Headers;
-			FIoHttpRange		TotalRange;
+			TArray<FIoOffsetAndLength> Ranges;
 
 			const bool bGenericHttpRequest = HttpRequest->ChunkHash.IsZero();
 			if (bGenericHttpRequest)
@@ -2043,8 +2046,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 				// I/O store chunk request 
 				HashString << HttpRequest->ChunkHash;
 				Url << *HttpRequest->RelativeUrl << "/" << HashString.ToView().Left(2) << "/" << HashString << ANSITEXTVIEW(".iochunk");
-				TotalRange = GetTotalRange(HttpRequest);
-				//DebugPrintRange(HttpRequest, TotalRange);
+				Ranges = GetTotalRange(HttpRequest);
 			}
 
 #if UE_ALLOW_ERROR_SIMULATION
@@ -2061,15 +2063,15 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 			// Note that the requests issued here must be completed before this method can return so the capturing of locals is safe.
 			TRACE_REQUEST_STARTED(HttpRequest, Url.ToString());
-			FMultiEndpointHttpClient::FHttpTicketId TicketId = HttpClient->Get(HostGroup.GetUnderlyingHostGroup(), Url, TotalRange.ToOffsetAndLength(), MoveTemp(Headers), Flags,
-				[this, HttpRequest, TotalRange, &NumConcurrentRequests, HostGroup = MoveTemp(HostGroup)]
+			FMultiEndpointHttpClient::FHttpTicketId TicketId = HttpClient->Get(HostGroup.GetUnderlyingHostGroup(), Url, MoveTemp(Ranges), MoveTemp(Headers), Flags,
+				[this, HttpRequest, &NumConcurrentRequests, HostGroup = MoveTemp(HostGroup)]
 				(FMultiEndpointHttpClientResponse&& HttpResponse) mutable
 				{
 					TRACE_REQUEST_COMPLETED(HttpRequest, HttpResponse, HostGroup);
 					FOnDemandIoBackendStats::Get()->OnHttpCompleted(
 						HttpRequest->GetHttpRequestType(),
 						HttpResponse.StatusCode,
-						HttpResponse.Body.DataSize(),
+						HttpResponse.Body.GetSize(),
 						HttpResponse.Sample.GetTotalMs(),
 						HttpResponse.RetryCount,
 						HttpResponse.CDNCacheStatus,
@@ -2081,9 +2083,9 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 					UE::Tasks::Launch(
 						UE_SOURCE_LOCATION,
-						[this, HttpRequest, HttpResponse = MoveTemp(HttpResponse), TotalRange]() mutable
+						[this, HttpRequest, HttpResponse = MoveTemp(HttpResponse)]() mutable
 						{
-							CompleteHttpRequest(*HttpRequest, MoveTemp(HttpResponse), TotalRange);
+							CompleteHttpRequest(*HttpRequest, MoveTemp(HttpResponse));
 						}, UE::Tasks::ETaskPriority::BackgroundLow);
 				});
 
@@ -2132,7 +2134,7 @@ void FHttpDispatcher::CancelRemainingHttpRequests()
 
 		InflightRequestCount.fetch_add(1, std::memory_order_relaxed);
 		FIoBuffer Buffer;
-		CompleteRequest(*Requests, Buffer, FIoHttpRange(), 0, false);
+		CompleteRequest(*Requests, Buffer, 0, false);
 	}
 }
 
@@ -2153,16 +2155,17 @@ FHttpRequest* FHttpDispatcher::DequeueHttpRequests()
 	return nullptr;
 }
 
-void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, const FIoHttpRange& TotalRange)
+void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse)
 {
-	CompleteRequest(Request, MoveTemp(HttpResponse.Headers), HttpResponse.Body, TotalRange, HttpResponse.StatusCode, false);
+	CompleteRequest(Request, MoveTemp(HttpResponse.Headers), HttpResponse.Body, HttpResponse.StatusCode, false);
 }
 
-void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>&& Headers, FIoBuffer Body, const FIoHttpRange& TotalRange, const uint32 StatusCode, bool bCached)
+void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>&& Headers, const FResponseBody& ResponseBody, const uint32 StatusCode, bool bCached)
 {
 #if UE_ALLOW_CACHE_POISONING
 	if (GIasPoisonCache && bCached)
 	{
+		FIoBuffer Body = ResponseBody.GetBody();
 		for (uint64 Index = 0; Index < Body.GetSize(); Index++)
 		{
 			Body.GetData()[Index] = 0x4d;
@@ -2171,6 +2174,7 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 #endif // UE_ALLOW_CACHE_POISONING
 
 	FHttpRequest* NextRequest = &Request;
+
 	while (NextRequest != nullptr)
 	{
 		FHttpRequest* ToComplete	= NextRequest;
@@ -2185,37 +2189,28 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 
 		const FIoHttpRange& Range		= ToComplete->Options.GetRange();
 		EIoErrorCode CompletionStatus	= IsHttpStatusOk(StatusCode) ? EIoErrorCode::Ok : EIoErrorCode::ReadError;
-		FIoBuffer PartialBody			= Body;
+		
+		FIoBuffer Body;
 
 		if (ToComplete->Flags.HasAny(EHttpRequestFlags::CancelRequested))
 		{
 			CompletionStatus	= EIoErrorCode::Cancelled;
-			PartialBody			= FIoBuffer();
 			RequestStatusCode = 0; // Mark as a none http response related error
 		}
-
-		// If the request is NOT cached and specified a range we retrieve the partial body
-		if (!bCached && CompletionStatus == EIoErrorCode::Ok && Range.IsValid())
+		else if (bCached)
 		{
-			uint64			Offset	= Range.GetMin();
-			const uint64	Size	= Range.GetSize();
-
-			// If the total range is NOT valid we fetched the entire resource
-			if (TotalRange.IsValid())
-			{
-				ensure(Range.GetMin() >= TotalRange.GetMin());
-				ensure(Range.GetMax() <= TotalRange.GetMax());
-				Offset -= TotalRange.GetMin();
-			}
-
-			PartialBody = FIoBuffer(Body.GetView().Mid(Offset, Size), Body);
+			Body = ResponseBody.GetData(FIoOffsetAndLength());
+		}
+		else
+		{
+			Body = ResponseBody.GetData(Range.ToOffsetAndLength());
 		}
 
 		const EIoHttpResponseFlags Flags	= bCached ? EIoHttpResponseFlags::Cached : EIoHttpResponseFlags::None;
 		FIoHttpRequestCompleted OnCompleted = MoveTemp(ToComplete->OnCompleted);
 		TArray<FAnsiString> HeadersCopy		= Headers; // TODO: Only used for generic HTTP request but still bad 
 
-		OnCompleted(FIoHttpResponse(ToComplete->CacheKey, FIoHttpHeaders::Create(MoveTemp(HeadersCopy)), PartialBody, CompletionStatus, RequestStatusCode, Flags));
+		OnCompleted(FIoHttpResponse(ToComplete->CacheKey, FIoHttpHeaders::Create(MoveTemp(HeadersCopy)), MoveTemp(Body), CompletionStatus, RequestStatusCode, Flags));
 
 		ToComplete->Flags.Add(EHttpRequestFlags::Completed);
 		ToComplete->CompletionStatus.store(CompletionStatus, std::memory_order_seq_cst);

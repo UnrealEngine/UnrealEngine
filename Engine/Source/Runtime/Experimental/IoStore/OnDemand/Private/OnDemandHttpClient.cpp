@@ -33,10 +33,10 @@ static FAutoConsoleVariableRef CVar_IaxWarnOnFailure(
  * FIoOffsetAndLength is provided with the request. When disabled we will always request the full chunk and then use the FIoOffsetAndLength to
  * return a partial slice of the data to the caller.
  */
-bool GAllowPartialContentRequests = true;
+bool GAllowRangeRequests = true;
 static FAutoConsoleVariableRef CVar_IaxAllowPartialContentRequests(
 	TEXT("iax.HttpAllowPartialContentRequests"),
-	GAllowPartialContentRequests,
+	GAllowRangeRequests,
 	TEXT("Enable/disable the use of partial content http requests")
 );
 
@@ -52,7 +52,7 @@ static FAutoConsoleVariableRef CVar_IaxUseSystemCaStore(
 
 ///////////////////////////////////////////////////////////////////////////////
 
-FIoBuffer JoinIoBuffers(const FIoBuffer& LHS, const FIoBuffer& RHS)
+static FIoBuffer JoinIoBuffers(const FIoBuffer& LHS, const FIoBuffer& RHS)
 {
 	const uint64 TotalSize = LHS.GetSize() + RHS.GetSize();
 	FIoBuffer Output(TotalSize);
@@ -82,6 +82,274 @@ static int8 TrackCdnCacheStats(const HTTP::FResponse& Response)
 	return Result;
 }
 
+/**
+ * Attempts to parse the multirange boundary marker from a http response header.
+ * This marker will be found on the 'Content-Type:' line if a multirange request
+ * was made.
+ * If no boundary marker can be found we can just return an empty string.
+ */
+static FAnsiString ParseMultiRangeBoundary(UE::IoStore::HTTP::FResponse& Response)
+{
+	FAnsiStringView ContentType = Response.GetHeader(ANSITEXTVIEW("content-type"));
+	if (ContentType.IsEmpty())
+	{
+		return FAnsiString();
+	}
+
+	constexpr FAnsiStringView MultipartType = ANSITEXTVIEW("multipart/byteranges;");
+	if (!ContentType.StartsWith(MultipartType))
+	{
+		return FAnsiString();
+	}
+
+	// Search for the first instance of 'boundary=' after 'multipart/byteranges;'
+	constexpr FAnsiStringView BoundaryKey = ANSITEXTVIEW("boundary=");
+	int32 StartIndex = ContentType.Find(BoundaryKey, MultipartType.Len(), ESearchCase::IgnoreCase);
+	if (StartIndex == INDEX_NONE)
+	{
+		return FAnsiString();
+	}
+
+	StartIndex += BoundaryKey.Len(); // Advance to the start of the value
+
+	const int32 EndIndex = ContentType.Find(";", StartIndex);
+	const int32 NumChars = (EndIndex != INDEX_NONE ? EndIndex : ContentType.Len()) - StartIndex;
+
+	FAnsiStringView BoundaryValue = ContentType.SubStr(StartIndex, NumChars);
+	BoundaryValue.TrimStartAndEndInline();
+
+	// When the boundary is used it will always be prefixed with '--' so we can add that prefix now.
+	constexpr FAnsiStringView BoundaryPrefix = ANSITEXTVIEW("--");
+
+	FAnsiString Output;
+	Output.Reserve(BoundaryPrefix.Len() + BoundaryValue.Len());
+	Output.Append(BoundaryPrefix);
+	Output.Append(BoundaryValue);
+
+	return Output;
+}
+
+FAnsiStringView SkipToNextLine(FAnsiStringView View, int32 Offset = 0)
+{
+	constexpr FAnsiStringView CRLF = ANSITEXTVIEW("\r\n");
+
+	int32 LineEndingIndex = View.Find(CRLF, Offset, ESearchCase::IgnoreCase);
+	if (LineEndingIndex != INDEX_NONE)
+	{
+		return View.RightChop(LineEndingIndex + 2);
+	}
+	else
+	{
+		return FAnsiStringView();
+	}
+}
+
+FAnsiStringView ExtractTextLine(FAnsiStringView View)
+{
+	constexpr FAnsiStringView CRLF = ANSITEXTVIEW("\r\n");
+
+	int32 LineEndingIndex = View.Find(CRLF, 0, ESearchCase::IgnoreCase);
+	if (LineEndingIndex != INDEX_NONE)
+	{
+		return View.Left(LineEndingIndex);
+	}
+	else
+	{
+		return View;
+	}
+}
+
+FAnsiStringView ExtractData(FAnsiStringView View, FAnsiStringView Boundary, TPair<uint32, uint32> ByteRange)
+{
+	int32 DataLength = (int32)(ByteRange.Value - ByteRange.Key) + 1; // TODO -  Safer casting/truncation?
+	FAnsiStringView Data = View.Left(DataLength);
+
+	// TODO - Validate?
+
+	return Data;
+}
+
+// TODO - LexFromString (need FAnsiStringView support)
+void ExtractFromString(uint32& OutValue, const FAnsiStringView& InString)
+{
+	TAnsiStringBuilder<64> Builder;
+	LexFromString(OutValue, *(Builder << InString));
+}
+
+FIoStatus ParseContentRange(FAnsiStringView Line, TPair<uint32,uint32>& ByteRange)
+{
+	// Content-Range: bytes 1000-1023/
+
+	constexpr FAnsiStringView Bytes = ANSITEXTVIEW("bytes ");
+
+	int32 BytesIndex = Line.Find(Bytes);
+	if (BytesIndex == INDEX_NONE)
+	{
+		return FIoStatus(EIoErrorCode::HttpReadError, TEXT("Multirange request: Unable to bytes for 'Content-Range'"));
+	}
+
+	FAnsiStringView DataView = Line.RightChop(BytesIndex + Bytes.Len());
+	DataView.TrimEndInline();
+
+	ExtractFromString(ByteRange.Key, DataView);
+
+	int32 SecondByteOffset = 0;
+	if (!DataView.FindChar('-', SecondByteOffset))
+	{
+		return FIoStatus(EIoErrorCode::HttpReadError, TEXT("Multirange request: Malformed byte range for 'Content-Range'"));
+	}
+
+	DataView.RightChopInline(SecondByteOffset + 1);
+
+	ExtractFromString(ByteRange.Value, DataView);
+
+	// TODO - Better validation that we parsed byte range values
+
+	return EIoErrorCode::Ok;
+}
+
+static FIoStatus ParseHeader(FAnsiStringView& BodyView, FAnsiStringView Boundary, TPair<uint32, uint32>& OutByteRange)
+{
+	constexpr FAnsiStringView ContentRange = ANSITEXTVIEW("Content-Range");
+
+	bool bReadRange = false;
+	while (!BodyView.IsEmpty())
+	{
+		FAnsiStringView Line = ExtractTextLine(BodyView);
+		BodyView = SkipToNextLine(BodyView, Line.Len());
+
+		// TODO: Clean up the parsing, should be less logic to determine that we read the correct format.
+		if (Line.StartsWith(ContentRange))
+		{
+			if (FIoStatus Status = ParseContentRange(Line.RightChop(ContentRange.Len()), OutByteRange); !Status.IsOk())
+			{
+				return Status;
+			}
+
+			bReadRange = true;
+		}
+		else if (Line.IsEmpty())
+		{
+			if (bReadRange)
+			{
+				return EIoErrorCode::Ok;
+			}
+			else
+			{
+				return FIoStatus(EIoErrorCode::HttpReadError, TEXT("Multirange request:Ranged header did not contain a 'Content-Range'"));
+			}
+			
+		}
+		else if (Line.StartsWith(Boundary))
+		{
+			return FIoStatus(EIoErrorCode::HttpReadError, TEXT("Multirange request: End of ranged header was unexpectedly reached"));
+		}
+	}
+
+	return FIoStatus(EIoErrorCode::HttpReadError, TEXT("Multirange request: Ranged header was truncated"));
+}
+
+FResponseBody::FResponseBody(FIoBuffer&& InBody, const FIoOffsetAndLength& Range)
+	: Body(MoveTemp(InBody))
+{
+	// TODO: Ignore range if whole body?
+	// TODO: Improve casting/truncation.
+	DataRanges.Add(FResponseBody::FRange
+	{
+		.BodyOffset = 0,
+		.StartByte = (uint32)Range.GetOffset(),
+		.EndByte = (uint32)(Range.GetOffset() + Range.GetLength() - 1),
+	});
+}
+
+FIoStatus FResponseBody::Parse(FIoBuffer&& InBody, FAnsiStringView Boundary)
+{
+	constexpr FAnsiStringView DelimEnd = ANSITEXTVIEW("--");
+
+	// Note that in theory the body data can contain '\0' if the content type is binary, but the string view
+	// code will ignore that if we provide the full size and makes it easier to parse the headers.
+	FAnsiStringView BodyView((const char*)InBody.GetData(), (int32)InBody.GetSize()); // TODO - Safer cast
+
+	while (!BodyView.IsEmpty())
+	{
+		FAnsiStringView Line = ExtractTextLine(BodyView);
+		BodyView = SkipToNextLine(BodyView, Line.Len());
+
+		if (Line.StartsWith(Boundary))
+		{
+			FAnsiStringView PostBoundary = Line.SubStr(Boundary.Len(), 2);
+			if (PostBoundary == DelimEnd)
+			{
+				Body = MoveTemp(InBody);
+				return EIoErrorCode::Ok;
+			}
+
+			TPair<uint32, uint32> ByteRange;
+			if (FIoStatus Status = ParseHeader(BodyView, Boundary, ByteRange); !Status.IsOk())
+			{
+				Reset();
+				return Status;
+			}
+
+			// Now parse the data
+			FAnsiStringView DataView = ExtractData(BodyView, Boundary, ByteRange);
+			BodyView = SkipToNextLine(BodyView, DataView.Len());
+
+			// TODO: Safer cast
+			const uint32 DataOffset = (uint32)((uint8*)DataView.GetData() - InBody.GetData());
+
+			// TODO: Validate the boundary and data with ByteRange?
+			DataRanges.Add(FResponseBody::FRange
+				{
+					.BodyOffset = DataOffset,
+					.StartByte = ByteRange.Key,
+					.EndByte = ByteRange.Value,
+				});
+		}
+		else if (!Line.IsEmpty())
+		{
+			Reset();
+			return FIoStatus(EIoErrorCode::HttpReadError, TEXT("Multirange request: Unexpected data found in the body"));
+		}
+	}
+
+	Reset();
+	return FIoStatus(EIoErrorCode::HttpReadError, TEXT("Multirange request: Truncated data"));
+}
+
+FIoBuffer FResponseBody::GetData(const FIoOffsetAndLength& Range) const
+{
+	if (!Range.IsValid())
+	{
+		return Body;
+	}
+	else if (DataRanges.IsEmpty())
+	{
+		return FIoBuffer(Body.GetView().Mid(Range.GetOffset(), Range.GetLength()), Body);
+	}
+	else
+	{
+		for (const FRange& DataRange : DataRanges)
+		{
+			if (Range.GetOffset() >= DataRange.StartByte && Range.GetOffset() <= DataRange.EndByte) // Does the requested range start within the range
+			{
+				const uint64 EndByte = (Range.GetOffset() + Range.GetLength()) - 1;
+				if (EndByte >= DataRange.StartByte && EndByte <= DataRange.EndByte) // Does the requested range end within the range
+				{
+					// TODO - Worth returning DataRange.DataView if exact match?
+					const uint64 Offset = Range.GetOffset() - DataRange.StartByte;
+					return FIoBuffer(Body.GetView().Mid(DataRange.BodyOffset + Offset, Range.GetLength()), Body);
+				}
+			}
+		}
+	}
+
+	checkNoEntry();
+
+	// TODO - Error
+	return FIoBuffer();
+}
+
 static const TCHAR* CDNCacheStatusToString(int8 Status)
 {
 #if UE_TRACK_CDN_HIT_STATUS
@@ -89,6 +357,54 @@ static const TCHAR* CDNCacheStatusToString(int8 Status)
 #else
 	return TEXT("???");
 #endif //UE_TRACK_CDN_HIT_STATUS
+}
+
+// Assumes sorted order
+bool MergeOverlappingRanges(FIoOffsetAndLength& MergeDst, const FIoOffsetAndLength& PotentialOverlap)
+{
+	const uint64 DstLastByte = MergeDst.GetOffset() + MergeDst.GetLength();
+	if (PotentialOverlap.GetOffset() <= DstLastByte)
+	{
+		const uint64 PotentialLastByte = PotentialOverlap.GetOffset() + PotentialOverlap.GetLength();
+		if (DstLastByte > PotentialLastByte)
+		{
+			return true;
+		}
+
+		const uint64 MergedLength = PotentialLastByte - MergeDst.GetOffset();
+		MergeDst.SetLength(MergedLength);
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+TArray<FIoOffsetAndLength> SortAndMergeRanges(TArray<FIoOffsetAndLength>& UnsortedRanges)
+{
+	if (UnsortedRanges.IsEmpty())
+	{
+		return TArray<FIoOffsetAndLength>();
+	}
+
+	UnsortedRanges.Sort([](const FIoOffsetAndLength& LHS, const FIoOffsetAndLength& RHS)
+	{
+		return LHS.GetOffset() < RHS.GetOffset();
+	});
+
+	TArray<FIoOffsetAndLength> SortedRanges;
+	SortedRanges.Add(UnsortedRanges[0]);
+
+	for (int32 Index = 1; Index < UnsortedRanges.Num(); ++Index)
+	{
+		if (!MergeOverlappingRanges(SortedRanges.Last(), UnsortedRanges[Index]))
+		{
+			SortedRanges.Add(UnsortedRanges[Index]);
+		}
+	}
+	return SortedRanges;
 }
 
 FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded)
@@ -185,6 +501,46 @@ FMultiEndpointHttpClient::FHttpTicketId GenerateTicketId()
 
 ///////////////////////////////////////////////////////////////////////////////
 
+uint64 FMultiEndpointHttpClient::FRequest::GetTotalRangeLength() const
+{
+	uint64 TotalLength = 0;
+
+	for (const FIoOffsetAndLength& Range : Ranges)
+	{
+		if (Range.IsValid())
+		{
+			TotalLength += Range.GetLength();
+		}
+	}
+
+	return TotalLength;
+}
+
+bool FMultiEndpointHttpClient::FRequest::BuildRangeHeaderValue(FAnsiStringBuilderBase& OutString) const
+{
+	OutString = "bytes=";
+
+	bool bHasAddedRange = false;
+
+	for (const FIoOffsetAndLength& Range : Ranges)
+	{
+		if (Range.IsValid())
+		{
+			if (bHasAddedRange)
+			{
+				OutString << ",";
+			}
+
+			OutString << Range.GetOffset() << "-" << (Range.GetOffset() + Range.GetLength() - 1);
+			bHasAddedRange = true;
+		}
+	}
+
+	return bHasAddedRange;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
 FMultiEndpointHttpClient::FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& InConfig)
 	: Config(InConfig)
 {
@@ -255,7 +611,7 @@ TIoStatusOr<FMultiEndpointHttpClientResponse> FMultiEndpointHttpClient::Get(FAns
 		{
 			FMultiEndpointHttpClientResponse Response
 			{
-				.Body = MoveTemp(Body),
+				.Body = FResponseBody(MoveTemp(Body)),
 				.Sample = PerfSample,
 				.StatusCode = StatusCode,
 				.RetryCount = Attempt,
@@ -275,31 +631,32 @@ TIoStatusOr<FMultiEndpointHttpClientResponse> FMultiEndpointHttpClient::Get(FAns
 
 FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse)
 {
-	FIoOffsetAndLength DefaultChunkRange(0,0);
-	return Get(HostGroup, RelativeUrl, DefaultChunkRange, MoveTemp(OnResponse));
+	return Get(HostGroup, RelativeUrl, TArray<FIoOffsetAndLength>(), MoveTemp(OnResponse));
 }
 
-FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse)
+FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, FOnHttpResponse&& OnResponse)
 {
-	return Get(HostGroup, RelativeUrl, ChunkRange, TArray<FAnsiString>(), EMultiEndpointRequestFlags::None, MoveTemp(OnResponse));
+	return Get(HostGroup, RelativeUrl, MoveTemp(ChunkRanges), TArray<FAnsiString>(), EMultiEndpointRequestFlags::None, MoveTemp(OnResponse));
 }
 
 FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(
 	const FOnDemandHostGroup& HostGroup,
 	FAnsiStringView RelativeUrl,
-	const FIoOffsetAndLength& ChunkRange,
+	TArray<FIoOffsetAndLength>&& ChunkRanges,
 	TArray<FAnsiString>&& Headers,
 	EMultiEndpointRequestFlags Flags,
 	FOnHttpResponse&& OnResponse)
 {
 	FConnection& Connection = GetConnection(HostGroup);
 
+	TArray<FIoOffsetAndLength> SortedRanged = SortAndMergeRanges(ChunkRanges);
+	
 	FHttpTicketId TicketId = IssueRequest(FRequest
 	{
 		.OnResponse		= MoveTemp(OnResponse),
 		.RequestHeaders	= MoveTemp(Headers),
 		.RelativeUrl	= FAnsiString(RelativeUrl),
-		.Range			= ChunkRange,
+		.Ranges			= MoveTemp(SortedRanged),
 		.Connection		= Connection,
 		.StartTime		= FPlatformTime::Cycles64(),
 		.Host			= Connection.CurrentHost,
@@ -430,7 +787,7 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 
 	FEventLoop::FRequestParams RequestParams = FEventLoop::FRequestParams
 	{
-		.ContentSizeEst = uint32(Request.Range.GetLength()),
+		.ContentSizeEst	= (uint32)Request.GetTotalRangeLength(), // TODO - Safer cast?
 		.bAutoRedirect	= Config.Redirects == EHttpRedirects::Follow,
 		.bAllowChunked	= Config.bAllowChunkedTransfer
 	};
@@ -450,10 +807,14 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 		}
 	}
 
-	if (GAllowPartialContentRequests && Request.Range.IsValid())
+	if (GAllowRangeRequests)
 	{
-		HttpRequest.Header(ANSITEXTVIEW("range"),
-			WriteToAnsiString<64>(ANSITEXTVIEW("bytes="), Request.Range.GetOffset(), ANSITEXTVIEW("-"), Request.Range.GetOffset() + Request.Range.GetLength() - 1));
+		TAnsiStringBuilder<128> HeaderValue;
+
+		if (Request.BuildRangeHeaderValue(HeaderValue))
+		{
+			HttpRequest.Header(ANSITEXTVIEW("range"), *HeaderValue);
+		}
 	}
 
 	// If the request is new then we need to assign an identifier
@@ -477,6 +838,11 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 				FResponse& HttpResponse		= TicketStatus.GetResponse();
 				Request.StatusCode			= HttpResponse.GetStatusCode();
 				Request.bIsChunkedTransfer	= HttpResponse.GetContentLength() == -1;
+				
+				if(Request.Ranges.Num() > 1)
+				{
+					Request.MultiRangeBoundary = ParseMultiRangeBoundary(HttpResponse); // TODO - Only do this is we sent multi-range?
+				}
 
 				if (EnumHasAnyFlags(Request.Flags, EMultiEndpointRequestFlags::ResponseHeaders))
 				{
@@ -590,8 +956,6 @@ void FMultiEndpointHttpClient::CompleteRequest(FRequest&& Request, const UE::IoS
 	check(Request.SinkCounter == Request.RetryCount);
 #endif // DO_CHECK
 
-	Log(Request, TicketStatus);
-
 	FMultiEndpointHttpClientResponse Response
 	{
 		.Headers				= MoveTemp(Request.ResponseHeaders),
@@ -603,27 +967,33 @@ void FMultiEndpointHttpClient::CompleteRequest(FRequest&& Request, const UE::IoS
 
 	if (IsHttpStatusOk(Request.StatusCode) || Config.bResponseBodyOnError)
 	{
-		if (Request.StatusCode != 206 && Request.Range.IsValid())
+		if (Request.StatusCode == 206)
 		{
-			// A partial read was requested but the server sent us the full response body so we need to cut down
-			// the data that we return. Note that the partial buffer we return will retain a ref count on the full
-			// sized buffer until it is also destroyed, so we don't need to do any allocations/copies at this point.
-			FMemoryView PartialRange = Request.Body.GetView().Mid(Request.Range.GetOffset(), Request.Range.GetLength());
-			Response.Body = FIoBuffer(PartialRange, Request.Body);
+			if (Request.MultiRangeBoundary.Len() > 0)
+			{
+				if (FIoStatus Status = Response.Body.Parse(MoveTemp(Request.Body), Request.MultiRangeBoundary); !Status.IsOk())
+				{
+					Response.StatusCode = 0;
+					Response.Reason = Status.ToString();
+				}
 
-			// Try to limit how frequently we log warnings about this to avoid spam
-			const uint64 LogSpamLimit = 50; 
-			static uint64 LogCounter = 0;
-			UE_CLOGF(LogCounter++ % LogSpamLimit == 0, LogIoStoreOnDemand, Warning, "A partial content request failed and the full data blob was downloaded, check if the CDN supports this");
+				//((char*)Response.Body.GetData())[104] = '\0'; // <- Test that the string view parsing code is safe
+			}
+			else
+			{
+				// TODO - Validate the range returned?
+				check(!Request.Ranges.IsEmpty());
+				Response.Body = FResponseBody(MoveTemp(Request.Body), Request.Ranges[0]);
+			}
 		}
 		else
 		{
-			Response.Body = MoveTemp(Request.Body);
+			Response.Body = FResponseBody(MoveTemp(Request.Body));
 		}
 	}
 	else if (Config.bResponseBodyOnError)
 	{
-		Response.Body = MoveTemp(Request.Body);
+		Response.Body = FResponseBody(MoveTemp(Request.Body));
 	}
 
 	if (TicketStatus.GetId() == FTicketStatus::EId::Content)
@@ -633,7 +1003,7 @@ void FMultiEndpointHttpClient::CompleteRequest(FRequest&& Request, const UE::IoS
 	
 	if (TicketStatus.GetId() == FTicketStatus::EId::Error)
 	{
-		Response.Reason = TicketStatus.GetError().Reason;
+		Response.Reason = WriteToString<128>(TicketStatus.GetError().Reason, TEXT(" ("), TicketStatus.GetError().Code, TEXT(")"));
 	}
 	else if (TicketStatus.GetId() == FTicketStatus::EId::Cancelled)
 	{
@@ -649,6 +1019,8 @@ void FMultiEndpointHttpClient::CompleteRequest(FRequest&& Request, const UE::IoS
 		UE::TUniqueLock _(TicketLookupMutex);
 		TicketLookupMap.Remove(Request.TicketId);
 	}
+
+	Log(Response, Request);
 
 	FOnHttpResponse OnResponse = MoveTemp(Request.OnResponse);
 	OnResponse(MoveTemp(Response));
@@ -859,7 +1231,7 @@ uint32 FMultiEndpointHttpClient::GetRetryLimitForRequest(const FRequest& Request
 	return Config.MaxRetryCount == -1 ? Request.Connection.HostGroup.Hosts().Num() : Config.MaxRetryCount;
 }
 
-void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketStatus& TicketStatus) const
+void FMultiEndpointHttpClient::Log(const FMultiEndpointHttpClientResponse& Response, const FRequest& Request) const
 {
 #if !NO_LOGGING
 
@@ -867,7 +1239,7 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketS
 
 	ELogVerbosity::Type Verbosity = ELogVerbosity::VeryVerbose;
 	// We count  a request as failed if it's status code is bad AND the request was not canceled
-	if (GIaxWarnOnFailure && !IsHttpStatusOk(Request.StatusCode) && TicketStatus.GetId() != FTicketStatus::EId::Cancelled)
+	if (GIaxWarnOnFailure && !IsHttpStatusOk(Response.StatusCode) && !Response.bCanceled)
 	{
 		Verbosity = ELogVerbosity::Type::Warning;
 	}
@@ -877,26 +1249,22 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketS
 		return;
 	}
 
-	const uint64 DurationMs = (uint64)FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime);
-	const uint64 Size = Request.Body.GetSize() >> 10;
+	const uint32 DurationMs = Response.Sample.GetTotalMs();
+	const uint64 Size = Response.Body.GetSize() >> 10;
 
 	TStringBuilder<256> Reason;
-	if (TicketStatus.GetId() == FTicketStatus::EId::Error)
+	if (!Response.Reason.IsEmpty())
 	{
-		Reason << TEXT(" ") << TicketStatus.GetError().Reason << TEXT(" (") << TicketStatus.GetError().Code << TEXT(")");
+		Reason << TEXT(" ") << Response.Reason;
 	}
-	else if (TicketStatus.GetId() == FTicketStatus::EId::Cancelled)
+	else if (Response.bCanceled)
 	{
 		Reason << TEXT(" Canceled");
 	}
-	else if (!Request.ResponseMessage.IsEmpty())
-	{
-		Reason << TEXT(" ") << Request.ResponseMessage;
-	}
 
 	FMsg::Logf(__FILE__, __LINE__, LogHttpIoDispatcher.GetCategoryName(), Verbosity,
-		TEXT("http-%3u: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB [%4s] %s (Attempt %u/%u)%s"),
-		Request.StatusCode,
+		TEXT("http-%3u: %5dms %5" UINT64_FMT "KiB [%4s] %s (Attempt %u/%u)%s"),
+		Response.StatusCode,
 		DurationMs,
 		Size,
 		CDNCacheStatusToString(Request.CDNCacheStatus),

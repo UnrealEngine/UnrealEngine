@@ -314,7 +314,7 @@ public:
 							~FIoHttpResponse() = default;
 
 	inline					FIoHttpResponse(const FIoHash& InCacheKey, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
-	inline					FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
+	inline					FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, FIoBuffer&& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
 							FIoHttpResponse(EIoErrorCode InErrorCode, uint32 InStatusCode)
 								: ErrorCode(InErrorCode)
 								, StatusCode(InStatusCode) { }
@@ -347,10 +347,10 @@ FIoHttpResponse::FIoHttpResponse(const FIoHash& InCacheKey, const FIoBuffer& InB
 {
 }
 
-FIoHttpResponse::FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags)
+FIoHttpResponse::FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, FIoBuffer&& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags)
 	: CacheKey(InCacheKey)
 	, Headers(MoveTemp(InHeaders))
-	, Body(InBody)
+	, Body(MoveTemp(InBody))
 	, ErrorCode(InErrorCode)
 	, StatusCode(InStatusCode)
 	, Flags(InFlags)

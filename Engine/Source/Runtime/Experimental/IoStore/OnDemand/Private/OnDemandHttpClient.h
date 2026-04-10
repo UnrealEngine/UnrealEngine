@@ -29,9 +29,6 @@ namespace UE::IoStore
 
 class FOnDemandHttpStats;
 
-/** Utility function to join two FIoBuffers together and return the combined result as a new FIoBuffer */
-FIoBuffer JoinIoBuffers(const FIoBuffer& LHS, const FIoBuffer& RHS);
-
 FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded);
 
 /** Returns if a Http status code is okay (2XX) or not */
@@ -77,6 +74,72 @@ enum class EMultiEndpointRequestFlags : uint8
 };
 ENUM_CLASS_FLAGS(EMultiEndpointRequestFlags);
 
+struct FResponseBody
+{
+public:
+	FResponseBody() = default;
+
+	FResponseBody(const FIoBuffer& InBody)
+		: Body(InBody)
+	{
+	}
+
+	FResponseBody(FIoBuffer&& InBody)
+		: Body(MoveTemp(InBody))
+	{
+	}
+
+	FResponseBody(FIoBuffer&& InBody, const FIoOffsetAndLength& Range);
+
+	FIoStatus Parse(FIoBuffer&& Body, FAnsiStringView Boundary);
+
+	/** 
+	 * Returns the total length of the body that was downloaded.
+	 * Note that if the request was multi-part range then the body will include the
+	 * header for each range that was returned, so this size may be larger than the
+	 * sum of the requested ranges. If the whole body or a single range was requested
+	 * then 
+	 */
+	uint64 GetSize() const
+	{
+		return Body.GetSize();
+	}
+
+	FIoBuffer GetBody() const
+	{
+		return Body;
+	}
+
+	FIoBuffer GetData(const FIoOffsetAndLength& Range) const;
+
+private:
+
+	void Reset()
+	{
+		Body = FIoBuffer();
+		DataRanges.Empty();
+	}
+
+	FIoBuffer					Body;		// The full body from the response
+
+	/**
+	 * 
+	 *
+	 */
+	struct FRange
+	{
+		/* Offset into the Body buffer to where this range begins */
+		uint32 BodyOffset	= MAX_uint32;
+
+		/** */
+		uint32 StartByte	= MAX_uint32;
+		/** */
+		uint32 EndByte		= 0;
+	};
+
+	TArray<FRange> DataRanges; // Views into the body of the originally requested ranges
+};
+
 struct FMultiEndpointHttpClientResponse
 {
 	bool IsOk() const
@@ -89,7 +152,8 @@ struct FMultiEndpointHttpClientResponse
 		return bCanceled;
 	}
 
-	FIoBuffer					Body;
+	FResponseBody				Body;
+
 	TArray<FAnsiString>			Headers;
 	FString						Reason;
 	HTTP::FTicketPerf::FSample	Sample;
@@ -126,8 +190,8 @@ public:
 	[[nodiscard]] static TIoStatusOr<FMultiEndpointHttpClientResponse> Get(FAnsiStringView Url, const FMultiEndpointHttpClientConfig& Config);
 
 	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
-	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse);
-	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, EMultiEndpointRequestFlags Flags, FOnHttpResponse&& OnResponse);
+	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, FOnHttpResponse&& OnResponse);
+	[[nodiscard]] FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, TArray<FIoOffsetAndLength>&& ChunkRanges, TArray<FAnsiString>&& Headers, EMultiEndpointRequestFlags Flags, FOnHttpResponse&& OnResponse);
 
 	/**
 	 * Process the underlying http client.
@@ -170,7 +234,8 @@ private:
 		TArray<FAnsiString>			RequestHeaders;
 		TArray<FAnsiString>			ResponseHeaders;
 		FAnsiString					RelativeUrl;
-		FIoOffsetAndLength			Range;
+		TArray<FIoOffsetAndLength>	Ranges; // Consider inline storage?
+		FAnsiString					MultiRangeBoundary;
 		FHttpTicketId				TicketId = 0;
 		FConnection&				Connection;
 		/** Stored the response body */
@@ -194,6 +259,15 @@ private:
 		/** Used to make sure that the sink is only called with a completed state one per request attempt */
 		int32						SinkCounter = 0;
 #endif // DO_CHECK
+
+		/** Returns the total length of all the ranges in the provided request */
+		uint64 GetTotalRangeLength() const;
+
+		/**
+		 * Builds the value for a http 'range' header based on the ranges from the provided request.
+		 * Returns true if a valid range exists and false if not.
+		 */
+		bool BuildRangeHeaderValue(FAnsiStringBuilderBase& OutString)const;
 	};
 
 										FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& Config);
@@ -211,7 +285,7 @@ private:
 
 	uint32								GetRetryLimitForRequest(const FRequest& Request) const;
 
-	void								Log(const FRequest& Request, const HTTP::FTicketStatus& TicketStatus) const;
+	void								Log(const FMultiEndpointHttpClientResponse& Response, const FRequest& Request) const;
 	void								LogError(const FRequest& Request, const FString& ErrorReason) const;
 
 	FMultiEndpointHttpClientConfig		Config;
