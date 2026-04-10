@@ -22,7 +22,7 @@ public class libcurl : ModuleRules
 			PublicDefinitions.Add("LIBCURL_EXTERNAL_ASSERT_HANDLER=1");
 		}
 
-		string LibCurlPath = Target.UEThirdPartySourceDirectory + "libcurl/8.17.0/";
+		string LibCurlPath = Target.UEThirdPartySourceDirectory + "libcurl/8.15.0/";
 		PublicSystemIncludePaths.Add(Path.Combine(LibCurlPath, "include"));
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
