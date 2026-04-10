@@ -27,6 +27,7 @@ private:
 
 	TSharedPtr<FDataflowSNodeFactory> DataflowSNodeFactory;
 	FDelegateHandle AssetViewExtraStateGeneratorHandle;
+	FDelegateHandle SkeletalMeshDataflowMenusHandle;
 
 };
 
