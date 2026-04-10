@@ -425,14 +425,19 @@ public:
 	FGeometryCollectionItemIndex GetInternalClusterParentItemIndex_External(int32 ChildTransformIndex) const
 	{
 		// first find the GTParticle matching the Transform index
-		if (ChildTransformIndex >= 0 && ChildTransformIndex < GTParticles.Num())
+		if (FromTransformToParticleIndex.IsValidIndex(ChildTransformIndex))
 		{
-			const TUniquePtr<FParticle>& ChildGTParticle = GTParticles[ChildTransformIndex];
-			if (const FGTParticleIndices* Indices = GTParticleToIndices.Find(ChildGTParticle.Get()))
+			const int32 ParticleIndex = FromTransformToParticleIndex[ChildTransformIndex];
+
+			if (GTParticles.IsValidIndex(ParticleIndex))
 			{
-				if (Indices->InternalClusterUniqueId != INDEX_NONE)
+				const TUniquePtr<FParticle>& ChildGTParticle = GTParticles[ParticleIndex];
+				if (const FGTParticleIndices* Indices = GTParticleToIndices.Find(ChildGTParticle.Get()))
 				{
-					return FGeometryCollectionItemIndex::CreateInternalClusterItemIndex(Indices->InternalClusterUniqueId);
+					if (Indices->InternalClusterUniqueId != INDEX_NONE)
+					{
+						return FGeometryCollectionItemIndex::CreateInternalClusterItemIndex(Indices->InternalClusterUniqueId);
+					}
 				}
 			}
 		}
