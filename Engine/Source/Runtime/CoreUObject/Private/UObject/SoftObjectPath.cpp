@@ -652,11 +652,15 @@ bool FSoftObjectPath::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObj
 
 		if (*Buffer == TCHAR('\''))
 		{
-			// A ' token likely means we're looking at a path string in the form "Texture2d'/Game/UI/HUD/Actions/Barrel'" and we need to read and append the path part
-			// We have to skip over the first ' as FPropertyHelpers::ReadToken doesn't read single-quoted strings correctly, but does read a path correctly
-			Buffer++; // Skip the leading '
+			// This is likely the remnants of stripping off the class part of a fully qualified object path
+			// eg) /Script/Module.Class'/Game/Foo.Foo:Name With A Space.Bar' -> '/Game/Foo.Foo:Name With A Space.Bar'
+			// We walk to the next ' so that we correctly handle object paths with spaces in them, which is technically 
+			// not allowed by INVALID_OBJECTNAME_CHARACTERS, but happens all the time in BPs
 			ImportedPath.Reset();
-			NewBuffer = FPropertyHelpers::ReadToken(Buffer, /* out */ ImportedPath, /* dotted names */ true);
+			{
+				const int32 MaxTokenLength = FName::StringBufferSize - 1;
+				NewBuffer = FPropertyHelpers::ReadTerminatedToken(++Buffer, /*Out*/ImportedPath, TEXT('\''), &MaxTokenLength);
+			}
 			if (!NewBuffer)
 			{
 				return false;

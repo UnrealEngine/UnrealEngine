@@ -652,40 +652,15 @@ FORCEINLINE constexpr FStringView ParsePropertyToken(const TCHAR* Str, bool Dott
 //
 // Parse a token.
 //
-const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FString& String, bool bDottedNames)
+template <typename TStringType>
+const TCHAR* ReadPropertyToken(const TCHAR* Buffer, TStringType& Out, bool bDottedNames)
 {
-	if( *Buffer == TCHAR('"') )
-	{
-		int32 NumCharsRead = 0;
-		if (!FParse::QuotedString(Buffer, String, &NumCharsRead))
-		{
-			UE_LOGF(LogProperty, Warning, "ReadToken: Bad quoted string: %ls", Buffer );
-			return nullptr;
-		}
-		Buffer += NumCharsRead;
-	}
-	else if (IsValidTokenStart(*Buffer, bDottedNames))
-	{
-		FStringView Token = ParsePropertyToken(Buffer, bDottedNames);
-		String += Token;
-		Buffer += Token.Len();
-	}
-	else
-	{
-		// Get just one.
-		String += *Buffer;
-	}
-	return Buffer;
-}
-
-const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBase& Out, bool bDottedNames)
-{
-	if( *Buffer == TCHAR('"') )
+	if (*Buffer == TEXT('"'))
 	{
 		int32 NumCharsRead = 0;
 		if (!FParse::QuotedString(Buffer, Out, &NumCharsRead))
 		{
-			UE_LOGF(LogProperty, Warning, "ReadToken: Bad quoted string: %ls", Buffer );
+			UE_LOGF(LogProperty, Warning, "ReadToken: Bad quoted string: %ls", Buffer);
 			return nullptr;
 		}
 		Buffer += NumCharsRead;
@@ -695,7 +670,7 @@ const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBas
 	else if (IsValidTokenStart(*Buffer, bDottedNames))
 	{
 		FStringView Token = ParsePropertyToken(Buffer, bDottedNames);
-		Out << Token;
+		Out += Token;
 		Buffer += Token.Len();
 	}
 	else
@@ -703,10 +678,46 @@ const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBas
 		// Get just one.
 		if (*Buffer)
 		{
-			Out << *Buffer;
+			Out += *Buffer;
 		}
 	}
 	return Buffer;
+}
+
+const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FString& Out, bool bDottedNames)
+{
+	return ReadPropertyToken(Buffer, Out, bDottedNames);
+}
+
+const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBase& Out, bool bDottedNames)
+{
+	return ReadPropertyToken(Buffer, Out, bDottedNames);
+}
+
+//
+// Parse a terminated token.
+//
+template <typename TStringType>
+const TCHAR* ReadTerminatedPropertyToken(const TCHAR* Buffer, TStringType& Out, const TCHAR Terminator, const int32* MaxTokenLen)
+{
+	const TCHAR* BufferStart = Buffer;
+	while (*Buffer && *Buffer != Terminator && (!MaxTokenLen || UE_PTRDIFF_TO_INT32(Buffer - BufferStart) < *MaxTokenLen)) { ++Buffer; } // Walk to the Terminator, with an optional limit to guard against bad data
+	if (*Buffer != Terminator) // Verify we found the Terminator
+	{
+		return nullptr;
+	}
+	Out += FStringView(BufferStart, UE_PTRDIFF_TO_INT32(Buffer - BufferStart));
+	return Buffer;
+}
+
+const TCHAR* FPropertyHelpers::ReadTerminatedToken(const TCHAR* Buffer, FString& Out, const TCHAR Terminator, const int32* MaxTokenLen)
+{
+	return ReadTerminatedPropertyToken(Buffer, Out, Terminator, MaxTokenLen);
+}
+
+const TCHAR* FPropertyHelpers::ReadTerminatedToken(const TCHAR* Buffer, FStringBuilderBase& Out, const TCHAR Terminator, const int32* MaxTokenLen)
+{
+	return ReadTerminatedPropertyToken(Buffer, Out, Terminator, MaxTokenLen);
 }
 
 /*-----------------------------------------------------------------------------

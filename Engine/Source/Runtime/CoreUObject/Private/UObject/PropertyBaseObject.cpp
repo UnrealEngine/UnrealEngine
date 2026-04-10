@@ -361,16 +361,18 @@ bool FObjectPropertyBase::ParseObjectPropertyValue(const FProperty* Property, UO
 
 		bool bWarnOnnullptr = (PortFlags&PPF_CheckReferences)!=0;
 
-		if( *Buffer == TCHAR('\'') )
+		if (*Buffer == TEXT('\''))
 		{
+			// This is likely the remnants of stripping off the class part of a fully qualified object path
+			// eg) /Script/Module.Class'/Game/Foo.Foo:Name With A Space.Bar' -> '/Game/Foo.Foo:Name With A Space.Bar'
+			// We walk to the next ' so that we correctly handle object paths with spaces in them, which is technically 
+			// not allowed by INVALID_OBJECTNAME_CHARACTERS, but happens all the time in BPs
 			Temp.Reset();
-			Buffer = FPropertyHelpers::ReadToken( ++Buffer, /* out */ Temp, true);
-			if( Buffer == nullptr )
 			{
-				return false;
+				const int32 MaxTokenLength = FName::StringBufferSize - 1;
+				Buffer = FPropertyHelpers::ReadTerminatedToken(++Buffer, /*Out*/Temp, TEXT('\''), &MaxTokenLength);
 			}
-
-			if( *Buffer++ != TCHAR('\'') )
+			if (!Buffer || *Buffer++ != TEXT('\''))
 			{
 				return false;
 			}

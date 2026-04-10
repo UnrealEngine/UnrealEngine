@@ -1373,10 +1373,22 @@ public:
 class FPropertyHelpers
 {
 public:
-	static COREUOBJECT_API const TCHAR* ReadToken( const TCHAR* Buffer, FString& Out, bool DottedNames = false);
-
 	// @param Out Appended to
+	static COREUOBJECT_API const TCHAR* ReadToken( const TCHAR* Buffer, FString& Out, bool DottedNames = false);
 	static COREUOBJECT_API const TCHAR* ReadToken( const TCHAR* Buffer, FStringBuilderBase& Out, bool DottedNames = false);
+
+	/**
+	 * Parse a token from the given buffer until we find the given terminating character, or we run out of buffer/hit the given limit.
+	 * 
+	 * @param Buffer		The buffer to parse from.
+	 * @param Out			The value to append to on success.
+	 * @param Terminator	The token terminator to stop at.
+	 * @param MaxTokenLen	Optional limit; will fail if we don't find the terminator within this limit.
+	 * 
+	 * @return The terminating character location in the buffer, or null if parsing failed.
+	 */
+	static COREUOBJECT_API const TCHAR* ReadTerminatedToken(const TCHAR* Buffer, FString& Out, const TCHAR Terminator, const int32* MaxTokenLen = nullptr);
+	static COREUOBJECT_API const TCHAR* ReadTerminatedToken(const TCHAR* Buffer, FStringBuilderBase& Out, const TCHAR Terminator, const int32* MaxTokenLen = nullptr);
 };
 
 namespace UEProperty_Private
