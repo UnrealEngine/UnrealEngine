@@ -623,10 +623,12 @@ namespace UE::AnimDatabase
 			TLearningArrayView<1, float> OutPoseVectorWeights,
 			const TLearningArrayView<1, const FTransform> ReferenceTransforms,
 			const TLearningArrayView<1, const int32> BoneParents,
+			const Learning::FIndexSet RequiredIndices,
 			const Learning::FIndexSet BoneLocationIndices,
 			const Learning::FIndexSet BoneRotationIndices,
 			const Learning::FIndexSet BoneScaleIndices,
-			const float RootWeight = 10.0f);
+			const float RootWeight = 10.0f,
+			const float BoneBaseWeightMultiplier = 1.0f);
 
 		/** Makes the provided pose data loop seamlessly */
 		UE_API void MakeLooped(

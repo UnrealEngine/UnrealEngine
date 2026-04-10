@@ -191,6 +191,8 @@ namespace UE::AnimGen::Editor
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, FrameRanges), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, ExcludedBones), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, bExcludeVirtualBones), UAnimGenAutoEncoderTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, RootWeightMultiplier), UAnimGenAutoEncoderTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, BaseWeightMultiplier), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, FrameAttributes), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 
 		// Put the frame ranges returned by the query next
@@ -1058,9 +1060,12 @@ namespace UE::AnimGen::Editor
 						PoseVectorWeights.View,
 						TrainingDatabase->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose(),
 						AutoEncoder->GetBoneParents(),
+						AutoEncoder->AutoEncodedRequiredBoneIndices,
 						AutoEncoder->AutoEncodedBoneLocationIndices,
 						AutoEncoder->AutoEncodedBoneRotationIndices,
-						AutoEncoder->AutoEncodedBoneScaleIndices);
+						AutoEncoder->AutoEncodedBoneScaleIndices,
+						AutoEncoder->TrainingSettings->RootWeightMultiplier,
+						AutoEncoder->TrainingSettings->BaseWeightMultiplier);
 				}
 
 				// Controls

@@ -375,6 +375,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Data")
 	bool bExcludeVirtualBones = true;
 
+	/** Increase this if the root motion is not being accurately reproduced */
+	UPROPERTY(EditAnywhere, Category = "Data", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float RootWeightMultiplier = 10.0f;
+
+	/** Increase this if the network is not accurately reproducing bones at the end of joint chains */
+	UPROPERTY(EditAnywhere, Category = "Data", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float BaseWeightMultiplier = 1.0f;
+
 public:
 
 	/** List of Frame Attributes to train the network to reproduce */
