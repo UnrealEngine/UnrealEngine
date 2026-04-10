@@ -35,6 +35,16 @@ enum class ERootSelectionMode : uint8
 	Self
 };
 
+UENUM()
+enum class EInheritedNamedSlotSelectionMode : uint8
+{
+	/** Inherited Named slots are not selectable */
+	Disabled,
+
+	/** Inherited Named slots are selectable */
+	Enabled,
+};
+
 class SReadOnlyHierarchyView : public SCompoundWidget
 {
 private:
@@ -59,6 +69,7 @@ public:
 	SLATE_BEGIN_ARGS(SReadOnlyHierarchyView) {}
 		SLATE_ARGUMENT_DEFAULT(bool, ShowSearch) = true;
 		SLATE_ARGUMENT_DEFAULT(ERootSelectionMode, RootSelectionMode) = ERootSelectionMode::Enabled;
+		SLATE_ARGUMENT_DEFAULT(EInheritedNamedSlotSelectionMode, InheritedNamedSlotSelectionMode) = EInheritedNamedSlotSelectionMode::Enabled;		
 		SLATE_ARGUMENT_DEFAULT(ESelectionMode::Type, SelectionMode) = ESelectionMode::Single;
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 		SLATE_ARGUMENT(TArray<FName>, ShowOnly)
@@ -106,6 +117,7 @@ private:
 	TArray<TSharedPtr<FItem>> FilteredRootWidgets;
 
 	ERootSelectionMode RootSelectionMode;
+	EInheritedNamedSlotSelectionMode InheritedNamedSlotSelectionMode;
 
 	FOnSelectionChanged OnSelectionChangedDelegate;
 

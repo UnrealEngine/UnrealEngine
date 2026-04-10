@@ -18,6 +18,7 @@ void SReadOnlyHierarchyView::Construct(const FArguments& InArgs, const UWidgetBl
 	WidgetBlueprint = InWidgetBlueprint;
 	ShowOnly = InArgs._ShowOnly;
 	RootSelectionMode = InArgs._RootSelectionMode;
+	InheritedNamedSlotSelectionMode = InArgs._InheritedNamedSlotSelectionMode;
 	bExpandAll = InArgs._ExpandAll;
 
 	SearchFilter = MakeShared<FTextFilter>(FTextFilter::FItemToStringArray::CreateSP(this, &SReadOnlyHierarchyView::GetFilterStringsForItem));
@@ -211,7 +212,7 @@ TSharedRef<ITableRow> SReadOnlyHierarchyView::GenerateRow(TSharedPtr<FItem> Item
 	}
 
 	const FName NamedSlotName = Item->InheritedNamedSlotName;
-	if (!NamedSlotName.IsNone())
+	if (!NamedSlotName.IsNone() && InheritedNamedSlotSelectionMode == EInheritedNamedSlotSelectionMode::Disabled)
 	{
 		bIsEnabled = false;
 	}

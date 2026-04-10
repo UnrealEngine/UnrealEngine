@@ -135,9 +135,10 @@ TSharedRef<SWidget> FWidgetChildTypeCustomization::GetPopupContent()
 			.MinDesiredHeight(MinPopupHeight)
 			[
 				SNew(SReadOnlyHierarchyView, WidgetBlueprint)
-				.OnSelectionChanged(this, &FWidgetChildTypeCustomization::OnWidgetSelectionChanged)
-				.ShowSearch(true)
-				.RootSelectionMode(ERootSelectionMode::Self)
+					.OnSelectionChanged(this, &FWidgetChildTypeCustomization::OnWidgetSelectionChanged)
+					.ShowSearch(true)
+					.RootSelectionMode(ERootSelectionMode::Self)
+					.InheritedNamedSlotSelectionMode(EInheritedNamedSlotSelectionMode::Disabled)
 			]
 		];
 }
