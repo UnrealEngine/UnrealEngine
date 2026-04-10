@@ -2944,6 +2944,7 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 	// Viewport Toolbar Icons
 	{
 		Set("ViewportToolbar.CameraSpeed", new IMAGE_BRUSH_SVG("Starship/Common/CameraSpeed_16", Icon16x16));
+		Set("ViewportToolbar.CameraSpeedReset", new IMAGE_BRUSH_SVG("Starship/Common/CameraSpeedReset_16", Icon16x16));
 		Set("ViewportToolbar.EV100", new IMAGE_BRUSH_SVG("Starship/Common/EV100_16", Icon16x16));
 		Set("ViewportToolbar.ExactCameraView", new IMAGE_BRUSH_SVG("Starship/Common/ExactCameraView_16", Icon16x16));
 		Set("ViewportToolbar.Exposure", new IMAGE_BRUSH_SVG("Starship/Common/Exposure_16", Icon16x16));

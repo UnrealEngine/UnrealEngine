@@ -50,6 +50,9 @@ public:
 	/** Set the camera speed with a 0..1 value relative to the min & max */
 	UNREALED_API void SetRelativeUISpeed(float RelativeUISpeed);
 	
+	/** Get the threshold used to warn the user about low camera speed */
+	UNREALED_API float GetLowSpeedWarningThreshold() const;
+	
 private:
 	/** The speed of the camera */
 	UPROPERTY(Meta = (ClampMin = 0.0001f))
@@ -70,4 +73,8 @@ private:
 	/** The maximum speed of the camera when dragging with a slider */
 	UPROPERTY(EditAnywhere, Category = Camera, DisplayName="Max Slider Speed", Meta = (ClampMin = 0.0001f))
 	float MaxUISpeed = 32.0f;
+
+	/** A threshold used to warn the user about low camera speed */
+	UPROPERTY()
+	float LowSpeedWarningThreshold = 0.01f;
 };

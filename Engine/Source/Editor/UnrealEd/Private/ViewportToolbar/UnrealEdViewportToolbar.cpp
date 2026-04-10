@@ -4850,6 +4850,62 @@ FToolMenuEntry CreateCameraSpeedMenu()
 					// Don't show camera speed entries (in-menu and raised) if viewport is orthographic (or missing)
 					Entry.SetShowInToolbarTopLevel(true);
 					Entry.Visibility = IsPerspectiveLambda;
+
+					// Reset camera speed entry
+					{
+						// This entry is a toolbar only warning, telling the user that camera speed is extremely low and might cause imperceptible camera movements.
+
+						FUIAction HideInMenuAction;
+						HideInMenuAction.IsActionVisibleDelegate.BindLambda([]{ return false; });
+
+						FToolMenuEntry ResetSpeedEntry = FToolMenuEntry::InitMenuEntry(
+							"LowCameraSpeedWarning",
+							LOCTEXT("LowCameraSpeedWarningLabel", "Reset Camera Speed"),
+							LOCTEXT("LowCameraSpeedWarningTooltip", "Camera speed is extremely low. This might cause imperceptible camera movements.\nClick to reset camera speed to its default."),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.CameraSpeedReset"),
+							HideInMenuAction
+						);
+
+						ResetSpeedEntry.ToolBarData.ActionOverride = FToolMenuExecuteAction::CreateLambda(
+							[WeakViewport = Context->Viewport](const FToolMenuContext&)
+							{
+								if (const TSharedPtr<SEditorViewport> ViewportPinned = WeakViewport.Pin())
+								{
+									if (const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportPinned->GetViewportClient())
+									{
+										const float DefaultSpeed = FEditorViewportCameraSpeedSettings{}.GetCurrentSpeed();
+										FEditorViewportCameraSpeedSettings Settings = ViewportClient->GetCameraSpeedSettings();
+										Settings.SetCurrentSpeed(DefaultSpeed);
+										ViewportClient->SetCameraSpeedSettings(Settings);
+									}
+								}
+							}
+						);
+
+						ResetSpeedEntry.SetShowInToolbarTopLevel(
+							TAttribute<bool>::CreateLambda(
+								[WeakViewport = Context->Viewport]() -> bool
+								{
+									if (const TSharedPtr<SEditorViewport> ViewportPinned = WeakViewport.Pin())
+									{
+										if (const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportPinned->GetViewportClient())
+										{
+											if (ViewportClient->IsPerspective())
+											{
+												const float CurrentSpeed = ViewportClient->GetCameraSpeedSettings().GetCurrentSpeed();
+												const float LowSpeedThreshold = ViewportClient->GetCameraSpeedSettings().GetLowSpeedWarningThreshold();
+												return CurrentSpeed <= LowSpeedThreshold;
+											}
+										}
+									}
+									return false;
+								}
+							)
+						);
+						ResetSpeedEntry.StyleNameOverride = "ViewportToolbarWarning";
+
+						InDynamicSection.AddEntry(ResetSpeedEntry);
+					}
 				}
 
 				Entry.ToolBarData.PlacementOverride = MenuPlacement_BelowRightAnchor;
