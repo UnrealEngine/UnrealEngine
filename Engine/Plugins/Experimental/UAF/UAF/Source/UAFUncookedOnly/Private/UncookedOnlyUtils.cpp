@@ -1519,13 +1519,11 @@ void FUtils::GetAssetWorkspaceExports(const UUAFRigVMAssetEditorData* EditorData
 						const UUAFRigVMAsset* Asset = SharedVariablesEntry->Asset;
 						return Asset;
 					}
-					break;
 				case EAnimNextSharedVariablesType::Struct:
 					{
 						const UScriptStruct* Struct = SharedVariablesEntry->Struct;
 						return Struct;
 					}
-					break;
 				}
 				
 				return nullptr;

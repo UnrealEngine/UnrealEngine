@@ -1616,10 +1616,6 @@ bool FMetalRayTracingCompactionRequestHandler::ReleaseRequest(FMetalRayTracingGe
 
 		return false;
 	}
-	else
-	{
-		return true;
-	}
 	
 	return true;
 }

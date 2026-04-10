@@ -249,8 +249,6 @@ namespace Metasound::Frontend
 
 		const FFrontendQueryKey Key{InName.GetFullName()};
 		return FindClassWithHighestVersionQuery.UpdateAndFindResult(Key, OutClassInfo);
-
-		return false;
 	}
 
 	TArray<FMetasoundFrontendVersion> FSearchEngineEditorOnly::FindAllInterfaceVersions(bool bInIncludeAllVersions)

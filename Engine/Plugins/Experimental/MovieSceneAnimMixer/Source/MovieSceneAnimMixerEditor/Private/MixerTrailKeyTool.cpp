@@ -253,19 +253,16 @@ FFrameNumber FMixerTrailKeyTool::GetPrimarySelectedKeyTime() const
 	if (CachedSelection.Num() > 0)
 	{
 		// Return the first selected key's frame
-		for (FMixerTrailKeyInfo* Info : CachedSelection)
-		{
-			return Info->FrameNumber;
-		}
+		return (*CachedSelection.FindArbitraryElement())->FrameNumber;
 	}
 	return FFrameNumber(0);
 }
 
 UMovieSceneRootMotionSettingsDecoration* FMixerTrailKeyTool::GetPrimarySelectedKeyDecoration() const
 {
-	for (FMixerTrailKeyInfo* Info : CachedSelection)
+	if ( FMixerTrailKeyInfo* const* Info = CachedSelection.FindArbitraryElement())
 	{
-		return Info->Decoration.Get();
+		return (*Info)->Decoration.Get();
 	}
 	return nullptr;
 }

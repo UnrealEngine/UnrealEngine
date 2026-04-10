@@ -387,9 +387,9 @@ UTexture2D* FPVTextureSetupImplementation::ConvertRenderTargetToTexture2D(UTextu
 	const bool bSave = UPackage::SavePackage(Package, Texture, *PackageFileName, SavePackageArgs);
 
 	return Texture;
-#endif
-
+#else
 	return nullptr;
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -116,20 +116,15 @@ ECheckBoxState STG_RGBAButtons::OnGetChannelButtonCheckState(ETSChannelButton Bu
 	{
 	case ETSChannelButton::Red:
 		return bIsRedChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	case ETSChannelButton::Green:
 		return bIsGreenChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	case ETSChannelButton::Blue:
 		return bIsBlueChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	case ETSChannelButton::Alpha:
 		return bIsAlphaChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	default:
 		check(false);
 		return ECheckBoxState::Unchecked;
-		break;
 	}
 }
 

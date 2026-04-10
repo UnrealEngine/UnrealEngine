@@ -229,13 +229,13 @@ uint32 FRtspClient::Run()
 
 		// Check for expired requests
 		TArray<FRtspPendingRequest> ExpiredRequests = RequestTracker.GetExpiredRequests(Configuration.RequestTimeoutSeconds);
-		for (const FRtspPendingRequest& ExpiredRequest : ExpiredRequests)
+		if (ExpiredRequests.Num() > 0)
 		{
+			const FRtspPendingRequest& ExpiredRequest = ExpiredRequests[0];
 			const ERtspRequestMethod Method = ExpiredRequest.Request.GetRequestMethod().Get(ERtspRequestMethod::Unknown);
 			FString MethodString = FRtspMessage::RequestMethodToString(Method);
 			UE_LOG(LogRtspMedia, Error, TEXT("%s request timed out"), *MethodString);
 			SetState(ERtspClientState::Error);
-			break;
 		}
 
 		if (GetState() == ERtspClientState::Playing)

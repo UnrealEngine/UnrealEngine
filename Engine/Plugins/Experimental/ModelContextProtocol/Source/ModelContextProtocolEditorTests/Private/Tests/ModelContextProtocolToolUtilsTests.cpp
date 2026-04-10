@@ -33,10 +33,9 @@ void FModelContextProtocolToolUtilsTests::Define()
 		{
 			// Find an FStrProperty from a known UStruct (AActor has many string properties)
 			FProperty* StringProperty = nullptr;
-			for (TFieldIterator<FStrProperty> It(AActor::StaticClass()); It; ++It)
+			if (TFieldIterator<FStrProperty> It(AActor::StaticClass()); It)
 			{
 				StringProperty = *It;
-				break;
 			}
 			if (!TestNotNull("Should find an FStrProperty on AActor", StringProperty)) { return; }
 
@@ -73,10 +72,9 @@ void FModelContextProtocolToolUtilsTests::Define()
 		{
 			// Find a property that is not string, not UTexture2D, not USoundWave
 			FProperty* StructProperty = nullptr;
-			for (TFieldIterator<FStructProperty> It(AActor::StaticClass()); It; ++It)
+			if (TFieldIterator<FStructProperty> It(AActor::StaticClass()); It)
 			{
 				StructProperty = *It;
-				break;
 			}
 			if (!TestNotNull("Should find a struct property on AActor", StructProperty)) { return; }
 
@@ -90,10 +88,9 @@ void FModelContextProtocolToolUtilsTests::Define()
 			FProperty* SoftObjectProperty = nullptr;
 			for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 			{
-				for (TFieldIterator<FSoftObjectProperty> PropIt(*ClassIt, EFieldIteratorFlags::ExcludeSuper); PropIt; ++PropIt)
+				if (TFieldIterator<FSoftObjectProperty> PropIt(*ClassIt, EFieldIteratorFlags::ExcludeSuper); PropIt)
 				{
 					SoftObjectProperty = *PropIt;
-					break;
 				}
 				if (SoftObjectProperty) { break; }
 			}
@@ -108,10 +105,9 @@ void FModelContextProtocolToolUtilsTests::Define()
 		It("should populate OutSchema for StructuredContent results", [this]()
 		{
 			FProperty* StructProperty = nullptr;
-			for (TFieldIterator<FStructProperty> It(AActor::StaticClass()); It; ++It)
+			if (TFieldIterator<FStructProperty> It(AActor::StaticClass()); It)
 			{
 				StructProperty = *It;
-				break;
 			}
 			if (!TestNotNull("Should find a struct property", StructProperty)) { return; }
 
@@ -123,10 +119,9 @@ void FModelContextProtocolToolUtilsTests::Define()
 		It("should not populate OutSchema for Text results", [this]()
 		{
 			FProperty* StringProperty = nullptr;
-			for (TFieldIterator<FStrProperty> It(AActor::StaticClass()); It; ++It)
+			if (TFieldIterator<FStrProperty> It(AActor::StaticClass()); It)
 			{
 				StringProperty = *It;
-				break;
 			}
 			if (!TestNotNull("Should find a string property", StringProperty)) { return; }
 

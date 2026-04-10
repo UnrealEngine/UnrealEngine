@@ -312,10 +312,8 @@ bool SMetaHumanCharacterEditorImportFromDNAToolView::IsImportButtonEnabled() con
 		{
 		case EMetaHumanImportToolMode::MeshFit:
 			return ImportFromDNAProperties->CanConform();
-			break;
 		case EMetaHumanImportToolMode::Replace:
 			return ImportFromDNAProperties->CanImportMesh();
-			break;
 		}
 	}
 
@@ -784,10 +782,8 @@ bool SMetaHumanCharacterEditorImportFromTemplateToolView::IsImportButtonEnabled(
 		{
 		case EMetaHumanImportToolMode::MeshFit:
 			return ImportFromTemplateProperties->CanConform();
-			break;
 		case EMetaHumanImportToolMode::Replace:
 			return ImportFromTemplateProperties->CanImportMesh();
-			break;
 		}
 	}
 

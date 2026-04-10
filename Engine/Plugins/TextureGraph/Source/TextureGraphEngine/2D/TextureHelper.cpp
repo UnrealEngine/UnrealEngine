@@ -96,7 +96,6 @@ cti::continuable<bool> TextureHelper::InitSolidTexture(TiledBlobPtr* BlobObj, FL
 					});
 
 				throw e;
-				return false;
 			});
 #else
 	return cti::make_ready_continuable(false);

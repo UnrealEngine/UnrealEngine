@@ -177,10 +177,7 @@ void UMetasoundEditorGraphNode::PostLoad()
 void UMetasoundEditorGraphNode::CreateInputPin()
 {
 	// TODO: Implement for nodes supporting variadic inputs
-	if (ensure(false))
-	{
-		return;
-	}
+	ensure(false);
 
 	FString PinName; // get from UMetaSoundPatch
 	UEdGraphPin* NewPin = CreatePin(EGPD_Input, TEXT("MetasoundEditorGraphNode"), *PinName);

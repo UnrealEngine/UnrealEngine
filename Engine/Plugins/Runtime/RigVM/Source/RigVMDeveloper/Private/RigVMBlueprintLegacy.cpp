@@ -290,11 +290,11 @@ ERigVMAssetStatus URigVMBlueprint::GetAssetStatus() const
 			}
 			return Status == BS_Dirty ? RVMA_Dirty : RVMA_Unknown;
 		}
-		case BS_Error: return RVMA_Error; break;
-		case BS_UpToDate: return RVMA_UpToDate; break;
-		case BS_BeingCreated: return RVMA_BeingCreated; break;
-		case BS_UpToDateWithWarnings: return RVMA_UpToDateWithWarnings; break;
-		default: return RVMA_Unknown; break;
+		case BS_Error: return RVMA_Error;
+		case BS_UpToDate: return RVMA_UpToDate;
+		case BS_BeingCreated: return RVMA_BeingCreated;
+		case BS_UpToDateWithWarnings: return RVMA_UpToDateWithWarnings;
+		default: return RVMA_Unknown;
 	}
 }
 

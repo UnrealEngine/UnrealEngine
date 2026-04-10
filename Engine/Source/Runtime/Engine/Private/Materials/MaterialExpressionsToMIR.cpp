@@ -5849,10 +5849,8 @@ static FValueRef CompileWithDefaultDirectionWS(MIR::FEmitter& Em, UMaterial* Mat
 		{
 		case EDefaultDirectionNormal:
 			return MaterialToMIR::EmitVertexNormal(Em);
-			break;
 		case EDefaultDirectionTangent:
 			return MaterialToMIR::EmitVertexTangent(Em);
-			break;
 		}
 		Em.Error(TEXT("Unkown EmitDefaultDirection parameter."));
 		return MaterialToMIR::EmitVertexNormal(Em);

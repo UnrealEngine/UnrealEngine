@@ -141,13 +141,20 @@ namespace UE::PixelStreamingServers
 
 	FString GetCirrusBinaryAbsPath()
 	{
+
+	#if PLATFORM_WINDOWS || PLATFORM_LINUX
 		FString ServerPath =
 			FPaths::EnginePluginsDir() / TEXT("Media") / TEXT("PixelStreaming") / TEXT("Resources") / TEXT("WebServers") / TEXT("SignallingWebServer");
 
 	#if PLATFORM_WINDOWS
 		ServerPath = ServerPath / TEXT("cirrus.exe");
-	#elif PLATFORM_LINUX
+	#else
 		ServerPath = ServerPath / TEXT("cirrus");
+	#endif
+		ServerPath = FPaths::ConvertRelativePathToFull(ServerPath);
+
+		return ServerPath;
+
 	#elif PLATFORM_MAC
 		UE_LOG(LogPixelStreamingServers, Error, TEXT("No cirrus binaries exist for Mac!"));
 		return "";
@@ -155,10 +162,6 @@ namespace UE::PixelStreamingServers
 		UE_LOG(LogPixelStreamingServers, Error, TEXT("Unsupported platform for Pixel Streaming."));
 		return "";
 	#endif
-
-		ServerPath = FPaths::ConvertRelativePathToFull(ServerPath);
-
-		return ServerPath;
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLaunchDownloadedCirrusTest, "System.Plugins.PixelStreaming.LaunchDownloadedCirrus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)

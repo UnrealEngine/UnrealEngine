@@ -67,7 +67,6 @@ FString FCounterGraphSeries::FormatValue(double Value) const
 	{
 		case EGraphType::Time:
 			return FormatTimeAuto(Value);
-			break;
 
 		case EGraphType::Memory:
 			{
@@ -87,7 +86,6 @@ FString FCounterGraphSeries::FormatValue(double Value) const
 					return FString::Printf(TEXT("%s (%s bytes)"), *FText::AsMemory(MemValue, &FormattingOptions).ToString(), *FText::AsNumber(MemValue).ToString());
 				}
 			}
-			break;
 
 		case EGraphType::Bandwidth:
 			{
@@ -102,7 +100,6 @@ FString FCounterGraphSeries::FormatValue(double Value) const
 					return FString::Printf(TEXT("%s bytes/s"), *FText::AsNumber(Value).ToString());
 				}
 			}
-			break;
 
 		case EGraphType::Percent:
 			{
@@ -110,7 +107,6 @@ FString FCounterGraphSeries::FormatValue(double Value) const
 				FormattingOptions.MaximumFractionalDigits = 2;
 				return FText::AsPercent(Value).ToString();
 			}
-			break;
 
 		default:
 			if (bIsFloatingPoint)
@@ -122,7 +118,6 @@ FString FCounterGraphSeries::FormatValue(double Value) const
 				const int64 Int64Value = static_cast<int64>(Value);
 				return FText::AsNumber(Int64Value).ToString();
 			}
-			break;
 	}
 }
 

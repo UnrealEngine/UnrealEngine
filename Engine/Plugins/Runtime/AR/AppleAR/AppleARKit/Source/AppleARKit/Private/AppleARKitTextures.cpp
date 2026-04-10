@@ -647,8 +647,9 @@ FTextureResource* UAppleARKitEnvironmentCaptureProbeTexture::CreateResource()
 {
 #if PLATFORM_APPLE
 	return new FARMetalResource(this);
-#endif
+#else
 	return nullptr;
+#endif
 }
 
 void UAppleARKitEnvironmentCaptureProbeTexture::BeginDestroy()

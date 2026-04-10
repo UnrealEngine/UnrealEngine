@@ -129,13 +129,10 @@ EPlaybackMode::Type SMetaHumanCharacterEditorViewportAnimationBar::GetPlaybackMo
 		{
 			case EMetaHumanCharacterAnimationPlayState::PlayingForward :
 				return EPlaybackMode::PlayingForward;
-				break;
 			case EMetaHumanCharacterAnimationPlayState::PlayingBackwards:
 				return EPlaybackMode::PlayingReverse;
-				break;
 			case EMetaHumanCharacterAnimationPlayState::Paused:
 				return EPlaybackMode::Stopped;
-				break;
 			default:
 				return EPlaybackMode::Stopped;
 		}

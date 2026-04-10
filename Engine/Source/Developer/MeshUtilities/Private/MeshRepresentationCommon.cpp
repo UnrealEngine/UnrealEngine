@@ -152,7 +152,6 @@ void MeshRepresentation::SetupEmbreeScene(FString MeshName, bool bGenerateAsIfTw
 	{
 		UE_LOGF(LogMeshUtilities, Warning, "Failed to created Embree device for %ls (OUT_OF_MEMORY).", *MeshName);
 		FPlatformMemory::OnOutOfMemory(0, 16);
-		return;
 	}
 	if (ReturnErrorNewDevice != RTC_ERROR_NONE)
 	{
@@ -168,7 +167,6 @@ void MeshRepresentation::SetupEmbreeScene(FString MeshName, bool bGenerateAsIfTw
 	{
 		UE_LOGF(LogMeshUtilities, Warning, "Failed to created Embree scene for %ls (OUT_OF_MEMORY).", *MeshName);
 		FPlatformMemory::OnOutOfMemory(0, 16);
-		return;
 	}
 	if (ReturnErrorNewScene != RTC_ERROR_NONE)
 	{
@@ -581,7 +579,6 @@ void FEmbreeScene::Commit()
 	{
 		UE_LOGF(LogMeshUtilities, Warning, "Failed to commit Embree scene for %ls (OUT_OF_MEMORY).", *MeshName);
 		FPlatformMemory::OnOutOfMemory(0, 16);
-		return;
 	}
 	if (ReturnError != RTC_ERROR_NONE)
 	{

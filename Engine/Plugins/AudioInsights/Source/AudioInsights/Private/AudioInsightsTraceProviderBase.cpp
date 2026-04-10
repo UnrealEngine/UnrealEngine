@@ -60,11 +60,9 @@ namespace UE::Audio::Insights
 			case RouteID_ChannelAnnounce:
 			{
 				return HandleChannelAnnounceEvent(RouteId, Style, Context);
-				break;
 			}
 			case RouteID_ChannelToggle:
 				return HandleChannelToggleEvent(RouteId, Style, Context);
-				break;
 			default:
 			{
 				return OnHandleEvent(RouteId, Style, Context);

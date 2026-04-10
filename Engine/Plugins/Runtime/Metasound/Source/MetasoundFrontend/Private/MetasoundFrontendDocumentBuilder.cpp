@@ -6989,7 +6989,6 @@ FText FMetaSoundFrontendDocumentBuilder::GetNodeTitle(const FGuid& InNodeID, con
 
 					return FText::FromName(Class->Metadata.GetClassName().Name);
 				}
-				break;
 
 				case EMetasoundFrontendClassType::Input:
 				{
@@ -7008,7 +7007,6 @@ FText FMetaSoundFrontendDocumentBuilder::GetNodeTitle(const FGuid& InNodeID, con
 				{
 					return NSLOCTEXT("MetasoundFrontend", "OutputNode_Variable", "Variable");
 				}
-				break;
 
 				case EMetasoundFrontendClassType::Graph:
 				case EMetasoundFrontendClassType::Invalid:

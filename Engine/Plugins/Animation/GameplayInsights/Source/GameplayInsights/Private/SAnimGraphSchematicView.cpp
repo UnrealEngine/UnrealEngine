@@ -390,8 +390,6 @@ class SAnimGraphSchematicNode : public SMultiColumnTableRow<TSharedRef<FAnimGrap
 					]
 				];
 		}
-
-		return SNullWidget::NullWidget;
 	}
 
 	TSharedPtr<FAnimGraphSchematicNode> Node;

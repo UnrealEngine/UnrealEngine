@@ -410,10 +410,9 @@ FOutlinerSizing FDecorationOutlinerModel::GetOutlinerSizing() const
 {
 	const FViewDensityInfo Density = GetEditor()->GetViewDensity();
 	float Height = Density.UniformHeight.Get(SequencerLayoutConstants::SectionAreaDefaultHeight);
-	for (const TSharedPtr<FSectionModel> Section : SectionModelList.Iterate<FSectionModel>())
+	if (auto It = SectionModelList.Iterate<FSectionModel>().begin(); It != SectionModelList.Iterate<FSectionModel>().end())
 	{
-		Height = Section->GetSectionInterface()->GetSectionHeight(Density);
-		break;
+		Height = (*It)->GetSectionInterface()->GetSectionHeight(Density);
 	}
 	return FOutlinerSizing(Height);
 }

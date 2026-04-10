@@ -1077,7 +1077,6 @@ void CompileMetalShader(const FShaderCompilerInput& Input, const FShaderPreproce
 			NewError->StrippedErrorMessage = FString::Printf(TEXT("Minimum Metal Version is 2.4 in UE %s"), *EngineIdentifier);
 			return;
 		}
-		break;
 	}
 
 	TCHAR const* StandardPlatform = bIsMobile ? TEXT("ios") : TEXT("macos");

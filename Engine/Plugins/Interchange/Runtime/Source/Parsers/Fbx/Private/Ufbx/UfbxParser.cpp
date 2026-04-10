@@ -582,7 +582,6 @@ bool FUfbxParser::FetchMeshPayloadData(const FString& PayloadKey, const FTransfo
 				
 				return FUfbxMesh::FetchSkinnedMesh(*this, MeshDescription, Element, MeshGlobalTransform, OutMeshPayloadData.JointNames);
 			}
-			break;
 		case FPayloadContext::Morph:
 			{
 				if (const FMorph* MorphPayload = PayloadContexts.GetMorph(Found))

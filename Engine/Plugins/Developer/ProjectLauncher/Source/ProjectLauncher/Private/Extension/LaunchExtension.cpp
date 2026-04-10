@@ -791,14 +791,12 @@ namespace ProjectLauncher
 			{
 				return FString::Printf(TEXT("%s.%s"), GetInternalName(), Name );
 			}
-			break;
 
 			case EConfig::User_PerProfile:
 			{
 				FGuid ProfileId = Profile->GetId();
 				return FString::Printf(TEXT("%s.%s.%s"), GetInternalName(), *ProfileId.ToString(), Name );
 			}
-			break;
 		}
 
 		checkNoEntry();

@@ -33,7 +33,6 @@ const FSlateBrush* FOutlinerIconWidgetLogic::GetOverrideBadgeFirstLayer(const UE
 
 	case EOverriddenState::AllOverridden:
 		return FAppStyle::GetBrush("SceneOutliner.OverrideBase");
-		break;
 
 	case EOverriddenState::HasOverrides:
 	case EOverriddenState::SubObjectsHasOverrides:

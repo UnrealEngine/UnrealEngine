@@ -489,7 +489,6 @@ public:
 		return AffectedLayer
 			? AffectedLayer->GetTargetLayerActionType(bInvertRequested, bExclusivePaintingRequested)
 			: ELandscapeTargetLayerActionType::None;
-		return ELandscapeTargetLayerActionType::Normal;
 	}
 };
 

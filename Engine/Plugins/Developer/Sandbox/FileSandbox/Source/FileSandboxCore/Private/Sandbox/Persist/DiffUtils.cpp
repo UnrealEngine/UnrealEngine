@@ -84,8 +84,6 @@ void ScanForEditedOrAddedFiles(
 			{
 				return InHandleAddedFile(Path) == EBreakBehavior::Continue;
 			}
-					
-			return true; // continue iteration
 		});
 }
 

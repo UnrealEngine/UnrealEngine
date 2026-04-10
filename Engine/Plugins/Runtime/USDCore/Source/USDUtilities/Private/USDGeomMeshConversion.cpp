@@ -445,8 +445,6 @@ namespace UE::UsdGeomMeshConversion::Private
 		{
 			return pxr::UsdImagingGetUnitCylinderMeshPoints();
 		}
-
-		return {};
 	}
 
 	pxr::VtArray<pxr::GfVec3f> GetTwoRadiiCylinderMeshPoints(pxr::TfToken Axis, float RadiusBottom, float RadiusTop, float Height)
@@ -518,8 +516,6 @@ namespace UE::UsdGeomMeshConversion::Private
 		{
 			return pxr::UsdImagingGetUnitConeMeshPoints();
 		}
-
-		return {};
 	}
 
 	int32 GetLODIndexFromName(const std::string& Name)

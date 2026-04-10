@@ -726,31 +726,22 @@ void* SMetaHumanCharacterEditorSkinToolView::GetAccentRegionPropertyContainerFro
 	{
 	case EMetaHumanCharacterAccentRegion::Scalp:
 		return &SkinToolProperties->Accents.Scalp;
-		break;
 	case EMetaHumanCharacterAccentRegion::Forehead:
 		return &SkinToolProperties->Accents.Forehead;
-		break;
 	case EMetaHumanCharacterAccentRegion::Nose:
 		return &SkinToolProperties->Accents.Nose;
-		break;
 	case EMetaHumanCharacterAccentRegion::UnderEye:
 		return &SkinToolProperties->Accents.UnderEye;
-		break;
 	case EMetaHumanCharacterAccentRegion::Ears:
 		return &SkinToolProperties->Accents.Ears;
-		break;
 	case EMetaHumanCharacterAccentRegion::Cheeks:
 		return &SkinToolProperties->Accents.Cheeks;
-		break;
 	case EMetaHumanCharacterAccentRegion::Lips:
 		return &SkinToolProperties->Accents.Lips;
-		break;
 	case EMetaHumanCharacterAccentRegion::Chin:
 		return &SkinToolProperties->Accents.Chin;
-		break;
 	default:
 		return nullptr;
-		break;
 	}
 }
 

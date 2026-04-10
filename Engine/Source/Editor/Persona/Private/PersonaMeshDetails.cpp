@@ -6517,14 +6517,15 @@ void FPersonaMeshDetails::SetCurrentRecomputeTangentsSetting(int32 LODIndex, int
 
 EVisibility FPersonaMeshDetails::GetOverrideUVDensityVisibililty() const
 {
-	if (/*GetViewMode() == VMI_MeshUVDensityAccuracy*/ true)
+	//if (/*GetViewMode() == VMI_MeshUVDensityAccuracy*/ true)
 	{
 		return EVisibility::SelfHitTestInvisible;
 	}
+	/*
 	else
 	{
 		return EVisibility::Collapsed;
-	}
+	}*/
 }
 
 ECheckBoxState FPersonaMeshDetails::IsUVDensityOverridden(int32 MaterialIndex) const
