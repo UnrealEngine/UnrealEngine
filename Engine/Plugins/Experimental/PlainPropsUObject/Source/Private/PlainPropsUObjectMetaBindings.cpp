@@ -11,6 +11,8 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UObject/EnumProperty.h"
+#include "UObject/PropertyOptional.h"
 
 // Temp hacks. Long-term either add FProperty getters for ctor/dtor/hash function pointers 
 // and delegate APIs for non-intrusive serialization or integrate PlainProps into Core/CoreUObject
