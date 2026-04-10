@@ -71,6 +71,8 @@ static FAutoConsoleVariableRef CVarSetFilterSetsRequiresFrequentLocationUpdates(
 
 }
 
+static_assert(!UE::Net::ENetConnectionTraits::None, "UE::Net::ENetConnectionTraits::None must be zero to avoid header include in ReplicationSystem.h");
+
 namespace UE::Net::Private
 {
 
@@ -699,7 +701,7 @@ public:
 		ReplicationSystemInternal.GetFiltering().DestroyFilter(Name);
 	}
 
-	void AddConnection(uint32 ConnectionId)
+	void AddConnection(uint32 ConnectionId, UE::Net::ENetConnectionTraits NetConnectionTraits)
 	{
 		LLM_SCOPE_BYTAG(IrisConnection);
 
@@ -719,7 +721,7 @@ public:
 		}
 
 		{
-			Connections.AddConnection(ConnectionId);
+			Connections.AddConnection(ConnectionId, NetConnectionTraits);
 
 			FReplicationConnection* Connection = Connections.GetConnection(ConnectionId);
 
@@ -741,6 +743,7 @@ public:
 			// Delaying attachments with unresolved references on the server could cause massive queues of RPCs, potentially an OOM situation.
 			Params.bAllowDelayingAttachmentsWithUnresolvedReferences = !ReplicationSystem->IsServer();
 
+			// $IRIS TODO Replay connection specifics 
 			Connection->ReplicationWriter = new FReplicationWriter();
 			Connection->ReplicationReader = new FReplicationReader();
 
@@ -750,22 +753,22 @@ public:
 
 		{
 			FReplicationConditionals& ReplicationConditionals = ReplicationSystemInternal.GetConditionals();
-			ReplicationConditionals.AddConnection(ConnectionId);
+			ReplicationConditionals.AddConnection(ConnectionId, NetConnectionTraits);
 		}
 
 		{
 			FReplicationFiltering& ReplicationFiltering = ReplicationSystemInternal.GetFiltering();
-			ReplicationFiltering.AddConnection(ConnectionId);
+			ReplicationFiltering.AddConnection(ConnectionId, NetConnectionTraits);
 		}
 
 		{
 			FReplicationPrioritization& ReplicationPrioritization = ReplicationSystemInternal.GetPrioritization();
-			ReplicationPrioritization.AddConnection(ConnectionId);
+			ReplicationPrioritization.AddConnection(ConnectionId, NetConnectionTraits);
 		}
 
 		{
 			FDeltaCompressionBaselineManager& DC = ReplicationSystemInternal.GetDeltaCompressionBaselineManager();
-			DC.AddConnection(ConnectionId);
+			DC.AddConnection(ConnectionId, NetConnectionTraits);
 		}
 
 		FConnectionHandle ConnectionHandle(ConnectionId);
@@ -811,6 +814,12 @@ public:
 
 		FConnectionHandle ConnectionHandle(ConnectionId);
 		Delegates.ConnectionRemovedDelegate.Broadcast(ConnectionHandle);
+	}
+
+	bool HasConnectionWithAnyTraits(ENetConnectionTraits NetConnectionTraits) const
+	{
+		const FReplicationConnections& Connections = ReplicationSystemInternal.GetConnections();
+		return Connections.HasConnectionWithAnyTraits(NetConnectionTraits);
 	}
 
 	void UpdateDataStreams(UDataStream::FUpdateParameters& UpdateParameters)
@@ -1314,14 +1323,19 @@ void UReplicationSystem::InitializeNetRefHandleGenerator(UReplicationSystem::FRe
 	NetRefHandleGenerator->Bind(BindParams);
 }
 
-void UReplicationSystem::AddConnection(uint32 ConnectionId)
+void UReplicationSystem::AddConnection(uint32 ConnectionId, UE::Net::ENetConnectionTraits Traits)
 {
-	Impl->AddConnection(ConnectionId);
+	Impl->AddConnection(ConnectionId, Traits);
 }
 
 void UReplicationSystem::RemoveConnection(uint32 ConnectionId)
 {
 	Impl->RemoveConnection(ConnectionId);
+}
+
+bool UReplicationSystem::HasConnectionWithAnyTraits(UE::Net::ENetConnectionTraits NetConnectionTraits) const
+{
+	return Impl->HasConnectionWithAnyTraits(NetConnectionTraits);
 }
 
 bool UReplicationSystem::IsValidConnection(uint32 ConnectionId) const

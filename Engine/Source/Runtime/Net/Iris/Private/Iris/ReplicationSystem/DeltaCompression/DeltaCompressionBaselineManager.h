@@ -14,6 +14,7 @@ class UReplicationSystem;
 
 namespace UE::Net
 {
+	enum class ENetConnectionTraits : uint32;
 	enum class ENetObjectDeltaCompressionStatus : unsigned;
 }
 
@@ -72,7 +73,7 @@ public:
 	void PreSendUpdate(FDeltaCompressionBaselineManagerPreSendUpdateParams& UpdateParams);
 	void PostSendUpdate(FDeltaCompressionBaselineManagerPostSendUpdateParams& UpdateParams);
 
-	void AddConnection(uint32 ConnectionId);
+	void AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits);
 	void RemoveConnection(uint32 ConnectionId);
 
 	void SetDeltaCompressionStatus(FInternalNetRefIndex Index, ENetObjectDeltaCompressionStatus Status);

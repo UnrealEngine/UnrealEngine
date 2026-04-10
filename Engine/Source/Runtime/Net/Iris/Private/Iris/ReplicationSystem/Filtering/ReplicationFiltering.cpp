@@ -639,7 +639,7 @@ FName FReplicationFiltering::GetFilterName(FNetObjectFilterHandle Filter) const
 }
 
 // Connection handling
-void FReplicationFiltering::AddConnection(uint32 ConnectionId)
+void FReplicationFiltering::AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits)
 {
 	bHasNewConnection = 1;
 	ValidConnections.SetBit(ConnectionId);

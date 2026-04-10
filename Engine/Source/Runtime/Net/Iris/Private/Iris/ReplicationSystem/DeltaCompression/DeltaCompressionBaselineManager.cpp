@@ -131,7 +131,7 @@ void FDeltaCompressionBaselineManager::PostSendUpdate(FDeltaCompressionBaselineM
 	DestructBaselineSharingContext(BaselineSharingContext);
 }
 
-void FDeltaCompressionBaselineManager::AddConnection(uint32 ConnectionId)
+void FDeltaCompressionBaselineManager::AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits)
 {
 }
 

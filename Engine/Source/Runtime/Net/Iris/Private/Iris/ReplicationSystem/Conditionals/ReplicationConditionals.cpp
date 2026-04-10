@@ -16,6 +16,7 @@
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
 #include "Containers/ArrayView.h"
 #include "UObject/CoreNetTypes.h"
+#include "Net/Core/Connection/NetEnums.h"
 #include "Net/Core/NetHandle/NetHandleManager.h"
 #include "Net/Core/PropertyConditions/RepChangedPropertyTracker.h"
 #include "Net/Core/PropertyConditions/PropertyConditions.h"
@@ -70,7 +71,7 @@ void FReplicationConditionals::OnMaxInternalNetRefIndexIncreased(FInternalNetRef
 
 	for (FPerConnectionInfo& ConnectionInfo : ConnectionInfos)
 	{
-		// Resize the netobject list for valid connections
+		// Resize the ObjectConditionals list for valid connections
 		if (!ConnectionInfo.ObjectConditionals.IsEmpty())
 		{
 			ConnectionInfo.ObjectConditionals.SetNumZeroed(NewMaxInternalIndex);
@@ -175,11 +176,12 @@ void FReplicationConditionals::SetOwningConnection(FInternalNetRefIndex ObjectIn
 	}
 }
 
-void FReplicationConditionals::AddConnection(uint32 ConnectionId)
+void FReplicationConditionals::AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits)
 {
 	// Init connection info
 	FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 	ConnectionInfo.ObjectConditionals.SetNumZeroed(MaxInternalNetRefIndex);
+	ConnectionInfo.NetConnectionTraits = NetConnectionTraits;
 }
 
 void FReplicationConditionals::RemoveConnection(uint32 ConnectionId)
@@ -187,6 +189,7 @@ void FReplicationConditionals::RemoveConnection(uint32 ConnectionId)
 	// Reset connection info
 	FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 	ConnectionInfo.ObjectConditionals.Empty();
+	ConnectionInfo.NetConnectionTraits = ENetConnectionTraits::None;
 }
 
 void FReplicationConditionals::SetAutonomousAsSimulated(uint32 ConnectionId, bool bEnabled)
@@ -900,7 +903,7 @@ FReplicationConditionals::FConditionalsMask FReplicationConditionals::GetLifetim
 	bool bRoleSimulated = ReplicatingConnectionId != ObjectInfo->AutonomousConnectionId;
 	const bool bRoleAutonomous = ReplicatingConnectionId == ObjectInfo->AutonomousConnectionId;
 	const bool bRepPhysics = ObjectInfo->bRepPhysics;
-
+	const bool bIsReplay = EnumHasAnyFlags(ConnectionInfos[ReplicatingConnectionId].NetConnectionTraits, ENetConnectionTraits::ReplayPlayback | ENetConnectionTraits::ReplayRecording);
 	if (ConnectionInfos.IsValidIndex(ObjectOwnerConnectionId))
 	{
 		const FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ObjectOwnerConnectionId];
@@ -919,11 +922,11 @@ FReplicationConditionals::FConditionalsMask FReplicationConditionals::GetLifetim
 	ConditionalsMask.SetConditionEnabled(COND_SimulatedOrPhysics, bRoleSimulated | bRepPhysics);
 	ConditionalsMask.SetConditionEnabled(COND_InitialOrOwner, bIsReplicatingToOwner | bIsInitialState);
 	ConditionalsMask.SetConditionEnabled(COND_Custom, true);
-	ConditionalsMask.SetConditionEnabled(COND_ReplayOrOwner, bIsReplicatingToOwner);
-	//ConditionalsMask.SetConditionEnabled(COND_ReplayOnly, Not support yet);
-	ConditionalsMask.SetConditionEnabled(COND_SimulatedOnlyNoReplay, bRoleSimulated);
-	ConditionalsMask.SetConditionEnabled(COND_SimulatedOrPhysicsNoReplay, bRoleSimulated | bRepPhysics);
-	ConditionalsMask.SetConditionEnabled(COND_SkipReplay, true);
+	ConditionalsMask.SetConditionEnabled(COND_ReplayOrOwner, bIsReplicatingToOwner | bIsReplay);
+	ConditionalsMask.SetConditionEnabled(COND_ReplayOnly, bIsReplay);
+	ConditionalsMask.SetConditionEnabled(COND_SimulatedOnlyNoReplay, bRoleSimulated & !bIsReplay);
+	ConditionalsMask.SetConditionEnabled(COND_SimulatedOrPhysicsNoReplay, (bRoleSimulated | bRepPhysics) & !bIsReplay);
+	ConditionalsMask.SetConditionEnabled(COND_SkipReplay, !bIsReplay);
 	ConditionalsMask.SetConditionEnabled(COND_Dynamic, true);
 	//ConditionalsMask.SetConditionEnabled(COND_Never, false); Ctor sets its false by default
 	//ConditionalsMask.SetConditionEnabled(COND_NetGroup, Not Known); NetGroup is evaluated in FReplicationConditionals::GetChildSubObjectsToReplicate

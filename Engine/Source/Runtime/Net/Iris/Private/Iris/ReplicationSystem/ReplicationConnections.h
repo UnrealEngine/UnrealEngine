@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreTypes.h"
+#include "HAL/Platform.h"
 #include "Containers/Array.h"
 #include "Net/Core/NetBitArray.h"
 #include "Iris/ReplicationSystem/ReplicationView.h"
@@ -10,6 +10,11 @@
 #include "UObject/WeakObjectPtr.h"
 
 class UDataStreamManager;
+namespace UE::Net
+{
+	enum class ENetConnectionTraits : uint32;
+}
+
 namespace UE::Net::Private
 {
 	class FReplicationWriter;
@@ -25,6 +30,7 @@ struct FReplicationConnection
 	FReplicationReader* ReplicationReader = nullptr;
 	TWeakObjectPtr<UDataStreamManager> DataStreamManager;
 	FObjectPtr UserData = nullptr;
+	ENetConnectionTraits NetConnectionTraits = {};
 	bool bIsClosing = false; // Should be set when a connection starts the graceful close process to finish flushing reliable data
 };
 
@@ -70,13 +76,10 @@ public:
 		return ConnectionId < GetMaxConnectionCount() && ValidConnections.GetBit(ConnectionId) && !Connections[ConnectionId].bIsClosing;
 	}
 
-	void AddConnection(uint32 ConnectionId)
-	{
-		check(ValidConnections.GetBit(ConnectionId) == false);
-		ValidConnections.SetBit(ConnectionId);
-	}
+	void AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits);
+	void RemoveConnection(uint32 ConnectionId);
 
-	IRISCORE_API void RemoveConnection(uint32 ConnectionId);
+	bool HasConnectionWithAnyTraits(ENetConnectionTraits NetConnectionTraits) const;
 
 	uint32 GetMaxConnectionCount() const { return ValidConnections.GetNumBits(); }
 

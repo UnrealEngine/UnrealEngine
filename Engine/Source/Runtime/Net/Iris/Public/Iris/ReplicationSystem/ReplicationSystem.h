@@ -59,6 +59,7 @@ namespace UE::Net
 	struct FNetMetrics;
 	struct FReplicationProtocol;
 
+	enum class ENetConnectionTraits : uint32;
 	enum class ENetFilterStatus : uint32;
 	enum class ENetObjectDeltaCompressionStatus : unsigned;
 	enum class ENetRefHandleError : uint32;
@@ -263,14 +264,22 @@ public:
 	/**
 	 * Notify that a connection was added.
 	 * @param ConnectionId The ID of the added connection. Must not collide with an existing ID. Must be <= the maximum number of connections.
+	 * @param NetConnectionTraits Traits of the connection being added.
 	 */
-	IRISCORE_API void AddConnection(uint32 ConnectionId);
+	IRISCORE_API void AddConnection(uint32 ConnectionId, UE::Net::ENetConnectionTraits NetConnectionTraits = {});
 
 	/**
 	 * Notify that a connection was removed.
 	 * @param ConnectionId The ID of the removed connection. Must have previously been added.
 	 */
 	IRISCORE_API void RemoveConnection(uint32 ConnectionId);
+
+	/**
+	 * Query whether there's a connection with any of the supplied traits. 
+	 * @param NetConnectionTraits The sought after traits of a connection. If UE::Net::ENetConnectionTraits::None is specified it will match all connections.
+	 * @return true if a connection exists with the sought after traits.
+	 */
+	IRISCORE_API bool HasConnectionWithAnyTraits(UE::Net::ENetConnectionTraits NetConnectionTraits) const;
 
 	/**
 	 * Verify if a connection is valid, that is has been added to the system.

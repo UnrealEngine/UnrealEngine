@@ -11,6 +11,7 @@
 enum ELifetimeCondition : int;
 namespace UE::Net
 {
+	enum class ENetConnectionTraits : uint32;
 	enum class EReplicationCondition : uint32;
 
 	typedef uint32 FInternalNetRefIndex;
@@ -64,7 +65,7 @@ public:
 	/** Called when when one or more NetRefInternalIndices have been freed and can be re-assigned to new objects. */
 	void OnInternalNetRefIndicesFreed(const TConstArrayView<FInternalNetRefIndex>& FreedIndices);
 
-	void AddConnection(uint32 ConnectionId);
+	void AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits);
 	void RemoveConnection(uint32 ConnectionId);
 
 	/** 
@@ -120,6 +121,7 @@ private:
 	struct FPerConnectionInfo
 	{
 		TArray<FConditionalsMask> ObjectConditionals;
+		ENetConnectionTraits NetConnectionTraits = {};
 		bool bAutonomousAsSimulated = false;
 	};
 

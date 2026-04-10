@@ -20,6 +20,7 @@ struct FNetObjectFilterDefinition;
 
 namespace UE::Net
 {
+	enum class ENetConnectionTraits : uint32;
 	typedef uint32 FNetObjectFilterHandle;
 	typedef uint32 FInternalNetRefIndex;
 
@@ -131,7 +132,7 @@ public:
 	void BuildObjectsInFilterList(FNetBitArrayView OutObjectsInFilter, FName FilterName) const;
 
 	// Connection handling
-	void AddConnection(uint32 ConnectionId);
+	void AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits);
 	void RemoveConnection(uint32 ConnectionId);
 
 	// Group based filtering

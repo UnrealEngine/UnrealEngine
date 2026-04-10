@@ -92,6 +92,7 @@ public:
 	FChangeMaskCache& GetChangeMaskCache() { return ChangeMaskCache; }
 
 	FReplicationConnections& GetConnections() { return Connections; }
+	const FReplicationConnections& GetConnections() const { return Connections; }
 
 	FReplicationFiltering& GetFiltering() { return Filtering; }
 	const FReplicationFiltering& GetFiltering() const { return Filtering; }
@@ -113,7 +114,7 @@ public:
 
 	FNetTypeStats& GetNetTypeStats() { return TypeStats; }
 
-	FReplicationSystemInternalInitParams& GetInitParams() { return InternalInitParams; }
+	const FReplicationSystemInternalInitParams& GetInitParams() const { return InternalInitParams; }
 
 	FNetSendStats& GetSendStats()
 	{ 

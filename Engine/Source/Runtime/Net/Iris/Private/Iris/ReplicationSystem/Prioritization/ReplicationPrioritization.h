@@ -17,6 +17,7 @@ namespace UE::Net
 	
 	typedef uint32 FInternalNetRefIndex;
 
+	enum class ENetConnectionTraits : uint32;
 	namespace Private
 	{
 		class FNetRefHandleManager;
@@ -56,7 +57,7 @@ public:
 	FNetObjectPrioritizerHandle GetPrioritizerHandle(const FName PrioritizerName) const;
 	UNetObjectPrioritizer* GetPrioritizer(const FName PrioritizerName) const;
 
-	void AddConnection(uint32 ConnectionId);
+	void AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits);
 	void RemoveConnection(uint32 ConnectionId);
 
 	float GetObjectPriorityForConnection(uint32 ConnectionId, FInternalNetRefIndex InternalIndex) const

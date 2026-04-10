@@ -614,7 +614,7 @@ void FReplicationPrioritization::Prioritize(const FNetBitArrayView& ReplicatingC
 	}
 }
 
-void FReplicationPrioritization::AddConnection(uint32 ConnectionId)
+void FReplicationPrioritization::AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits)
 {
 	if (ConnectionId >= (uint32)ConnectionInfos.Num())
 	{
