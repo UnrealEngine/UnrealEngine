@@ -931,6 +931,14 @@ public:
 	[[nodiscard]] CORE_API int32 Compare( const FName& Other ) const;
 
 	/**
+	 * Compares name to passed in one. Sort is case-sensitive and alphabetical ascending.
+	 *
+	 * @param	Other	Name to compare this against
+	 * @return	< 0 is this < Other, 0 if this == Other, > 0 if this > Other
+	 */
+	[[nodiscard]] CORE_API int32 CompareSensitive( const FName& Other ) const;
+
+	/**
 	 * Fast non-alphabetical order that is only stable during this process' lifetime.
 	 *
 	 * @param	Other	Name to compare this against
@@ -1259,6 +1267,9 @@ private:
 
 	template <typename StringBufferType>
 	FORCEINLINE void AppendStringInternal(StringBufferType& Out) const;
+
+	template <ESearchCase::Type SearchCase>
+	FORCEINLINE int32 CompareInternal(const FName& Other) const;
 
 	FORCEINLINE FNameEntryId GetDisplayIndexFast() const
 	{

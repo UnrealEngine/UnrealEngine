@@ -3507,7 +3507,8 @@ bool FName::Equals(FName Name, const WIDECHAR* Str)
 	return Equals(Name, FWideStringView(Str));
 }
 
-int32 FName::Compare( const FName& Other ) const
+template <ESearchCase::Type SearchCase>
+int32 FName::CompareInternal( const FName& Other ) const
 {
 #if UE_FNAME_OUTLINE_NUMBER
 	if (GetComparisonIndexInternal() == Other.GetComparisonIndexInternal())
@@ -3521,7 +3522,7 @@ int32 FName::Compare( const FName& Other ) const
 	}
 
 	// Names don't match. This means we don't even need to check numbers.
-	return CompareDifferentIdsAlphabetically<ESearchCase::IgnoreCase>(GetComparisonIndex(), Other.GetComparisonIndex());
+	return CompareDifferentIdsAlphabetically<SearchCase>(GetComparisonIndex(), Other.GetComparisonIndex());
 #else	// UE_FNAME_OUTLINE_NUMBER
 	// Names match, check whether numbers match.
 	if (GetComparisonIndex() == Other.GetComparisonIndex())
@@ -3530,8 +3531,18 @@ int32 FName::Compare( const FName& Other ) const
 	}
 
 	// Names don't match. This means we don't even need to check numbers.
-	return CompareDifferentIdsAlphabetically<ESearchCase::IgnoreCase>(GetComparisonIndex(), Other.GetComparisonIndex());
+	return CompareDifferentIdsAlphabetically<SearchCase>(GetComparisonIndex(), Other.GetComparisonIndex());
 #endif // UE_FNAME_OUTLINE_NUMBER
+}
+
+int32 FName::Compare( const FName& Other ) const
+{
+	return CompareInternal<ESearchCase::IgnoreCase>(Other);
+}
+
+int32 FName::CompareSensitive( const FName& Other ) const
+{
+	return CompareInternal<ESearchCase::CaseSensitive>(Other);
 }
 
 uint32 FName::GetPlainNameString(TCHAR(&OutName)[NAME_SIZE]) const
