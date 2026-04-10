@@ -1544,17 +1544,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Face->RigComponent)
 			{
-				TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
-				if (DNAReader.IsValid())
+				// Use the Identity's own DNA buffer — this is the canonical, complete DNA        
+				// (Behavior + Geometry) that was used to build the rig, stored as BulkData. 
+				// This avoids depending on the UDNA asset attached to the skeletal mesh, 
+				// whose coordinate-system state depends on when/how it was created.  
+				TArray<uint8> DNABuffer = Face->GetDNABuffer();
+				if (!DNABuffer.IsEmpty())
 				{
-					Solver->DNAReader = DNAReader;
+					Solver->DNAReader = ReadDNAFromBuffer(&DNABuffer);
 				}
-				else
+				if (!Solver->DNAReader.IsValid())
 				{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					// fallback
-					Solver->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					// Fallback: try getting from the skeletal mesh's attached UDNA
+					Solver->DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
 				}
 				Solver->BrowJSONData = Face->GetBrowsBuffer();
 				Solver->PCARigMemoryBuffer = Face->GetPCARig();
@@ -1734,18 +1736,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Face->RigComponent)
 			{
-				TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
-				if (DNAReader.IsValid())
+				// Use the Identity's own DNA buffer — this is the canonical, complete DNA        
+				// (Behavior + Geometry) that was used to build the rig, stored as BulkData. 
+				// This avoids depending on the UDNA asset attached to the skeletal mesh, 
+				// whose coordinate-system state depends on when/how it was created.  
+				TArray<uint8> DNABuffer = Face->GetDNABuffer();
+				if (!DNABuffer.IsEmpty())
 				{
-					PostProcessing->DNAReader = DNAReader;
+					PostProcessing->DNAReader = ReadDNAFromBuffer(&DNABuffer);
 				}
-				else
+				if (!PostProcessing->DNAReader.IsValid())
 				{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					// fallback
-					PostProcessing->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
+					// Fallback: try getting from the skeletal mesh's attached UDNA
+					PostProcessing->DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
 				}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				PostProcessing->PredictiveWithoutTeethSolver = Face->GetPredictiveWithoutTeethSolver();
 
@@ -1838,17 +1842,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (Face->RigComponent)
 			{
 				
-				TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
-				if (DNAReader.IsValid())
+				// Use the Identity's own DNA buffer — this is the canonical, complete DNA        
+				// (Behavior + Geometry) that was used to build the rig, stored as BulkData. 
+				// This avoids depending on the UDNA asset attached to the skeletal mesh, 
+				// whose coordinate-system state depends on when/how it was created.  
+				TArray<uint8> DNABuffer = Face->GetDNABuffer();
+				if (!DNABuffer.IsEmpty())
 				{
-					PostProcessingFilter->DNAReader = DNAReader;
+					PostProcessingFilter->DNAReader = ReadDNAFromBuffer(&DNABuffer);
 				}
-				else
+				if (!PostProcessingFilter->DNAReader.IsValid())
 				{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					// fallback
-					PostProcessingFilter->DNAAsset = USkelMeshDNAUtils::GetMeshDNA(Face->RigComponent->GetSkeletalMeshAsset());
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					// Fallback: try getting from the skeletal mesh's attached UDNA
+					PostProcessingFilter->DNAReader = USkelMeshDNAUtils::GetDNAReader(Face->RigComponent->GetSkeletalMeshAsset());
 				}
 
 				for (int32 Frame = PipelineFrameRanges[PipelineFrameRangesIndex].StartFrame; Frame < PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame; ++Frame)
