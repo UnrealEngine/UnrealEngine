@@ -247,8 +247,13 @@ namespace HarmonixMetasound::SimpleSamplerNode
 			CaptureBuffer.SetNumValidFrames(0);
 			CaptureBuffer.SetNumValidChannels(Inputs.AudioInputs.Num());
 			bCurrentlyPlaying = bCurrentlyCapturing = bFullyCaptured = false;
+			bPlayingReverse = bHavePlayedThisCapture = false;
 			CaptureLengthFrames = PlayLengthFrames = NextPlayFrame = 0;
 			*Outputs.InputAudioInUse = false;
+			for (FAudioBufferWriteRef& Out : Outputs.AudioOutputs)
+			{
+				Out->Zero();
+			}
 		}
 
 		enum class EInputOrSilence
