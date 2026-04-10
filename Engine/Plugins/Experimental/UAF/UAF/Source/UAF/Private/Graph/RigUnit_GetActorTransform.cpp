@@ -77,6 +77,6 @@ FRigUnit_GetActorTransform_Execute()
 		UAF_RIGUNIT_LOG(Warning, TEXT("Could not get actor transform - Root module instance is not valid."));
 		return;
     }
-	const FAnimNextActorTransformComponent& TransformComponent = AssetInstance.GetRootInstance()->GetComponent<FAnimNextActorTransformComponent>();
+	const FAnimNextActorTransformComponent& TransformComponent = AssetInstance.GetRootInstance()->GetOrAddComponent<FAnimNextActorTransformComponent>();
 	Transform = TransformComponent.GetActorTransform();
 }

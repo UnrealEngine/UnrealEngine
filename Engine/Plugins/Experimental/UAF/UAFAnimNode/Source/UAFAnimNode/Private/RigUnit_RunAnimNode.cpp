@@ -104,7 +104,7 @@ FRigUnit_RunAnimNode_Execute()
 
 		// Use AnimOps to compute our pose
 		{
-			FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
+			FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
 
 			// Note that the skeletal mesh and skeleton can be null
 			USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
@@ -133,7 +133,7 @@ FRigUnit_RunAnimNode_Execute()
 			if (!Notifies.IsEmpty())
 			{
 				// Ensure we have a handler component on the module
-				(void)ModuleInstance.GetComponent<FUAFNotifyDispatcherComponent>();
+				(void)ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
 
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
 				NotifyDispatchEvent->Notifies = MoveTemp(Notifies);

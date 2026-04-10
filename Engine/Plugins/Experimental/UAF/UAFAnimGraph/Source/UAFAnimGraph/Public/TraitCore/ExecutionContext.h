@@ -170,7 +170,7 @@ namespace UE::UAF
 
 		// Returns a typed graph instance component, creating it lazily the first time it is queried
 		template<class ComponentType>
-		ComponentType& GetComponent() const;
+		ComponentType& GetOrAddComponent() const;
 
 		// Returns a typed graph instance component pointer if found or nullptr otherwise
 		template<class ComponentType>
@@ -329,11 +329,11 @@ namespace UE::UAF
 	}
 
 	template<class ComponentType>
-	ComponentType& FExecutionContext::GetComponent() const
+	ComponentType& FExecutionContext::GetOrAddComponent() const
 	{
 		static_assert(std::is_base_of<FUAFGraphInstanceComponent, ComponentType>::value, "ComponentType type must derive from FGraphInstanceComponent");
 
-		return RootGraphInstance->GetComponent<ComponentType>();
+		return RootGraphInstance->GetOrAddComponent<ComponentType>();
 	}
 
 	template<class ComponentType>

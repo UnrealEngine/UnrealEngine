@@ -14,7 +14,7 @@ void FUAFNotifyDispatcherComponent::OnBindToInstance()
 {
 	// Default to the current host's skeletal mesh component, if any
 	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
-	const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+	const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetOrAddComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
 	SkeletalMeshComponent = ComponentReference.GetComponent();
 	NotifyQueue.PredictedLODLevel = SkeletalMeshComponent ? SkeletalMeshComponent->GetPredictedLODLevel() : 0;
 }

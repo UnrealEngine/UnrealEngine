@@ -169,7 +169,7 @@ void FAnimNextModuleInjectionComponent::OnReapplyInjection(const UE::UAF::FModul
 {
 	using namespace UE::UAF;
 	
-	FAnimNextModuleInjectionComponent& Component = InContext.ModuleInstance.GetComponent<FAnimNextModuleInjectionComponent>();
+	FAnimNextModuleInjectionComponent& Component = InContext.ModuleInstance.GetOrAddComponent<FAnimNextModuleInjectionComponent>();
 
 	for(const TPair<FAnimNextVariableReference, FInjectionRecord>& RequestPair : Component.CurrentRequests)
 	{

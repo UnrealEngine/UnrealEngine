@@ -39,7 +39,7 @@ struct FUAFBindingTestFixture
 		// Ensure the RigVM component exists — it may not be in the asset's default
 		// components, so GetComponent lazily creates it and calls OnBindToInstance
 		// which sets up the VM, execution context, and external variable runtime data.
-		[[maybe_unused]] FUAFRigVMComponent& RigVMComponent = InInstance.GetComponent<FUAFRigVMComponent>();
+		[[maybe_unused]] FUAFRigVMComponent& RigVMComponent = InInstance.GetOrAddComponent<FUAFRigVMComponent>();
 	}
 };
 

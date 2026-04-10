@@ -440,7 +440,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 
 	FAnimNextModuleInstance Instance(Asset, NewObject<UUAFComponent>(), EAnimNextModuleInitMethod::None);
 	Instance.Initialize(FUAFSystemFactoryParams());
-	FUAFRigVMComponent& RigVMComponent = Instance.GetComponent<FUAFRigVMComponent>();
+	FUAFRigVMComponent& RigVMComponent = Instance.GetOrAddComponent<FUAFRigVMComponent>();
 
 	// Execute bindings to fetch data
 	RigVMComponent.CallEventByName(FAnimNextModuleContextData(Instance, FRigUnit_AnimNextExecuteBindings_GT::EventName, 0.0f));

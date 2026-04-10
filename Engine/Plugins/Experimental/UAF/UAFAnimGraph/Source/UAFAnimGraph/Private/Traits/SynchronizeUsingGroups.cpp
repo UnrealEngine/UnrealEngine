@@ -24,7 +24,7 @@ namespace UE::UAF
 
 	void FSynchronizeUsingGroupsTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
 	{
-		SyncGroupComponent = &Context.GetComponent<FSyncGroupGraphInstanceComponent>();
+		SyncGroupComponent = &Context.GetOrAddComponent<FSyncGroupGraphInstanceComponent>();
 
 		// If our timeline can't advance, we can't synchronize; assume we have no timeline
 		// We only check the base trait since it is the one that would own the timeline

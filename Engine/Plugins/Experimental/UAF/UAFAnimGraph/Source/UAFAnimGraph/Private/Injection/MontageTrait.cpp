@@ -48,7 +48,7 @@ namespace UE::UAF
 		if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
 			// Cache the montage component and create it lazily if it hasn't been created yet. 
-			MontageComponent = &ModuleInstance->GetComponent<FUAFMontageComponent>();
+			MontageComponent = &ModuleInstance->GetOrAddComponent<FUAFMontageComponent>();
 		}
 
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
@@ -341,7 +341,7 @@ namespace UE::UAF
 				if (FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 				{
 					// Ensure we have a handler component on the module
-					(void)ModuleInstance->GetComponent<FUAFNotifyDispatcherComponent>();
+					(void)ModuleInstance->GetOrAddComponent<FUAFNotifyDispatcherComponent>();
 				}
 
 				TSharedPtr<FNotifyDispatchEvent> NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
@@ -374,7 +374,7 @@ namespace UE::UAF
 
 			// Register with synchronization component
 			const FSyncGroupParameters GroupParameters = InstanceData->SyncGroupParams;
-			FSyncGroupGraphInstanceComponent& SyncComponent = Context.GetComponent<FSyncGroupGraphInstanceComponent>();
+			FSyncGroupGraphInstanceComponent& SyncComponent = Context.GetOrAddComponent<FSyncGroupGraphInstanceComponent>();
 			SyncComponent.RegisterWithGroup(GroupParameters, Binding.GetTraitPtr(), TraitState);
 		}
 	}

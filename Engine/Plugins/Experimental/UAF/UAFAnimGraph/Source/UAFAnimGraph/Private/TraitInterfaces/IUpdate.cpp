@@ -243,7 +243,7 @@ namespace UE::UAF
 		// Pull the component from the system's output component
 		if (FAnimNextModuleInstance* SystemInstance = GraphInstance.GetModuleInstance())
 		{
-			return SystemInstance->GetComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
+			return SystemInstance->GetOrAddComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
 		}
 		return TWeakObjectPtr<const USkeletalMeshComponent>();
 	}

@@ -36,7 +36,7 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	// Fall back to output pose ref pose
 	if (!RefPoseDataHandle.IsValid())
 	{
-		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
+		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
 		RefPoseDataHandle = OutputPoseComponent.GetRefPose().ReferencePose;
 	}
 
@@ -65,7 +65,7 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	// Get a host to run this graph
 	const UUAFAnimGraph* HostGraph = Graph.HostGraph ? Graph.HostGraph.Get() : FAnimGraphFactory::GetDefaultGraphHost();
-	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetComponent<FAnimNextModuleAnimGraphComponent>();
+	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetOrAddComponent<FAnimNextModuleAnimGraphComponent>();
 	if(HostGraph == nullptr)
 	{
 		AnimationGraphComponent.ReleaseInstance(WorkData.WeakHost);
@@ -92,7 +92,7 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 		{
 			WorkData.WeakHost = NewGraphInstance;
 
-			FGraphInstanceInjectionComponent& HostInjectionComponent = NewGraphInstance->GetComponent<FGraphInstanceInjectionComponent>();
+			FGraphInstanceInjectionComponent& HostInjectionComponent = NewGraphInstance->GetOrAddComponent<FGraphInstanceInjectionComponent>();
 			WorkData.InjectedGraphReference = HostInjectionComponent.GetInjectionInfo().GetDefaultInjectionSite();
 		}
 	}
@@ -142,7 +142,7 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	if (UseAbstractSkeletonRuntime())
 	{
-		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
+		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
 		
 		USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
 		

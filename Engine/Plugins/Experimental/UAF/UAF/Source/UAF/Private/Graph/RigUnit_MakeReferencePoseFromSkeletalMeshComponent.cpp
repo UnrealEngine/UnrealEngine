@@ -27,7 +27,7 @@ FRigUnit_MakeReferencePoseFromSkeletalMeshComponent_Execute()
 	{
 		const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 		FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
-		const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+		const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetOrAddComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
 		InputComponent = ComponentReference.GetComponent();
 	}
 

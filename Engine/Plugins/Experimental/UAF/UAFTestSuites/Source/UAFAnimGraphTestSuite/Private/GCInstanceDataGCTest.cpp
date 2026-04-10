@@ -53,7 +53,7 @@ namespace UE::UAF
 			
 			const bool bIsValid = InstanceData->WeakAnimSequence.IsValid() && !InstanceData->WeakAnimSequence->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed);
 			
-			FRigVMExecuteContext& ExecuteContext = Context.GetRootGraphInstance().GetComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().GetPublicData();
+			FRigVMExecuteContext& ExecuteContext = Context.GetRootGraphInstance().GetOrAddComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().GetPublicData();
 			ExecuteContext.Logf(EMessageSeverity::Info, TEXT("%s"), bIsValid ? TEXT("Valid") : TEXT("Invalid"));
 
 			++InstanceData->UpdateCount;
@@ -178,7 +178,7 @@ bool FAnimationUAFRuntimeTest_InstanceDataGC::RunTest(const FString& InParameter
 		{
 			Messages.Add(Message);
 		});
-		GraphInstance->GetComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
+		GraphInstance->GetOrAddComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 		
 		FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), 1.0f / 30.0f);
 		// First update, the anim sequence has been added to root so should definitely be alive

@@ -362,7 +362,7 @@ void FAnimNextGraphInstance::RunOrQueueTask(UE::UAF::FUniqueAnimGraphTask&& InTa
 
 	if (AllocationState == EAllocationState::PreAllocated)
 	{
-		FUAFAnimGraphInitializerComponent& InitializerComponent = GetComponent<FUAFAnimGraphInitializerComponent>();
+		FUAFAnimGraphInitializerComponent& InitializerComponent = GetOrAddComponent<FUAFAnimGraphInitializerComponent>();
 		InitializerComponent.TaskQueue.Add(MoveTemp(InTaskFunction));
 	}
 	else

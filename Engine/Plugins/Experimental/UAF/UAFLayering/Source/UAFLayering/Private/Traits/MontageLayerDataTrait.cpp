@@ -29,7 +29,7 @@ namespace UE::UAF
 			if (FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 			{
 				FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-				FUAFMontageComponent& MontageComponent = ModuleInstance->GetComponent<FUAFMontageComponent>();
+				FUAFMontageComponent& MontageComponent = ModuleInstance->GetOrAddComponent<FUAFMontageComponent>();
 				const bool bSlotActive = MontageComponent.IsSlotActive(SharedData->SlotName);
 				
 				// Enable or disable the layer based on if a montage is currently playing in the relevant slot 

@@ -610,7 +610,7 @@ namespace UE::UAF
 		{
 			if (FAnimNextModuleInstance* SystemInstance = RootGraphInstance->GetModuleInstance())
 			{
-				return SystemInstance->GetComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
+				return SystemInstance->GetOrAddComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
 			}
 		}
 		

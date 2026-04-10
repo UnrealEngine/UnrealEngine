@@ -57,7 +57,7 @@ namespace UE::UAF
 			const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 			FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-			FRigVMExecuteContext& ExecuteContext = Context.GetRootGraphInstance().GetComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().GetPublicData();
+			FRigVMExecuteContext& ExecuteContext = Context.GetRootGraphInstance().GetOrAddComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().GetPublicData();
 			ExecuteContext.Logf(EMessageSeverity::Info, TEXT("UpdateCount == %d"), ++InstanceData->UpdateCount);
 			ExecuteContext.Logf(EMessageSeverity::Info, TEXT("SomeInt32 == %d"), SharedData->SomeInt32);
 			ExecuteContext.Logf(EMessageSeverity::Info, TEXT("SomeFloat == %.02f"), SharedData->SomeFloat);
@@ -75,7 +75,7 @@ namespace UE::UAF
 			IEvaluate::PostEvaluate(Context, Binding);
 
 			FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-			FRigVMExecuteContext& ExecuteContext = Context.GetRootGraphInstance().GetComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().GetPublicData();
+			FRigVMExecuteContext& ExecuteContext = Context.GetRootGraphInstance().GetOrAddComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().GetPublicData();
 			ExecuteContext.Logf(EMessageSeverity::Info, TEXT("EvaluateCount == %d"), ++InstanceData->EvaluateCount);
 		}
 	};
@@ -493,7 +493,7 @@ bool FAnimationAnimNextRuntimeTest_GraphExecute::RunTest(const FString& InParame
 		{
 			Messages.Add(Message);
 		});
-		GraphInstance->GetComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
+		GraphInstance->GetOrAddComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 
 		{
 			FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), 1.0f / 30.0f);
@@ -641,7 +641,7 @@ bool FAnimationAnimNextRuntimeTest_GraphExecuteLatent::RunTest(const FString& In
 		{
 			Messages.Add(Message);
 		});
-		GraphInstance->GetComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
+		GraphInstance->GetOrAddComponent<FUAFRigVMComponent>().GetExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 		
 		{
 			FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), 1.0f / 30.0f);

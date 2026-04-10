@@ -55,7 +55,7 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjec
 		StateTreeExternalParameters.Reset();
 	
 		TArray<int32> StartPropertyOffsets;
-		FUAFRigVMComponent& RigVMComponent = Context.GetVariablesOwner()->GetComponent<FUAFRigVMComponent>();
+		FUAFRigVMComponent& RigVMComponent = Context.GetVariablesOwner()->GetOrAddComponent<FUAFRigVMComponent>();
 		const FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 
 		// Variable Binding:  It might be possible to get this block of code working in a way where it binds the state tree variables to their values in the System/Module, but as-is the layouts mismatch and it fails.

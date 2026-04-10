@@ -119,7 +119,7 @@ namespace UE::UAF
 			InstanceData->StateTreeExternalParameters.Reset();
 			
 			TArray<int32> StartPropertyOffsets;
-			FUAFRigVMComponent& RigVMComponent = OwnerGraphInstance.GetComponent<FUAFRigVMComponent>();
+			FUAFRigVMComponent& RigVMComponent = OwnerGraphInstance.GetOrAddComponent<FUAFRigVMComponent>();
 			const FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 
 			const int32 NumVariables = StateTreeParameters.GetNumPropertiesInBag();

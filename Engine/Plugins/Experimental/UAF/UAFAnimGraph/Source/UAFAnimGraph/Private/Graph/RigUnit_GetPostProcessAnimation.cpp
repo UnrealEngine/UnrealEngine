@@ -22,7 +22,7 @@ FRigUnit_GetPostProcessAnimation_Execute()
 	{
 		const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 		FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
-		const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+		const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetOrAddComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
 		UsedSkeletalMeshComponent = ComponentReference.GetComponent();
 	}
 

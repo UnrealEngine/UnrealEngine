@@ -30,7 +30,7 @@ FRigUnit_UAFRunAsset_Execute()
 	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
 
-	FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
+	FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
 	FDataHandle RefPoseDataHandle = OutputPoseComponent.GetRefPose().ReferencePose;
 	if (!RefPoseDataHandle.IsValid())
 	{
@@ -50,7 +50,7 @@ FRigUnit_UAFRunAsset_Execute()
 
 	// Get a host to run this graph
 	const UUAFAnimGraph* HostGraph = Graph.HostGraph ? Graph.HostGraph.Get() : FAnimGraphFactory::GetDefaultGraphHost();
-	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetComponent<FAnimNextModuleAnimGraphComponent>();
+	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetOrAddComponent<FAnimNextModuleAnimGraphComponent>();
 	if(HostGraph == nullptr)
 	{
 		AnimationGraphComponent.ReleaseInstance(WorkData.WeakHost);
@@ -76,7 +76,7 @@ FRigUnit_UAFRunAsset_Execute()
 		{
 			WorkData.WeakHost = NewGraphInstance;
 
-			FGraphInstanceInjectionComponent& HostInjectionComponent = NewGraphInstance->GetComponent<FGraphInstanceInjectionComponent>();
+			FGraphInstanceInjectionComponent& HostInjectionComponent = NewGraphInstance->GetOrAddComponent<FGraphInstanceInjectionComponent>();
 			WorkData.InjectedGraphReference = HostInjectionComponent.GetInjectionInfo().GetDefaultInjectionSite();
 		}
 	}

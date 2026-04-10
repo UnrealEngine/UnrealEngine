@@ -63,7 +63,7 @@ namespace UE::UAF
 
 		if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
-			(void)ModuleInstance->GetComponent<FAnimNextModuleInjectionComponent>();
+			(void)ModuleInstance->GetOrAddComponent<FAnimNextModuleInjectionComponent>();
 		}
 	}
 

@@ -67,7 +67,7 @@ namespace UE::UAF
 				// Ensure we have a handler component on the module
 				if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 				{
-					(void)ModuleInstance->GetComponent<FUAFNotifyDispatcherComponent>();
+					(void)ModuleInstance->GetOrAddComponent<FUAFNotifyDispatcherComponent>();
 				}
 
 				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();

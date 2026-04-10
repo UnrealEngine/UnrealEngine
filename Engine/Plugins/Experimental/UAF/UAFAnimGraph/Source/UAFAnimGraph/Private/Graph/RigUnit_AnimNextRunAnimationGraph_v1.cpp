@@ -31,7 +31,7 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 		return;
 	}
 
-	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetComponent<FAnimNextModuleAnimGraphComponent>();
+	FAnimNextModuleAnimGraphComponent& AnimationGraphComponent = ModuleInstance.GetOrAddComponent<FAnimNextModuleAnimGraphComponent>();
 
 	if(Graph == nullptr)
 	{
@@ -102,7 +102,7 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 
 	if (UseAbstractSkeletonRuntime())
 	{
-		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetComponent<FUAFSystemOutputComponent>();
+		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
     		
     	USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
     	check(SkeletalMesh);
