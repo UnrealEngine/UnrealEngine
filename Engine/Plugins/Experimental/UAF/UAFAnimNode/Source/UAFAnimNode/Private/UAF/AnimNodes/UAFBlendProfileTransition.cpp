@@ -59,13 +59,13 @@ namespace UE::UAF
 #if UAF_TRACE_ENABLED
 	FString FUAFBlendProfileTransition::GetDebugName() const
 	{
-		static FString ProfileTransitionName("Profile Transition");
-		return ProfileTransitionName;
+		static FString BlendProfileTransitionName("Blend Profile Transition");
+		return BlendProfileTransitionName;
 	}
 
 	UStruct* FUAFBlendProfileTransition::GetDebugStruct() const
 	{
-		return FUAFSimpleTransitionData::StaticStruct();
+		return FUAFBlendProfileTransitionData::StaticStruct();
 	}
 #endif
 }
