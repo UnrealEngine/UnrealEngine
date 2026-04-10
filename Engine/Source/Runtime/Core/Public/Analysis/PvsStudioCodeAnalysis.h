@@ -75,4 +75,7 @@
 	// V1053: Calling the 'foo' virtual function in the constructor/destructor may lead to unexpected result at runtime.
 	//-V::1053
 
+	// 7.42 false positive
+	//-V:NAME_None:502
+
 #endif // #if defined( PVS_STUDIO )
