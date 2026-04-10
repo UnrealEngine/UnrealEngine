@@ -74,7 +74,6 @@ private:
 
 	void EndUpdate();
 	void ScheduleUpdates(bool bUseTracingFeedback);
-	void DispatchUpdates(FRHICommandList& RHICmdList, FRHIBuffer* ScratchBuffer, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
 
 	static void DispatchUpdates(FRHICommandList& RHICmdList, TConstArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
 	
@@ -98,8 +97,8 @@ private:
 							 uint32 VertexBufferOffset,
 							 uint32 VertexBufferSize,
 	                         FRayTracingDynamicGeometryBuildParams& BuildParams);
-	FRWBuffer* AllocateSharedBuffer(FRHICommandListBase& RHICmdList, uint32 VertexBufferSize, uint32& OutVertexBufferOffset);
 
+	FRWBuffer* AllocateSharedBuffer(FRHICommandListBase& RHICmdList, uint32 VertexBufferSize, uint32& OutVertexBufferOffset);
 
 	TArray<FRayTracingDynamicGeometryBuildParams> DynamicGeometryBuilds;
 	TArray<FRayTracingDynamicGeometryBuildParams> DynamicGeometryUpdates;
@@ -119,7 +118,7 @@ private:
 	TArray<FVertexPositionBuffer*> VertexPositionBuffers;
 
 	// Any uniform buffers that must be kept alive until EndUpdate (after DispatchUpdates is called)
-	TArray<FUniformBufferRHIRef> ReferencedUniformBuffers;
+	TSet<FUniformBufferRHIRef> ReferencedUniformBuffers;
 
 	// Generation ID when the shared vertex buffers have been reset. The current generation ID is stored in the FRayTracingGeometry to keep track
 	// if the vertex buffer data is still valid for that frame - validated before generation the TLAS
