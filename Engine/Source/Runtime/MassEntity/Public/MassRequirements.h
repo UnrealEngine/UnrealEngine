@@ -5,7 +5,6 @@
 #include "MassEntityTypes.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "MassEntityLinkFragments.h"
-#include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
 #include "Templates/SubclassOf.h"
 #include "MassRequirements.generated.h"

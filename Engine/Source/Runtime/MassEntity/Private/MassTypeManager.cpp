@@ -112,15 +112,15 @@ namespace UE::Mass
 	FTypeHandle FTypeManager::RegisterTypeInternal(TNotNull<const UStruct*> InType, FTypeInfo&& TypeInfo)
 	{
 		FTypeHandle TypeHandle(InType);
-		FTypeInfo* ExistingData = TypeDataMap.Find(FTypeHandle(TypeHandle.TypeKey));
+		FTypeInfo* ExistingData = TypeDataMap.Find(TypeHandle);
 		if (LIKELY(ExistingData == nullptr))
 		{
 			if (TypeInfo.Traits.IsType<FSubsystemTypeTraits>())
 			{
-				SubsystemTypes.Add(FTypeHandle(TypeHandle.TypeKey));
+				SubsystemTypes.Add(TypeHandle);
 			}
 
-			TypeDataMap.Add(FTypeHandle(TypeHandle.TypeKey), MoveTemp(TypeInfo));
+			TypeDataMap.Add(TypeHandle, MoveTemp(TypeInfo));
 		}
 		else
 		{

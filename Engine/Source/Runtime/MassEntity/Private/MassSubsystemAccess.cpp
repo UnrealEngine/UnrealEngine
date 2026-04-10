@@ -88,7 +88,7 @@ bool FMassSubsystemAccess::CacheSubsystem(const uint32 SystemIndex)
 {
 	if (UNLIKELY(Subsystems.IsValidIndex(SystemIndex) == false))
 	{
-		Subsystems.AddZeroed(Subsystems.Num() - SystemIndex + 1);
+		Subsystems.AddZeroed(SystemIndex - Subsystems.Num() + 1);
 	}
 
 	if (Subsystems[SystemIndex])
