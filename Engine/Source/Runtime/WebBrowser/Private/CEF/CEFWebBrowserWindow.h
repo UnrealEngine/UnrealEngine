@@ -91,12 +91,13 @@ private:
 	 * @param Handler Pointer to the CEF handler for this window.
 	 * @param Url The Initial URL that will be loaded.
 	 * @param ContentsToLoad Optional string to load as a web page.
+	 * @param UserAgentProduct the product part of the user agent string for HTTP requests sent by this window.
 	 * @param bShowErrorMessage Whether to show an error message in case of loading errors.
 	 * @param bThumbMouseButtonNavigation Whether to allow forward and back navigation via the mouse thumb buttons.
 	 * @param bUseTransparency Whether to enable transparency.
 	 * @param bJSBindingToLoweringEnabled Whether we ToLower all JavaScript member names.
 	 */
-	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bUsingAcceleratedPaint);
+	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, FString UserAgentProduct, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bUsingAcceleratedPaint);
 
 	/**
 	 * Create the SWidget for this WebBrowserWindow
@@ -111,6 +112,7 @@ public:
 	bool IsThumbMouseButtonNavigationEnabled() const { return bThumbMouseButtonNavigation; }
 	bool UseTransparency() const { return bUseTransparency; }
 	bool UsingAcceleratedPaint() const { return bUsingAcceleratedPaint; }
+	FString GetUserAgentProduct() const { return UserAgentProduct; }
 	
 public:
 
@@ -675,6 +677,9 @@ private:
 
 	/** Current tool tip. */
 	FString ToolTipText;
+
+	/** The product part for the user agent string of this window. */
+	FString UserAgentProduct;
 
 	/** Current size of this window. */
 	FIntPoint ViewportSize;

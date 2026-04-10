@@ -51,6 +51,9 @@ public:
 		/** Optional string to load contents as a web page. */
 		SLATE_ARGUMENT(TOptional<FString>, ContentsToLoad)
 
+		/** Custom Application part of the user agent for HTTP requests. If not set, WebBrowserInitSettings.ProductVersion will be used. */
+		SLATE_ARGUMENT(TOptional<FString>, UserAgentApplication)
+
 		/** Whether to show standard controls like Back, Forward, Reload etc. */
 		SLATE_ARGUMENT(bool, ShowControls)
 

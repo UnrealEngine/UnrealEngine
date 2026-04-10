@@ -197,9 +197,10 @@ private:
 #elif PLATFORM_IOS || PLATFORM_MAC || PLATFORM_SPECIFIC_WEB_BROWSER || (PLATFORM_ANDROID && USE_ANDROID_JNI)
 	/** List of currently existing browser windows */
 	TArray<TWeakPtr<IWebBrowserWindow>>	WindowInterfaces;
+#endif
+
 	/** Application part of user agent string passed to HTTP requests*/
 	FString UserAgentApplication;
-#endif
 
 	bool bDevToolsShortcutEnabled;
 

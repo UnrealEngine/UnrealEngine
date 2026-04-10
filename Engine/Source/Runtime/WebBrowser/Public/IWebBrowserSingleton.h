@@ -27,9 +27,10 @@ public:
 		bool bThumbMouseButtonNavigation,
 		bool InterceptLoadRequests = true,
 		TOptional<FString> ContentsToLoad = TOptional<FString>(),
+		TOptional<FString> UserAgentApplication = TOptional<FString>(),
 		bool ShowErrorMessage = true,
 		FColor BackgroundColor = FColor(255, 255, 255, 255),
-	    bool bMobileJSReturnInDict = true) = 0;
+		bool bMobileJSReturnInDict = true) = 0;
 };
 
 struct FBrowserContextSettings
@@ -55,34 +56,19 @@ struct FBrowserContextSettings
 
 struct FCreateBrowserWindowSettings
 {
-
-	FCreateBrowserWindowSettings()
-		: OSWindowHandle(nullptr)
-		, InitialURL()
-		, bUseTransparency(false)
-		, bInterceptLoadRequests(true)
-		, bThumbMouseButtonNavigation(false)
-		, ContentsToLoad()
-		, bShowErrorMessage(true)
-		, BackgroundColor(FColor(255, 255, 255, 255))
-		, BrowserFrameRate(24)
-		, Context()
-		, AltRetryDomains()
-		, bMobileJSReturnInDict(true)
-	{ }
-
-	void* OSWindowHandle;
+	void* OSWindowHandle = nullptr;
 	FString InitialURL;
-	bool bUseTransparency;
-	bool bInterceptLoadRequests;
-	bool bThumbMouseButtonNavigation;
-	TOptional<FString> ContentsToLoad;
-	bool bShowErrorMessage;
-	FColor BackgroundColor;
-	int BrowserFrameRate;
+	FColor BackgroundColor = FColor(255, 255, 255, 255);
+	int BrowserFrameRate = 24;
+	bool bUseTransparency = false;
+	bool bInterceptLoadRequests = true;
+	bool bThumbMouseButtonNavigation = false;
+	bool bShowErrorMessage = true;
+	bool bMobileJSReturnInDict = true;
 	TOptional<FBrowserContextSettings> Context;
+	TOptional<FString> ContentsToLoad;
+	TOptional<FString> UserAgentApplication;
 	TArray<FString> AltRetryDomains;
-	bool bMobileJSReturnInDict;
 };
 
 /**

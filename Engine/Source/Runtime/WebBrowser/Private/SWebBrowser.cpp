@@ -132,6 +132,7 @@ void SWebBrowser::Construct(const FArguments& InArgs, const TSharedPtr<IWebBrows
 				.ParentWindow(InArgs._ParentWindow)
 				.InitialURL(InArgs._InitialURL)
 				.ContentsToLoad(InArgs._ContentsToLoad)
+				.UserAgentApplication(InArgs._UserAgentApplication)
 				.ShowErrorMessage(InArgs._ShowErrorMessage)
 				.SupportsTransparency(InArgs._SupportsTransparency)
 				.SupportsThumbMouseButtonNavigation(InArgs._SupportsThumbMouseButtonNavigation)

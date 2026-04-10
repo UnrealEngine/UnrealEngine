@@ -152,9 +152,10 @@ public:
 		bool bThumbMouseButtonNavigation,
 		bool bInterceptLoadRequests = true,
 		TOptional<FString> ContentsToLoad = TOptional<FString>(),
+		TOptional<FString> UserAgentApplication = TOptional<FString>(),
 		bool ShowErrorMessage = true,
 		FColor BackgroundColor = FColor(255, 255, 255, 255),
-	    bool bMobileJSReturnInDict = true) override
+		bool bMobileJSReturnInDict = true) override
 	{
 		FCreateBrowserWindowSettings Settings;
 		Settings.OSWindowHandle = OSWindowHandle;
@@ -162,6 +163,7 @@ public:
 		Settings.bUseTransparency = bUseTransparency;
 		Settings.bThumbMouseButtonNavigation = bThumbMouseButtonNavigation;
 		Settings.ContentsToLoad = MoveTemp(ContentsToLoad);
+		Settings.UserAgentApplication = MoveTemp(UserAgentApplication);
 		Settings.bShowErrorMessage = ShowErrorMessage;
 		Settings.BackgroundColor = BackgroundColor;
 		Settings.bInterceptLoadRequests = bInterceptLoadRequests;
@@ -193,15 +195,23 @@ public:
 		bool bThumbMouseButtonNavigation,
 		bool bInterceptLoadRequests = true,
 		TOptional<FString> ContentsToLoad = TOptional<FString>(),
+		TOptional<FString> UserAgentApplication = TOptional<FString>(),
 		bool ShowErrorMessage = true,
 		FColor BackgroundColor = FColor(255, 255, 255, 255),
-	    bool bMobileJSReturnInDict = true) override
+		bool bMobileJSReturnInDict = true) override
 	{
 		return nullptr;
 	}
 };
 
 #if WITH_CEF3
+
+static FString MakeUserAgentProductString(const FString& UserAgentApplication)
+{
+	// Append Chrome engine version to the product part of the user agent string
+	return FString::Printf(TEXT("%s Chrome/%d.%d.%d.%d"), *UserAgentApplication, CHROME_VERSION_MAJOR, CHROME_VERSION_MINOR, CHROME_VERSION_BUILD, CHROME_VERSION_PATCH);
+}
+
 #if PLATFORM_MAC || PLATFORM_LINUX
 class FPosixSignalPreserver
 {
@@ -286,10 +296,8 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 	, bTaskQueueFlushed(false)
 #else
 	: WebBrowserWindowFactory(MakeShareable(new FNoWebBrowserWindowFactory()))
-#if PLATFORM_IOS || PLATFORM_MAC || (PLATFORM_ANDROID && USE_ANDROID_JNI)
+#endif
 	, UserAgentApplication(WebBrowserInitSettings.ProductVersion)
-#endif
-#endif
 	, bDevToolsShortcutEnabled(UE_BUILD_DEBUG)
 	, bJSBindingsToLoweringEnabled(true)
 	, bAppIsFocused(false)
@@ -357,9 +365,8 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 		FString LocaleCode = GetCurrentLocaleCode();
 		CefString(&Settings.locale) = TCHAR_TO_WCHAR(*LocaleCode);
 
-		// Append engine version to the user agent string.
-		FString UserAgentApplication = FString::Printf(TEXT("%s Chrome/%d.%d.%d.%d"), *WebBrowserInitSettings.ProductVersion, CHROME_VERSION_MAJOR, CHROME_VERSION_MINOR, CHROME_VERSION_BUILD, CHROME_VERSION_PATCH);
-		CefString(&Settings.user_agent_product) = TCHAR_TO_WCHAR(*UserAgentApplication);
+		FString UserAgentProduct = MakeUserAgentProductString(UserAgentApplication);
+		CefString(&Settings.user_agent_product) = TCHAR_TO_WCHAR(*UserAgentProduct);
 
 #if CEF3_DEFAULT_CACHE
 		// First clean up existing cache folders which contain outdated or problematic data
@@ -620,8 +627,9 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(
 		bool bThumbMouseButtonNavigation = BrowserWindowParent->IsThumbMouseButtonNavigationEnabled();
 		bool bUseTransparency = BrowserWindowParent->UseTransparency();
 		bool bUsingAcceleratedPaint = BrowserWindowParent->UsingAcceleratedPaint();
+		FString UserAgentProduct = BrowserWindowParent->GetUserAgentProduct();
 		FString InitialURL = WCHAR_TO_TCHAR(BrowserWindowInfo->Browser->GetMainFrame()->GetURL().ToWString().c_str());
-		TSharedPtr<FCEFWebBrowserWindow> NewBrowserWindow(new FCEFWebBrowserWindow(BrowserWindowInfo->Browser, BrowserWindowInfo->Handler, InitialURL, ContentsToLoad, bShowErrorMessage, bThumbMouseButtonNavigation, bUseTransparency, bJSBindingsToLoweringEnabled, bUsingAcceleratedPaint));
+		TSharedPtr<FCEFWebBrowserWindow> NewBrowserWindow(new FCEFWebBrowserWindow(BrowserWindowInfo->Browser, BrowserWindowInfo->Handler, InitialURL, ContentsToLoad, UserAgentProduct, bShowErrorMessage, bThumbMouseButtonNavigation, bUseTransparency, bJSBindingsToLoweringEnabled, bUsingAcceleratedPaint));
 		BrowserWindowInfo->Handler->SetBrowserWindow(NewBrowserWindow);
 		{
 			FScopeLock Lock(&WindowInterfacesCS);
@@ -757,6 +765,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				NewHandler,
 				WindowSettings.InitialURL,
 				WindowSettings.ContentsToLoad,
+				MakeUserAgentProductString(WindowSettings.UserAgentApplication.Get(UserAgentApplication /*DefaultValue*/)),
 				WindowSettings.bShowErrorMessage,
 				WindowSettings.bThumbMouseButtonNavigation,
 				WindowSettings.bUseTransparency,
@@ -781,8 +790,8 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowSettings.bThumbMouseButtonNavigation,
 		WindowSettings.bUseTransparency,
 		bJSBindingsToLoweringEnabled,
-		UserAgentApplication,
-	    WindowSettings.bMobileJSReturnInDict));
+		WindowSettings.UserAgentApplication.Get(UserAgentApplication /*DefaultValue*/),
+		WindowSettings.bMobileJSReturnInDict));
 
 	{
 		FScopeLock Lock(&WindowInterfacesCS);
@@ -798,8 +807,8 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowSettings.bThumbMouseButtonNavigation, 
 		WindowSettings.bUseTransparency,
 		bJSBindingsToLoweringEnabled,
-		UserAgentApplication,
-	    WindowSettings.bMobileJSReturnInDict));
+		WindowSettings.UserAgentApplication.Get(UserAgentApplication /*DefaultValue*/),
+		WindowSettings.bMobileJSReturnInDict));
 
 	{
 		FScopeLock Lock(&WindowInterfacesCS);

@@ -72,6 +72,9 @@ public:
 		/** Optional string to load contents as a web page. */
 		SLATE_ARGUMENT(TOptional<FString>, ContentsToLoad)
 
+		/** Custom Application part of the user agent for HTTP requests. If not set, WebBrowserInitSettings.ProductVersion will be used. */
+		SLATE_ARGUMENT(TOptional<FString>, UserAgentApplication)
+
 		/** Whether to show an error message in case of loading errors. */
 		SLATE_ARGUMENT(bool, ShowErrorMessage)
 
