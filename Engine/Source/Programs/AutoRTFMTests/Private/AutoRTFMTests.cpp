@@ -6,7 +6,9 @@
 #include "CoreMinimal.h"
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"
+#include "Misc/CString.h"
 #include "Misc/PackageName.h"
+#include "Misc/StringBuilder.h"
 #include "RequiredProgramMainCPPInclude.h" // required for ue programs
 #include "UObject/GCObject.h"
 #include "Serialization/PackageStore.h"
@@ -41,6 +43,26 @@ int RunTests(int ArgC, const char* ArgV[])
 #endif
 	);
 
+	TStringBuilder<256> CommandLine(InPlace,
+		TEXT("-Multiprocess -csvNoProcessingThread -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread"));
+#if FORCE_USE_STATS
+	CommandLine << TEXT(" -LoadTimeStatsForCommandlet");
+#endif
+	// Allow callers to pass "... -- <UnrealArgs>" on the commandline
+	int OriginalArgC = ArgC;
+	for (int N = 0; N < OriginalArgC; ++N)
+	{
+		if (0 == FCStringAnsi::Strcmp(ArgV[N], "--"))
+		{
+			ArgC = N;
+			for (int CopiedIndex = N + 1; CopiedIndex < OriginalArgC; ++CopiedIndex)
+			{
+				CommandLine << TEXT(" ") << ArgV[CopiedIndex];
+			}
+			break;
+		}
+	}
+	
 	{
 		const int Result = Session.applyCommandLine(ArgC, ArgV);
 
@@ -59,10 +81,6 @@ int RunTests(int ArgC, const char* ArgV[])
 
 	AUTORTFM_SANITIZER_ONLY(AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(bSanitizerRecordWriteCallstacks));
 
-	FString CommandLine = TEXT("-Multiprocess -csvNoProcessingThread -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
-#if FORCE_USE_STATS
-	CommandLine += TEXT(" -LoadTimeStatsForCommandlet");
-#endif
 	GEngineLoop.PreInit(*CommandLine); // Note: Initializes AutoRTFM
 	GLog->SetCurrentThreadAsPrimaryThread();
 

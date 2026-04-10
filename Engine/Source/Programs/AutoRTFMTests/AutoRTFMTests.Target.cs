@@ -94,6 +94,9 @@ public class AutoRTFMTestsTarget : TargetRules
 		// Need to force the heartbeat on so we can test with it!
 		GlobalDefinitions.Add("USE_HITCH_DETECTION=1");
 
+		// Support unittests for LowLevelMemTracker
+		GlobalDefinitions.Add("LLM_ALLOWED_IN_APPLICATION_TYPE=1");
+
 		// For testing insights, this sets `UE_TRACE_ENABLED`.
 		bEnableTrace = true;
 	}
