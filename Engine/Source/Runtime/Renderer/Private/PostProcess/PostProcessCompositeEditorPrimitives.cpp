@@ -213,8 +213,10 @@ static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
 	const uint32 NumMSAASamples = SceneTextures.Config.EditorPrimitiveNumSamples;
 	const FViewInfo* EditorView = CreateCompositePrimitiveView(View, SceneColor.ViewRect, NumMSAASamples);	
 
-	// Load the color target if it already exists.
-	bool bProducedByPriorPass = HasBeenProduced(SceneTextures.EditorPrimitiveColor);
+	// In wireframe mode, the base pass has already rendered to EditorPrimitiveColor/Depth. We check the wireframe flag rather
+	// than using HasBeenProduced (as originally done here), because in split-screen debug mode, HasBeenProduced will be true
+	// for the second viewport, causing this initialization to be incorrectly skipped, compositing garbage onto the screen.
+	bool bProducedByPriorPass = View.Family->EngineShowFlags.Wireframe;
 	FIntPoint Extent = SceneColor.Texture->Desc.Extent;
 	FRDGTextureRef EditorPrimitiveColor = SceneTextures.EditorPrimitiveColor;
 	FRDGTextureRef EditorPrimitiveDepth = SceneTextures.EditorPrimitiveDepth;
