@@ -22,6 +22,8 @@ public:
 	/** Settings for the Output Meter dashboard tab (not visible to the user) */
 	UPROPERTY(config)
 	FOutputMeterDashboardSettings OutputMeterDashboardSettings;
+
+	static FString GetAudioInsightsConfigFilename();
 };
 
 #undef UE_API

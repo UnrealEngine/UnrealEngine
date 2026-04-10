@@ -15,6 +15,7 @@
 
 #if WITH_EDITOR
 #include "AssetEditorCommands.h"
+#include "AudioInsightsSettings.h"
 #endif // WITH_EDITOR
 
 #if !WITH_EDITOR
@@ -41,6 +42,11 @@ namespace UE::Audio::Insights
 		// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio insights is dormant.
 		if (!IsRunningCommandlet())
 		{
+#if WITH_EDITOR
+			// Re-load settings from engine-wide config so they persist across projects
+			GetMutableDefault<UAudioInsightsSettings>()->LoadConfig(nullptr, *UAudioInsightsSettings::GetAudioInsightsConfigFilename());
+#endif
+
 			TraceModule = MakeUnique<FTraceModule>();
 			RewindDebuggerExtension = MakeUnique<FRewindDebuggerAudioInsightsRuntime>();
 

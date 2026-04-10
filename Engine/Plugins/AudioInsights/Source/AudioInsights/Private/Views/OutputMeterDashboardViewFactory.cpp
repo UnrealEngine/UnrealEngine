@@ -85,7 +85,7 @@ namespace UE::Audio::Insights
 		const FProperty* Property = UAudioInsightsSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAudioInsightsSettings, OutputMeterDashboardSettings));
 
 		UAudioInsightsSettings* AudioInsightsSettings = GetMutableDefault<UAudioInsightsSettings>();
-		AudioInsightsSettings->UpdateSinglePropertyInConfigFile(Property, GetConfigFilename(AudioInsightsSettings));
+		AudioInsightsSettings->UpdateSinglePropertyInConfigFile(Property, UAudioInsightsSettings::GetAudioInsightsConfigFilename());
 	}
 
 	void FOutputMeterDashboardViewFactory::InitLoudnessMeterWidgetView()
@@ -97,7 +97,7 @@ namespace UE::Audio::Insights
 			const FProperty* Property = UAudioInsightsSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAudioInsightsSettings, OutputMeterSettings));
 
 			UAudioInsightsSettings* Settings = GetMutableDefault<UAudioInsightsSettings>();
-			Settings->UpdateSinglePropertyInConfigFile(Property, GetConfigFilename(Settings));
+			Settings->UpdateSinglePropertyInConfigFile(Property, UAudioInsightsSettings::GetAudioInsightsConfigFilename());
 		};
 
 		// TimerPanelParams
