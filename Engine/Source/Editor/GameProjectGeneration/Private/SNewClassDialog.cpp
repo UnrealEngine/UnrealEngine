@@ -920,7 +920,7 @@ void SNewClassDialog::OnEditCodeClicked()
 	if (ClassHeaderPath.Len() > 0)
 	{
 		const FString AbsoluteHeaderPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ClassHeaderPath);
-		FSourceCodeNavigation::OpenSourceFile(AbsoluteHeaderPath);
+		FSourceCodeNavigation::OpenSourceFileAsync(AbsoluteHeaderPath);
 	}
 }
 
@@ -1245,7 +1245,7 @@ void SNewClassDialog::FinishClicked()
 					SourceFiles.Add(IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*HeaderFilePath));
 					SourceFiles.Add(IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*CppFilePath));
 
-					FSourceCodeNavigation::OpenSourceFiles(SourceFiles);
+					FSourceCodeNavigation::OpenSourceFilesAsync(SourceFiles);
 				}
 			}
 

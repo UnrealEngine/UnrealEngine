@@ -2,6 +2,7 @@
 
 #include "SourceCodeNavigation.h"
 
+#include "Async/Async.h"
 #include "Async/AsyncWork.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Editor/UnrealEdEngine.h"
@@ -56,6 +57,14 @@
 #include "DesktopPlatformModule.h"
 
 DEFINE_LOG_CATEGORY(LogSelectionDetails);
+
+static bool GAsyncSourceCodeNavigation = true;
+static FAutoConsoleVariableRef CVarAsyncSourceCodeNavigation(
+	TEXT("SourceCodeNavigation.EnableAsync"),
+	GAsyncSourceCodeNavigation,
+	TEXT("When true, opening source files in the IDE is deferred so the editor stays responsive. Set to false to revert to synchronous (blocking) behavior."),
+	ECVF_Default
+);
 
 #define LOCTEXT_NAMESPACE "SourceCodeNavigation"
 
@@ -1513,7 +1522,7 @@ bool FSourceCodeNavigation::NavigateToClass(const UClass* InClass)
 	if (FSourceCodeNavigation::FindClassHeaderPath(InClass, ClassHeaderPath) && IFileManager::Get().FileSize(*ClassHeaderPath) != INDEX_NONE)
 	{
 		FString AbsoluteHeaderPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ClassHeaderPath);
-		FSourceCodeNavigation::OpenSourceFile(AbsoluteHeaderPath);
+		FSourceCodeNavigation::OpenSourceFileAsync(AbsoluteHeaderPath);
 		return true;
 	}
 	return false;
@@ -1563,7 +1572,7 @@ bool FSourceCodeNavigation::NavigateToStruct(const UScriptStruct* InStruct)
 	if (FSourceCodeNavigation::FindClassHeaderPath(InStruct, StructHeaderPath) && IFileManager::Get().FileSize(*StructHeaderPath) != INDEX_NONE)
 	{
 		FString AbsoluteHeaderPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*StructHeaderPath);
-		FSourceCodeNavigation::OpenSourceFile(AbsoluteHeaderPath);
+		FSourceCodeNavigation::OpenSourceFileAsync(AbsoluteHeaderPath);
 		return true;
 	}
 	return false;
@@ -1677,7 +1686,8 @@ bool FSourceCodeNavigation::NavigateToProperty(const FProperty* InProperty)
 		if (bFileLocated)
 		{
 			const FString AbsoluteSourcePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*SourceFilePath);
-			return OpenSourceFile( AbsoluteSourcePath );
+			OpenSourceFileAsync(AbsoluteSourcePath);
+			return true;
 		}
 	}
 	return false;
@@ -1727,7 +1737,7 @@ bool FSourceCodeNavigation::NavigateToStruct(const UStruct* InStruct)
 	if (FSourceCodeNavigation::FindClassHeaderPath(InStruct, ClassHeaderPath) && IFileManager::Get().FileSize(*ClassHeaderPath) != INDEX_NONE)
 	{
 		FString AbsoluteHeaderPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ClassHeaderPath);
-		FSourceCodeNavigation::OpenSourceFile(AbsoluteHeaderPath);
+		FSourceCodeNavigation::OpenSourceFileAsync(AbsoluteHeaderPath);
 		return true;
 	}
 
@@ -1907,6 +1917,106 @@ bool FSourceCodeNavigation::OpenSourceFiles(const TArray<FString>& AbsoluteSourc
 	AccessOnCompilerNotFound().Broadcast();
 
 	return false;
+}
+
+void FSourceCodeNavigation::OpenSourceFileAsync(const FString& AbsoluteSourcePath, int32 LineNumber, int32 ColumnNumber)
+{
+	if (!GAsyncSourceCodeNavigation)
+	{
+		OpenSourceFile(AbsoluteSourcePath, LineNumber, ColumnNumber);
+		return;
+	}
+
+	if (!IsCompilerAvailable())
+	{
+		AccessOnCompilerNotFound().Broadcast();
+		return;
+	}
+
+	FNotificationInfo Info(LOCTEXT("OpeningSourceFile", "Opening source file..."));
+	Info.Image = FAppStyle::GetBrush(TEXT("LevelEditor.RecompileGameCode"));
+	Info.bFireAndForget = false;
+	Info.ExpireDuration = 2.0f;
+	Info.bUseThrobber = true;
+
+	TSharedPtr<SNotificationItem> NotificationPtr = FSlateNotificationManager::Get().AddNotification(Info);
+	if (NotificationPtr.IsValid())
+	{
+		NotificationPtr->SetCompletionState(SNotificationItem::CS_Pending);
+	}
+
+	// Defer to the next game thread tick so the calling UI event handler returns immediately
+	// and Slate can render a frame before the (potentially blocking) accessor call executes.
+	// NOTE: We must stay on the game thread because some accessors (e.g. Rider) may show
+	// Slate dialogs internally, which requires game thread access.
+	FString PathCopy = AbsoluteSourcePath;
+	AsyncTask(ENamedThreads::GameThread, [PathCopy, LineNumber, ColumnNumber, NotificationPtr]()
+	{
+		ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
+		const bool bSuccess = SourceCodeAccessModule.GetAccessor().OpenFileAtLine(PathCopy, LineNumber, ColumnNumber);
+
+		if (NotificationPtr.IsValid())
+		{
+			if (bSuccess)
+			{
+				NotificationPtr->SetCompletionState(SNotificationItem::CS_Success);
+			}
+			else
+			{
+				NotificationPtr->SetText(LOCTEXT("OpenSourceFileFailed", "Failed to open source file"));
+				NotificationPtr->SetCompletionState(SNotificationItem::CS_Fail);
+			}
+			NotificationPtr->ExpireAndFadeout();
+		}
+	});
+}
+
+void FSourceCodeNavigation::OpenSourceFilesAsync(const TArray<FString>& AbsoluteSourcePaths)
+{
+	if (!GAsyncSourceCodeNavigation)
+	{
+		OpenSourceFiles(AbsoluteSourcePaths);
+		return;
+	}
+
+	if (!IsCompilerAvailable())
+	{
+		AccessOnCompilerNotFound().Broadcast();
+		return;
+	}
+
+	FNotificationInfo Info(LOCTEXT("OpeningSourceFiles", "Opening source files..."));
+	Info.Image = FAppStyle::GetBrush(TEXT("LevelEditor.RecompileGameCode"));
+	Info.bFireAndForget = false;
+	Info.ExpireDuration = 2.0f;
+	Info.bUseThrobber = true;
+
+	TSharedPtr<SNotificationItem> NotificationPtr = FSlateNotificationManager::Get().AddNotification(Info);
+	if (NotificationPtr.IsValid())
+	{
+		NotificationPtr->SetCompletionState(SNotificationItem::CS_Pending);
+	}
+
+	TArray<FString> PathsCopy = AbsoluteSourcePaths;
+	AsyncTask(ENamedThreads::GameThread, [PathsCopy = MoveTemp(PathsCopy), NotificationPtr]()
+	{
+		ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
+		const bool bSuccess = SourceCodeAccessModule.GetAccessor().OpenSourceFiles(PathsCopy);
+
+		if (NotificationPtr.IsValid())
+		{
+			if (bSuccess)
+			{
+				NotificationPtr->SetCompletionState(SNotificationItem::CS_Success);
+			}
+			else
+			{
+				NotificationPtr->SetText(LOCTEXT("OpenSourceFilesFailed", "Failed to open source files"));
+				NotificationPtr->SetCompletionState(SNotificationItem::CS_Fail);
+			}
+			NotificationPtr->ExpireAndFadeout();
+		}
+	});
 }
 
 bool FSourceCodeNavigation::AddSourceFiles(const TArray<FString>& AbsoluteSourcePaths)

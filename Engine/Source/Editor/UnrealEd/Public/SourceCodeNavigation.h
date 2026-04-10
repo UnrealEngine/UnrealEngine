@@ -357,6 +357,12 @@ public:
 	/** Opens a multiple source files */
 	UNREALED_API static bool OpenSourceFiles(const TArray<FString>& AbsoluteSourcePaths);
 
+	/** Opens a single source file asynchronously, showing a notification while the IDE loads. */
+	UNREALED_API static void OpenSourceFileAsync(const FString& AbsoluteSourcePath, int32 LineNumber = 0, int32 ColumnNumber = 0);
+
+	/** Opens multiple source files asynchronously, showing a notification while the IDE loads. */
+	UNREALED_API static void OpenSourceFilesAsync(const TArray<FString>& AbsoluteSourcePaths);
+
 	/** Add multiple source files to the current solution/project/workspace */
 	UNREALED_API static bool AddSourceFiles(const TArray<FString>& AbsoluteSourcePaths);
 

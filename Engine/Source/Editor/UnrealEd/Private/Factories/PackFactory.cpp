@@ -836,7 +836,7 @@ UObject* UPackFactory::FactoryCreateBinary
 					const FText Message = NSLOCTEXT("PackFactory", "CodeAdded", "Added source file(s). Would you like to edit the code now?");
 					if ( FMessageDialog::Open(EAppMsgType::YesNo, Message) == EAppReturnType::Yes )
 					{
-						FSourceCodeNavigation::OpenSourceFiles(WrittenSourceFiles);
+						FSourceCodeNavigation::OpenSourceFilesAsync(WrittenSourceFiles);
 					}
 				}
 			}

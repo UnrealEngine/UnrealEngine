@@ -601,7 +601,7 @@ void FCompilerResultsLog::OnGotoError(const TSharedRef<IMessageToken>& Token)
 		LineNumberString.LeftChopInline(1, EAllowShrinking::No); // remove right parenthesis
 		int32 LineNumber = FCString::Strtoi(*LineNumberString, NULL, 10);
 
-		FSourceCodeNavigation::OpenSourceFile( FullPath, LineNumber );
+		FSourceCodeNavigation::OpenSourceFileAsync( FullPath, LineNumber );
 	}
 }
 

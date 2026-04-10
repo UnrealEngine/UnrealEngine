@@ -3579,7 +3579,7 @@ void UK2Node_CallFunction::JumpToDefinition() const
 						if (bFileFound)
 						{
 							const FString AbsNativeParentClassHeaderPath = FPaths::ConvertRelativePathToFull(NativeParentClassHeaderPath);
-							bSucceeded = FSourceCodeNavigation::OpenSourceFile(AbsNativeParentClassHeaderPath);
+							FSourceCodeNavigation::OpenSourceFileAsync(AbsNativeParentClassHeaderPath);
 						}
 					}
 				}

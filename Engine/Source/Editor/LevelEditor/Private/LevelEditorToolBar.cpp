@@ -282,7 +282,7 @@ namespace LevelEditorActionHelpers
 			if (bFileFound)
 			{
 				const FString AbsoluteHeaderPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*NativeParentClassHeaderPath);
-				FSourceCodeNavigation::OpenSourceFile( AbsoluteHeaderPath );
+				FSourceCodeNavigation::OpenSourceFileAsync( AbsoluteHeaderPath );
 			}
 		}
 	}
