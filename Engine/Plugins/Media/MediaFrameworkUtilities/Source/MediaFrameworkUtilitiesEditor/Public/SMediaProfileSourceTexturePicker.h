@@ -15,10 +15,18 @@ public:
 	DECLARE_DELEGATE_TwoParams(FOnMediaSourceSelected, UMediaProfile* /* InMediaProfile */, int32 /* InMediaSourceIndex */);
 	
 public:
-	SLATE_BEGIN_ARGS(SMediaProfileSourceTexturePicker) { }
+	SLATE_BEGIN_ARGS(SMediaProfileSourceTexturePicker)
+		: _AllowedClass(nullptr)
+		{ }
 		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, TexturePropertyHandle)
 		SLATE_ARGUMENT(TSharedPtr<FAssetThumbnailPool>, ThumbnailPool)
+		/** Overrides the default UMediaTexture allowed class for the asset picker. */
+		SLATE_ARGUMENT(UClass*, AllowedClass)
+		/** Overrides the default MediaTexture-only asset filter. When unbound, only UMediaTexture assets are shown. */
+		SLATE_EVENT(FOnShouldFilterAsset, OnShouldFilterAsset)
 		SLATE_EVENT(FOnMediaSourceSelected, OnMediaSourceSelected)
+		/** Optional extra widget appended after the media profile button in the custom content slot. */
+		SLATE_NAMED_SLOT(FArguments, AdditionalContent)
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
