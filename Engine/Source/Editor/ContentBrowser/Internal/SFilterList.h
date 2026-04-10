@@ -182,6 +182,19 @@ public:
 	/** Returns a pointer to the active filter container widget (Horizontal or Vertical), nullptr if neither is active */
 	TSharedPtr<SWidget> GetActiveFilterContainer() const;
 
+	/** Returns all frontend filters registered with this filter bar (built-in, extra, and extension-provided). */
+	const TArray<TSharedRef<FFrontendFilter>>& GetAllFrontendFilters() const { return AllFrontendFilters_Internal; }
+
+	/** Returns all custom class/type filters registered with this filter bar. */
+	const TArray<TSharedRef<FCustomClassFilterData>>& GetCustomClassFilters() const { return CustomClassFilters; }
+
+	/**
+	 * Activates a class filter by class path:
+	 * - If not yet pinned: pins and enables it.
+	 * - If already pinned (e.g. disabled): enables it in-place without re-pinning.
+	 */
+	CONTENTBROWSER_API void ActivateClassFilterByPath(const FTopLevelAssetPath& ClassPath);
+
 protected:
 	
 	/** Handler for when the add filter button was clicked */

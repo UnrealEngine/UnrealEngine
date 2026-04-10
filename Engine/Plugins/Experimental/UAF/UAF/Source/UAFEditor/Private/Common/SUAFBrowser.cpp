@@ -11,23 +11,28 @@
 #include "Common/AssetPreview/AnimSequenceAssetPreview.h"
 #include "Common/AssetPreview/IUAFAssetPreview.h"
 #include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
+#include "Common/SUAFBrowserFilterSuggestionStrip.h"
 #include "Common/UAFBrowserMenuContext.h"
 #include "Common/UAFBrowserTabSummoner.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Factories/BlueprintFactory.h"
+#include "Filters/CustomClassFilterData.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/SClassPickerDialog.h"
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
+#include "Interfaces/IPluginManager.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
 #include "NewAssetContextMenu.h"
+#include "SAssetPicker.h"
 #include "SAssetView.h"
+#include "SFilterList.h"
 #include "Sound/SoundWave.h"
 #include "Settings/UAFEditorProjectSettings.h"
 #include "Settings/UAFEditorUserSettings.h"
@@ -397,22 +402,25 @@ TSharedRef<SWidget> SUAFBrowser::Construct_GetTaggedAssetBrowser()
 
 	if (UTaggedAssetBrowserConfiguration* CategoryConfiguration = Cast<UTaggedAssetBrowserConfiguration>(CategoryConfigurationObject))
 	{
+		SAssignNew(SuggestionStrip, SUAFBrowserFilterSuggestionStrip)
+			.OnFilterSuggestionSelected(TDelegate<void()>::CreateSP(this, &SUAFBrowser::OnFilterSuggestionSelected));
+
 		// We intentionally do not restrict AvailableClasses as this will filter types we may not know about from beind displayed
 		// Ex: Even in contexts such as filtering by tag
-		TSharedRef<STaggedAssetBrowser> TaggedBrowser = SNew(STaggedAssetBrowser, *CategoryConfiguration)
+		SAssignNew(TaggedAssetBrowser, STaggedAssetBrowser, *CategoryConfiguration)
 			.AvailableClasses({})
 			.DefaultDetailsTabConfiguration(DefaultDetailsTabConfiguration)
 			.InterfaceOverrideProfiles(OverrideProfiles)
 			.OnOverrideAssetPickerConfig(STaggedAssetBrowser::FOnOverrideAssetPickerConfig::CreateSP(this, &SUAFBrowser::OnOverrideAssetPickerConfig))
 			.OnActiveSectionChanged(STaggedAssetBrowser::FOnActiveSectionChanged::CreateSP(this, &SUAFBrowser::OnActiveSectionChanged))
-			.OnPrimaryFilterSelectionChanged(STaggedAssetBrowser::FOnPrimaryFilterSelectionChanged::CreateSP(this, &SUAFBrowser::OnPrimaryFilterSelectionChanged));
-
-		TaggedAssetBrowserWidgetWeak = TaggedBrowser;
+			.OnPrimaryFilterSelectionChanged(STaggedAssetBrowser::FOnPrimaryFilterSelectionChanged::CreateSP(this, &SUAFBrowser::OnPrimaryFilterSelectionChanged))
+			.AdditionalBottomWidget(SuggestionStrip);
 
 		// @TODO: Implement below, not used at the moment.
 		// Initialize current section from the browser's initial state so the Add button is correct before any section switch
-		CurrentActiveSection = TaggedBrowser->GetActiveSection();
-		return TaggedBrowser;
+		CurrentActiveSection = TaggedAssetBrowser->GetActiveSection();
+
+		return TaggedAssetBrowser.ToSharedRef();
 	}
 
 	return SNullWidget::NullWidget;
@@ -445,6 +453,7 @@ void SUAFBrowser::OnOverrideAssetPickerConfig(FAssetPickerConfig& Config)
 	static const FString UAFBrowserConfigName = TEXT("UAFBrowser");
 
 	Config.OnExtendAssetPickerTopBar.BindSP(this, &SUAFBrowser::OnExtendAssetPickerTopBar);
+	Config.OnSearchTextChanged.BindSP(this, &SUAFBrowser::OnContentSearchTextChanged);
 	Config.bAddFilterUI = true;
 	Config.bAllowDragging = true;
 	Config.bShowPathInColumnView = true;
@@ -462,7 +471,7 @@ void SUAFBrowser::OnOverrideAssetPickerConfig(FAssetPickerConfig& Config)
 
 		Config.HiddenColumnNames = UAFSettings->UAFBrowserHiddenColumns;
 	}
-
+	
 	Config.OnGetAssetContextMenu.Unbind();
 	Config.OnAssetsActivated.Unbind();
 	Config.OnGetCustomAssetToolTip.Unbind();
@@ -481,6 +490,8 @@ void SUAFBrowser::OnOverrideAssetPickerConfig(FAssetPickerConfig& Config)
 	Config.OnColumnVisibilityChanged.BindSP(this, &SUAFBrowser::OnBrowserColumnVisibilityChanged);
 	Config.SaveAssetViewSettingsDelegates.Add(&SaveAssetViewSettingsDelegate);
 	Config.LoadAssetViewSettingsDelegates.Add(&LoadAssetViewSettingsDelegate);
+
+	PopulatePluginFilters(Config);
 }
 
 void SUAFBrowser::OnExtendAssetPickerTopBar(TSharedRef<SHorizontalBox> InAssetPickerTopBar)
@@ -711,6 +722,7 @@ TSharedRef<SWidget> SUAFBrowser::BuildAddImportButtons()
 	if (Mode != EUAFAddButtonMode::ImportOnly)
 	{
 		Box->AddSlot()
+			.Padding(FMargin(2, 0, 6, 0))
 			.AutoWidth()
 			[
 				SNew(SPositiveActionButton)
@@ -722,6 +734,7 @@ TSharedRef<SWidget> SUAFBrowser::BuildAddImportButtons()
 	if (Mode == EUAFAddButtonMode::ImportOnly || Mode == EUAFAddButtonMode::Both)
 	{
 		Box->AddSlot()
+			.Padding(FMargin(2, 0, 6, 0))
 			.AutoWidth()
 			[
 				SNew(SActionButton)
@@ -773,18 +786,18 @@ FString SUAFBrowser::GetNewAssetPath() const
 TArray<UClass*> SUAFBrowser::GetCurrentSectionFilterClasses() const
 {
 	TArray<UClass*> Result;
-	TSharedPtr<STaggedAssetBrowser> Browser = TaggedAssetBrowserWidgetWeak.Pin();
-	if (!Browser)
+
+	if (!TaggedAssetBrowser)
 	{
 		return Result;
 	}
 
 	// Prefer the currently selected primary filters; fall back to all filters in the section
 	// so that GetAddButtonMode() returns the correct mode even before the user picks a filter.
-	TArray<const UTaggedAssetBrowserFilterBase*> Filters = Browser->GetSelectedPrimaryFilters();
+	TArray<const UTaggedAssetBrowserFilterBase*> Filters = TaggedAssetBrowser->GetSelectedPrimaryFilters();
 	if (Filters.IsEmpty())
 	{
-		Filters = Browser->GetAllPrimaryFilters();
+		Filters = TaggedAssetBrowser->GetAllPrimaryFilters();
 	}
 
 	for (const UTaggedAssetBrowserFilterBase* Filter : Filters)
@@ -960,6 +973,220 @@ void SUAFBrowser::CreateAssetWithNameDialog(UFactory* InFactory, const FText& As
 	{
 		AssetTools.CreateAsset(ChosenName, NewAssetPath, Factory->GetSupportedClass(), Factory);
 	}
+}
+
+void SUAFBrowser::PopulatePluginFilters(FAssetPickerConfig& Config)
+{
+	const UUAFEditorProjectSettings* Settings = GetDefault<UUAFEditorProjectSettings>();
+
+	TSharedRef<FFrontendFilterCategory> PluginsCategory = MakeShared<FFrontendFilterCategory>(
+		LOCTEXT("PluginsFilterCategory", "Plugins"),
+		LOCTEXT("PluginsFilterCategoryTooltip", "Filter assets by plugin")
+	);
+
+	PluginFilters.Reset();
+
+	TSet<FName> ExcludedPlugins(Settings->ExcludedBrowserPluginFilters);
+	TSet<FName> AddedPluginNames;
+
+	// Auto-discover project plugins with content
+	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent())
+	{
+		if (Plugin->GetType() != EPluginType::Project)
+		{
+			continue;
+		}
+
+		const FName PluginFName(*Plugin->GetName());
+		if (ExcludedPlugins.Contains(PluginFName))
+		{
+			continue;
+		}
+
+		FString ContentPath = Plugin->GetMountedAssetPath();
+		TSharedRef<FFrontendFilter_UAFPlugin> Filter = MakeShared<FFrontendFilter_UAFPlugin>(
+			PluginsCategory,
+			Plugin->GetName(),
+			Plugin->GetFriendlyName(),
+			MoveTemp(ContentPath)
+		);
+
+		Config.ExtraFrontendFilters.Add(Filter);
+		PluginFilters.Add(Filter);
+		AddedPluginNames.Add(PluginFName);
+	}
+
+	// Add explicitly configured additional plugins not already discovered
+	for (const FName& PluginName : Settings->AdditionalBrowserPluginFilters)
+	{
+		if (AddedPluginNames.Contains(PluginName))
+		{
+			continue;
+		}
+
+		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName.ToString());
+		if (!Plugin.IsValid() || !Plugin->CanContainContent())
+		{
+			continue;
+		}
+
+		FString ContentPath = FString::Printf(TEXT("/%s/"), *Plugin->GetName());
+		TSharedRef<FFrontendFilter_UAFPlugin> Filter = MakeShared<FFrontendFilter_UAFPlugin>(
+			PluginsCategory,
+			Plugin->GetName(),
+			Plugin->GetFriendlyName(),
+			MoveTemp(ContentPath)
+		);
+
+		Config.ExtraFrontendFilters.Add(Filter);
+		PluginFilters.Add(Filter);
+	}
+}
+
+void SUAFBrowser::OnContentSearchTextChanged(const FText& SearchText)
+{
+	// Capture the currently focused widget so we can restore focus after a chip click
+	if (TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetUserFocusedWidget(0))
+	{
+		if (FocusedWidget->GetType() != FName(TEXT("SUAFBrowserChipButton")))
+		{
+			WeakSearchBox = FocusedWidget;
+		}
+	}
+
+	if (!SuggestionStrip.IsValid())
+	{
+		return;
+	}
+
+	const FString Query = SearchText.ToString();
+	TArray<TSharedRef<FFilterSuggestion>> Matches;
+
+	if (!Query.IsEmpty())
+	{
+		// Plugin filters - matched by plugin name or display name
+		for (const TSharedRef<FFrontendFilter_UAFPlugin>& Filter : PluginFilters)
+		{
+			if (Filter->GetPluginName().Contains(Query, ESearchCase::IgnoreCase) ||
+				Filter->GetDisplayName().ToString().Contains(Query, ESearchCase::IgnoreCase))
+			{
+				TSharedRef<FFilterSuggestion> Suggestion = MakeShared<FFilterSuggestion>();
+				Suggestion->DisplayName = Filter->GetDisplayName();
+				Suggestion->IconName    = Filter->GetIconName();
+				Suggestion->Color       = Filter->GetColor();
+				Suggestion->Category    = SUAFBrowserFilterSuggestionStrip::CategoryPlugins;
+				Suggestion->OnActivate.BindLambda([Filter]() { Filter->SetActive(true); });
+				Matches.Add(Suggestion);
+			}
+		}
+
+		// Obtain the filter list from the cached widget chain
+		TSharedPtr<SFilterList> FilterList;
+		if (TaggedAssetBrowser.IsValid())
+		{
+			if (TSharedPtr<SAssetPicker> AssetPicker = TaggedAssetBrowser->GetAssetPicker())
+			{
+				FilterList = AssetPicker->GetFilterList();
+			}
+		}
+
+		// All other frontend filters from the filter bar (excluding plugin filters already handled above)
+		if (FilterList.IsValid())
+		{
+			for (const TSharedRef<FFrontendFilter>& Filter : FilterList->GetAllFrontendFilters())
+			{
+				const bool bIsPluginFilter = PluginFilters.ContainsByPredicate([&Filter](const TSharedRef<FFrontendFilter_UAFPlugin>& PluginFilter) 
+				{ 
+					return PluginFilter == Filter; 
+				});
+
+				if (bIsPluginFilter)
+				{
+					continue;
+				}
+
+				if (Filter->GetName().Contains(Query, ESearchCase::IgnoreCase) ||
+					Filter->GetDisplayName().ToString().Contains(Query, ESearchCase::IgnoreCase))
+				{
+					TSharedRef<FFilterSuggestion> Suggestion = MakeShared<FFilterSuggestion>();
+					Suggestion->DisplayName = Filter->GetDisplayName();
+					Suggestion->IconName = Filter->GetIconName();
+					Suggestion->Color = Filter->GetColor();
+					Suggestion->Category = SUAFBrowserFilterSuggestionStrip::CategoryMisc;
+					TWeakPtr<FFrontendFilter> WeakFilter = Filter;
+					Suggestion->OnActivate.BindLambda([WeakFilter]()
+					{
+						if (TSharedPtr<FFrontendFilter> PinnedFilter = WeakFilter.Pin())
+						{
+							PinnedFilter->SetActive(true);
+						}
+					});
+					Matches.Add(Suggestion);
+				}
+			}
+
+			// Asset class/type filters (e.g. Animation Sequence, Blend Space)
+			TWeakPtr<SFilterList> WeakFilterList = FilterList;
+			for (const TSharedRef<FCustomClassFilterData>& ClassFilter : FilterList->GetCustomClassFilters())
+			{
+				if (ClassFilter->GetName().ToString().Contains(Query, ESearchCase::IgnoreCase) ||
+					ClassFilter->GetFilterName().Contains(Query, ESearchCase::IgnoreCase))
+				{
+					TSharedRef<FFilterSuggestion> Suggestion = MakeShared<FFilterSuggestion>();
+					Suggestion->DisplayName = ClassFilter->GetName();
+					Suggestion->IconName = FName("ClassIcon.Object");
+					Suggestion->Color = ClassFilter->GetColor();
+					Suggestion->Category  = SUAFBrowserFilterSuggestionStrip::CategoryTypes;
+					FTopLevelAssetPath ClassPath = ClassFilter->GetClassPathName();
+					Suggestion->OnActivate.BindLambda([WeakFilterList, ClassPath]()
+					{
+						if (TSharedPtr<SFilterList> PinnedFilterList = WeakFilterList.Pin())
+						{
+							PinnedFilterList->ActivateClassFilterByPath(ClassPath);
+						}
+					});
+					Matches.Add(Suggestion);
+				}
+			}
+		}
+	}
+
+	SuggestionStrip->SetSuggestions(Matches);
+}
+
+void SUAFBrowser::OnFilterSuggestionSelected()
+{
+	// Clear the search text — this triggers OnContentSearchTextChanged("") which collapses the suggestion strip
+	if (TaggedAssetBrowser.IsValid())
+	{
+		if (TSharedPtr<SAssetPicker> AssetPicker = TaggedAssetBrowser->GetAssetPicker())
+		{
+			AssetPicker->ClearSearchText();
+		}
+	}
+
+	// Return keyboard focus to the search box so the user can continue typing
+	if (TSharedPtr<SWidget> SearchBox = WeakSearchBox.Pin())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(SearchBox, EFocusCause::SetDirectly);
+	}
+}
+
+FReply SUAFBrowser::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	// When Tab is pressed while the search box has focus and the suggestion strip has chips,
+	// redirect focus to the first chip instead of moving to the next focusable widget.
+	if (InKeyEvent.GetKey() == EKeys::Tab && !InKeyEvent.IsShiftDown())
+	{
+		TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetUserFocusedWidget(0);
+		if (SuggestionStrip.IsValid() && SuggestionStrip->HasAnySuggestions()
+			&& FocusedWidget.IsValid() && FocusedWidget == WeakSearchBox.Pin())
+		{
+			SuggestionStrip->FocusFirstChip();
+			return FReply::Handled();
+		}
+	}
+	return FReply::Unhandled();
 }
 
 } // namespace UE::UAF::Editor

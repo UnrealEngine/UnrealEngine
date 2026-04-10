@@ -17,6 +17,7 @@
 
 #define UE_API USERASSETTAGSEDITOR_API
 
+class SAssetPicker;
 class UTaggedAssetBrowserMenuContext;
 struct FAssetPickerConfig;
 
@@ -142,6 +143,9 @@ public:
 
 	/** Returns the currently active section, or nullptr if no section is active. */
 	UE_API const UTaggedAssetBrowserSection* GetActiveSection() const;
+
+	/** Returns the asset picker widget inside this browser, if it exists */
+	UE_API TSharedPtr<SAssetPicker> GetAssetPicker() const;
 
 	/** Returns the currently selected primary filter items. */
 	UE_API TArray<const UTaggedAssetBrowserFilterBase*> GetSelectedPrimaryFilters() const;

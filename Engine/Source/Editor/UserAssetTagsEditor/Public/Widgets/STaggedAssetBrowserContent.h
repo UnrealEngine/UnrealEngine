@@ -9,12 +9,14 @@
 
 #define UE_API USERASSETTAGSEDITOR_API
 
+class SAssetPicker;
+
 class STaggedAssetBrowserContent : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterAsset, const FAssetData&)
 	DECLARE_DELEGATE_RetVal(TArray<TSharedRef<FFrontendFilter>>, FOnGetExtraFrontendFilters)
-	
+
 	SLATE_BEGIN_ARGS(STaggedAssetBrowserContent)
 		{
 		}
@@ -27,13 +29,19 @@ public:
 	UE_API void SetARFilter(FARFilter InFilter);
 
 	UE_API TArray<FAssetData> GetCurrentSelection() const;
-private:	
+
+	/** Returns the asset picker widget created during construction, if it exists. */
+	UE_API TSharedPtr<SAssetPicker> GetAssetPicker() const;
+
+private:
 	FRefreshAssetViewDelegate RefreshAssetViewDelegate;
 	FSyncToAssetsDelegate SyncToAssetsDelegate;
 	FSetARFilterDelegate SetNewFilterDelegate;
 	FGetCurrentSelectionDelegate GetCurrentSelectionDelegate;
 
 	FAssetPickerConfig InitialAssetPickerConfig;
+
+	TSharedPtr<SAssetPicker> AssetPickerPtr;
 };
 
 #undef UE_API

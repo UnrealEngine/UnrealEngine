@@ -89,7 +89,8 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 	OnFolderEnteredDelegate = InArgs._AssetPickerConfig.OnFolderEntered;
 	OnGetAssetContextMenu = InArgs._AssetPickerConfig.OnGetAssetContextMenu;
 	OnGetFolderContextMenu = InArgs._AssetPickerConfig.OnGetFolderContextMenu;
-	
+	OnSearchTextChangedDelegate = InArgs._AssetPickerConfig.OnSearchTextChanged;
+
 	// Break up the incoming filter into a sources data and backend filter.
 	TArray<FCollectionRef> CollectionsFilter = InArgs._AssetPickerConfig.CollectionsFilter;
 
@@ -440,6 +441,19 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 	AssetViewPtr->RequestSlowFullListRefresh();
 }
 
+void SAssetPicker::ClearSearchText()
+{
+	if (SearchBoxPtr.IsValid())
+	{
+		SearchBoxPtr->SetText(FText::GetEmpty());
+	}
+}
+
+TSharedPtr<SFilterList> SAssetPicker::GetFilterList() const
+{
+	return FilterListPtr;
+}
+
 TSharedPtr<SWidget> SAssetPicker::GetSearchBox() const
 {
 	return SearchBoxPtr;
@@ -541,6 +555,7 @@ void SAssetPicker::SetSearchBoxText(const FText& InSearchText)
 void SAssetPicker::OnSearchBoxChanged(const FText& InSearchText)
 {
 	SetSearchBoxText( InSearchText );
+	OnSearchTextChangedDelegate.ExecuteIfBound(InSearchText);
 }
 
 void SAssetPicker::OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo)
