@@ -25,7 +25,7 @@
     <DefineConstants>$(DefineConstants);WITH_AUTOUPDATE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="EnvDTE" Version="17.11.40262" />
+    <PackageReference Include="EnvDTE" Version="17.14.40260" />
     <PackageReference Include="Microsoft.VisualStudio.Setup.Configuration.Interop" Version="3.14.2075" />
     <PackageReference Include="Sentry" Version="3.15.0" />
     <PackageReference Include="Serilog.Expressions" Version="3.2.1" />
