@@ -887,7 +887,10 @@ namespace UnrealBuildTool
 					DirectoryToResponseFile.Add(Pair.Key, ResponseFile);
 				}
 
-				foreach (FileReference File in SourceFiles.OrderBy(x => x.FullName))
+				IEnumerable<FileReference> SourceFilesForClangCompilationDatabase = SourceFiles
+					.Where(x => x.HasExtension(".cpp") || x.HasExtension(".cc") || x.HasExtension(".cxx") || x.HasExtension(".c"))
+					.OrderBy(x => x.FullName);
+				foreach (FileReference File in SourceFilesForClangCompilationDatabase)
 				{
 					DirectoryReference Directory = File.Directory;
 
