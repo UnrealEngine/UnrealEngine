@@ -90,7 +90,15 @@ float FAlignmentNotifyInstance::GetWeight(float CurrentTime, const FAlignmentWar
 		const float StartTimeWithRatio = FMath::Max(FMath::Lerp(StartTime, EndTime, WarpCurve.StartRatio), ActualStartTime);
 		const float EndTimeWithRatio = FMath::Lerp(StartTime, EndTime, WarpCurve.EndRatio);
 			
-		const float CurrentRelativeTime = FMath::Clamp((CurrentTime-StartTimeWithRatio)/(EndTimeWithRatio-StartTimeWithRatio), 0,1);
+		float CurrentRelativeTime;
+		if (StartTimeWithRatio < EndTimeWithRatio - UE_SMALL_NUMBER)
+		{
+			CurrentRelativeTime = FMath::Clamp((CurrentTime - StartTimeWithRatio) / (EndTimeWithRatio - StartTimeWithRatio), 0, 1);
+		}
+		else
+		{
+			CurrentRelativeTime = 1.f;
+		}
 		
 		switch(WarpCurve.CurveType)
 		{
@@ -136,13 +144,9 @@ void FAlignmentNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, f
 		{
 			TargetTransform = *FoundTransform;
 			
-			static const FBox UnitBox(FVector(-10, -10, -10), FVector(10, 10, 10));
-			UE_VLOG_OBOX(Output.AnimInstanceProxy->GetAnimInstanceObject(), "Alignment", Display, UnitBox, TargetTransform.ToMatrixWithScale(), FColor::Blue, TEXT(""));
-			
 			// get alignment transform
 			const float PredictionDelta = EndTime - CurrentTime ;
 			
-
 			if (AlignBone.HasValidSetup())
 			{
 				// get alignment bone relative to predicted root motion end point, and remove that as an offset to the alignment target
@@ -157,6 +161,10 @@ void FAlignmentNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, f
 			}
 			
 			TargetTransform = AlignmentNotify->AlignOffset * TargetTransform;
+
+			static const FBox UnitBox(FVector(-10, -10, -10), FVector(10, 10, 10));
+			UE_VLOG_OBOX(Output.AnimInstanceProxy->GetAnimInstanceObject(), "Alignment", Display, UnitBox, TargetTransform.ToMatrixWithScale(), FColor::Blue, TEXT(""));
+			
 			StartingRootTransform = RootBoneTransform;
 			
 			// extract root motion trajectory todo: this should be cached and reused
@@ -281,7 +289,6 @@ void FAlignmentNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, f
 							WarpedTrajectory[i].SetRotation(OldRotation*DirectionChange);
 						}
 					}
-					
 				}
 			}
 			
@@ -295,7 +302,6 @@ void FAlignmentNotifyInstance::Update(const UAnimSequenceBase* AnimationAsset, f
 				
 				WarpedTrajectory[i].SetRotation(FQuat::Slerp(OldRotation, TransformFromTarget.GetRotation(), Weight));
 			}
-			
 		}
 	}
 	
