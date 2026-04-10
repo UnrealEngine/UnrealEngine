@@ -1548,6 +1548,45 @@ namespace UE::AIAssistant
 			TEXT("{}"), false);
 		return true;
 	}
+	
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestStaleEnvironmentUpdateIgnored,
+		"AI.Assistant.WebApplication.StaleEnvironmentUpdateIgnored",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestStaleEnvironmentUpdateIgnored::RunTest(
+		const FString& UnusedParameters)
+	{
+		FInitializedSpyWebApplication Setup(*this);
+		if (!Setup.EnsureInitialized()) return false;
+
+		const TSharedPtr<FFakeWebApi> FakeWebApi = Setup.Tracker.GetWebApi();
+		if (!FakeWebApi) return false;
+		FakeWebApi->ExecutedAsyncFunctions.Empty();
+
+		// register toolsets to trigger overlapping environment updates
+		Setup.Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("First")));
+		Setup.Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Second")));
+
+		auto AddCalls = FakeWebApi->FindExecutedAsyncFunctions(
+			nullptr, TEXT("addAgentEnvironment"));
+		if (!TestEqual(TEXT("TwoAddCalls"), AddCalls.Num(), 2)) return false;
+
+		// message should be blocked while reconfiguring environment
+		Setup.WebApplication->AddUserMessageToConversation(CreateUserMessage());
+
+		// block on stale environment update
+		FakeWebApi->CompleteAsyncFunction(AddCalls[0], *FAgentEnvironmentHandle().ToJson(false), false);
+		(void)TestEqual(TEXT("MessageStillBlocked"),
+			FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 0);
+
+		// unblock on last environment update
+		FakeWebApi->CompleteAsyncFunction(AddCalls[1], *FAgentEnvironmentHandle().ToJson(false), false);
+		(void)TestEqual(TEXT("MessageSentAfterLatest"),
+			FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 1);
+
+		return true;
+	}
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationTestBuildPendingFileListOptions,

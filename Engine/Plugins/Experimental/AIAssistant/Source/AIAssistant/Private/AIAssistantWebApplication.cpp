@@ -185,13 +185,18 @@ namespace UE::AIAssistant
 			bAgentEnvironmentIsUefn.GetValue() != bRequestedAgentEnvironmentIsUefn;
 		if (!bForce && !bUefnModeChanged && ConversationReadyExecutor.IsAgentEnvironmentConfigured()) return;
 
-		(void)WithWebApi(
-			[this, bUseUefnMode](FWebApi& WebApi) -> void
+		// Block responses until the backend has the updated agent environment
+		ConversationReadyExecutor.NotifyAgentEnvironmentReconfiguring();
+
+		const uint32 AgentUpdateGeneration = ++AgentEnvironmentUpdateGeneration;
+
+		if (!WithWebApi(
+			[this, bUseUefnMode, AgentUpdateGeneration](FWebApi& WebApi) -> void
 			{
 				UE_LOGF(LogAIAssistant, Log, "Update agent environment...");
 				// Configure the agent's environment.
 				WebApi.AddAgentEnvironment(*GetAgentEnvironment(bUseUefnMode)).Next(
-					[WeakThis = SharedThis(this).ToWeakPtr(), bUseUefnMode](
+					[WeakThis = SharedThis(this).ToWeakPtr(), bUseUefnMode, AgentUpdateGeneration](
 						const auto& Result) mutable -> void
 					{
 						auto This = WeakThis.Pin();
@@ -206,21 +211,30 @@ namespace UE::AIAssistant
 						}
 						const auto& EnvironmentId = Result.GetValue().Id;
 						if (!This->WithWebApi(
-							[&This, bUseUefnMode, &EnvironmentId](FWebApi& WebApi)
+							[&This, AgentUpdateGeneration, bUseUefnMode, &EnvironmentId](FWebApi& WebApi)
 							{
 								UE_LOGF(
 									LogAIAssistant, Log,
 									"Set agent environment to %ls", *EnvironmentId.Id);
 								WebApi.SetAgentEnvironment(EnvironmentId);
 								This->bAgentEnvironmentIsUefn.Emplace(bUseUefnMode);
-								This->ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
-								This->LoadState = ELoadState::Complete;
+
+								// notify agent configured when all in-flight updates are completed
+								if (AgentUpdateGeneration == This->AgentEnvironmentUpdateGeneration)
+								{
+									This->ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
+									This->LoadState = ELoadState::Complete;
+								}
 							}))
 						{
 							This->ResetState(ELoadState::Error);
 						}
 					});
-			});
+			}))
+		{
+			// revert the executor block if the web api is not available
+			ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
+		}
 	}
 
 	UE::ToolsetRegistry::FToolsetRegistry& FWebApplication::GetToolsetRegistry()
@@ -722,6 +736,7 @@ namespace UE::AIAssistant
 	{
 		UE::TUniqueLock StateLock(StateMutex);
 		ResetConversationState();
+		AgentEnvironmentUpdateGeneration = 0;
 		ProcessedMessageIds.Empty();
 		ProcessedToolCallIds.Empty();
 		CancelledConversationIds.Empty();

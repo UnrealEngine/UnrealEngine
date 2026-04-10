@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
 #include "Containers/Set.h"
@@ -227,6 +229,10 @@ namespace UE::AIAssistant
 		ELoadState LoadState = ELoadState::NotLoaded;
 
 		UE::ToolsetRegistry::FDelegateHandleRaii OnToolsetRegisteredCallbackHandle;
+
+		// Generation counter for environment updates. Incremented each time an update starts;
+		// only the latest generation's completion unblocks EDA responses.
+		std::atomic<uint32> AgentEnvironmentUpdateGeneration = 0;
 
 	public:
 		// Create a factory for web API instances.

@@ -32,6 +32,14 @@ namespace UE::AIAssistant
 		UpdateExecuteWhenReady();
 	}
 
+	void FConversationReadyExecutor::NotifyAgentEnvironmentReconfiguring()
+	{
+		{
+			UE::TUniqueLock Lock(StateMutex);
+			bConfiguredAgentEnvironment = false;
+		}
+	}
+
 	bool FConversationReadyExecutor::SetCreatingConversation(bool bNewCreatingConversation)
 	{
 		bool bPreviousCreatingConversation;
