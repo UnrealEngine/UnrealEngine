@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ToolInterfaces/IMorphTargetEditingToolInterface.h"
+#include "IMorphTargetEditingToolInterface.h"
 #include "MeshVertexSculptTool.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "BaseTools/MultiSelectionMeshEditingTool.h"

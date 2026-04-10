@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolInterfaces/IMorphTargetEditingToolInterface.h"
+#include "IMorphTargetEditingToolInterface.h"
 
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"

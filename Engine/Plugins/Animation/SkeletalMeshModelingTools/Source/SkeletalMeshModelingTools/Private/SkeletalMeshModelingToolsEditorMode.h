@@ -310,4 +310,14 @@ private:
 
 	TValueWatcher<FSkeletonStateFactors> SkeletonStateUpdater;
 	
+	int32 ToolReactivateScopeDepth = 0;
+
+	struct FToolReactivateScope
+	{
+		FToolReactivateScope(USkeletalMeshModelingToolsEditorMode* InMode);
+		~FToolReactivateScope();
+	private:
+		USkeletalMeshModelingToolsEditorMode* Mode = nullptr;
+		bool bNeedsReactivate = false;
+	};
 };

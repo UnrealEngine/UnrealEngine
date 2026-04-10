@@ -3,7 +3,6 @@
 #include "SkeletalMeshModelingToolsEditorMode.h"
 
 #include "AttributeEditorTool.h"
-#include "ToolInterfaces/IMorphTargetEditingToolInterface.h"
 #include "SkeletalMeshModelingToolsEditorModeToolkit.h"
 #include "SkeletalMeshModelingToolsCommands.h"
 #include "SkeletalMeshGizmoUtils.h"
@@ -639,28 +638,41 @@ FName USkeletalMeshModelingToolsEditorMode::GetEditingMorphTarget() const
 	return EditingMorphTarget;
 }
 
-
-
-void USkeletalMeshModelingToolsEditorMode::HandleSetEditingMorphTarget(FName InMorphTarget)
+USkeletalMeshModelingToolsEditorMode::FToolReactivateScope::FToolReactivateScope(USkeletalMeshModelingToolsEditorMode* InMode)
+	: Mode(InMode)
 {
-	// Such that EditingMorphTarget is recorded for undo/redo 
-	Modify();
-	EditingMorphTarget = InMorphTarget;
-
-	// Restart active morph target editing tool so it picks up the new editing target
-	UInteractiveToolManager* ToolManager = GetInteractiveToolsContext()->ToolManager;
-	if (ToolManager->HasActiveTool(EToolSide::Left))
+	if (Mode->ToolReactivateScopeDepth == 0)
 	{
-		UInteractiveTool* ActiveTool = ToolManager->GetActiveTool(EToolSide::Left);
-		if (Cast<IMorphTargetEditingToolInterface>(ActiveTool))
+		UInteractiveToolManager* ToolManager = Mode->GetInteractiveToolsContext()->ToolManager;
+		if (ToolManager->HasActiveTool(EToolSide::Left))
 		{
 			EToolShutdownType ShutdownType = ToolManager->CanAcceptActiveTool(EToolSide::Left)
 				? EToolShutdownType::Accept
 				: EToolShutdownType::Completed;
 			ToolManager->DeactivateTool(EToolSide::Left, ShutdownType);
-			ToolManager->ActivateTool(EToolSide::Left);
+			bNeedsReactivate = true;
 		}
 	}
+	Mode->ToolReactivateScopeDepth++;
+}
+
+USkeletalMeshModelingToolsEditorMode::FToolReactivateScope::~FToolReactivateScope()
+{
+	Mode->ToolReactivateScopeDepth--;
+	if (Mode->ToolReactivateScopeDepth == 0 && bNeedsReactivate)
+	{
+		UInteractiveToolManager* ToolManager = Mode->GetInteractiveToolsContext()->ToolManager;
+		ToolManager->ActivateTool(EToolSide::Left);
+	}
+}
+
+void USkeletalMeshModelingToolsEditorMode::HandleSetEditingMorphTarget(FName InMorphTarget)
+{
+	FToolReactivateScope ReactivateScope(this);
+
+	// Such that EditingMorphTarget is recorded for undo/redo 
+	Modify();
+	EditingMorphTarget = InMorphTarget;
 }
 
 
@@ -686,25 +698,25 @@ float USkeletalMeshModelingToolsEditorMode::GetMorphTargetWeight(FName MorphTarg
 
 FName USkeletalMeshModelingToolsEditorMode::HandleAddMorphTarget(FName InName)
 {
+	FToolReactivateScope ReactivateScope(this);
+
 	FName NewMorphTarget = GetCurrentEditingCache()->AddMorphTarget(InName);
+	GetCurrentEditingCache()->OverrideMorphTargetWeight(NewMorphTarget, 1.0f);
 	
 	HandleSetEditingMorphTarget(NewMorphTarget);
-	GetCurrentEditingCache()->OverrideMorphTargetWeight(NewMorphTarget, 1.0f);
 	
 	return NewMorphTarget;
 }
 
 FName USkeletalMeshModelingToolsEditorMode::HandleRenameMorphTarget(FName OldName, FName NewName)
 {
-	bool bSetEditingMorphTargetAgain = false;
-	if (GetEditingMorphTarget() == OldName)
-	{
-		bSetEditingMorphTargetAgain = true;
-	}
-	
+	FToolReactivateScope ReactivateScope(this);
+
+	bool bIsRenamingEditingMorphTarget = (GetEditingMorphTarget() == OldName);
+
 	FName FinalNewName = GetCurrentEditingCache()->RenameMorphTarget(OldName, NewName);
 
-	if (bSetEditingMorphTargetAgain)
+	if (bIsRenamingEditingMorphTarget)
 	{
 		HandleSetEditingMorphTarget(FinalNewName);
 	}
@@ -714,15 +726,13 @@ FName USkeletalMeshModelingToolsEditorMode::HandleRenameMorphTarget(FName OldNam
 
 void USkeletalMeshModelingToolsEditorMode::HandleRemoveMorphTargets(const TArray<FName>& Names)
 {
-	bool bClearEditingMorphTarget= false;
-	if (Names.Contains(GetEditingMorphTarget()))
-	{
-		bClearEditingMorphTarget = true;
-	}
-	
+	FToolReactivateScope ReactivateScope(this);
+
+	bool bIsRemovingEditingMorphTarget = Names.Contains(GetEditingMorphTarget());
+
 	GetCurrentEditingCache()->RemoveMorphTargets(Names);
 
-	if (bClearEditingMorphTarget)
+	if (bIsRemovingEditingMorphTarget)
 	{
 		HandleSetEditingMorphTarget(NAME_None);
 	}
@@ -730,16 +740,19 @@ void USkeletalMeshModelingToolsEditorMode::HandleRemoveMorphTargets(const TArray
 
 TArray<FName> USkeletalMeshModelingToolsEditorMode::HandleDuplicateMorphTargets(const TArray<FName>& Names)
 {
+	FToolReactivateScope ReactivateScope(this);
 	return GetCurrentEditingCache()->DuplicateMorphTargets(Names);
 }
 
 void USkeletalMeshModelingToolsEditorMode::HandleMirrorMorphTarget(FName Name)
 {
+	FToolReactivateScope ReactivateScope(this);
 	GetCurrentEditingCache()->MirrorMorphTargets({Name});
 }
 
 void USkeletalMeshModelingToolsEditorMode::HandleFlipMorphTarget(FName Name)
 {
+	FToolReactivateScope ReactivateScope(this);
 	GetCurrentEditingCache()->FlipMorphTargets({Name});
 }
 

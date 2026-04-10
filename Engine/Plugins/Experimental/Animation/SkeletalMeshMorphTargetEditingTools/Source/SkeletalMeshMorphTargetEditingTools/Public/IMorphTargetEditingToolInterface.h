@@ -8,8 +8,6 @@
 
 #include "IMorphTargetEditingToolInterface.generated.h"
 
-#define UE_API SKELETALMESHMODELINGTOOLS_API
-
 class UMorphTargetEditingToolProperties;
 
 UINTERFACE(MinimalAPI)
@@ -22,8 +20,8 @@ class IMorphTargetEditingToolInterface : public IInterface
 {
 	GENERATED_BODY()
 public:
-	UE_API virtual void SetupMorphEditingToolCommon();
-	UE_API virtual void ShutdownMorphEditingToolCommon();
+	virtual void SetupMorphEditingToolCommon();
+	virtual void ShutdownMorphEditingToolCommon();
 	virtual void SetupCommonProperties(const TFunction<void(UMorphTargetEditingToolProperties*)>& InSetupFunction) = 0;
 };
 
@@ -35,5 +33,3 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "MorphTarget", meta = (NoResetToDefault, DisplayName = "Name"))
 	FName EditMorphTargetName;
 };
-
-#undef UE_API
