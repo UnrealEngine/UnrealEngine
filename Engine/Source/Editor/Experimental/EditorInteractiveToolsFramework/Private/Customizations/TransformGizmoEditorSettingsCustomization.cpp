@@ -184,6 +184,12 @@ FTransformGizmoEditorSettingsCustomization::FTransformGizmoEditorSettingsCustomi
 		{
 			return UEditorInteractiveGizmoManager::GetTransformGizmoVersion() >= 1;
 		});
+
+	IsUsingLegacyGizmosAttribute = TAttribute<bool>::Create(
+		[]()
+		{
+			return UEditorInteractiveGizmoManager::GetTransformGizmoVersion() == 0;
+		});
 }
 
 void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& InDetailBuilder)
@@ -641,23 +647,28 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 
 		// Gizmo Size
 		TSharedPtr<IPropertyHandle> GizmoSizePropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, TransformGizmoSize));
-		LegacyGizmoCategory.AddProperty(GizmoSizePropertyHandle);
+		LegacyGizmoCategory.AddProperty(GizmoSizePropertyHandle)
+		.EditCondition(IsUsingLegacyGizmosAttribute, { });
 
 		// Enable Arcball Rotate
 		TSharedPtr<IPropertyHandle> EnableArcballPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableArcballRotate));
-		LegacyGizmoCategory.AddProperty(EnableArcballPropertyHandle);
+		LegacyGizmoCategory.AddProperty(EnableArcballPropertyHandle)
+		.EditCondition(IsUsingLegacyGizmosAttribute, { });
 
 		// Enable Screen Rotate
 		TSharedPtr<IPropertyHandle> EnableScreenRotatePropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableScreenRotate));
-		LegacyGizmoCategory.AddProperty(EnableScreenRotatePropertyHandle);
+		LegacyGizmoCategory.AddProperty(EnableScreenRotatePropertyHandle)
+		.EditCondition(IsUsingLegacyGizmosAttribute, { });
 
 		// Enable Axis Drawing for Transform Edit Widget
 		TSharedPtr<IPropertyHandle> EnableAxisDrawingPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableAxisDrawing));
-		LegacyGizmoCategory.AddProperty(EnableAxisDrawingPropertyHandle);
+		LegacyGizmoCategory.AddProperty(EnableAxisDrawingPropertyHandle)
+		.EditCondition(IsUsingLegacyGizmosAttribute, { });
 
 		// Enable Combined Translate/Rotate Widget
 		TSharedPtr<IPropertyHandle> EnableCombinedTranslateRotatePropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableCombinedTranslateRotate));
-		LegacyGizmoCategory.AddProperty(EnableCombinedTranslateRotatePropertyHandle);
+		LegacyGizmoCategory.AddProperty(EnableCombinedTranslateRotatePropertyHandle)
+		.EditCondition(IsUsingLegacyGizmosAttribute, { });
 	}
 }
 

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "EditorGizmos/EditorGizmoElementShared.h"
 #include "EditorGizmos/EditorTRSGizmo.h"
 #include "Engine/DeveloperSettings.h"
 #include "EditorGizmos/TransformGizmo.h"
@@ -26,35 +25,35 @@ public:
 	UE_API virtual void PostReloadConfig(class FProperty* PropertyThatWasLoaded) override;
 #endif
 
-	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", DisplayName = "Transform Gizmo Size", meta = (ClampMin = "-10.0", ClampMax = "150.0", EditCondition = "!(bUseExperimentalGizmo || bUseEditorTRSGizmo)"))
+	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", DisplayName = "Transform Gizmo Size", meta = (ClampMin = "-10.0", ClampMax = "150.0"))
 	float TransformGizmoSize = 0.0f;
 
 	/**
 	 * Allow arcball rotation with rotate widget
 	 * (updates the setting with the same name found in Level Editor Viewport Settings)
 	 */
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Arcball Rotate", meta = (EditCondition = "!(bUseExperimentalGizmo || bUseEditorTRSGizmo)"))
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Arcball Rotate")
 	bool bEnableArcballRotate;
 
 	/**
 	 * Allow screen rotation with rotate widget
 	 * (updates the setting with the same name found in Level Editor Viewport Settings)
 	 */
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Screen Rotate", meta = (EditCondition = "!(bUseExperimentalGizmo || bUseEditorTRSGizmo)"))
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Screen Rotate")
 	bool bEnableScreenRotate;
 
 	/**
 	 * If true, the Edit widget of a transform will display the axis
 	 * (updates the setting with the same name found in Level Editor Viewport Settings)
 	 */
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Axis drawing for Transform Edit Widget", meta = (EditCondition = "!(bUseExperimentalGizmo || bUseEditorTRSGizmo)"))
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Axis drawing for Transform Edit Widget")
 	bool bEnableAxisDrawing;
 
 	/**
 	 * Allow translate/rotate widget
 	 * (updates the setting with the same name found in Level Editor Viewport Settings)
 	 */
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Combined Translate/Rotate Widget", meta = (EditCondition = "!(bUseExperimentalGizmo || bUseEditorTRSGizmo)"))
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Combined Translate/Rotate Widget")
 	bool bEnableCombinedTranslateRotate;
 	//~ End Transform Gizmo Category
 
@@ -66,7 +65,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Experimental", Getter = "UsesNewTRSGizmo", Setter = "SetUseNewTRSGizmo")
 	bool bUseEditorTRSGizmo = true;
 
-	UPROPERTY(Config, EditAnywhere, Category = "Experimental", meta = (ShowOnlyInnerProperties, EditCondition = "bUseExperimentalGizmo || bUseEditorTRSGizmo"))
+	UPROPERTY(Config, EditAnywhere, Category = "Experimental", meta = (ShowOnlyInnerProperties))
 	FGizmosParameters GizmosParameters;
 	//~ End Experimental Gizmo Category
 

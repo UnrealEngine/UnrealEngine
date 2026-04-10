@@ -42,5 +42,6 @@ private:
 
 private:
 	TAttribute<bool> IsUsingNewGizmosAttribute;
+	TAttribute<bool> IsUsingLegacyGizmosAttribute;
 	TWeakPtr<IDetailLayoutBuilder> WeakDetailBuilder;
 };
