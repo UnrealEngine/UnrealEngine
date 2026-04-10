@@ -290,6 +290,7 @@ namespace UnrealVS
 					// New text set on the combo - set the command line property
 					DesiredCommandLine = null;
 					CommitCommandLineText(InString);
+					_CachedCommandLineTextDirty = true;
 				}
 				else if (OleArgs.OutValue != IntPtr.Zero)
 				{
@@ -316,6 +317,7 @@ namespace UnrealVS
 							TextToDisplay = DesiredCommandLine;
 							DesiredCommandLine = null;
 							CommitCommandLineText(TextToDisplay);
+							_CachedCommandLineTextDirty = true;
 						}
 						else
 						{

@@ -1,3 +1,6 @@
+1.87.0.0
+* Fixed command line combo box not updating after switching entries in VS2026.
+
 1.86.0.0
 * Added Cycle Related File command. This command will cycle through files related to the current file. For example, if you are in a .cpp file, it will open the corresponding .h file, and vice versa.
 
