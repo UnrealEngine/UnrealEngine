@@ -171,7 +171,7 @@ namespace uba
 					reinterpret_cast<const UInt8*>(str.data),
 					static_cast<CFIndex>(str.count),
 					kCFStringEncodingUTF8,
-					kCFStringEncodingUTF8 == kCFStringEncodingUTF8 ? false : false // just "false"
+					false //kCFStringEncodingUTF8 == kCFStringEncodingUTF8 ? false : false // just "false"
 				);
 				if (!cfStr)
 					return;
@@ -571,7 +571,8 @@ namespace uba
 				GetFullPathNameW(filePath, 512, fixedPath, nullptr);
 
 				m_fileName.Append(fixedPath);
-				if (false)
+				bool playFile = false;
+				if (playFile)
 				{
 					m_trace.ReadFile(m_traceView, fixedPath, true);
 
