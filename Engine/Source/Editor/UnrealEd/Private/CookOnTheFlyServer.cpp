@@ -4663,11 +4663,10 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 #if DEBUG_COOKONTHEFLY
 	UE_LOG(LogCook, Display, TEXT("Processing request %s"), *ReportingFileName);
 #endif
-	static TSet<FString> CookWarningsList;
 	TOptional<TInheritedGuardValueAccessors<GetOutputCookingWarnings, SetOutputCookingWarnings>> OutputCookingWarningsGuard;
-	if (CookWarningsList.Contains(FileName) == false)
+	if (!PackageData.HasBeenLoadedForCooking())
 	{
-		CookWarningsList.Add(FileName);
+		PackageData.SetHasBeenLoadedForCooking(true);
 		OutputCookingWarningsGuard.Emplace(IsCookFlagSet(ECookInitializationFlags::OutputVerboseCookerWarnings));
 	}
 
