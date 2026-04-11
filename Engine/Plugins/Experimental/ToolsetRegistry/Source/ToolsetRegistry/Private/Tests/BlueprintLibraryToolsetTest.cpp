@@ -802,25 +802,5 @@ void FToolsetRegistryToolsetTestGetAllSchemas::Define()
 	});
 }
 
-// Run python tests
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FBlueprintLibraryToolsetTestPythonTests,
-	"AI.ToolsetRegistry.BlueprintLibraryToolset.PythonTests",
-	ToolsetRegistryTest::Flags)
-
-bool FBlueprintLibraryToolsetTestPythonTests::RunTest(
-	const FString& UnusedParameters)
-{
-	if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
-	{
-		return true;
-	}
-
-	FPythonCommandEx PythonCommand = FPythonCommandEx();
-	PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteStatement;
-	PythonCommand.Command = TEXT("import toolset_registry.tests; toolset_registry.tests.run_tests()");
-	return IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand);
-}
-
 #endif	// WITH_DEV_AUTOMATION_TESTS
 
