@@ -8,7 +8,6 @@
 #include "EditMode/ControlRigEditModeUtil.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
-#include "Editor/SRigSpacePickerWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
 

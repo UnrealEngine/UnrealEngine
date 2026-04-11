@@ -40,7 +40,6 @@
 #include "MovieSceneSpawnableAnnotation.h"
 #include "ISequencerModule.h"
 #include "MovieSceneTracksComponentTypes.h"
-#include "Editor/SRigSpacePickerWidget.h"
 #include "Tools/ControlRigSnapper.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
@@ -61,6 +60,7 @@
 #include "TimeToPixel.h"
 #include "Templates/Tuple.h"
 #include "Sequencer/ControlRigSequencerHelpers.h"
+#include "SpacePicker/Views/SRigSpacePickerBakeDialog.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigEditMode"
 
@@ -69,69 +69,6 @@
 //do not compensate via the FControlRigParameterTrackEditor setting a key.
 static bool bDoNotCompensate = false;
 
-static FKeyHandle SequencerOpenSpaceSwitchDialog(UControlRig* ControlRig, TArray<FRigElementKey> SelectedControls,ISequencer* Sequencer, FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneSection* SectionToKey, FFrameNumber Time)
-{
-	FKeyHandle Handle = FKeyHandle::Invalid();
-	if (ControlRig == nullptr || Sequencer == nullptr)
-	{
-		return Handle;
-	}
-
-	TSharedRef<SRigSpacePickerWidget> PickerWidget =
-	SNew(SRigSpacePickerWidget)
-	.Hierarchy(ControlRig->GetHierarchy())
-	.Controls(SelectedControls)
-	.Title(LOCTEXT("PickSpace", "Pick Space"))
-	.AllowDelete(false)
-	.AllowReorder(false)
-	.AllowAdd(false)
-	.GetControlCustomization_Lambda([ControlRig](URigHierarchy*, const FRigElementKey& InControlKey)
-	{
-		return ControlRig->GetControlCustomization(InControlKey);
-	})
-	.OnActiveSpaceChanged_Lambda([&Handle,ControlRig,Sequencer,Channel,SectionToKey,Time,SelectedControls](URigHierarchy* RigHierarchy, const FRigElementKey& ControlKey, const FRigElementKey& SpaceKey)
-	{
-			
-		Handle = FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(ControlRig, Sequencer, Channel, SectionToKey, Time, RigHierarchy, ControlKey, SpaceKey);
-
-	})
-	.OnSpaceListChanged_Lambda([SelectedControls, ControlRig](URigHierarchy* InHierarchy, const FRigElementKey& InControlKey, const TArray<FRigElementKeyWithLabel>& InSpaceList)
-	{
-		check(SelectedControls.Contains(InControlKey));
-				
-		// update the settings in the control element
-		if (FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InControlKey))
-		{
-			FScopedTransaction Transaction(LOCTEXT("ControlChangeAvailableSpaces", "Edit Available Spaces"));
-
-			InHierarchy->Modify();
-
-			FRigControlElementCustomization ControlCustomization = *ControlRig->GetControlCustomization(InControlKey);
-			ControlCustomization.AvailableSpaces = InSpaceList;
-			ControlCustomization.RemovedSpaces.Reset();
-
-			// remember  the elements which are in the asset's available list but removed by the user
-			for (const FRigElementKeyWithLabel& AvailableSpace : ControlElement->Settings.Customization.AvailableSpaces)
-			{
-				if (ControlCustomization.AvailableSpaces.FindByKey(AvailableSpace.Key) == nullptr)
-				{
-					ControlCustomization.RemovedSpaces.Add(AvailableSpace.Key);
-				}
-			}
-
-			ControlRig->SetControlCustomization(InControlKey, ControlCustomization);
-			InHierarchy->Notify(ERigHierarchyNotification::ControlSettingChanged, ControlElement);
-		}
-
-	});
-	// todo: implement GetAdditionalSpacesDelegate to pull spaces from sequencer
-
-	if (const TSharedPtr<SWindow> Window = PickerWidget->OpenDialog(true))
-	{
-		return Handle;
-	}
-	return FKeyHandle::Invalid();
-}
 
 FKeyHandle AddOrUpdateKey(FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneSection* SectionToKey, FFrameNumber Time, ISequencer& Sequencer, const FGuid& InObjectBindingID, FTrackInstancePropertyBindings* PropertyBindings)
 {
@@ -139,30 +76,6 @@ FKeyHandle AddOrUpdateKey(FMovieSceneControlRigSpaceChannel* Channel, UMovieScen
 
 	FKeyHandle Handle = FKeyHandle::Invalid();
 
-	/**
-	if (UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(SectionToKey))
-	{
-		if (UControlRig* ControlRig = Section->GetControlRig())
-		{
-			FName ControlName = Section->FindControlNameFromSpaceChannel(Channel);
-			if (ControlName != NAME_None)
-			{
-				if (FRigControlElement* Control = ControlRig->FindControl(ControlName))
-				{
-					TArray<FRigElementKey> Controls;
-					FRigElementKey ControlKey = Control->GetKey();
-					Controls.Add(ControlKey);
-					FMovieSceneControlRigSpaceBaseKey ExistingValue, Value;
-					using namespace UE::MovieScene;
-					EvaluateChannel(Channel, Time, ExistingValue);
-					Value = ExistingValue;
-					URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
-					Handle = SequencerOpenSpaceSwitchDialog(ControlRig, Controls, &Sequencer, Channel, SectionToKey, Time);
-				}
-			}
-		}
-	}
-	*/
 	return Handle;
 }
 
@@ -170,6 +83,7 @@ bool CanCreateKeyEditor(const FMovieSceneControlRigSpaceChannel* Channel)
 {
 	return false; //mz todoo maybe change
 }
+
 TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel>& Channel, const UE::Sequencer::FCreateKeyEditorParams& Params)
 {
 	return SNullWidget::NullWidget;
@@ -1558,31 +1472,13 @@ FReply FControlRigSpaceChannelHelpers::OpenBakeDialog(ISequencer* Sequencer, FMo
 			Key.Name = ControlName;
 			Key.Type = ERigElementType::Control;
 			Controls.Add(Key);
-			TSharedRef<SRigSpacePickerBakeWidget> BakeWidget =
-				SNew(SRigSpacePickerBakeWidget)
+
+			using SRigSpacePickerBakeDialog = UE::ControlRigEditor::SRigSpacePickerBakeDialog;
+			const TSharedRef<SRigSpacePickerBakeDialog> BakeWidget =
+				SNew(SRigSpacePickerBakeDialog)
 				.Settings(Settings)
-				.Hierarchy(ControlRig->GetHierarchy())
-				.Controls(Controls)
-				.Sequencer(Sequencer)
-				.GetControlCustomization_Lambda([ControlRig](URigHierarchy*, const FRigElementKey& InControlKey)
-				{
-					return ControlRig->GetControlCustomization(InControlKey);
-				})
-				.OnBake_Lambda([Sequencer, ControlRig, TickResolution](URigHierarchy* InHierarchy, TArray<FRigElementKey> InControls, FRigSpacePickerBakeSettings InSettings)
-				{
-					
-					FScopedTransaction Transaction(LOCTEXT("BakeControlToSpace", "Bake Control In Space"));
-					for (const FRigElementKey& ControlKey : InControls)
-					{
-						FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig, ControlKey.Name, Sequencer, false /*bCreateIfNeeded*/);
-						if (SpaceChannelAndSection.SpaceChannel)
-						{
-							FControlRigSpaceChannelHelpers::SequencerBakeControlInSpace(ControlRig, Sequencer, SpaceChannelAndSection.SpaceChannel, SpaceChannelAndSection.SectionToKey,
-								InHierarchy, ControlKey, InSettings);
-						}
-					}
-					return FReply::Handled();
-				});
+				.WeakHierarchy(RigHierarchy)
+				.Controls(Controls);
 
 			return BakeWidget->OpenDialog(true);
 			

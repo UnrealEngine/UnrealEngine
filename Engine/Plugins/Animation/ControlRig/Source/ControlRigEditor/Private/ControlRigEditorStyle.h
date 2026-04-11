@@ -8,6 +8,7 @@
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
+#include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 
 class FControlRigEditorStyle final
@@ -164,9 +165,24 @@ public:
 		}
 
 		// Space picker
-		SpacePickerSelectColor = FStyleColors::Select;
 		{
+			const FTableRowStyle SpacePickerTransparentTableRowStyle = FTableRowStyle()
+				.SetEvenRowBackgroundBrush(FSlateNoResource())
+				.SetOddRowBackgroundBrush(FSlateNoResource())
+				.SetEvenRowBackgroundHoveredBrush(FSlateNoResource())
+				.SetOddRowBackgroundHoveredBrush(FSlateNoResource())
+				.SetSelectorFocusedBrush(FSlateNoResource())
+				.SetActiveBrush(FSlateNoResource())
+				.SetActiveHoveredBrush(FSlateNoResource())
+				.SetInactiveBrush(FSlateNoResource())
+				.SetInactiveHoveredBrush(FSlateNoResource());
+
+			Set("ControlRig.SpacePicker.TableRowStyle", SpacePickerTransparentTableRowStyle);
+
 			Set("ControlRig.SpacePicker.RoundedRect", new FSlateRoundedBoxBrush(FStyleColors::White, 4.0f, FStyleColors::Transparent, 0.0f));
+
+			Set("ControlRig.SpacePicker.ActiveSpaceColor", FStyleColors::Select);
+			Set("ControlRig.SpacePicker.PartiallyActiveSpaceColor", FStyleColors::SelectInactive);
 		}
 
 		// Test Data
@@ -276,7 +292,6 @@ public:
 		FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 	}
 
-	FSlateColor SpacePickerSelectColor;
 	FLinearColor BoneUserInterfaceColor;
 	FLinearColor NullUserInterfaceColor;
 	FLinearColor ConnectorUserInterfaceColor;
