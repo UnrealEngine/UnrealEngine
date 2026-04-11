@@ -5,6 +5,7 @@
 #include "CompositeActor.h"
 #include "CompositeCoreSettings.h"
 #include "CompositeEditorStyle.h"
+#include "CompositeSkySphereActor.h"
 #include "CompositeMeshActor.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -14,20 +15,18 @@
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "LevelEditorSubsystem.h"
-#include "MediaSource.h"
 #include "MediaTexture.h"
-#include "PropertyCustomizationHelpers.h"
+#include "Misc/MessageDialog.h"
 #include "ScopedTransaction.h"
+#include "SMediaProfileSourceTexturePicker.h"
 #include "UnrealEdGlobals.h"
 #include "Camera/CameraComponent.h"
 #include "Editor/UnrealEdEngine.h"
+#include "Engine/SkyLight.h"
+#include "EngineUtils.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Layers/CompositeLayerPlate.h"
-#include "Profile/IMediaProfileManager.h"
-#include "Profile/MediaProfile.h"
-#include "Profile/MediaProfilePlaybackManager.h"
 #include "Styling/SlateIconFinder.h"
-#include "Subsystems/AssetEditorSubsystem.h"
 #include "UI/CompositePlatePassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
 #include "UI/SCompositePassTreePanel.h"
@@ -192,132 +191,35 @@ void FCompositeLayerPlateCustomization::CustomizeTexturePropertyRow(const TShare
 	]
 	.ValueContent()
 	[
-		SNew(SObjectPropertyEntryBox)
-		.PropertyHandle(InPropertyHandle)
-		.AllowedClass(UTexture::StaticClass())
-		.AllowCreate(true)
+		SNew(SMediaProfileSourceTexturePicker)
+		.TexturePropertyHandle(InPropertyHandle)
 		.ThumbnailPool(CachedDetailBuilder.IsValid() ? CachedDetailBuilder.Pin()->GetThumbnailPool() : nullptr)
+		.AllowedClass(UTexture::StaticClass())
 		.OnShouldFilterAsset_Lambda([](FAssetData const& AssetData)
 		{
 			if (UClass* AssetClass = AssetData.GetClass())
 			{
 				return !(AssetClass->IsChildOf(UTexture2D::StaticClass()) || AssetClass->IsChildOf(UMediaTexture::StaticClass()));
 			}
-
 			return true;
 		})
-		.CustomContentSlot()
+		.AdditionalContent()
 		[
-			SNew(SHorizontalBox)
-
-			+SHorizontalBox::Slot()
-			.AutoWidth()
+			SNew(SComboButton)
+			.HasDownArrow(true)
+			.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+			.ToolTipText(LOCTEXT("PlaceSkySphereButtonToolTip", "Place a Composite Sky Sphere Actor using the plate's current texture"))
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.OnGetMenuContent(this, &FCompositeLayerPlateCustomization::GetSkySphereActorMenu)
+			.IsEnabled(this, &FCompositeLayerPlateCustomization::CanPlaceCompositeSkySphereActor)
+			.ButtonContent()
 			[
-				SNew(SComboButton)
-				.HasDownArrow(true)
-				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-				.ToolTipText(LOCTEXT("MediaProfileSourceSelectorToolTip", "Select media texture from a media source in the active Media Profile"))
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.OnGetMenuContent(this, &FCompositeLayerPlateCustomization::GetMediaProfileSourceSelectorMenu)
-				.IsEnabled(this, &FCompositeLayerPlateCustomization::HasActiveMediaProfile)
-				.ButtonContent()
-				[
-					SNew(SImage)
-					.Image(FCompositeEditorStyle::Get().GetBrush("CompositeEditor.MediaProfile"))
-				]
+				SNew(SImage)
+				.Image(FCompositeEditorStyle::Get().GetBrush("ClassIcon.CompositeSkySphereActor"))
 			]
 		]
 	];
-}
-
-bool FCompositeLayerPlateCustomization::HasActiveMediaProfile() const
-{
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	return IsValid(ActiveMediaProfile);
-}
-
-TSharedRef<SWidget> FCompositeLayerPlateCustomization::GetMediaProfileSourceSelectorMenu()
-{
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveMediaProfile)
-	{
-		return SNullWidget::NullWidget;
-	}
-	
-	const bool bCloseAfterSelection = true;
-	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
-
-	MenuBuilder.BeginSection(NAME_None, LOCTEXT("MediaProfileSourcesSectionLabel", "Texture from Media Profile"));
-	{
-		bool bNoMediaSources = true;
-		for (int32 Index = 0; Index < ActiveMediaProfile->NumMediaSources(); ++Index)
-		{
-			if (UMediaSource* MediaSource = ActiveMediaProfile->GetMediaSource(Index))
-			{
-				bNoMediaSources = false;
-
-				MenuBuilder.AddMenuEntry(
-					FText::FromString(ActiveMediaProfile->GetLabelForMediaSource(Index)),
-					FText::GetEmpty(),
-					FSlateIconFinder::FindIconForClass(MediaSource->GetClass()),
-					FUIAction(FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::SetTextureToMediaProfileSource, Index))
-				);
-			}
-		}
-
-		if (bNoMediaSources)
-		{
-			TSharedRef<SWidget> TextBlock = SNew(STextBlock)
-				.Text(LOCTEXT("NoMediaSources", "No Media Sources"))
-				.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10));
-			
-			MenuBuilder.AddWidget(TextBlock,FText::GetEmpty());
-		}
-	}
-	MenuBuilder.EndSection();
-
-	MenuBuilder.AddSeparator();
-	MenuBuilder.BeginSection(NAME_None);
-	{
-		MenuBuilder.AddMenuEntry(
-			FText::Format(LOCTEXT("OpenActiveMediaProfileLabelFormat", "Open {0}"), FText::FromString(ActiveMediaProfile->GetName())),
-			FText::GetEmpty(),
-			FSlateIconFinder::FindIconForClass(ActiveMediaProfile->StaticClass()),
-			FUIAction(FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::OpenMediaProfile))
-		);
-	}
-	MenuBuilder.EndSection();
-	
-	return MenuBuilder.MakeWidget();
-}
-
-void FCompositeLayerPlateCustomization::SetTextureToMediaProfileSource(int32 InMediaSourceIndex)
-{
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveMediaProfile)
-	{
-		return;
-	}
-
-	if (!IsValid(ActiveMediaProfile->GetMediaSource(InMediaSourceIndex)))
-	{
-		return;
-	}
-
-	UMediaTexture* MediaTexture = ActiveMediaProfile->GetPlaybackManager()->GetSourceMediaTextureFromIndex(InMediaSourceIndex);
-	TexturePropertyHandle->SetValue(MediaTexture);
-}
-
-void FCompositeLayerPlateCustomization::OpenMediaProfile()
-{
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveMediaProfile)
-	{
-		return;
-	}
-	
-	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ActiveMediaProfile);
 }
 
 TSharedRef<SWidget> FCompositeLayerPlateCustomization::GetCompositeMeshColumnWidget(const TSoftObjectPtr<AActor>& InActor, const FName& InColumnName)
@@ -714,6 +616,102 @@ bool FCompositeLayerPlateCustomization::CanCreateCompositeMeshActor() const
 	}
 	
 	return true;
+}
+
+TSharedRef<SWidget> FCompositeLayerPlateCustomization::GetSkySphereActorMenu()
+{
+	const bool bCloseAfterSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("PlaceSkySphereActorEntryLabel", "Place Composite SkySphere Actor"),
+		FText::GetEmpty(),
+		FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "ClassIcon.CompositeSkySphereActor"),
+		FUIAction(FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::PlaceCompositeSkySphereActor))
+	);
+
+	return MenuBuilder.MakeWidget();
+}
+
+void FCompositeLayerPlateCustomization::PlaceCompositeSkySphereActor()
+{
+	TSharedPtr<IDetailLayoutBuilder> PinnedDetailBuilder = CachedDetailBuilder.Pin();
+	if (!PinnedDetailBuilder.IsValid())
+	{
+		return;
+	}
+
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Objects = PinnedDetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Objects.Num() != 1 || !Objects[0].IsValid())
+	{
+		return;
+	}
+
+	ACompositeActor* CompositeActor = Objects[0]->GetTypedOuter<ACompositeActor>();
+	if (!CompositeActor)
+	{
+		return;
+	}
+
+	// Resolve the currently assigned plate texture.
+	UObject* TextureObj = nullptr;
+	if (TexturePropertyHandle.IsValid())
+	{
+		TexturePropertyHandle->GetValue(TextureObj);
+	}
+	UTexture* CurrentTexture = Cast<UTexture>(TextureObj);
+
+	UWorld* World = CompositeActor->GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// Only prompt if the scene already has a sky light — the sky sphere adds its own real-time sky light.
+	if (TActorIterator<ASkyLight>(World))
+	{
+		const FText DialogMessage = LOCTEXT("PlaceSkySphereConfirmSkyLightWarning",
+			"The scene already contains a Sky Light actor. The Composite Sky Sphere Actor includes its own real-time sky light, which may produce unexpected results.");
+
+		if (FMessageDialog::Open(EAppMsgType::YesNo, DialogMessage,
+			LOCTEXT("PlaceSkySphereDialogTitle", "Create Composite Sky Sphere")) != EAppReturnType::Yes)
+		{
+			return;
+		}
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("PlaceSkySphereTransaction", "Place Composite Sky Sphere"));
+
+	// Use deferred spawn so the texture is set before OnConstruction runs UpdateMaterial.
+	ACompositeSkySphereActor* SkySphereActor = World->SpawnActorDeferred<ACompositeSkySphereActor>(
+		ACompositeSkySphereActor::StaticClass(), FTransform::Identity);
+	if (SkySphereActor)
+	{
+		SkySphereActor->SetTexture(CurrentTexture);
+		SkySphereActor->FinishSpawning(FTransform::Identity);
+
+		if (GEditor)
+		{
+			GEditor->SelectNone(true, true);
+			GEditor->SelectActor(SkySphereActor, true, true);
+		}
+	}
+}
+
+bool FCompositeLayerPlateCustomization::CanPlaceCompositeSkySphereActor() const
+{
+	if (!CanCreateCompositeMeshActor())
+	{
+		return false;
+	}
+
+	UObject* TextureObj = nullptr;
+	if (TexturePropertyHandle.IsValid())
+	{
+		TexturePropertyHandle->GetValue(TextureObj);
+	}
+
+	return Cast<UTexture>(TextureObj) != nullptr;
 }
 
 void FCompositeLayerPlateCustomization::OnLayoutSizeChanged()

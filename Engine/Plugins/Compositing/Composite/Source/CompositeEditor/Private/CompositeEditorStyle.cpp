@@ -36,6 +36,7 @@ FCompositeEditorStyle::FCompositeEditorStyle()
 	Set("CompositeEditor.Composure", new CORE_IMAGE_BRUSH_SVG("Starship/Common/ComposureCompositing", Icon16x16));
 
 	Set("ClassIcon.CompositeActor", new CORE_IMAGE_BRUSH_SVG("Starship/Common/ComposureCompositing", Icon16x16));
+	Set("ClassIcon.CompositeSkySphereActor", new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/SkyLight_16", Icon16x16));
 	Set("ClassIcon.CompositeLayerMainRender", new IMAGE_BRUSH_SVG("Editor/Icons/MainRender", Icon16x16));
 	Set("ClassIcon.CompositeLayerShadowReflection", new IMAGE_BRUSH_SVG("Editor/Icons/Shadow", Icon16x16));
 	Set("ClassIcon.CompositeLayerSingleLightShadow", new IMAGE_BRUSH_SVG("Editor/Icons/Shadow", Icon16x16));

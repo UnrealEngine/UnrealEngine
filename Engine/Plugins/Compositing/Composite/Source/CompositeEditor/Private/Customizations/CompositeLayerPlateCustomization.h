@@ -36,18 +36,6 @@ private:
 	/** Customizes the Texture property in UCompositeLayerPlate to add in the media profile source selector */
 	void CustomizeTexturePropertyRow(const TSharedPtr<IPropertyHandle>& InPropertyHandle, IDetailPropertyRow& InPropertyRow);
 
-	/** Gets whether there is an active media profile configured in the editor */
-	bool HasActiveMediaProfile() const;
-
-	/** Gets the dropdown menu widget to display when the media profile button is pressed */
-	TSharedRef<SWidget> GetMediaProfileSourceSelectorMenu();
-
-	/** Sets the Texture property handle's value to the media texture corresponding to the specified media source in the active media profile */
-	void SetTextureToMediaProfileSource(int32 InMediaSourceIndex);
-
-	/** Opens the active media profile in the media profile editor */
-	void OpenMediaProfile();
-	
 	/** Creates the widget to display for each actor in the Components column of the actor picker table */
 	TSharedRef<SWidget> GetCompositeMeshColumnWidget(const TSoftObjectPtr<AActor>& InActor, const FName& InColumnName);
 
@@ -80,9 +68,18 @@ private:
 
 	/** Creates a composite mesh actor at the appropriate position in the level and adds it to the plate's composite meshes list */
 	void CreateCompositeMeshActor();
-	
+
 	/** Gets whether a composite mesh actor can be created for this plate layer */
 	bool CanCreateCompositeMeshActor() const;
+
+	/** Gets the dropdown menu widget to display when the sky sphere button is pressed */
+	TSharedRef<SWidget> GetSkySphereActorMenu();
+
+	/** Spawns a CompositeSkySphereActor in the current level */
+	void PlaceCompositeSkySphereActor();
+
+	/** Gets whether a sky sphere actor can be placed */
+	bool CanPlaceCompositeSkySphereActor() const;
 
 	/** Raised when the custom widgets' layout size may have changed */
 	void OnLayoutSizeChanged();
