@@ -648,7 +648,6 @@ struct FHttpRequest final
 	virtual inline FRefCountValue	Release() const override;
 
 	FIoHash							ChunkHash;
-	FIoHash							CacheKey; //TODO make this smaller the IAS cache only uses 64 bit cache keys
 	FIoHttpRequestCompleted 		OnCompleted;
 	FIoHttpHeaders					Headers;
 	FIoHttpOptions					Options;
@@ -1727,13 +1726,19 @@ FIoHttpRequest FHttpDispatcher::CreateRequest(
 
 	if (ChunkHash != nullptr)
 	{
-		Request->ChunkHash	= *ChunkHash;
-		Request->CacheKey	= GetCacheKey(*ChunkHash, Options.GetRange());
+		Request->ChunkHash = *ChunkHash;
+		if (Options.GetCacheKey().IsZero())
+		{
+			Request->Options.SetCacheKey(GetCacheKey(*ChunkHash, Options.GetRange()));
+		}
 	}
 	else
 	{
-		Request->ChunkHash	= FIoHash::Zero;
-		Request->CacheKey	= GetCacheKey(HostGroupName, Request->RelativeUrl, Request->Headers, Request->Options);
+		Request->ChunkHash = FIoHash::Zero;
+		if (Options.GetCacheKey().IsZero())
+		{
+			Request->Options.SetCacheKey(GetCacheKey(HostGroupName, Request->RelativeUrl, Request->Headers, Request->Options));
+		}
 	}
 
 	if (Last == nullptr)
@@ -1937,7 +1942,7 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 	}
 
 	Request->Flags.Add(EHttpRequestFlags::CacheInflight);
-	const EIoErrorCode CacheStatus = Cache->Get(Request->CacheKey, Request->Buffer);
+	const EIoErrorCode CacheStatus = Cache->Get(Request->Options.GetCacheKey(), Request->Buffer);
 	if (CacheStatus == EIoErrorCode::Ok)
 	{
 		InflightRequestCount.fetch_add(1, std::memory_order_relaxed);
@@ -1978,7 +1983,7 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 			}
 		}, OnReadyEvent, UE::Tasks::ETaskPriority::BackgroundLow);
 
-		Cache->Materialize(Request->CacheKey, Request->Buffer, Request->CacheStatus, MoveTemp(OnReadyEvent));
+		Cache->Materialize(Request->Options.GetCacheKey(), Request->Buffer, Request->CacheStatus, MoveTemp(OnReadyEvent));
 
 		return true;
 	}
@@ -2210,7 +2215,13 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 		FIoHttpRequestCompleted OnCompleted = MoveTemp(ToComplete->OnCompleted);
 		TArray<FAnsiString> HeadersCopy		= Headers; // TODO: Only used for generic HTTP request but still bad 
 
-		OnCompleted(FIoHttpResponse(ToComplete->CacheKey, FIoHttpHeaders::Create(MoveTemp(HeadersCopy)), MoveTemp(Body), CompletionStatus, RequestStatusCode, Flags));
+		OnCompleted(FIoHttpResponse(
+			ToComplete->Options.GetCacheKey(),
+			FIoHttpHeaders::Create(MoveTemp(HeadersCopy)),
+			MoveTemp(Body),
+			CompletionStatus,
+			RequestStatusCode,
+			Flags));
 
 		ToComplete->Flags.Add(EHttpRequestFlags::Completed);
 		ToComplete->CompletionStatus.store(CompletionStatus, std::memory_order_seq_cst);
