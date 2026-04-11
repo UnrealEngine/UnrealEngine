@@ -2476,7 +2476,6 @@ namespace uba
 			m_remoteProcessSlotAvailableEvent(IsArmBinary != session.isArm, IsLinux != session.isLinux);
 			hasCalledCallback = true;
 		}
-		return nullptr;
 	}
 
 	void SessionServer::OnCancelled(RemoteProcess* process)

@@ -871,7 +871,7 @@ namespace uba
 			SetLastError(ERROR_SUCCESS);
 			return true;
 		}
-		UBA_ASSERTF(false, TC("MoveFileExW error handling not implemented"));
+		UBA_ASSERTF(false, TC("MoveFileExW error handling not implemented (%s to %s): %s"), existingFileName, newFileName, strerror(errno));
 		return false;
 #endif
 	}

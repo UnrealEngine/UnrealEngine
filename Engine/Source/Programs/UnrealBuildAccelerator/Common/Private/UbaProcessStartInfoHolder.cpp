@@ -45,8 +45,44 @@ namespace uba
 		if (!firstArgEnd)
 			return false;
 		return InternalExpand(firstArgBegin, firstArgEnd);
-	#else
-		return false;
+	  #else
+		bool requiresShell = false;
+
+		// Wrap any .sh script (may lack execute bit or have a virtualised shebang)
+		u32 appLen = u32(applicationStr.size());
+		if (appLen >= 3 && applicationStr[appLen-3] == TC('.') && applicationStr[appLen-2] == TC('s') && applicationStr[appLen-1] == TC('h'))
+			requiresShell = true;
+
+		// Check for shell metacharacters via token parsing
+		if (!requiresShell)
+		{
+			ParseArguments(argumentsStr.c_str(), argumentsStr.size(), [&](const tchar* arg, u32 argLen)
+			{
+				StringView view(arg, argLen);
+				requiresShell |= argLen == 1 && (*arg == '<' || *arg == '>' || *arg == '|' || *arg == ';');
+				requiresShell |= argLen == 2 && (view.Equals(TCV("&&")) || view.Equals(TCV("||")));
+			});
+		}
+
+		if (requiresShell)
+		{
+			// Build /bin/sh -c "escaped_command" — escape \ and " inside the outer double-quotes
+			TString fullCmd = applicationStr + TC(" ") + argumentsStr;
+			TString wrapped = TC("-c \"");
+			wrapped.reserve(fullCmd.size() + 8);
+			for (tchar c : fullCmd)
+			{
+				if      (c == TC('\\')) wrapped += TC("\\\\");
+				else if (c == TC('"'))  wrapped += TC("\\\"");
+				else                    wrapped += c;
+			}
+			wrapped += TC('"');
+			argumentsStr = std::move(wrapped);
+			arguments = argumentsStr.c_str();
+			applicationStr = TC("/bin/sh");
+			application = applicationStr.c_str();
+		}
+		return true;
 	#endif
 	}
 
@@ -152,8 +188,9 @@ namespace uba
 			arguments = argumentsStr.c_str();
 			return true;
 		}
-	#endif
-		return false;
+	  #else
+		  return false;
+	  #endif
 	}
 
 	void ProcessStartInfoHolder::Apply(const Config& config, const uba::tchar* configTable)

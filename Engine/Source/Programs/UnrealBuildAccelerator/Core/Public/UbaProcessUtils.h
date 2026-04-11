@@ -16,6 +16,7 @@ namespace uba
 		const CharType* argStart = arguments;
 		bool isInArg = false;
 		bool isInQuotes = false;
+		bool isInSingleQuotes = false;
 		bool isInBackslashQuote = false;
 		bool isEnd = *arguments == 0;
 		CharType currentChar = 0;
@@ -37,7 +38,7 @@ namespace uba
 			isEnd = pastEnd || currentChar == 0;
 			if (isEnd || currentChar == ' ' || currentChar == '\t' || currentChar == '\n')
 			{
-				if (isInQuotes || !isInArg)
+				if (isInQuotes || isInSingleQuotes || !isInArg)
 					continue;
 
 				const CharType* argIt = argStart;
@@ -60,21 +61,38 @@ namespace uba
 				CharType* argWriteIt = argWriteBuffer;
 				CharType lastChar2 = 0;
 				isBackslashOwned = false;
+				bool inSingleQ = false;
+				bool inDoubleQ = false;
 				while (argIt != argEnd)
 				{
-					if (*argIt == '\"')
+					// Single quotes: strip markers; content inside is literal (no " or \ processing)
+					if (*argIt == '\'' && !inDoubleQ)
 					{
-						if (lastChar2 == '\\' && !isBackslashOwned)
-							argWriteIt[-1] = '\"';
+						inSingleQ = !inSingleQ;
 						lastChar2 = 0;
 						++argIt;
 						continue;
 					}
 
-					if (*argIt == '\\' && lastChar2 == '\\')
-						isBackslashOwned = !isBackslashOwned;
-					else
-						isBackslashOwned = false;
+					// Double quotes: strip markers (with \" escape support); only outside single-quoted regions
+					if (*argIt == '\"' && !inSingleQ)
+					{
+						if (lastChar2 == '\\' && !isBackslashOwned)
+							argWriteIt[-1] = '\"';
+						lastChar2 = 0;
+						inDoubleQ = !inDoubleQ;
+						++argIt;
+						continue;
+					}
+
+					// Backslash pair tracking only outside single-quoted regions
+					if (!inSingleQ)
+					{
+						if (*argIt == '\\' && lastChar2 == '\\')
+							isBackslashOwned = !isBackslashOwned;
+						else
+							isBackslashOwned = false;
+					}
 
 					*argWriteIt++ = *argIt;
 
@@ -98,10 +116,17 @@ namespace uba
 				argStart = it;
 				if (currentChar == '\"')
 					isInQuotes = true;
+				else if (currentChar == '\'')
+					isInSingleQuotes = true;
 				continue;
 			}
 
-			if (*it == '\"')
+			// Toggle single-quote mode (only outside double-quoted regions)
+			if (*it == '\'' && !isInQuotes)
+				isInSingleQuotes = !isInSingleQuotes;
+
+			// Toggle double-quote mode (only outside single-quoted regions)
+			if (*it == '\"' && !isInSingleQuotes)
 			{
 				if (isInQuotes && lastChar == '\\' && (!isBackslashOwned && !isInBackslashQuote))
 					continue;

@@ -24,7 +24,7 @@ namespace uba
 	u8* g_messageMappingMem;
 	extern bool g_isCancelled;
 
-	void PreInit(const char* logFile);
+	void PreInit(const char* logFile, bool fromExec);
 	void Init();
 	void Deinit();
 	void AddExceptionHandler();
@@ -43,8 +43,11 @@ static void __attribute__((constructor(102))) PreInitCtor()
 
 	g_runningRemote = getenv("UBA_REMOTE") != nullptr;
 	
+	bool fromExec = getenv("UBA_EXEC") != nullptr;
+	unsetenv("UBA_EXEC");
+
 	const char* logFile = getenv("UBA_LOGFILE");
-	PreInit(logFile);
+	PreInit(logFile, fromExec);
 	unsetenv("UBA_LOGFILE");
 
 	const char* comId = getenv("UBA_COMID");

@@ -24,6 +24,8 @@ namespace uba
 		UBA_PROCESS_MESSAGE(GetWrittenFiles) \
 		UBA_PROCESS_MESSAGE(CreateProcess) \
 		UBA_PROCESS_MESSAGE(StartProcess) \
+		UBA_PROCESS_MESSAGE(ForkProcess) \
+		UBA_PROCESS_MESSAGE(ExecProcess) \
 		UBA_PROCESS_MESSAGE(ExitChildProcess) \
 		UBA_PROCESS_MESSAGE(VirtualAllocFailed) \
 		UBA_PROCESS_MESSAGE(Log) \

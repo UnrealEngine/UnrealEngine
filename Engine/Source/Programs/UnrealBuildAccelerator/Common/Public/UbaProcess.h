@@ -91,6 +91,7 @@ namespace uba
 		#define UBA_PROCESS_MESSAGE(M) bool Handle##M(BinaryReader& reader, BinaryWriter& writer);
 		UBA_PROCESS_MESSAGES
 		#undef UBA_PROCESS_MESSAGE
+		bool WriteCreateProcessResponse(ProcessHandle h, BinaryWriter& writer, bool isChild);
 
 		void LogLine(bool printInSession, TString&& line, LogEntryType logType);
 		bool CreateTempFile(BinaryReader& reader, ProcHandle nativeProcessHandle, const tchar* application);

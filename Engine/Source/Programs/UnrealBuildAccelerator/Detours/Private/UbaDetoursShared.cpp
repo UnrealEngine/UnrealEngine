@@ -97,6 +97,8 @@ namespace uba
 
 		out.Appendf(TC("[%5llu.%03llu]"), s, ms);
 		#endif
+		
+		//out.Appendf(TC("[%i]"), getpid());
 		//out.Appendf(TC("[%7u]"), GetCurrentThreadId());
 	}
 	void FlushDebug()
@@ -205,7 +207,7 @@ namespace uba
 		while (left)
 		{
 			RPC_MESSAGE(InputDependencies, log)
-				writer.Write7BitEncoded(reserveSize);
+			writer.Write7BitEncoded(reserveSize);
 			reserveSize = 0;
 			u32 toWrite = Min(left, u32(writer.GetCapacityLeft() - sizeof(u32)));
 			writer.WriteU32(toWrite);

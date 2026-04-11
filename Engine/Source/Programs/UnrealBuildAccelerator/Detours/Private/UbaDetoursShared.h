@@ -144,11 +144,14 @@ namespace uba
 	#define VARIABLE_MEM(type, name) VariableMem<type> name##Mem; type& name = (type&)name##Mem.data;
 
 	#define RPC_MESSAGE(messageName, timerName) \
-		DEBUG_LOG(TC("RPC_MESSAGE %s"), TC(#messageName)); \
+		RPC_MESSAGE2(MessageType_##messageName, #messageName, timerName)
+
+	#define RPC_MESSAGE2(messageType, messageName, timerName) \
+		DEBUG_LOG(TC("RPC_MESSAGE %s"), TC(messageName)); \
 		TimerScope ts(g_stats.timerName); \
 		SCOPED_FUTEX(g_communicationLock, pcs); \
 		BinaryWriter writer(ProcessCommunication_Write); \
-		writer.WriteByte(MessageType_##messageName);
+		writer.WriteByte(messageType);
 
 	#define RPC_MESSAGE_NO_LOCK(messageName, timerName) \
 		DEBUG_LOG(TC("RPC_MESSAGE %s"), TC(#messageName)); \

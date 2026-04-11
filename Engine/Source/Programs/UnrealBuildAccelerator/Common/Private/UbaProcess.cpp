@@ -1337,11 +1337,73 @@ namespace uba
 		return true;
 	}
 
+	#if PLATFORM_LINUX
+	// This process will become the parent of a process if it becomes orphaned
+	void SetSubReaper() { static bool subreaper = []() { prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); return true; }(); }
+	#endif
+
+	bool ProcessImpl::WriteCreateProcessResponse(ProcessHandle h, BinaryWriter& writer, bool isChild)
+	{
+		if (!h.m_process)
+		{
+			// TODO: Do we need to log something here? This failure is most likely a cause of something else so error logging might show somewhere else
+			writer.WriteU32(0); // childProcessId
+			return true;
+		}
+
+		u32 childProcessId = ~0u;
+		if (isChild)
+		{
+			m_childProcesses.push_back(h);
+			childProcessId = u32(m_childProcesses.size());
+		}
+
+		auto& process = *(ProcessImpl*)h.m_process;
+
+		auto& detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+		u32 detoursLibLen = u32(detoursLib.size());
+		UBA_ASSERT(detoursLibLen < 1024);
+
+		writer.WriteU32(childProcessId);
+		writer.WriteU32(process.m_startInfo.rules->index);
+
+		writer.WriteU32(detoursLibLen);
+		writer.WriteBytes(detoursLib.data(), detoursLibLen);
+		
+		#if PLATFORM_WINDOWS
+		if (m_session.m_sharedMemory.GetFileMappingBackend().linuxBackend)
+		{
+			StringView ubaWineModulePath = GetUbaWineModulePath();
+			char ubaWineModule[256];
+			ubaWineModulePath.Parse(ubaWineModule, 256);
+			writer.WriteU32(ubaWineModulePath.count);
+			writer.WriteBytes(ubaWineModule, ubaWineModulePath.count);
+		}
+		#endif
+		
+		writer.WriteU32(0);
+
+		writer.WriteString(m_realWorkingDir);
+
+		writer.WriteString(process.m_realApplication);
+
+		#if UBA_USE_NATIVE_MAC_SEMAPHORES
+		writer.WriteU32(process.m_id);
+		#endif
+
+		#if !PLATFORM_WINDOWS
+		writer.WriteU64(process.m_comMemory.handle.ToU64());
+		writer.WriteU32(process.m_comMemory.offset);
+		writer.WriteString(process.m_startInfo.logFile);
+		#endif
+		
+		return true;
+	}
+
 	bool ProcessImpl::HandleCreateProcess(BinaryReader& reader, BinaryWriter& writer)
 	{
 		#if PLATFORM_LINUX
-		// This process will become the parent of a process if it becomes orphaned
-		static bool subreaper = []() { prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); return true; }();
+		SetSubReaper();
 		#endif
 
 		TString applicationStr = reader.ReadString();
@@ -1376,56 +1438,9 @@ namespace uba
 
 		ProcessImpl* parent = isChild ? this : nullptr;
 		ProcessHandle h = m_session.InternalRunProcess(info, true, parent, true, nullptr);
-		if (!h.m_process)
-		{
-			// TODO: Do we need to log something here? This failure is most likely a cause of something else so error logging might show somewhere else
-			writer.WriteU32(0); // childProcessId
-			return true;
-		}
 
-		u32 childProcessId = ~0u;
-		if (isChild)
-		{
-			m_childProcesses.push_back(h);
-			childProcessId = u32(m_childProcesses.size());
-		}
-
-		auto& process = *(ProcessImpl*)h.m_process;
-
-		auto& detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
-		u32 detoursLibLen = u32(detoursLib.size());
-		UBA_ASSERT(detoursLibLen < 1024);
-
-		writer.WriteU32(childProcessId);
-		writer.WriteU32(info.rules->index);
-		
-		writer.WriteU32(detoursLibLen);
-		writer.WriteBytes(detoursLib.data(), detoursLibLen);
-		#if PLATFORM_WINDOWS
-		if (m_session.m_sharedMemory.GetFileMappingBackend().linuxBackend)
-		{
-			StringView ubaWineModulePath = GetUbaWineModulePath();
-			char ubaWineModule[256];
-			ubaWineModulePath.Parse(ubaWineModule, 256);
-			writer.WriteU32(ubaWineModulePath.count);
-			writer.WriteBytes(ubaWineModule, ubaWineModulePath.count);
-		}
-		#endif
-		writer.WriteU32(0);
-
-		writer.WriteString(m_realWorkingDir);
-
-		writer.WriteString(process.m_realApplication);
-
-		#if UBA_USE_NATIVE_MAC_SEMAPHORES
-		writer.WriteU32(process.m_id);
-		#endif
-
-		#if !PLATFORM_WINDOWS
-		writer.WriteU64(process.m_comMemory.handle.ToU64());
-		writer.WriteU32(process.m_comMemory.offset);
-		writer.WriteString(info.logFile);
-		#endif
+		if (!WriteCreateProcessResponse(h, writer, isChild))
+			return false;
 
 		#if UBA_DEBUG_TRACK_PROCESS
 		m_session.m_debugLogger->Info(TC("CreateChildProcess (%u creating child %u at index %u) %s %s (%s)"), m_id, process.m_id, childProcessId-1, process.m_realApplication.c_str(), commandLineWithoutApplication.c_str(), info.logFile);
@@ -1436,7 +1451,7 @@ namespace uba
 	bool ProcessImpl::HandleStartProcess(BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
-		UBA_ASSERTF(processId > 0 && processId <= m_childProcesses.size(), TC("Got process id %u, expected number lower than %u"), processId, u32(m_childProcesses.size()));
+		UBA_ASSERTF(processId > 0 && processId <= m_childProcesses.size(), TC("Got process id %u for child, expected number lower than %u"), processId, u32(m_childProcesses.size()));
 		auto& process = *(ProcessImpl*)m_childProcesses[processId - 1].m_process;
 		bool result = reader.ReadBool();
 		u32 lastError = reader.ReadU32();
@@ -1498,6 +1513,86 @@ namespace uba
 		#endif
 
 		return true;
+	}
+
+	bool ProcessImpl::HandleForkProcess(BinaryReader& reader, BinaryWriter& writer)
+	{
+	#if PLATFORM_WINDOWS
+		return false;
+	#else
+		#if PLATFORM_LINUX
+		SetSubReaper();
+		#endif
+
+		StringBuffer<> temp;
+		ProcessStartInfo info;
+		info = m_startInfo;
+		info.logFile = InternalGetChildLogFile(temp);
+		info.exitedFunc = nullptr;
+
+		ProcessHandle h = m_session.InternalRunProcess(info, true, this, true, nullptr);
+		if (!h.m_process)
+		{
+			// TODO: Do we need to log something here? This failure is most likely a cause of something else so error logging might show somewhere else
+			writer.WriteU32(0); // childProcessId
+			return true;
+		}
+
+		m_childProcesses.push_back(h);
+		u32 childProcessId = u32(m_childProcesses.size());
+		writer.WriteU32(childProcessId);
+
+		auto& process = *(ProcessImpl*)h.m_process;
+		writer.WriteU64(process.m_comMemory.handle.ToU64());
+		writer.WriteU32(process.m_comMemory.offset);
+		writer.WriteString(info.logFile);
+		return true;
+	#endif
+	}
+
+	bool ProcessImpl::HandleExecProcess(BinaryReader& reader, BinaryWriter& writer)
+	{
+	#if PLATFORM_WINDOWS
+		return false;
+	#else
+		TString applicationStr = reader.ReadString();
+		TString commandLineWithoutApplication = reader.ReadLongString();
+
+		UBA_ASSERTF(!applicationStr.empty() && (applicationStr[0] != '\"' || applicationStr[1] != '\"'), TC("Invalid application name: %s  (Length %llu)"), applicationStr.c_str(), applicationStr.size());
+
+		StringBuffer<> currentDir;
+		reader.ReadString(currentDir);
+		if (currentDir.IsEmpty())
+			currentDir.Append(m_startInfo.workingDir);
+		else if (!IsAbsolutePath(currentDir.data))
+		{
+			TString temp(currentDir.ToString());
+			FixPath(temp.c_str(), m_startInfo.workingDir, m_startInfo.workingDirStr.size(), currentDir.Clear());
+		}
+
+		m_startInfo.applicationStr = applicationStr.c_str();
+		m_startInfo.argumentsStr = commandLineWithoutApplication.c_str();
+		m_startInfo.workingDirStr = currentDir.data;
+
+		m_startInfo.application = m_startInfo.applicationStr.c_str();
+		m_startInfo.arguments = m_startInfo.argumentsStr.c_str();
+		m_startInfo.workingDir = m_startInfo.workingDirStr.c_str();
+
+		m_startInfo.rules = m_session.GetRules(m_startInfo);
+
+		// TODO: Lots of fixes here... m_startInfo should be fixed up here to be the correct (Kind of like HandleCreateProcess)
+		StringBuffer<> realApplication(m_startInfo.application);
+		const tchar* realWorkingDir = m_startInfo.workingDir;
+		bool res = m_session.PrepareProcess(*this, m_parentProcess != nullptr, realApplication, realWorkingDir);
+		UBA_ASSERT(res);
+		m_realApplication = realApplication.data;
+		m_realWorkingDir = realWorkingDir;
+		if (realWorkingDir == m_startInfo.workingDir)
+			m_realWorkingDir = m_startInfo.workingDir;
+
+		ProcessHandle h(this);
+		return WriteCreateProcessResponse(h, writer, false); // isChild is false because we have already registered the child when for was created
+	#endif
 	}
 
 	bool ProcessImpl::HandleExitChildProcess(BinaryReader& reader, BinaryWriter& writer)
@@ -2318,10 +2413,11 @@ namespace uba
 			
 			if (*m_realWorkingDir)
 			{
-				#if PLATFORM_MAC
+				// posix_spawn_file_actions_addchdir_np: available on macOS and Linux glibc >= 2.29
+				// (Ubuntu 19.04+, Debian 10+). For older glibc the child inherits the parent CWD,
+				// which works as long as UbaNinja is invoked from the build directory.
+				#if PLATFORM_MAC || (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 29)))
 				posix_spawn_file_actions_addchdir_np(&fileActions, m_realWorkingDir);
-				#else
-				//UBA_ASSERT(false); // TODO: Revisit
 				#endif
 			}
 
