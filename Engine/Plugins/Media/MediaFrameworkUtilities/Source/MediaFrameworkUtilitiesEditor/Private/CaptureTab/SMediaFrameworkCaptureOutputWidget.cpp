@@ -305,7 +305,7 @@ void SMediaFrameworkCaptureCameraViewportWidget::Construct(const FArguments& InA
 		.EnableGammaCorrection(false)		// Scene rendering handles gamma correction
 		.EnableBlending(false);
 
-	SceneViewport = MakeShareable(new FSceneViewport(LevelViewportClient.Get(), ViewportWidget));
+	SceneViewport = MakeShared<FSceneViewport>(LevelViewportClient, ViewportWidget);
 	{
 		LevelViewportClient->Viewport = SceneViewport.Get();
 		ViewportWidget->SetViewportInterface(SceneViewport.ToSharedRef());

@@ -74,7 +74,7 @@ void SCascadeEmitterCanvas::Construct(const FArguments& InArgs)
 
 	ViewportClient->VisibilityDelegate.BindSP(this, &SCascadeEmitterCanvas::IsVisible);
 
-	Viewport = MakeShareable(new FSceneViewport(ViewportClient.Get(), ViewportWidget));
+	Viewport = MakeShared<FSceneViewport>(ViewportClient, ViewportWidget);
 	ViewportClient->Viewport = Viewport.Get();
 
 	// The viewport widget needs an interface so it knows what should render

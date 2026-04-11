@@ -32,7 +32,20 @@ DECLARE_DELEGATE_OneParam( FOnSceneViewportResize, FVector2D );
 class FSceneViewport : public FViewport, public ISlateViewport
 {
 public:
-	ENGINE_API FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SViewport> InViewportWidget );
+	ENGINE_API FSceneViewport(const TStrongPtrVariant<FViewportClient>& Client, const TSharedPtr<SViewport>& Widget);
+
+	ENGINE_API FSceneViewport(const TSharedPtr<FViewportClient>& Client, const TSharedPtr<SViewport>& Widget);
+
+	UE_DEPRECATED(5.8, "Use FSceneViewport(TStrongPtrVariant<FViewportClient>, ...) instead")
+	ENGINE_API FSceneViewport(FViewportClient* const Client, const TSharedPtr<SViewport>& Widget);
+
+	// This constructor prevents ambiguity between FViewportClient* and TStrongPtrVariant<FViewportClient> when given a UScriptViewportClient
+	ENGINE_API FSceneViewport(UScriptViewportClient* const Client, const TSharedPtr<SViewport>& Widget);
+
+private:
+	ENGINE_API FSceneViewport(const TStrongPtrVariant<FViewportClient>& Client, FViewportClient* const RawClient, const TSharedPtr<SViewport>& Widget);
+
+public:
 	ENGINE_API ~FSceneViewport();
 
 	virtual void* GetWindow() override { return NULL; }

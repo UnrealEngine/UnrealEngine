@@ -35,7 +35,7 @@ void SDMXPixelMappingSourceTextureViewport::Construct(const FArguments& InArgs, 
 		];
 
 	ViewportClient = MakeShared<FDMXPixelMappingSourceTextureViewportClient>(InToolkit, SharedThis(this));
-	Viewport = MakeShared<FDMXPixelMappingSceneViewport>(ViewportClient.Get(), ViewportWidget);
+	Viewport = MakeShared<FDMXPixelMappingSceneViewport>(ViewportClient, ViewportWidget);
 
 	ViewportWidget->SetViewportInterface(Viewport.ToSharedRef());
 }

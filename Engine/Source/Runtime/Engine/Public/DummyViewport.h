@@ -11,7 +11,20 @@
 class FDummyViewport : public FViewport
 {
 public:
-	ENGINE_API FDummyViewport(FViewportClient* InViewportClient);
+	ENGINE_API FDummyViewport(const TStrongPtrVariant<FViewportClient>& Client);
+
+	ENGINE_API FDummyViewport(const TSharedPtr<FViewportClient>& Client);
+
+	UE_DEPRECATED(5.8, "Use FDummyViewport(TStrongPtrVariant<FViewportClient>) instead")
+	ENGINE_API FDummyViewport(FViewportClient* const Client);
+
+	// This constructor prevents ambiguity between FViewportClient* and TStrongPtrVariant<FViewportClient> when given a UScriptViewportClient
+	ENGINE_API FDummyViewport(UScriptViewportClient* const Client);
+
+private:
+	ENGINE_API FDummyViewport(const TStrongPtrVariant<FViewportClient>& Client, FViewportClient* RawClient);
+
+public:
 
 	ENGINE_API virtual ~FDummyViewport();
 

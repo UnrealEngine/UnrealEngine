@@ -100,7 +100,7 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 		Client->VisibilityDelegate.BindSP(this, &SEditorViewport::IsVisible);
 	}
 
-	SceneViewport = MakeShareable( new FSceneViewport( Client.Get(), ViewportWidget ) );
+	SceneViewport = MakeShared<FSceneViewport>(Client, ViewportWidget);
 	Client->Viewport = SceneViewport.Get();
 	ViewportWidget->SetViewportInterface(SceneViewport.ToSharedRef());
 
