@@ -14,67 +14,6 @@
 #include "IO/IoDispatcher.h"
 #include "IoStoreConfigHelpers.h"
 
-/**
- * Escapes a string for safe use as a command-line argument value on Windows.
- * Implements proper Windows/CRT CommandLineToArgvW escaping rules:
- * - Sequences of backslashes before quotes must be doubled, then the quote escaped
- * - Trailing backslashes (before closing quote) must be doubled
- * - Other backslashes are literal
- *
- * This prevents argument injection via embedded quotes and handles edge cases like:
- * - C:\temp\ → C:\temp\\ (trailing backslash doubled)
- * - C:\test"file → C:\test\"file (quote escaped)
- * - C:\path\"name → C:\path\\\"name (backslash before quote doubled + quote escaped)
- */
-static FString EscapeCommandLineArgument(const FString& Argument)
-{
-	FString Result;
-	Result.Reserve(Argument.Len() * 2);
-
-	for (int32 i = 0; i < Argument.Len(); ++i)
-	{
-		int32 NumBackslashes = 0;
-
-		// Count consecutive backslashes
-		while (i < Argument.Len() && Argument[i] == TEXT('\\'))
-		{
-			++NumBackslashes;
-			++i;
-		}
-
-		if (i == Argument.Len())
-		{
-			// Trailing backslashes before the closing quote - must be doubled
-			for (int32 j = 0; j < NumBackslashes * 2; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			break;
-		}
-		else if (Argument[i] == TEXT('"'))
-		{
-			// Backslashes before a quote - double them and escape the quote
-			// (numBackslashes * 2 + 1) backslashes, then the quote
-			for (int32 j = 0; j < NumBackslashes * 2 + 1; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			Result.AppendChar(TEXT('"'));
-		}
-		else
-		{
-			// Normal character - backslashes are literal
-			for (int32 j = 0; j < NumBackslashes; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			Result.AppendChar(Argument[i]);
-		}
-	}
-
-	return Result;
-}
-
 int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& OutResult)
 {
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Running zen.exe: %s"), *Command);
@@ -309,9 +248,9 @@ void TestCloudDownload(const FString& DownloadPath)
 	FString NamespacesResultPath = FPaths::CreateTempFilename(*IntermediateDir, TEXT("namespaces_"), TEXT(".json"));
 	FString NamespacesCommand = FString::Printf(
 		TEXT("builds list-namespaces --recursive --host \"%s\" --oidctoken-exe-path \"%s\" --result-path \"%s\""),
-		*EscapeCommandLineArgument(ProxyUrl),
-		*EscapeCommandLineArgument(OidcExePath),
-		*EscapeCommandLineArgument(NamespacesResultPath)
+		*IoStoreConfig::EscapeCommandLineArgument(ProxyUrl),
+		*IoStoreConfig::EscapeCommandLineArgument(OidcExePath),
+		*IoStoreConfig::EscapeCommandLineArgument(NamespacesResultPath)
 	);
 
 	FString NamespacesResult;
@@ -415,11 +354,11 @@ void TestCloudDownload(const FString& DownloadPath)
 	FString TempResultPath = FPaths::CreateTempFilename(*IntermediateDir, TEXT("builds_"), TEXT(".json"));
 	FString Command = FString::Printf(
 		TEXT("builds list --namespace=\"%s\" --query-path \"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --result-path \"%s\""),
-		*EscapeCommandLineArgument(Namespace),
-		*EscapeCommandLineArgument(QueryPath),
-		*EscapeCommandLineArgument(ProxyUrl),
-		*EscapeCommandLineArgument(OidcExePath),
-		*EscapeCommandLineArgument(TempResultPath)
+		*IoStoreConfig::EscapeCommandLineArgument(Namespace),
+		*IoStoreConfig::EscapeCommandLineArgument(QueryPath),
+		*IoStoreConfig::EscapeCommandLineArgument(ProxyUrl),
+		*IoStoreConfig::EscapeCommandLineArgument(OidcExePath),
+		*IoStoreConfig::EscapeCommandLineArgument(TempResultPath)
 	);
 
 	FString Result;
@@ -526,12 +465,12 @@ void TestCloudDownload(const FString& DownloadPath)
 	// .ucas files contain the actual chunk data that .utoc files reference
 	Command = FString::Printf(
 		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --wildcard=\"*.utoc;*.ucas;*.uondemandtoc;*.umeta\" --clean --verbose"),
-		*EscapeCommandLineArgument(Namespace),
-		*EscapeCommandLineArgument(LatestBucketId),
-		*EscapeCommandLineArgument(LatestBuildId),
-		*EscapeCommandLineArgument(DownloadPath),
-		*EscapeCommandLineArgument(ProxyUrl),
-		*EscapeCommandLineArgument(OidcExePath)
+		*IoStoreConfig::EscapeCommandLineArgument(Namespace),
+		*IoStoreConfig::EscapeCommandLineArgument(LatestBucketId),
+		*IoStoreConfig::EscapeCommandLineArgument(LatestBuildId),
+		*IoStoreConfig::EscapeCommandLineArgument(DownloadPath),
+		*IoStoreConfig::EscapeCommandLineArgument(ProxyUrl),
+		*IoStoreConfig::EscapeCommandLineArgument(OidcExePath)
 	);
 
 	Result.Empty();
@@ -742,12 +681,12 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Starting download..."));
 
 	// Pre-escape arguments for format string validator
-	FString EscapedNamespace = EscapeCommandLineArgument(Build.Namespace);
-	FString EscapedBucket = EscapeCommandLineArgument(Build.BucketId);
-	FString EscapedBuildId = EscapeCommandLineArgument(Build.BuildId);
-	FString EscapedDownloadPath = EscapeCommandLineArgument(DownloadPath);
-	FString EscapedProxyUrl = EscapeCommandLineArgument(ProxyUrl);
-	FString EscapedOidcExePath = EscapeCommandLineArgument(OidcExePath);
+	FString EscapedNamespace = IoStoreConfig::EscapeCommandLineArgument(Build.Namespace);
+	FString EscapedBucket = IoStoreConfig::EscapeCommandLineArgument(Build.BucketId);
+	FString EscapedBuildId = IoStoreConfig::EscapeCommandLineArgument(Build.BuildId);
+	FString EscapedDownloadPath = IoStoreConfig::EscapeCommandLineArgument(DownloadPath);
+	FString EscapedProxyUrl = IoStoreConfig::EscapeCommandLineArgument(ProxyUrl);
+	FString EscapedOidcExePath = IoStoreConfig::EscapeCommandLineArgument(OidcExePath);
 
 	FString Command = FString::Printf(
 		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --wildcard=\"*.utoc;*.ucas;*.uondemandtoc;*.umeta\" --clean --enable-scavenge --verbose"),
@@ -881,12 +820,12 @@ void TestTocToCSVFromCommandLine()
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Downloading TOC files..."));
 
 	// Pre-escape arguments for format string validator
-	FString EscapedNamespace2 = EscapeCommandLineArgument(Namespace);
-	FString EscapedBucket2 = EscapeCommandLineArgument(Bucket);
-	FString EscapedBuildId2 = EscapeCommandLineArgument(BuildId);
-	FString EscapedTempDir = EscapeCommandLineArgument(TempDir);
-	FString EscapedProxyUrl2 = EscapeCommandLineArgument(ProxyUrl);
-	FString EscapedOidcExePath2 = EscapeCommandLineArgument(OidcExePath);
+	FString EscapedNamespace2 = IoStoreConfig::EscapeCommandLineArgument(Namespace);
+	FString EscapedBucket2 = IoStoreConfig::EscapeCommandLineArgument(Bucket);
+	FString EscapedBuildId2 = IoStoreConfig::EscapeCommandLineArgument(BuildId);
+	FString EscapedTempDir = IoStoreConfig::EscapeCommandLineArgument(TempDir);
+	FString EscapedProxyUrl2 = IoStoreConfig::EscapeCommandLineArgument(ProxyUrl);
+	FString EscapedOidcExePath2 = IoStoreConfig::EscapeCommandLineArgument(OidcExePath);
 
 	FString ZenCommand = FString::Printf(
 		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --wildcard=\"*.utoc;*.ucas\" --host \"%s\" --oidctoken-exe-path \"%s\""),
