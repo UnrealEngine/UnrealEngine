@@ -6,9 +6,18 @@
 #include "Dataflow/DataflowEngineUtil.h"
 
 #include "Components/DynamicMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Generators/CapsuleGenerator.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "PhysicsEngine/AggregateGeom.h"
+#include "PhysicsEngine/BoxElem.h"
+#include "PhysicsEngine/ConvexElem.h"
+#include "PhysicsEngine/SphereElem.h"
+#include "PhysicsEngine/SphylElem.h"
+#include "PhysicsEngine/TaperedCapsuleElem.h"
 
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/GeometryCollectionUtility.h"
@@ -303,3 +312,241 @@ namespace UE::Dataflow::Rendering
 		return Color;
 	}
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace UE::Dataflow::RenderGeometry
+{
+
+UE::Geometry::FDynamicMesh3 BuildCapsuleMesh(float Radius, float Length)
+{
+	UE::Geometry::FCapsuleGenerator Generator;
+	Generator.Radius            = Radius;
+	Generator.SegmentLength     = Length;
+	Generator.NumHemisphereArcSteps = 6;
+	Generator.NumCircleSteps        = 12;
+	Generator.Generate();
+
+	UE::Geometry::FDynamicMesh3 Mesh(&Generator);
+
+	// FCapsuleGenerator places the cylinder from Z=0; shift down to center the mesh at Z=0.
+	const double OffsetZ = -(double)Length * 0.5;
+	for (int32 VID : Mesh.VertexIndicesItr())
+	{
+		FVector3d V = Mesh.GetVertex(VID);
+		V.Z += OffsetZ;
+		Mesh.SetVertex(VID, V);
+	}
+	return Mesh;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+UE::Geometry::FDynamicMesh3 BuildTaperedCapsuleMesh(float Radius0, float Radius1, float Length, int32 ArcSteps, int32 CircleSteps)
+{
+	UE::Geometry::FDynamicMesh3 Mesh;
+	const double HalfLength = (double)Length * 0.5;
+	const double DTheta      = 2.0 * UE_DOUBLE_PI / CircleSteps;
+
+	// Profile: (radius, z) pairs from bottom pole to top pole.
+	TArray<TTuple<double, double>> Profile;
+
+	// Bottom pole
+	Profile.Add(MakeTuple(0.0, -HalfLength - (double)Radius0));
+	// Bottom hemisphere (pole excluded, equator included)
+	for (int32 i = 1; i <= ArcSteps; ++i)
+	{
+		const double Phi = (UE_DOUBLE_PI * 0.5) * (double)i / (double)ArcSteps;
+		Profile.Add(MakeTuple((double)Radius0 * FMath::Sin(Phi), -HalfLength - (double)Radius0 * FMath::Cos(Phi)));
+	}
+	// Top equator (separate ring to allow the taper)
+	Profile.Add(MakeTuple((double)Radius1, HalfLength));
+	// Top hemisphere (equator excluded, pole included)
+	for (int32 i = ArcSteps - 1; i >= 0; --i)
+	{
+		const double Phi = (UE_DOUBLE_PI * 0.5) * (double)i / (double)ArcSteps;
+		Profile.Add(MakeTuple((double)Radius1 * FMath::Sin(Phi), HalfLength + (double)Radius1 * FMath::Cos(Phi)));
+	}
+
+	// Revolve profile to produce vertex rings.
+	const int32 N = Profile.Num();
+	TArray<TArray<int32>> Rings;
+	Rings.SetNum(N);
+
+	for (int32 PIdx = 0; PIdx < N; ++PIdx)
+	{
+		const double R = Profile[PIdx].Get<0>();
+		const double Z = Profile[PIdx].Get<1>();
+		if (FMath::IsNearlyZero(R))
+		{
+			Rings[PIdx].Add(Mesh.AppendVertex(FVector3d(0.0, 0.0, Z)));
+		}
+		else
+		{
+			for (int32 CIdx = 0; CIdx < CircleSteps; ++CIdx)
+			{
+				const double Theta = CIdx * DTheta;
+				Rings[PIdx].Add(Mesh.AppendVertex(FVector3d(R * FMath::Cos(Theta), R * FMath::Sin(Theta), Z)));
+			}
+		}
+	}
+
+	// Stitch adjacent rings with triangles.
+	for (int32 PIdx = 0; PIdx + 1 < N; ++PIdx)
+	{
+		const TArray<int32>& RingA = Rings[PIdx];
+		const TArray<int32>& RingB = Rings[PIdx + 1];
+
+		if (RingA.Num() == 1)
+		{
+			const int32 Pole = RingA[0];
+			for (int32 CIdx = 0; CIdx < CircleSteps; ++CIdx)
+			{
+				Mesh.AppendTriangle(Pole, RingB[CIdx], RingB[(CIdx + 1) % CircleSteps]);
+			}
+		}
+		else if (RingB.Num() == 1)
+		{
+			const int32 Pole = RingB[0];
+			for (int32 CIdx = 0; CIdx < CircleSteps; ++CIdx)
+			{
+				Mesh.AppendTriangle(RingA[CIdx], Pole, RingA[(CIdx + 1) % CircleSteps]);
+			}
+		}
+		else
+		{
+			for (int32 CIdx = 0; CIdx < CircleSteps; ++CIdx)
+			{
+				const int32 Next = (CIdx + 1) % CircleSteps;
+				Mesh.AppendTriangle(RingA[CIdx], RingB[CIdx],  RingB[Next]);
+				Mesh.AppendTriangle(RingA[CIdx], RingB[Next],  RingA[Next]);
+			}
+		}
+	}
+
+	return Mesh;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+UE::Geometry::FDynamicMesh3 BuildConvexMesh(const FKConvexElem& Elem)
+{
+	UE::Geometry::FDynamicMesh3 Mesh;
+
+	if (Elem.VertexData.IsEmpty() || Elem.IndexData.Num() < 3)
+	{
+		return Mesh;
+	}
+
+	for (const FVector& V : Elem.VertexData)
+	{
+		Mesh.AppendVertex(FVector3d(V));
+	}
+
+	for (int32 Tri = 0; Tri + 2 < Elem.IndexData.Num(); Tri += 3)
+	{
+		Mesh.AppendTriangle(Elem.IndexData[Tri], Elem.IndexData[Tri + 1], Elem.IndexData[Tri + 2]);
+	}
+
+	return Mesh;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void AddAggGeomComponents(
+	const FKAggregateGeom& AggGeom,
+	const FTransform& BoneTransform,
+	FName BoneName,
+	FRenderableComponents& OutComponents,
+	UObject* ComponentParent,
+	UMaterialInstanceDynamic* MaterialInstance,
+	int32& InOutShapeCounter)
+{
+	auto MakeName = [&](const TCHAR* ShapeType) -> FName
+	{
+		return BoneName.IsNone()
+			? FName(FString::Printf(TEXT("[%d]_(%s)"), InOutShapeCounter, ShapeType))
+			: FName(FString::Printf(TEXT("[%d]_%s_(%s)"), InOutShapeCounter, *BoneName.ToString(), ShapeType));
+	};
+
+	// --- Spheres ---
+	for (const FKSphereElem& Elem : AggGeom.SphereElems)
+	{
+		if (UStaticMesh* SphereMesh = GetDataflowSphere())
+		{
+			if (UStaticMeshComponent* Comp = OutComponents.AddNewComponent<UStaticMeshComponent>(MakeName(TEXT("Sphere")), ComponentParent))
+			{
+				Comp->SetStaticMesh(SphereMesh);
+				Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				FTransform T(FQuat::Identity, BoneTransform.TransformPosition(FVector(Elem.Center)));
+				T.SetScale3D(FVector(Elem.Radius / 50.f));
+				Comp->SetWorldTransform(T);
+				Comp->SetMaterial(0, MaterialInstance);
+			}
+		}
+		++InOutShapeCounter;
+	}
+
+	// --- Boxes ---
+	for (const FKBoxElem& Elem : AggGeom.BoxElems)
+	{
+		if (UStaticMesh* BoxMesh = GetDataflowBox())
+		{
+			if (UStaticMeshComponent* Comp = OutComponents.AddNewComponent<UStaticMeshComponent>(MakeName(TEXT("Box")), ComponentParent))
+			{
+				Comp->SetStaticMesh(BoxMesh);
+				Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				FTransform T = Elem.GetTransform() * BoneTransform;
+				T.SetScale3D(FVector(Elem.X, Elem.Y, Elem.Z) / 100.f);
+				Comp->SetWorldTransform(T);
+				Comp->SetMaterial(0, MaterialInstance);
+			}
+		}
+		++InOutShapeCounter;
+	}
+
+	// --- Capsules (Sphyl) ---
+	for (const FKSphylElem& Elem : AggGeom.SphylElems)
+	{
+		if (UDynamicMeshComponent* Comp = OutComponents.AddNewComponent<UDynamicMeshComponent>(MakeName(TEXT("Capsule")), ComponentParent))
+		{
+			Comp->SetMesh(BuildCapsuleMesh(Elem.Radius, Elem.Length));
+			Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Comp->SetWorldTransform(Elem.GetTransform() * BoneTransform);
+			Comp->SetOverrideRenderMaterial(MaterialInstance);
+		}
+		++InOutShapeCounter;
+	}
+
+	// --- Tapered Capsules ---
+	for (const FKTaperedCapsuleElem& Elem : AggGeom.TaperedCapsuleElems)
+	{
+		if (UDynamicMeshComponent* Comp = OutComponents.AddNewComponent<UDynamicMeshComponent>(MakeName(TEXT("TaperedCapsule")), ComponentParent))
+		{
+			Comp->SetMesh(BuildTaperedCapsuleMesh(Elem.Radius0, Elem.Radius1, Elem.Length));
+			Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Comp->SetWorldTransform(Elem.GetTransform() * BoneTransform);
+			Comp->SetOverrideRenderMaterial(MaterialInstance);
+		}
+		++InOutShapeCounter;
+	}
+
+	// --- Convex Hulls ---
+	for (const FKConvexElem& Elem : AggGeom.ConvexElems)
+	{
+		UE::Geometry::FDynamicMesh3 ConvexMesh = BuildConvexMesh(Elem);
+		if (ConvexMesh.TriangleCount() > 0)
+		{
+			if (UDynamicMeshComponent* Comp = OutComponents.AddNewComponent<UDynamicMeshComponent>(MakeName(TEXT("Convex")), ComponentParent))
+			{
+				Comp->SetMesh(MoveTemp(ConvexMesh));
+				Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Comp->SetWorldTransform(Elem.GetTransform() * BoneTransform);
+				Comp->SetOverrideRenderMaterial(MaterialInstance);
+			}
+		}
+		++InOutShapeCounter;
+	}
+}
+
+} // namespace UE::Dataflow::RenderGeometry

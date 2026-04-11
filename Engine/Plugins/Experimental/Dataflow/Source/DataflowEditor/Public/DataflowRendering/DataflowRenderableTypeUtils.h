@@ -4,16 +4,20 @@
 
 #include "Templates/SharedPointer.h"
 #include "Curves/LinearColorRamp.h"
+#include "DynamicMesh/DynamicMesh3.h"
 
 #include "DataflowRenderableTypeUtils.generated.h"
 
 struct FManagedArrayCollection;
 struct FMeshDescription;
+struct FKConvexElem;
+struct FKAggregateGeom;
 
 class UDynamicMeshComponent;
 class USkeletalMesh;
 class UStaticMesh;
 class UMaterial;
+class UMaterialInstanceDynamic;
 class UDataflowBoxArrayRenderSettings;
 
 #define UE_API DATAFLOWEDITOR_API
@@ -93,11 +97,6 @@ public:
 	int32 PermutationIndex = 0;
 };
 
-namespace UE::Geometry
-{
-	class FDynamicMesh3;
-}
-
 namespace UE::Dataflow
 {
 	struct FRenderableComponents;
@@ -146,6 +145,33 @@ namespace UE::Dataflow
 
 		UE_API FLinearColor GetColor(const int32 InIdx, const FBox& InComponentBoundingBox, const FVector& InCenter, float InSize,
 			const FDataflowColorCommonRenderSettings& InSettings);
+	}
+
+	namespace RenderGeometry
+	{
+		/** Build a uniform capsule mesh centered at origin, aligned along +Z. Total height = Length + 2 * Radius. */
+		UE_API UE::Geometry::FDynamicMesh3 BuildCapsuleMesh(float Radius, float Length);
+
+		/** Build a tapered capsule mesh centered at origin, aligned along +Z. */
+		UE_API UE::Geometry::FDynamicMesh3 BuildTaperedCapsuleMesh(float Radius0, float Radius1, float Length, int32 ArcSteps = 6, int32 CircleSteps = 12);
+
+		/** Build a triangle mesh from a convex element's pre-computed vertex/index data. Returns an empty mesh if data is missing. */
+		UE_API UE::Geometry::FDynamicMesh3 BuildConvexMesh(const FKConvexElem& Elem);
+
+		/**
+		 * Add UPrimitiveComponent instances for all shape elements in AggGeom to OutComponents.
+		 * BoneTransform: component-space transform of the owning bone (pass Identity for standalone geometry).
+		 * BoneName: used only for component naming (pass NAME_None for standalone geometry).
+		 * InOutShapeCounter: incremented once per shape added; share a single counter across calls for unique names.
+		 */
+		UE_API void AddAggGeomComponents(
+			const FKAggregateGeom& AggGeom,
+			const FTransform& BoneTransform,
+			FName BoneName,
+			FRenderableComponents& OutComponents,
+			UObject* ComponentParent,
+			UMaterialInstanceDynamic* MaterialInstance,
+			int32& InOutShapeCounter);
 	}
 }
 
