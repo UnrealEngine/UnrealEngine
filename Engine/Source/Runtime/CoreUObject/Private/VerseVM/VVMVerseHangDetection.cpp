@@ -54,20 +54,20 @@ float VerseHangThreshold()
 
 	if (VeryLargeHangThreshold > GVerseHangDetectionThresholdSeconds)
 	{
-	// The AutoRTFM sanitizer can significantly increase the runtime of Verse
-	// code as we are performing additional checks that transactional code
-	// behaves correctly with respect to memory, and thus we bump the hang
-	// threshold to compensate for this additional checking.
-	#if AUTORTFM_SANITIZER
+// The AutoRTFM sanitizer can significantly increase the runtime of Verse
+// code as we are performing additional checks that transactional code
+// behaves correctly with respect to memory, and thus we bump the hang
+// threshold to compensate for this additional checking.
+#if AUTORTFM_SANITIZER
 		HangThreshold = VeryLargeHangThreshold;
-	#else
+#else
 		// If we are using the aborteroonie 'retry all transactions at least once to check we abort correctly' mode, we
 		// bump the hang threshold as we are running every transaction nest at least *twice*.
 		if (AutoRTFM::ForTheRuntime::GetRetryTransaction() != AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry)
 		{
 			HangThreshold = VeryLargeHangThreshold;
 		}
-	#endif
+#endif
 	}
 #endif // !UE_BUILD_SHIPPING
 
