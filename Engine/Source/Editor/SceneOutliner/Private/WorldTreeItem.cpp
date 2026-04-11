@@ -121,7 +121,7 @@ struct SWorldTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 				SNew(STextBlock)
 				.Text(this, &SWorldTreeLabel::GetDisplayText)
 				.HighlightText(SceneOutliner.GetFilterHighlightText())
-				.ColorAndOpacity(this, &SWorldTreeLabel::GetForegroundColor)
+				.ColorAndOpacity(this, &SWorldTreeLabel::GetForegroundColorInternal)
 				.OnDoubleClicked(this, &SWorldTreeLabel::HandleDoubleClick)
 				.ToolTip(IDocumentation::Get()->CreateToolTip(
 					TAttribute<FText>(this, &SWorldTreeLabel::GetTooltipText),
@@ -131,6 +131,7 @@ struct SWorldTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 				))
 			]
 		];
+		SetForegroundColor(TAttribute<FSlateColor>::CreateRaw(this, &SWorldTreeLabel::GetForegroundColorInternal));
 	}
 
 private:
@@ -156,7 +157,11 @@ private:
 		}
 	}
 
-	FSlateColor GetForegroundColor() const
+	/**
+	 * Returns the Foreground Color of this widget.
+	 * Used to avoid overriding SCompoundWidget::GetForegroundColor for invalidation to work properly.
+	 */
+	FSlateColor GetForegroundColorInternal() const
 	{
 		if (auto BaseColor = FSceneOutlinerCommonLabelData::GetForegroundColor(*TreeItemPtr.Pin()))
 		{

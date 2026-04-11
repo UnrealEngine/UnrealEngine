@@ -15,7 +15,6 @@ void SCompoundWidget::PrivateRegisterAttributes(FSlateAttributeInitializer& Attr
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ContentScale", ContentScaleAttribute, EInvalidateWidgetReason::Layout);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ColorAndOpacity", ColorAndOpacityAttribute, EInvalidateWidgetReason::Paint);
 	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "ForegroundColor", ForegroundColorAttribute, EInvalidateWidgetReason::Paint);
-	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION_WITH_NAME(AttributeInitializer, "DisabledForegroundColor", DisabledForegroundColorAttribute, EInvalidateWidgetReason::Paint);
 }
 
 int32 SCompoundWidget::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
@@ -37,7 +36,7 @@ int32 SCompoundWidget::OnPaint( const FPaintArgs& Args, const FGeometry& Allotte
 
 		FWidgetStyle CompoundedWidgetStyle = FWidgetStyle(InWidgetStyle)
 			.BlendColorAndOpacityTint(GetColorAndOpacity())
-			.SetForegroundColor(bShouldBeEnabled ? ForegroundColorAttribute.Get() : DisabledForegroundColorAttribute.Get() );
+			.SetForegroundColor(bShouldBeEnabled ? GetForegroundColor() : GetDisabledForegroundColor() );
 
 		int32 Layer = 0;
 		{
@@ -76,13 +75,7 @@ void SCompoundWidget::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 
 FSlateColor SCompoundWidget::GetForegroundColor() const
 {
-	// Read from the plain TAttribute, NOT from ForegroundColorAttribute, to avoid circular dependency (ForegroundColorAttribute is bound to this very function).
-	return ExplicitForegroundColor.Get(FSlateColor::UseForeground());
-}
-
-void SCompoundWidget::SetForegroundColor(TAttribute<FSlateColor> InForegroundColor)
-{
-	ExplicitForegroundColor = MoveTemp(InForegroundColor);
+	return ForegroundColorAttribute.Get();
 }
 
 SCompoundWidget::SCompoundWidget()
@@ -90,11 +83,7 @@ SCompoundWidget::SCompoundWidget()
 	, ContentScaleAttribute( *this, FVector2D(1.0f,1.0f) )
 	, ColorAndOpacityAttribute( *this, FLinearColor::White )
 	, ForegroundColorAttribute( *this, FSlateColor::UseForeground() )
-	, DisabledForegroundColorAttribute( *this, FSlateColor::UseForeground() )
-	, ExplicitForegroundColor( FSlateColor::UseForeground() )
 {
-	ForegroundColorAttribute.Assign(*this, TAttribute<FSlateColor>::CreateRaw(this, &SCompoundWidget::GetForegroundColor));
-	DisabledForegroundColorAttribute.Assign(*this, TAttribute<FSlateColor>::CreateRaw(this, &SCompoundWidget::GetDisabledForegroundColor));
 }
 
 SCompoundWidget::~SCompoundWidget() = default;

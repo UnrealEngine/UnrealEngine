@@ -158,9 +158,6 @@ protected:
 	/** Returns the color of the main bubble */
 	UE_API FSlateColor GetBubbleColor() const;
 
-	/** Returns the foreground color for the text and buttons, taking into account the bubble color */
-	FSlateColor GetForegroundColor() const override { return CalculatedForegroundColor; }
-
 	/** Called when the comment text is committed */
 	UE_API void OnCommentTextCommitted( const FText& NewText, ETextCommit::Type CommitInfo );
 
@@ -201,8 +198,6 @@ protected:
 	/** Delegate to determine if the graph node is currently hovered */
 	FIsGraphNodeHovered IsGraphNodeHovered;
 
-	/** Current Foreground Color */
-	FSlateColor CalculatedForegroundColor;
 	/** The luminance (R + G + B) of the bubble's color, used to control text foreground color */
 	float BubbleLuminance;
 	/** Allow pin behaviour */

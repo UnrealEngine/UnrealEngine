@@ -85,6 +85,7 @@ void SCheckBox::Construct( const SCheckBox::FArguments& InArgs )
 	SetHoveredSound(InArgs._HoveredSoundOverride);
 	SetCheckedSound(InArgs._CheckedSoundOverride);
 	SetUncheckedSound(InArgs._UncheckedSoundOverride);
+	SetForegroundColor(TAttribute<FSlateColor>::CreateRaw(this, &SCheckBox::GetForegroundColorInternal));
 }
 
 /**
@@ -304,7 +305,7 @@ bool SCheckBox::IsInteractable() const
 	return IsEnabled();
 }
 
-FSlateColor SCheckBox::GetForegroundColor() const
+FSlateColor SCheckBox::GetForegroundColorInternal() const
 {
 	FSlateColor UserColor = ForegroundColorOverrideAttribute.Get();
 

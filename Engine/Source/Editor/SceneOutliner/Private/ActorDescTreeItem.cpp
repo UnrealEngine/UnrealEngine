@@ -61,7 +61,7 @@ struct SActorDescTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidg
 				.Text(this, &SActorDescTreeLabel::GetDisplayText)
 				.ToolTipText(this, &SActorDescTreeLabel::GetTooltipText)
 				.HighlightText(HighlightText)
-				.ColorAndOpacity(this, &SActorDescTreeLabel::GetForegroundColor)
+				.ColorAndOpacity(this, &SActorDescTreeLabel::GetForegroundColorInternal)
 				.OnTextCommitted(this, &SActorDescTreeLabel::OnLabelCommitted)
 				.OnVerifyTextChanged(this, &SActorDescTreeLabel::OnVerifyItemLabelChanged)
 				.IsSelected(FIsSelected::CreateSP(&InRow, &STableRow<FSceneOutlinerTreeItemPtr>::IsSelectedExclusively))
@@ -115,6 +115,7 @@ struct SActorDescTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidg
 					MainContent
 				]
 			];
+		SetForegroundColor(TAttribute<FSlateColor>::CreateRaw(this, &SActorDescTreeLabel::GetForegroundColorInternal));
 	}
 
 private:
@@ -197,7 +198,11 @@ private:
 		return FText();
 	}
 
-	virtual FSlateColor GetForegroundColor() const override
+	/**
+	 * Returns the Foreground Color of this widget.
+	 * Used to avoid overriding SCompoundWidget::GetForegroundColor for invalidation to work properly.
+	 */
+	FSlateColor GetForegroundColorInternal() const
 	{
 		if (const auto TreeItem = TreeItemPtr.Pin())
 		{

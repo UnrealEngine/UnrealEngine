@@ -67,7 +67,10 @@ public:
 	 *
 	 * @param InForegroundColor The color to set.
 	 */
-	SLATECORE_API void SetForegroundColor( TAttribute<FSlateColor> InForegroundColor );
+	void SetForegroundColor( TAttribute<FSlateColor> InForegroundColor )
+	{
+		ForegroundColorAttribute.Assign(*this, MoveTemp(InForegroundColor));
+	}
 
 public:
 
@@ -116,12 +119,6 @@ private:
 	/** The color and opacity to apply to this widget and all its descendants. */
 	TSlateAttribute<FLinearColor> ColorAndOpacityAttribute;
 
-	/** Computed foreground color attribute, always bound to the virtual GetForegroundColor(). */
+	/** Optional foreground color that will be inherited by all of this widget's contents */
 	TSlateAttribute<FSlateColor> ForegroundColorAttribute;
-
-	/** Computed disabled foreground color attribute, always bound to the virtual GetDisabledForegroundColor(). */
-	TSlateAttribute<FSlateColor> DisabledForegroundColorAttribute;
-
-	/** Optional foreground color that will be inherited by all of this widget's contents. */
-	TAttribute<FSlateColor> ExplicitForegroundColor;
 };

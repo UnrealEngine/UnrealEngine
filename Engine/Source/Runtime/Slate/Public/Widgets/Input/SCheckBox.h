@@ -183,7 +183,6 @@ public:
 	SLATE_API virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual bool IsInteractable() const override;
-	SLATE_API virtual FSlateColor GetForegroundColor() const override;
 #if WITH_ACCESSIBILITY
 	SLATE_API virtual TSharedRef<FSlateAccessibleWidget> CreateAccessibleWidget() override;
 #endif
@@ -318,6 +317,13 @@ protected:
 	/** The Sound to play when the check box is unchecked */
 	void SetUncheckedSound(TOptional<FSlateSound> InUncheckedSound);
 	FSlateSound GetUncheckedSound() const;
+
+private:
+	/**
+	 * Returns the Foreground Color of this widget.
+	 * Used to avoid overriding SCompoundWidget::GetForegroundColor for invalidation to work properly.
+	 */
+	FSlateColor GetForegroundColorInternal() const;
 
 protected:
 	
