@@ -857,7 +857,6 @@ namespace Gauntlet
 		/// <summary>
 		/// Log channels that should be treated as events for this test. Warnings & Errors in these
 		/// channels will be promoted to test warnings and errors. For LogFoo return "Foo".
-		/// If a phase was started, the events are streamed into it additionally.
 		/// </summary>
 		public List<string> LogCategoriesForEvents { get; protected set; } = new List<string>();
 
