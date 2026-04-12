@@ -51,7 +51,6 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, CleanPlate)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(FVector3f, KeyColor)
@@ -61,20 +60,12 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, Visualization)
 		SHADER_PARAMETER(uint32, bPreserveVignetteAfterKey)
 		SHADER_PARAMETER(uint32, bInvertAlpha)
+		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
-
-	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		OutEnvironment.SetDefine(TEXT("TILE_SIZE"), ThreadGroupSize);
-
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-	}
-
-	static const uint32 ThreadGroupSize = 16;
 };
 
 IMPLEMENT_GLOBAL_SHADER(FCompositePassDenoiseShader, "/Plugin/Composite/Private/CompositeDenoise.usf", "MainCS", SF_Compute);
-IMPLEMENT_GLOBAL_SHADER(FCompositePassColorKeyerShader, "/Plugin/Composite/Private/CompositeColorKeyer.usf", "MainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassColorKeyerShader, "/Plugin/Composite/Private/CompositeColorKeyer.usf", "MainPS", SF_Pixel);
 
 static FScreenPassTexture AddColorKeyerDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, ERHIFeatureLevel::Type FeatureLevel)
 {
@@ -131,29 +122,13 @@ namespace UE::Composite::Private
 
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 
-		/** Write the keyer CS result to a UAV-only intermediate rather than directly to Output.Texture.
-		 *  Output.Texture is RenderTargetable; D3D12 state tracking for UAV writes onto RenderTargetable
-		 *  textures can race with the RHI thread, corrupting the subsequent graphics SRV read in the
-		 *  merge pass. See CompositePassDilation.cpp and GeometryMaskPostProcess_Blur.cpp for the pattern. */
-		const FIntPoint OutputSize = Output.ViewRect.Size();
-		const FRDGTextureDesc KeyerComputeDesc = FRDGTextureDesc::Create2D(OutputSize, Output.Texture->Desc.Format, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource);
-		FRDGTextureRef KeyerComputeTexture = GraphBuilder.CreateTexture(KeyerComputeDesc, TEXT("CompositeColorKeyerCS"));
-
-		/** Zero-based viewport matching the CS dispatch and UAV write coordinates.
-		 *  Both OutputParameters and SvPositionToInputTextureUV must use the same viewport
-		 *  so that the TexelPosition -> ViewportUV basis is consistent with dispatch thread IDs. */
-		const FScreenPassTextureViewport KeyerViewport(FScreenPassTexture(KeyerComputeTexture, FIntRect(FIntPoint::ZeroValue, OutputSize)));
-
-		const FScreenPassTextureViewportParameters OutputParameters = GetScreenPassTextureViewportParameters(KeyerViewport);
-
 		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 
 		FCompositePassColorKeyerShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassColorKeyerShader::FParameters>();
 		PassParameters->Input = GetScreenPassTextureInput(Input, InputSampler);
-		PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(KeyerComputeTexture);
-		PassParameters->Output = OutputParameters;
+		PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 		PassParameters->SvPositionToInputTextureUV = (
-			FScreenTransform::ChangeTextureBasisFromTo(KeyerViewport, FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Input), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 		PassParameters->KeyColor = FVector3f(KeyColor);
 		PassParameters->Params0 = Params0;
@@ -162,6 +137,7 @@ namespace UE::Composite::Private
 		PassParameters->Visualization = static_cast<uint32>(Visualization);
 		PassParameters->bPreserveVignetteAfterKey = static_cast<uint32>(bPreserveVignetteAfterKey);
 		PassParameters->bInvertAlpha = static_cast<uint32>(bInvertAlpha);
+		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 		FRDGTextureRef CleanPlateResource = nullptr;
 		PassParameters->CleanPlate.Texture = GSystemTextures.GetBlackDummy(GraphBuilder);
@@ -189,23 +165,21 @@ namespace UE::Composite::Private
 		PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(CleanPlateResource != nullptr);
 		PermutationVector.Set<FCompositePassColorKeyerShader::FDespillOnly>(bDespillOnly);
 
-		TShaderMapRef<FCompositePassColorKeyerShader> ComputeShader(GlobalShaderMap, PermutationVector);
-		FComputeShaderUtils::AddPass(
+		const FIntPoint OutputSize = Output.ViewRect.Size();
+		TShaderMapRef<FCompositePassColorKeyerShader> PixelShader(GlobalShaderMap, PermutationVector);
+		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
+			GlobalShaderMap,
 			RDG_EVENT_NAME("Composite.ColorKeyer (%dx%d)", OutputSize.X, OutputSize.Y),
-			ERDGPassFlags::Compute,
-			ComputeShader,
+			PixelShader,
 			PassParameters,
-			FComputeShaderUtils::GetGroupCount(OutputSize, FCompositePassColorKeyerShader::ThreadGroupSize)
+			Output.ViewRect
 		);
 
 		if (CleanPlateResource != nullptr)
 		{
 			GraphBuilder.UseExternalAccessMode(CleanPlateResource, ERHIAccess::SRVMask);
 		}
-
-		/** Copy the CS result to the actual output render target, bridging UAV -> CopyDest -> SRVGraphics. */
-		AddCopyTexturePass(GraphBuilder, KeyerComputeTexture, Output.Texture);
 
 		return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 	}
