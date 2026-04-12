@@ -301,11 +301,6 @@ void USkeletalMeshEditingCache::ApplyChanges()
 	}
 }
 
-bool USkeletalMeshEditingCache::IsApplyingChanges() const
-{
-	return EditingMeshComponent->IsCommitting();
-}
-
 void USkeletalMeshEditingCache::DiscardChanges()
 {
 	EditingMeshComponent->DiscardChanges();
