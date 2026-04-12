@@ -73,7 +73,7 @@ public:
 	EMeshLODIdentifier Init(USkeletalMesh* InSkeletalMesh, EMeshLODIdentifier InLOD);
 	EMeshLODIdentifier GetLOD() const;
 	void CommitToSkeletalMesh();
-
+	bool IsCommitting() const;
 	void DiscardChanges();
 
 	void MarkDirty();
@@ -111,13 +111,7 @@ public:
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRequestingVisibilityChange, bool);
 	FOnRequestingVisibilityChange& GetOnRequestingVisibilityChange() {return OnRequestingVisibilityChangeDelegate;}
-
-	// Set before expected asset changes (commit, undo/redo of commit).
-	// Checked for re-entrancy in CommitToSkeletalMesh.
-	// Checked and cleared by HandleSkeletalMeshChanged to distinguish our own changes from external ones.
-	bool IsExpectingAssetChange() const { return bExpectAssetChange; }
-	void ClearExpectAssetChange() { bExpectAssetChange = false; }
-
+	
 protected:
 	void ResetTrackersDirect();
 	FName GetAvailableMorphTargetName(FName InNewName, FName InOldName = NAME_None) const;
@@ -147,8 +141,8 @@ protected:
 	EMeshLODIdentifier LOD = EMeshLODIdentifier::LOD0;
 	int32 LODIndex = 0;
 
-	bool bExpectAssetChange = false;
-
+	bool bIsCommiting = false;
+	
 	FOnRequestingVisibilityChange OnRequestingVisibilityChangeDelegate;
 	
 	class FTrackerChange : public FToolCommandChange
@@ -156,7 +150,6 @@ protected:
 	public:
 		FTrackers OldTrackers;
 		FTrackers NewTrackers;
-		bool bIsCommitChange = false;
 		FTrackerChange(USkeletalMeshBackedDynamicMeshComponent* InComponent);
 		virtual FString ToString() const override;
 		virtual void Apply(UObject* Object) override;
@@ -170,9 +163,7 @@ protected:
 	public:
 		FChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, bool bInRecordMeshChange = true);
 		~FChangeScope();
-
-		void MarkAsCommitChange();
-
+		
 	private:
 		TUniquePtr<FTrackerChange> TrackerChange;
 		TSharedPtr<FDynamicMesh3> OldMesh;

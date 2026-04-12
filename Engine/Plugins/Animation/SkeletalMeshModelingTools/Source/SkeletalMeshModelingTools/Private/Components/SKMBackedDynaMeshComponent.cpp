@@ -223,13 +223,12 @@ void USkeletalMeshBackedDynamicMeshComponent::CommitToSkeletalMesh()
 		return;
 	}
 
-	// If we are expecting a asset change, it means a commit is already in progress
-	if (bExpectAssetChange)
+	if (bIsCommiting)
 	{
 		return;
 	}
 
-	bExpectAssetChange = true;
+	TGuardValue<bool> CommitGuard(bIsCommiting, true);
 	
 	USkeletalMesh* SkeletalMesh = WeakSkeletalMesh.Get();
 
@@ -328,13 +327,17 @@ void USkeletalMeshBackedDynamicMeshComponent::CommitToSkeletalMesh()
 
 		{
 			FTrackerChangeScope TrackerScope(this);
-			TrackerScope.MarkAsCommitChange();
 			ResetTrackersDirect();
 		}
 		
 	} // FScopedSkeletalMeshPostEditChange exits, Skeletal Mesh build triggered
 	
 
+}
+
+bool USkeletalMeshBackedDynamicMeshComponent::IsCommitting() const
+{
+	return bIsCommiting;
 }
 
 void USkeletalMeshBackedDynamicMeshComponent::DiscardChanges()
@@ -889,10 +892,6 @@ void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Apply(UObject* Obj
 {
 	if (USkeletalMeshBackedDynamicMeshComponent* Component = Cast<USkeletalMeshBackedDynamicMeshComponent>(Object))
 	{
-		if (bIsCommitChange)
-		{
-			Component->bExpectAssetChange = true;
-		}
 		Component->Trackers = NewTrackers;
 	}	
 }
@@ -901,20 +900,8 @@ void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Revert(UObject* Ob
 {
 	if (USkeletalMeshBackedDynamicMeshComponent* Component = Cast<USkeletalMeshBackedDynamicMeshComponent>(Object))
 	{
-		if (bIsCommitChange)
-		{
-			Component->bExpectAssetChange = true;
-		}
 		Component->Trackers = OldTrackers;
 	}	
-}
-
-void USkeletalMeshBackedDynamicMeshComponent::FChangeScope::MarkAsCommitChange()
-{
-	if (TrackerChange)
-	{
-		TrackerChange->bIsCommitChange = true;
-	}
 }
 
 void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Close(USkeletalMeshBackedDynamicMeshComponent* InComponent)
