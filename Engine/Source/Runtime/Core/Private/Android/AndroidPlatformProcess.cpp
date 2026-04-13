@@ -324,7 +324,7 @@ void FRunnableThreadAndroid::SetThreadPriority(pthread_t InThread, EThreadPriori
 	const bool bCanLog = ErrorLogLimit >= 0;
 	bool bErrorEncountered = false;
 
-	if (InitialPolicy != NewPolicy && (sched_setscheduler(InThread, NewPolicy, &Sched)!=0) && bCanLog)
+	if (InitialPolicy != NewPolicy && (sched_setscheduler(ThreadID, NewPolicy, &Sched)!=0) && bCanLog)
 	{
 		bErrorEncountered = true;
 		UE_LOGF(LogHAL, Error, "Failed to set %ls thread scheduler, tid %d from %d to %d (errno %d)", *GetThreadName(), ThreadID, InitialPolicy, NewPolicy, errno);
