@@ -45,6 +45,7 @@
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/SVisualElementsTab.h"
+#include "Widgets/SWidgetSearchPanel.h"
 #include "Widgets/SWidgetSnapshotVisualizer.h"
 #include "WidgetSnapshotService.h"
 #include "Types/ReflectionMetadata.h"
@@ -137,6 +138,7 @@ namespace WidgetReflectorTabID
 	static const FName HittestGrid = "WidgetReflector.HittestGridTab";
 	static const FName WidgetList = "WidgetReflector.WidgetList";
 	static const FName VisualElements = "WidgetReflector.VisualElements";
+	static const FName WidgetSearch = "WidgetReflector.WidgetSearch";
 }
 
 namespace WidgetReflectorText
@@ -218,6 +220,7 @@ private:
 
 	TSharedRef<SDockTab> SpawnWidgetList(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnVisualElementsTab(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnWidgetSearchTab(const FSpawnTabArgs& Args);
 
 	float GetColumnWidth(FName InColumn, float InDefault) const;
 
@@ -264,9 +267,27 @@ public:
 		SourceAccessDelegate = InDelegate;
 	}
 
+	bool HandleSourceAccessDelegate(const FString& FileName, int32 LineNumber, int32 ColumnNumber) const
+	{
+		if (SourceAccessDelegate.IsBound())
+		{
+			return SourceAccessDelegate.Execute(FileName, LineNumber, ColumnNumber);
+		}
+		return false;
+	}
+
 	virtual void SetAssetAccessDelegate(FAccessAsset InDelegate) override
 	{
 		AssetAccessDelegate = InDelegate;
+	}
+
+	bool HandleAssetAccessDelegate(UObject* Asset) const
+	{
+		if (AssetAccessDelegate.IsBound())
+		{
+			return AssetAccessDelegate.Execute(Asset);
+		}
+		return false;
 	}
 	
 	virtual void SetDebugObjectAccessDelegate(FAccessDebugObject InDelegate)override
@@ -319,6 +340,9 @@ public:
 
 	/** Clear previous selection and set the selection to the live widget. */
 	void SelectLiveWidget( TSharedPtr<const SWidget> InWidget );
+
+	/** Clear previous selection and select the given node in the reflector tree by expanding its path and scrolling it into view. */
+	void SelectReflectorNode(TSharedRef<FWidgetReflectorNodeBase> InNode);
 
 	/** Get all selected live widgets. */
 	TArray<TSharedPtr<const SWidget>> GetSelectedLiveWidgets() const;
@@ -519,6 +543,7 @@ private:
 	TWeakPtr<SWidgetHittestGrid> WidgetHittestGrid;
 #endif
 	TSharedPtr<SVisualElementsTab> VisualElementsTabWidget;
+	TWeakPtr<UE::SlateReflector::SWidgetSearchPanel> SearchPanel;
 
 	FVisualTreeCapture VisualCapture;
 	/** Controls whether VisualCapture is active. Each entry is a named reason for keeping it enabled. */
@@ -610,6 +635,7 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 					->SetHideTabWell(true)
 					->SetSizeCoefficient(0.3f)
 					->AddTab(WidgetReflectorTabID::SnapshotWidgetPicker, ETabState::ClosedTab)
+					->AddTab(WidgetReflectorTabID::WidgetSearch, ETabState::ClosedTab)
 #if WITH_SLATE_DEBUGGING
 					->AddTab(WidgetReflectorTabID::WidgetEvents, ETabState::ClosedTab)
 					->AddTab(WidgetReflectorTabID::HittestGrid, ETabState::ClosedTab)
@@ -647,12 +673,6 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 	RegisterTrackedTabSpawner(WidgetReflectorTabID::SlateOptions, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnSlateOptionWidgetTab))
 		.SetDisplayName(LOCTEXT("OptionsTab", "Toolbar"));
 
-	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetHierarchy, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetHierarchyTab))
-		.SetDisplayName(LOCTEXT("WidgetHierarchyTab", "Widget Hierarchy"));
-
-	RegisterTrackedTabSpawner(WidgetReflectorTabID::SnapshotWidgetPicker, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnSnapshotWidgetPicker))
-		.SetDisplayName(LOCTEXT("SnapshotWidgetPickerTab", "Snapshot Widget Picker"));
-
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
@@ -664,15 +684,27 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 #if WITH_SLATE_DEBUGGING
 	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetEvents, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetEvents))
 		.SetDisplayName(LOCTEXT("WidgetEventsTab", "Widget Events"));
-	RegisterTrackedTabSpawner(WidgetReflectorTabID::HittestGrid, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetHittestGrid))
-		.SetDisplayName(LOCTEXT("HitTestGridTab", "Hit Test Grid"));
-#endif
+#endif // WITH_SLATE_DEBUGGING
+
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetHierarchy, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetHierarchyTab))
+		.SetDisplayName(LOCTEXT("WidgetHierarchyTab", "Widget Hierarchy"));
 
 	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetList, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetList))
 		.SetDisplayName(LOCTEXT("WidgetListTab", "Widget List"));
 
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetSearch, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetSearchTab))
+		.SetDisplayName(LOCTEXT("WidgetSearchTab", "Widget Search"));
+
 	RegisterTrackedTabSpawner(WidgetReflectorTabID::VisualElements, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnVisualElementsTab))
 		.SetDisplayName(LOCTEXT("VisualElementsTab", "Elements"));
+
+#if WITH_SLATE_DEBUGGING
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::HittestGrid, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetHittestGrid))
+		.SetDisplayName(LOCTEXT("HitTestGridTab", "Hit Test Grid"));
+#endif // WITH_SLATE_DEBUGGING
+
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::SnapshotWidgetPicker, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnSnapshotWidgetPicker))
+		.SetDisplayName(LOCTEXT("SnapshotWidgetPickerTab", "Snapshot Widget Picker"));
 
 #if WITH_EDITOR
 	if (GIsEditor)
@@ -1227,8 +1259,8 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetList(const FSpawnTabArgs& Args
 		.Label(LOCTEXT("WidgetListTab", "Widget List"))
 		[
 			SNew(SWidgetList)
-			.OnAccessSource(SourceAccessDelegate)
-			.OnAccessAsset(AssetAccessDelegate)
+			.OnAccessSource(FAccessSourceCode::CreateSP(this, &SWidgetReflector::HandleSourceAccessDelegate))
+			.OnAccessAsset(FAccessAsset::CreateSP(this, &SWidgetReflector::HandleAssetAccessDelegate))
 		];
 }
 
@@ -1242,6 +1274,25 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnVisualElementsTab(const FSpawnTabArg
 			.FilterWidgets(this, &SWidgetReflector::GetSelectedLiveWidgets)
 			.IsPickingActive(this, &SWidgetReflector::IsDrawablePickingActive)
 		];
+}
+
+TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetSearchTab(const FSpawnTabArgs& Args)
+{
+	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+		.Label(LOCTEXT("WidgetSearchTab", "Widget Search"))
+		[
+			SNew(UE::SlateReflector::SWidgetSearchPanel)
+			.OnSelectNode(this, &SWidgetReflector::SelectReflectorNode)
+			.OnSelectLiveWidget(this, &SWidgetReflector::SelectLiveWidget)
+			.OnGetRootNodes_Lambda([this]() -> TArray<TSharedRef<FWidgetReflectorNodeBase>>
+			{
+				return ReflectorTreeRoot;
+			})
+			.OnAccessSourceCode(FAccessSourceCode::CreateSP(this, &SWidgetReflector::HandleSourceAccessDelegate))
+			.OnAccessAsset(FAccessAsset::CreateSP(this, &SWidgetReflector::HandleAssetAccessDelegate))
+		];
+
+	return SpawnedTab;
 }
 
 void SWidgetReflector::HandleTabManagerPersistLayout(const TSharedRef<FTabManager::FLayout>& LayoutToSave)
@@ -1458,6 +1509,39 @@ void SWidgetReflector::SelectLiveWidget(TSharedPtr<const SWidget> InWidget)
 	{
 		ReflectorTree->ClearSelection();
 	}
+
+	if (bFound && TabManager.IsValid())
+	{
+		TabManager->TryInvokeTab(WidgetReflectorTabID::WidgetHierarchy);
+	}
+}
+
+void SWidgetReflector::SelectReflectorNode(TSharedRef<FWidgetReflectorNodeBase> InNode)
+{
+	if (!ReflectorTree.IsValid())
+	{
+		return;
+	}
+
+	ReflectorTree->ClearSelection();
+
+	// Walk up the parent chain and expand each ancestor so the node is visible in the tree.
+	TArray<TSharedRef<FWidgetReflectorNodeBase>> PathToExpand;
+	TSharedPtr<FWidgetReflectorNodeBase> Parent = InNode->GetParentNode();
+	while (Parent.IsValid())
+	{
+		PathToExpand.Add(Parent.ToSharedRef());
+		Parent = Parent->GetParentNode();
+	}
+
+	for (int32 Index = PathToExpand.Num() - 1; Index >= 0; --Index)
+	{
+		const TSharedRef<FWidgetReflectorNodeBase>& PathNode = PathToExpand[Index];
+		ReflectorTree->SetItemExpansion(PathNode, true);
+	}
+
+	ReflectorTree->SetSelection(InNode);
+	ReflectorTree->RequestScrollIntoView(InNode);
 }
 
 TArray<TSharedPtr<const SWidget>> SWidgetReflector::GetSelectedLiveWidgets() const
@@ -2219,7 +2303,7 @@ TSharedRef<ITableRow> SWidgetReflector::HandleReflectorTreeGenerateRow( TSharedR
 		.WidgetReflector(SharedThis(this))
 		.WidgetInfoToVisualize(InReflectorNode)
 		.ToolTip(GenerateToolTipForReflectorNode(InReflectorNode))
-		.SourceCodeAccessor(SourceAccessDelegate)
+		.SourceCodeAccessor(FAccessSourceCode::CreateSP(this, &SWidgetReflector::HandleSourceAccessDelegate))
 		.AssetAccessor(AssetAccessDelegate)
 		.DebugObjectAccessor(DebugObjectAccessDelegate);
 }
