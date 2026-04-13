@@ -4092,6 +4092,12 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 		SetMetadataInternal(TEXT("ProgramSizeMB"), *FString::SanitizeFloat((float)FPlatformMemory::GetProgramSize() / 1024.0f / 1024.0f));
 	}
 
+	const EDeviceThermalState ThermalState = FPlatformMisc::GetDeviceThermalState();
+	if (ThermalState != EDeviceThermalState::Unsupported)
+	{
+		SetNonPersistentMetadata(TEXT("ThermalState_Start"), *FString::FromInt((int32)ThermalState));
+	}
+
 	bNamedEventsWasEnabled = (GCycleStatsShouldEmitNamedEvents > 0);
 
 	GCsvStatCounts = !!CVarCsvStatCounts.GetValueOnGameThread();
@@ -4457,6 +4463,12 @@ TSharedFuture<FString> FCsvProfiler::EndCapture(FGraphEventRef EventToSignal)
 
 	// Fire before we copy the metadata so it gives other systems a chance to write any final information.
 	OnCSVProfileEndRequestedDelegate.Broadcast();
+
+	const EDeviceThermalState ThermalState = FPlatformMisc::GetDeviceThermalState();
+	if (ThermalState != EDeviceThermalState::Unsupported)
+	{
+		SetNonPersistentMetadata(TEXT("ThermalState_End"), *FString::FromInt((int32)ThermalState));
+	}
 
 	SetNonPersistentMetadata(TEXT("EndTimestamp"), *FString::Printf(TEXT("%lld"), FDateTime::UtcNow().ToUnixTimestamp()));
 	SetNonPersistentMetadata(TEXT("CaptureDuration"), *FString::SanitizeFloat(FPlatformTime::Seconds()-CaptureStartTime));
