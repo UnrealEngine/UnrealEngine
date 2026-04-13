@@ -161,10 +161,23 @@ namespace UE::Mutable::Private
 		ImageDescResults.Reset();
 		ImageDescConstantImages.Reset();
 		
-		bool bProfile = false;
-		
+		constexpr bool bProfile = false;
 		TUniquePtr<FProfileContext> ProfileContext = bProfile ? MakeUnique<FProfileContext>() : nullptr;
 		Run(MoveTemp(ProfileContext), bForceInlineExecution);
+		
+		{
+			FCacheAddress CacheAddress = FCacheAddress(RootOPAddress, 0, RootOpExecutionOptions, RootOpType);
+
+			// In case of aborted the value will not be read, decrease root address hit count
+			// to balance the ophit added at runner creation.
+			const bool bAborted = LiveInstance->Cache->IsAborted(CacheAddress);
+			if (bAborted)
+			{
+				LiveInstance->Cache->UpdateHitCount(CacheAddress, -1);
+			}
+		
+			bUnrecoverableError = bUnrecoverableError || bAborted;
+		}
 	}
 
 	void CodeRunner::LaunchWaitForOthersTask(Tasks::FTaskEvent RunnerRestartEvent, uint64 ReentryCounter)

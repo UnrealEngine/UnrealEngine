@@ -1914,13 +1914,21 @@ namespace impl
 		{
 			TSharedRef<FInstanceUpdateData::FMaterial> Material = Context->InstanceUpdateData.Materials[MaterialIndex];
 			
-			UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>> GetMaterialTask = Context->MutableSystem->GetMaterial(LastTask, Context->LiveInstance.ToSharedRef(), Material->MaterialId);
-			UE::Tasks::AddNested(GetMaterialTask);
-			LastTask = GetMaterialTask;
+			UE::Tasks::TTask<UE::Mutable::Private::FGetMaterialResult> GetMaterialTask = Context->MutableSystem->GetMaterial(LastTask, Context->LiveInstance.ToSharedRef(), Material->MaterialId);
 			
 			LastTask = UE::Tasks::Launch(TEXT("GetMaterialResult"), [Context, ModelResources, Material, GetMaterialTask]() mutable
 			{
-				Material->Material = GetMaterialTask.GetResult();
+				const UE::Mutable::Private::FGetMaterialResult Result = GetMaterialTask.GetResult();
+				check(Result.MutableMaterial);
+					
+				// The material could not be found so just skip the processing of it
+				if (!Result.bWasOperationSuccessful)
+				{
+					Context->bIsUpdateAborted = true;
+					return;
+				}
+					
+				Material->Material = Result.MutableMaterial;
 
 				// Images
 				Material->FirstImage = Context->InstanceUpdateData.Images.Num();
@@ -2043,13 +2051,15 @@ namespace impl
 
 			Component->SkeletalMeshId = Instance->GetSkeletalMeshId(ComponentIndex);
 
-			UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh>> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshId, UE::Mutable::Private::EMeshContentFlags::AllFlags);
+			UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshId, UE::Mutable::Private::EMeshContentFlags::AllFlags);
 			UE::Tasks::AddNested(GetSkeletalMeshTask);
 			LastTask = GetSkeletalMeshTask;
 			
 			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetSkeletalMeshResult"), [=]() mutable
 			{
-				Component->SkeletalMesh = GetSkeletalMeshTask.GetResult();
+				const UE::Mutable::Private::FGetSkeletalMeshResult Result = GetSkeletalMeshTask.GetResult();
+				check(Result.MutableSkeletalMesh);
+				Component->SkeletalMesh = Result.MutableSkeletalMesh;
 			},
 			GetSkeletalMeshTask,
 			LowLevelTasks::ETaskPriority::Inherit));
@@ -2129,14 +2139,16 @@ namespace impl
 					}
 				}
 				
-				UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>> GetMeshTask = OperationData->MutableSystem->GetMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), LOD->MeshId, MeshContentFilter);
+				UE::Tasks::TTask<UE::Mutable::Private::FGetMeshResult> GetMeshTask = OperationData->MutableSystem->GetMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), LOD->MeshId, MeshContentFilter);
 				UE::Tasks::AddNested(GetMeshTask);
 				LastTask = GetMeshTask;
 				
 				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetMeshResult"),
 				[LOD, GetMeshTask]() mutable
 				{
-					LOD->Mesh = GetMeshTask.GetResult();
+					const UE::Mutable::Private::FGetMeshResult Result = GetMeshTask.GetResult();
+					check(Result.MutableMesh);
+					LOD->Mesh = Result.MutableMesh;
 				},
 				GetMeshTask,
 				UE::Tasks::ETaskPriority::Inherit));
@@ -2233,13 +2245,15 @@ namespace impl
 
 			if (Image->bIsPassThrough)
 			{
-				UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->LiveInstance.ToSharedRef(), Image->ImageID, 0);
+				UE::Tasks::TTask<UE::Mutable::Private::FGetImageResult> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->LiveInstance.ToSharedRef(), Image->ImageID, 0);
 				UE::Tasks::AddNested(GetImageTask);
 				LastTask = GetImageTask;
 					
 				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [Image, GetImageTask]() mutable
 				{
-					Image->Image = GetImageTask.GetResult();
+					const UE::Mutable::Private::FGetImageResult Result = GetImageTask.GetResult();
+					check(Result.MutableImage);
+					Image->Image = Result.MutableImage;
 					check(Image->Image->IsReference());
 				},
 				GetImageTask,
@@ -2284,25 +2298,25 @@ namespace impl
 				const int32 MipSizeX = FMath::Max(Image->FullImageSizeX >> MipsToSkip, 1);
 				const int32 MipSizeY = FMath::Max(Image->FullImageSizeY >> MipsToSkip, 1);
 
-				UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->LiveInstance.ToSharedRef(), Image->ImageID, Image->BaseMip + MipsToSkip);
+				UE::Tasks::TTask<UE::Mutable::Private::FGetImageResult> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->LiveInstance.ToSharedRef(), Image->ImageID, Image->BaseMip + MipsToSkip);
 				UE::Tasks::AddNested(GetImageTask);
 				LastTask = GetImageTask;
 
 				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [Image, GetImageTask, MipSizeX, MipSizeY, FullLODCount, MipsToSkip]() mutable
 				{
-					Image->Image = GetImageTask.GetResult();
+					const UE::Mutable::Private::FGetImageResult Result = GetImageTask.GetResult();
+					Image->Image = Result.MutableImage;
 					check(Image->Image);
 
 					// We should have generated exactly this size.
-					const bool bSizeMissmatch = Image->Image->GetSizeX() != MipSizeX || Image->Image->GetSizeY() != MipSizeY;
-					if (bSizeMissmatch)
+					if (const bool bSizeMissmatch = Image->Image->GetSizeX() != MipSizeX || Image->Image->GetSizeY() != MipSizeY)
 					{
 						// Generate a correctly-sized but empty image instead, to avoid crashes.
 						UE_LOGF(LogMutable, Warning, "Mutable generated a wrongly-sized image %ls.", *Image->ImageID.ToString());
 						Image->Image = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, Image->Image->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
 					}
 
-					// We need one mip or the complete chain. Otherwise there was a bug.
+					// We need one mip or the complete chain. Otherwise, there was a bug.
 					const int32 FullMipCount = Image->Image->GetMipmapCount(Image->Image->GetSizeX(), Image->Image->GetSizeY());
 					const int32 RealMipCount = Image->Image->GetLODCount();
 
