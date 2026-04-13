@@ -2,6 +2,8 @@
 
 #include "AssetDefinitions/AssetDefinition_MetaHumanCharacterInstance.h"
 
+#include "ReplaceItemDialog.h"
+
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteEditorLog.h"
@@ -125,6 +127,23 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 							FToolUIAction UIAction;
 							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecutePlaceInLevel);
 							InSection.AddMenuEntry("MetaHumanCharacterInstance_ExecutePlaceInLevel", Label, ToolTip, Icon, UIAction);
+						}
+
+						// Replace Item
+						{
+							const TAttribute<FText> Label = LOCTEXT("ContextMenu_ReplaceItem", "Replace Item...");
+							const TAttribute<FText> ToolTip = LOCTEXT("ContextMenu_ReplaceItemTooltip", "Replace items in the selected MetaHuman Instances");
+							const FSlateIcon Icon = FSlateIcon();
+
+							FToolUIAction UIAction;
+							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+								[](const FToolMenuContext& InContext)
+								{
+									const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
+									check(Context);
+									UE::MetaHuman::OpenReplaceItemDialog(Context->LoadSelectedObjects<UMetaHumanCharacterInstance>());
+								});
+							InSection.AddMenuEntry("MetaHumanCharacterInstance_ExecuteReplaceItem", Label, ToolTip, Icon, UIAction);
 						}
 					}));
 			}));
