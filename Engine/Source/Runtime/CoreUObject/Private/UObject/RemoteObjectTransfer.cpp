@@ -572,6 +572,7 @@ public:
 		UE_CLOG(ActiveRequest->RequiredObjects.Num() || PendingObjectRequests.Num(), LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: TickRequest(%s) %d required objs (%d pending requests):"),
 			*ActiveRequest->GetRequestId().ToString(), ActiveRequest->RequiredObjects.Num(), PendingObjectRequests.Num());
 
+#if !NO_LOGGING
 		if (UE_GET_LOG_VERBOSITY(LogRemoteObject) == ELogVerbosity::VeryVerbose)
 		{
 			for (const FRemoteObjectId& RequiredObjectId : ActiveRequest->RequiredObjects)
@@ -584,7 +585,7 @@ public:
 					EnumToString(Handle::GetResidence(RequiredObjectId)));
 			}
 		}
-
+#endif
 		SendRequests();
 	}
 
