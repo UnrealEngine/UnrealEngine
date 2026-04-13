@@ -648,7 +648,20 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 				FileUtils.ForceDeleteFile(wf.LocalFile);
 			}
 			
-			List<string> dirtyClientFiles = state.DirtyFiles.Select(x => $"{x.ClientFile}@{state.Changelist}").ToList();
+			// When an agent is reassigned to a different edge server between jobs, DirtyFiles
+			// persisted in State.json still carry the old client name prefix (e.g. //buildedge_01/...).
+			// Remap them to the current client so the force-sync targets the right workspace.
+			string oldClientPrefix = $"//{state.Client}/";
+			string newClientPrefix = $"//{_perforceSettings!.ClientName}/";
+			List<string> dirtyClientFiles = state.DirtyFiles
+				.Select(x =>
+				{
+					string clientFile = x.ClientFile.StartsWith(oldClientPrefix, StringComparison.Ordinal)
+						? newClientPrefix + x.ClientFile[oldClientPrefix.Length..]
+						: x.ClientFile;
+					return $"{clientFile}@{state.Changelist}";
+				})
+				.ToList();
 			List<SyncRecord> syncedFiles = await _perforceWithClient.SyncAsync(
 				EpicGames.Perforce.SyncOptions.Force, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
 				-1, -1, dirtyClientFiles, cancellationToken).ToListAsync(cancellationToken);
