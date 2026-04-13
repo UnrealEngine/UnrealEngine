@@ -2,6 +2,8 @@
 
 #include "TaggedAssetBrowserMenuFilters.h"
 
+#include "Assets/TaggedAssetBrowserConfiguration.h"
+
 #define LOCTEXT_NAMESPACE "UserAssetTagMenuFilters"
 
 FName UTaggedAssetBrowserFilterBase::GetIdentifier() const
@@ -34,6 +36,16 @@ void UTaggedAssetBrowserFilterBase::ModifyARFilter(FARFilter& Filter) const
 bool UTaggedAssetBrowserFilterBase::ShouldFilterAsset(const FAssetData& InAssetData) const
 {
 	return ShouldFilterAssetInternal(InAssetData);
+}
+
+bool UTaggedAssetBrowserFilterBase::IsExtensionFilter() const
+{
+	if (UTaggedAssetBrowserConfiguration* OwningConfig = GetTypedOuter<UTaggedAssetBrowserConfiguration>())
+	{
+		return OwningConfig->bIsExtension;
+	}
+
+	return false;
 }
 
 void UTaggedAssetBrowserFilterBase::Initialize(const FTaggedAssetBrowserContext& InContext)

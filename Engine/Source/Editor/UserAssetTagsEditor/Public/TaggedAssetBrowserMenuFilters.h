@@ -19,6 +19,43 @@ struct FTaggedAssetBrowserContext
 	FOnGetSelectedFilters OnGetSelectedFilters;
 };
 
+/** How to resolve extension filter merging */
+UENUM()
+enum class ETaggedAssetBrowserFilterMergeBehavior
+{
+	Append, // Add Filter at end
+	Insert, // Insert before or after a filter by name
+};
+
+/** How to insert a filter */
+UENUM()
+enum class ETaggedAssetBrowserFilterInsertBehavior
+{
+	Before,
+	After
+};
+
+/** Data relevant for extension filters. */
+USTRUCT()
+struct FTaggedAssetBrowserFilterData_Extension 
+{
+	GENERATED_BODY()
+
+public:
+
+	/** How this filter should be merged */
+	UPROPERTY(EditAnywhere, Category = "Filter")
+	ETaggedAssetBrowserFilterMergeBehavior MergeBehavior = ETaggedAssetBrowserFilterMergeBehavior::Append;
+
+	/** How this filter should be inserted */
+	UPROPERTY(EditAnywhere, Category = "Filter", meta = (EditCondition = "MergeBehavior==ETaggedAssetBrowserFilterMergeBehavior::Insert", EditConditionHides))
+	ETaggedAssetBrowserFilterInsertBehavior InsertBehavior = ETaggedAssetBrowserFilterInsertBehavior::After;
+
+	/** Name for filter this filter should be inserted relative to, assuming this is from / in an extension. */
+	UPROPERTY(EditAnywhere, Category = "Filter", meta = (EditCondition = "MergeBehavior==ETaggedAssetBrowserFilterMergeBehavior::Insert", EditConditionHides))
+	FName InsertFilterName;
+};
+
 /** A filter is the base element of the filter hierarchy built in the TaggedAssetBrowserConfiguration asset.
  *  It filters using two methods:
  *  - ModifyARFilter, which modifies the filter used to query the Asset Registry (override the Internal function for your implementation)
@@ -30,7 +67,18 @@ UCLASS(MinimalAPI, Abstract, EditInlineNew)
 class UTaggedAssetBrowserFilterBase : public UHierarchyItem
 {
 	GENERATED_BODY()
-	
+
+public:
+
+	/** Data for this filter that is only needed when we are in an extension. */
+	UPROPERTY(EditAnywhere, Category = "Filter", meta = (EditCondition = "IsExtensionFilter", EditConditionHides))
+	FTaggedAssetBrowserFilterData_Extension ExtensionData;
+
+public:
+	/** Check outer for if we are a filter in an extension config */
+	UFUNCTION()
+	bool IsExtensionFilter() const;
+
 public:	
 	/** The filter has a chance to initialize itself with contextual data to actually work. */
 	UE_API void Initialize(const FTaggedAssetBrowserContext& InContext);
