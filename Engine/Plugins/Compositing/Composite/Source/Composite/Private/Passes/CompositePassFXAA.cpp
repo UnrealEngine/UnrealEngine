@@ -18,6 +18,7 @@ FCompositeCorePassProxy* UCompositePassFXAA::GetProxy(const UE::CompositeCore::F
 
 	FFXAAPassProxy* Proxy = InFrameAllocator.Create<FFXAAPassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->QualityOverride = Quality;
+	Proxy->bDisplayTransform = bDisplayTransform;
 
 	return Proxy;
 }
