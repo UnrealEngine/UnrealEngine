@@ -642,7 +642,7 @@ void SAnimationRefPoseViewport::Construct(const FArguments& InArgs)
 	LevelViewportClient->SetViewLocation( EditorViewportDefs::DefaultPerspectiveViewLocation );
 	LevelViewportClient->SetViewRotation( EditorViewportDefs::DefaultPerspectiveViewRotation );
 
-	SceneViewport = MakeShareable( new FSceneViewport( LevelViewportClient.Get(), ViewportWidget ) );
+	SceneViewport = MakeShared<FSceneViewport>(LevelViewportClient, ViewportWidget);
 	LevelViewportClient->Viewport = SceneViewport.Get();
 	LevelViewportClient->SetRealtime( true );
 	LevelViewportClient->VisibilityDelegate.BindSP( this, &SAnimationRefPoseViewport::IsVisible );

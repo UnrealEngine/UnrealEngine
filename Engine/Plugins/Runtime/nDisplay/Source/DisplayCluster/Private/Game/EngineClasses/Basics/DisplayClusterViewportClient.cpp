@@ -157,8 +157,8 @@ static UCanvas* GetCanvasByName(FName CanvasName)
 class FDisplayClusterSceneViewport : public FSceneViewport
 {
 public:
-	FDisplayClusterSceneViewport(FViewportClient* InViewportClient, TSharedPtr<SViewport> InViewportWidget)
-		: FSceneViewport(InViewportClient, InViewportWidget)
+	FDisplayClusterSceneViewport(TStrongPtrVariant<FViewportClient>&& InViewportClient, const TSharedPtr<SViewport>& InViewportWidget)
+		: FSceneViewport(MoveTemp(InViewportClient), InViewportWidget)
 	{}
 
 	~FDisplayClusterSceneViewport()

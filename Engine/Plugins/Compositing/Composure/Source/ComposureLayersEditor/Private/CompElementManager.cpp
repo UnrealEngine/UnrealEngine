@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CompElementManager.h"
+#include "Templates/SharedPointer.h"
 #include "CompositingElement.h"
 #include "Engine/Level.h"
 #include "Selection.h"
@@ -50,7 +51,7 @@ void FCompElementManager::Initialize()
 
 	if (FSlateApplication::IsInitialized())
 	{
-		EditorCompositingViewport = MakeShareable(new FCompositingViewportClient(ElementsContainer));
+		EditorCompositingViewport = FCompositingViewport::Create(ElementsContainer);
 	}
 
 	FEditorDelegates::MapChange.AddRaw(this, &FCompElementManager::OnEditorMapChange);
@@ -511,12 +512,12 @@ void FCompElementManager::RequestRedraw()
 {
 	if (!EditorCompositingViewport.IsValid() && FSlateApplication::IsInitialized())
 	{
-		EditorCompositingViewport = MakeShareable(new FCompositingViewportClient(ElementsContainer));
+		EditorCompositingViewport = FCompositingViewport::Create(ElementsContainer);
 	}
 
 	if (EditorCompositingViewport.IsValid())
 	{
-		EditorCompositingViewport->RedrawRequested(EditorCompositingViewport->Viewport);
+		EditorCompositingViewport->RequestRedraw();
 	}
 }
 

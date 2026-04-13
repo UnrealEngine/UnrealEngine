@@ -165,8 +165,8 @@ namespace MediaProfilePlaybackManager
 			.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
 			.EnableGammaCorrection(false)
 			.EnableBlending(false);
-		
-		ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient.Get(), ManagedViewport->ViewportWidget);
+
+		ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient, ManagedViewport->ViewportWidget);
 		ManagedViewport->ViewportWidget->SetViewportInterface(ManagedViewport->Viewport.ToSharedRef());
 
 		ViewportClient->Viewport = ManagedViewport->Viewport.Get();
@@ -174,7 +174,7 @@ namespace MediaProfilePlaybackManager
 		TSharedPtr<FMediaCaptureGameViewportClient> ViewportClient = MakeShared<FMediaCaptureGameViewportClient>();
 
 		ManagedViewport->ViewportClient = ViewportClient;
-		ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient.Get(), nullptr);
+		ManagedViewport->Viewport = MakeShared<FSceneViewport>(ViewportClient, nullptr);
 #endif
 
 		return ManagedViewport;

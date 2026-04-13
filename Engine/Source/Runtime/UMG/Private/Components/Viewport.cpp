@@ -340,7 +340,7 @@ class SAutoRefreshViewport : public SViewport
 		
 
 		ViewportClient = MakeShareable(new FUMGViewportClient(PreviewScene.Get()));
-		Viewport = MakeShareable(new FSceneViewport(ViewportClient.Get(), SharedThis(this)));
+		Viewport = MakeShared<FSceneViewport>(ViewportClient, SharedThis(this));
 
 		// The viewport widget needs an interface so it knows what should render
 		SetViewportInterface(Viewport.ToSharedRef());

@@ -1726,7 +1726,7 @@ void SAnimationSequenceBrowser::CreateAssetTooltipResources()
 		.ViewportSize(FVector2D(128, 128));
 
 	ViewportClient = MakeShareable(new FAnimationAssetViewportClient(PreviewScene));
-	SceneViewport = MakeShareable(new FSceneViewport(ViewportClient.Get(), ViewportWidget));
+	SceneViewport = MakeShared<FSceneViewport>(ViewportClient, ViewportWidget);
 	PreviewComponent = NewObject<UDebugSkelMeshComponent>();
 
 	// Client options

@@ -11,9 +11,10 @@ class FDMXPixelMappingSceneViewport :
 	public FSceneViewport
 {
 public:
-	FDMXPixelMappingSceneViewport(FViewportClient* InViewportClient, TSharedPtr<SViewport> InViewportWidget)
+	FDMXPixelMappingSceneViewport(const TSharedPtr<FViewportClient>& InViewportClient, const TSharedPtr<SViewport>& InViewportWidget)
 		: FSceneViewport(InViewportClient, InViewportWidget)
-	{}
+	{
+	}
 
 protected:
 	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& MouseEvent) override
