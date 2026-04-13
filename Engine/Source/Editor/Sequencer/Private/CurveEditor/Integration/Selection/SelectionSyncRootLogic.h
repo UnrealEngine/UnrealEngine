@@ -51,8 +51,10 @@ private:
 	
 	/** Handles that Sequencer has the same selection as that of Curve Editor. */
 	FSequencerSelectionSyncer CurveEditorToSequencerSyncer;
-	/** Set while CurveEditorToSequencerSyncer is syncing. */
-	TOptional<FScopedSuspendSequencerToCurveEditorSync> SuspendSequenceToCurveEditor;
+	/** Set while CurveEditorToSequencerSyncer is syncing due to OnRequestSyncCurveEditorUI. */
+	TOptional<FScopedSuspendSequencerToCurveEditorSync> SuspendDuringRequestUpdateUI;
+	/** Set while CurveEditorToSequencerSyncer is syncing due to a UpdateCurveEditor call. */
+	TOptional<FScopedSuspendSequencerToCurveEditorSync> SuspendDuringUpdateCurveEditor;
 	
 	/** Curve editor filter that shows only the nodes selected in the Outliner. Can be null. */
 	TSharedPtr<FSequencerSelectionCurveFilter> SelectionCurveEditorFilter;

@@ -18,10 +18,19 @@ FSelectionSyncRootLogic::FSelectionSyncRootLogic(
 	, SequencerToCurveEditorSyncer(InSequencer, InCurveEditor, InLinkedFilteringViewModel)
 	, CurveEditorToSequencerSyncer(SequencerToCurveEditorSyncer, InCurveEditor, InSequencer)
 {
+	// If Sequencer initiates a sync from Sequencer to Curve Editor, prevent Curve Editor from syncing its select back to Sequencer.
 	SequencerToCurveEditorSyncer.OnRequestSyncCurveEditorUI().AddLambda([this]
 	{
 		const FScopedSuspendCurveEditorToSequencerSync Suspend = CurveEditorToSequencerSyncer.SuspendSync();
 		OnRequestRefreshCurveEditorUIDelegate.Broadcast();
+	});
+	SequencerToCurveEditorSyncer.OnStartUpdateCurveEditor().AddLambda([this]
+	{
+		SuspendDuringUpdateCurveEditor = CurveEditorToSequencerSyncer.SuspendSync();
+	});
+	SequencerToCurveEditorSyncer.OnStopUpdateCurveEditor().AddLambda([this]
+	{
+		SuspendDuringUpdateCurveEditor.Reset();
 	});
 	
 	CurveEditorToSequencerSyncer.OnStartSync().AddRaw(this, &FSelectionSyncRootLogic::OnStartCurveEditorToSequencerSync);
@@ -69,7 +78,7 @@ void FSelectionSyncRootLogic::UpdateIsolationFilter()
 
 void FSelectionSyncRootLogic::OnStartCurveEditorToSequencerSync()
 {
-	SuspendSequenceToCurveEditor.Emplace(SequencerToCurveEditorSyncer.SuspendSelectionSync());
+	SuspendDuringRequestUpdateUI.Emplace(SequencerToCurveEditorSyncer.SuspendSelectionSync());
 			
 	// We don't want Curve Editor items to disappear as result of the user selecting something in the Curve Editor tree.
 	bSkipIsolation = true;
@@ -77,7 +86,7 @@ void FSelectionSyncRootLogic::OnStartCurveEditorToSequencerSync()
 
 void FSelectionSyncRootLogic::OnEndCurveEditorToSequencerSync()
 {
-	SuspendSequenceToCurveEditor.Reset();
+	SuspendDuringRequestUpdateUI.Reset();
 	bSkipIsolation = false;
 	
 	// Applying Curve Editor selection to the Outliner may cause items to become hidden in the Outliner, so refresh so the items are up to date. 
