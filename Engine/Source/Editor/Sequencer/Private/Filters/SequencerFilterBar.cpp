@@ -1424,20 +1424,9 @@ void FSequencerFilterBar::PreFilter() const
 	PreFilter(ModifiedFilter);
 }
 
-// TODO UE-371829: Remove this CVar: Also look for "Sequencer.UseNewFilteringAlgorithm" because it passed to FindConsoleVariable
-static TAutoConsoleVariable<bool> CVarUseNewFilteringAlgorithm(TEXT("Sequencer.UseNewFilteringAlgorithm"), true, TEXT(""));
-
 const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 {
-	if (CVarUseNewFilteringAlgorithm.GetValueOnAnyThread())
-	{
-		FilterNodesNew();
-	}
-	else
-	{
-		FilterNodesOld();
-	}
-	
+	EvaluateFilters();
 
 	// Always filter in spacer node
 	if (const FSequenceModel* const SequenceModel = Sequencer.GetNodeTree()->GetRootNode()->CastThis<FSequenceModel>())
@@ -1507,99 +1496,7 @@ FString FSequencerFilterBar::GenerateTextFilterStringFromEnabledFilters() const
 	return GeneratedFilterString;
 }
 
-void FSequencerFilterBar::FilterNodesOld()
-{
-	// Allow all filters to do any pre-processing before filtering
-	PreFilter();
-	
-	// Reset all filter data
-	FilterData.Reset();
-	
-	// Loop through all nodes and filter recursively
-	const bool bHasActiveFilter = HasAnyFilterActive();
-	for (const TViewModelPtr<IOutlinerExtension>& RootNode : Sequencer.GetNodeTree()->GetRootNodes())
-	{
-		FilterNodesRecursiveOld(bHasActiveFilter, RootNode);
-	}
-}
-
-bool FSequencerFilterBar::FilterNodesRecursiveOld(const bool bInHasActiveFilter, const TViewModelPtr<IOutlinerExtension>& InStartNode)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerFilterBar::FilterNodesRecursive);
-	
-	/**
-	 * Main Filtering Logic
-	 *
-	 * - Pinning overrides all other filters
-	 * - Hidden/Isolated tracks will take precedence over common filters
-	 * - Can hide sub tracks of isolated tracks
-	 */
-	bool bAnyChildPassed = false;
-	
-	// Child nodes should always be processed, as they may force their parents to pass
-	for (const TViewModelPtr<IOutlinerExtension>& Node : InStartNode.AsModel()->GetChildrenOfType<IOutlinerExtension>())
-	{
-		if (FilterNodesRecursiveOld(bInHasActiveFilter, Node))
-		{
-			bAnyChildPassed = true;
-		}
-	}
-	
-	// Increment the total node count so we can remove the code to loop again just to count
-	FilterData.IncrementTotalNodeCount();
-	// Early out if no filter
-	if (!bInHasActiveFilter)
-	{
-		FilterData.FilterInNode(InStartNode);
-		return false;
-	}
-	
-	const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	if (!SequencerSettings)
-	{
-		return false;
-	}
-	
-	// Pinning overrides all other filters
-	if (EnumHasAnyFlags(Flags, EFilterFlags::PinnedItemsCanSkipFiltering) && !SequencerSettings->GetIncludePinnedInFilter())
-	{
-		const TSharedPtr<IPinnableExtension> Pinnable = InStartNode.AsModel()->FindAncestorOfType<IPinnableExtension>(true);
-		if (Pinnable.IsValid() && Pinnable->IsPinned())
-		{
-			FilterData.FilterInParentChildNodes(InStartNode, ENodeVisitFlags::IncludeAll);
-			return true;
-		}
-	}
-	
-	const bool bPassedTextFilter = !TextFilter->IsActive() || TextFilter->PassesFilter(InStartNode);
-	const bool bPassedHideIsolateFilter = !HideIsolateFilter->IsActive() || HideIsolateFilter->PassesFilter(InStartNode);
-	const bool bPassedAnyCommonFilters = PassesAnyCommonFilter(InStartNode);
-	const bool bPassedInternalFilters = !AnyInternalFilterActive() || PassesAllInternalFilters(InStartNode);
-	const bool bPassedAnyCustomTextFilters = PassesAllCustomTextFilters(InStartNode);
-	const bool bAllFiltersPassed = bPassedTextFilter
-		&& bPassedHideIsolateFilter
-		&& bPassedAnyCommonFilters
-		&& bPassedInternalFilters
-		&& bPassedAnyCustomTextFilters;
-	
-	if (bAllFiltersPassed || bAnyChildPassed)
-	{
-		// Don't expand if a mouse capture is effecting TrackValueChanged events to avoid keys
-		// being hidden and expanding tracks while dragging
-		if (SequencerSettings->GetAutoExpandNodesOnFilterPass()
-			&& !FSlateApplication::Get().HasAnyMouseCaptor())
-		{
-			SetTrackParentsExpanded(InStartNode.ImplicitCast(), true);
-		}
-		FilterData.FilterInNodeWithAncestors(InStartNode);
-		return true;
-	}
-	// After child nodes are processed, fail anything that didn't pass
-	FilterData.FilterOutNode(InStartNode);
-	return false;
-}
-
-void FSequencerFilterBar::FilterNodesNew()
+void FSequencerFilterBar::EvaluateFilters()
 {
 	// Reset all filter data
 	FilterData.Reset();
@@ -1612,7 +1509,7 @@ void FSequencerFilterBar::FilterNodesNew()
 		// Loop through all nodes and filter recursively
 		for (const TViewModelPtr<IOutlinerExtension>& RootNode : Sequencer.GetNodeTree()->GetRootNodes())
 		{
-			FilterNodesRecursiveNew(RootNode, Filters, {});
+			FilterNodesRecursive(RootNode, Filters, {});
 		}
 	}
 	else
@@ -1624,7 +1521,7 @@ void FSequencerFilterBar::FilterNodesNew()
 	}
 }
 
-bool FSequencerFilterBar::FilterNodesRecursiveNew(
+bool FSequencerFilterBar::FilterNodesRecursive(
 	const TViewModelPtr<IOutlinerExtension>& InStartNode,
 	const FSequencerFilterContext& InFilters,
 	const FRecursiveFilterOverrides& InOverrides
@@ -1676,7 +1573,7 @@ bool FSequencerFilterBar::FilterNodesRecursiveNew(
 		// Child nodes should always be processed, as they may force their parents to pass
 		for (const TViewModelPtr<IOutlinerExtension>& Node : InStartNode.AsModel()->GetChildrenOfType<IOutlinerExtension>())
 		{
-			if (FilterNodesRecursiveNew(Node, InFilters, EvaluationResult.NewOverrides))
+			if (FilterNodesRecursive(Node, InFilters, EvaluationResult.NewOverrides))
 			{
 				bAnyChildPassed = true;
 			}

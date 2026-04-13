@@ -327,17 +327,12 @@ private:
 	/** Binds all commands that the filter bar or its filters handle. */
 	void BindCommands();
 	
-	/** Old algorithm for filtering nodes */
-	void FilterNodesOld();
-	/** Do not call directly! Should only be called by FilterNodes(). */
-	bool FilterNodesRecursiveOld(const bool bInHasActiveFilter, const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode);
-	
 	/** New algorithm for filtering nodes. */
-	void FilterNodesNew();
+	void EvaluateFilters();
 	/** @return Filter that are active and should be evaluated. */
 	UE::Sequencer::FSequencerFilterContext BuildActiveFilters();
 	/** Do not call directly! Should only be called by FilterNodes(). */
-	bool FilterNodesRecursiveNew(
+	bool FilterNodesRecursive(
 		const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode,
 		const UE::Sequencer::FSequencerFilterContext& InFilters,
 		const UE::Sequencer::FRecursiveFilterOverrides& InOverrides
