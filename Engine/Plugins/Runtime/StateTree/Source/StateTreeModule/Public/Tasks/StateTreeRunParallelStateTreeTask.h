@@ -16,7 +16,7 @@ struct FStateTreeRunParallelStateTreeTaskInstanceData
 	GENERATED_BODY()
 
 	/** State tree and parameters that will be run when this task is started. */
-	UPROPERTY(EditAnywhere, Category = "Parameter", meta=(SchemaCanBeOverriden))
+	UPROPERTY(EditAnywhere, Category = "Parameter", DisplayName = "State Tree", meta=(SchemaCanBeOverriden))
 	FStateTreeReference StateTree;
 
 	UPROPERTY(Transient)
