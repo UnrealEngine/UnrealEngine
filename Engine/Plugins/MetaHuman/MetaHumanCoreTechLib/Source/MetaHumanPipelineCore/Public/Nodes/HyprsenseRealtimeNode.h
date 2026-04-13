@@ -91,7 +91,16 @@ namespace UE::MetaHuman::Pipeline
 // descriptors. The role keys are constant across backends; the tensor names and shapes
 // within each FModelOutputDesc may differ between ONNX, CoreML, etc.
 
-struct FModelOutputDesc { FString Name; UE::NNE::FTensorShape Shape; };
+struct FModelOutputDesc
+{
+	FString Name;
+	UE::NNE::FTensorShape Shape;
+
+	// Solver variants only. For compact outputs where only a subset of controls are
+	// active, maps each position in the full layout to whether it is present in the
+	// compact output. Empty means all controls are present (no expansion needed).
+	TConstArrayView<const bool> ActiveControlFlags;
+};
 
 using FModelVariant = TMap<FString, FModelOutputDesc>;
 
