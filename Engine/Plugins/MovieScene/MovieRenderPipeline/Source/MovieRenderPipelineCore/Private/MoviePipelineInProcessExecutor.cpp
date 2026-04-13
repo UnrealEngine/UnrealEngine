@@ -117,8 +117,9 @@ void UMoviePipelineInProcessExecutor::OnMapLoadFinished(UWorld* NewWorld)
 		MoviePipelineClass = UMoviePipeline::StaticClass();
 	}
 
-	// Force the pipeline to the default graph pipeline if we're using a graph and the pipeline isn't graph-compatible
-	if (CurrentJob->IsUsingGraphConfiguration() && !MoviePipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
+	// Force the pipeline to the default graph pipeline if we're using a graph or basic configuration and the pipeline isn't graph-compatible
+	if ((CurrentJob->IsUsingGraphConfiguration() || CurrentJob->IsUsingBasicConfiguration())
+		&& !MoviePipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
 	{
 		MoviePipelineClass = UMovieGraphPipeline::StaticClass();
 	}
@@ -146,7 +147,7 @@ void UMoviePipelineInProcessExecutor::OnMapLoadFinished(UWorld* NewWorld)
 	// shut down before trying to access the (now non-existent) player.
 	FCoreDelegates::GetApplicationWillTerminateDelegate().AddUObject(this, &UMoviePipelineInProcessExecutor::OnApplicationQuit);
 
-	// Wait until we actually recieved the right map and created the pipeline before saying that we're actively rendering
+	// Wait until we actually received the right map and created the pipeline before saying that we're actively rendering
 	bIsRendering = true;
 	
 	if (ExecutorSettings->InitialDelayFrameCount == 0)

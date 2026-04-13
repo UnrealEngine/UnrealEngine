@@ -14,6 +14,7 @@
 #define UE_API MOVIERENDERPIPELINEEDITOR_API
 
 // Forward Declare
+class UMovieGraphConfig;
 class UMoviePipelinePrimaryConfig;
 class UMoviePipelineExecutorJob;
 class ULevelSequence;
@@ -58,6 +59,18 @@ public:
 	/** Resolves as much of the output directory for this job into a usable directory path as possible. Cannot resolve anything that relies on shot name, frame numbers, etc. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	static UE_API FString ResolveOutputDirectoryFromJob(UMoviePipelineExecutorJob* InJob);
+
+	/**
+	 * Generates a UMovieGraphConfig from the job's Basic config.
+	 * Prompts the user to choose a save location via a Save Asset dialog, saves the asset to disk, then switches the
+	 * job to Graph configuration mode using the newly saved asset.
+	 *
+	 * @param InJob  The job to convert. Must be using Basic configuration mode.
+	 * @return true if the graph was saved and the job was switched; false if the job is not in Basic mode,
+	 *         graph generation or asset creation failed, the user canceled, or the save failed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	static UE_API bool SaveBasicConfigAsGraphConfig(UMoviePipelineExecutorJob* InJob);
 };
 
 #undef UE_API

@@ -156,6 +156,16 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to evaluate graph to determine output resolution. Traversal error: %s"), *OutTraversalError);
 			}
 		}
+		else if (InJob->IsUsingBasicConfiguration())
+		{
+			// Basic-mode jobs generate their graph later in DuplicateJobAndConfiguration().
+			// Use the BasicConfig's output resolution directly for the PIE window size.
+			if (const UMoviePipelineBasicConfig* BasicCfg = InJob->GetBasicConfig())
+			{
+				const FMovieGraphNamedResolution& Resolution = BasicCfg->OutputResolution;
+				WindowSize = FVector2D(Resolution.Resolution.X, Resolution.Resolution.Y);
+			}
+		}
 		else
 		{
 			UMoviePipelineOutputSetting* OutputSetting = Cast<UMoviePipelineOutputSetting>(InJob->GetConfiguration()->FindOrAddSettingByClass(UMoviePipelineOutputSetting::StaticClass()));
@@ -262,13 +272,13 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 
 	// Ensure the pipeline class we're using is compatible with the job's configuration type
 	const UMoviePipelineExecutorJob* CurrentJob = Queue->GetJobs()[CurrentPipelineIndex];
-	const bool bIsUsingGraph = CurrentJob->IsUsingGraphConfiguration();
-	if (bIsUsingGraph && !PipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
+	const bool bNeedsGraphPipeline = CurrentJob->IsUsingGraphConfiguration() || CurrentJob->IsUsingBasicConfiguration();
+	if (bNeedsGraphPipeline && !PipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
 	{
 		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Using the default MovieGraphPipeline; the pipeline specified in Project Settings (%s) is not compatible with graphs."), *PipelineClass->GetName());
 		PipelineClass = UMovieGraphPipeline::StaticClass();
 	}
-	else if (!bIsUsingGraph && !PipelineClass->IsChildOf(UMoviePipeline::StaticClass()))
+	else if (!bNeedsGraphPipeline && !PipelineClass->IsChildOf(UMoviePipeline::StaticClass()))
 	{
 		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Using the default MoviePipeline; the pipeline specified in Project Settings (%s) is not compatible with normal (non-graph) presets."), *PipelineClass->GetName());
 		PipelineClass = UMoviePipeline::StaticClass();
