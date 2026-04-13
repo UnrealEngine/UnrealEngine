@@ -32,17 +32,17 @@ namespace ChaosTest
 
 		void SetUp()
 		{
-			CVarGraphColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.SolverPartitionManager.Partitioning"), false);
+			CVarGraphColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.Partitioning"), false);
 			check(CVarGraphColoring && CVarGraphColoring->IsVariableInt());
 			GraphColoring_EditorDefault = CVarGraphColoring->GetInt();
 			CVarGraphColoring->Set(GraphColoring_UnitTestDefault);
 
-			CVarBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.SolverPartitionManager.BatchSize"), false);
+			CVarBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.BatchSize"), false);
 			check(CVarBatchSize && CVarBatchSize->IsVariableInt());
 			BatchSize_EditorDefault = CVarBatchSize->GetInt();
 			CVarBatchSize->Set(BatchSize_UnitTestDefault);
 
-			CVarMinConstraintsForColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.SolverPartitionManager.MinConstraintsForColoring"), false);
+			CVarMinConstraintsForColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.MinConstraintsForColoring"), false);
 			check(CVarMinConstraintsForColoring && CVarMinConstraintsForColoring->IsVariableInt());
 			MinConstraintsForColoring_EditorDefault = CVarMinConstraintsForColoring->GetInt();
 			CVarMinConstraintsForColoring->Set(MinConstraintsForColoring_UnitTestDefault);
@@ -290,22 +290,22 @@ namespace ChaosTest
 	public:
 		void SetUp()
 		{
-			CVarParallelSolve = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.SolverPartitionManager.ParallelSolve"), false);
+			CVarParallelSolve = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.ParallelSolve"), false);
 			check(CVarParallelSolve && CVarParallelSolve->IsVariableInt());
 			ParallelSolve_EditorDefault = CVarParallelSolve->GetInt();
 			CVarParallelSolve->Set(ParallelSolve_UnitTestDefault);
 
-			CVarGraphColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.SolverPartitionManager.Partitioning"), false);
+			CVarGraphColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.Partitioning"), false);
 			check(CVarGraphColoring && CVarGraphColoring->IsVariableInt());
 			GraphColoring_EditorDefault = CVarGraphColoring->GetInt();
 			CVarGraphColoring->Set(GraphColoring_UnitTestDefault);
 
-			CVarBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.SolverPartitionManager.BatchSize"), false);
+			CVarBatchSize = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.BatchSize"), false);
 			check(CVarBatchSize && CVarBatchSize->IsVariableInt());
 			BatchSize_EditorDefault = CVarBatchSize->GetInt();
 			CVarBatchSize->Set(BatchSize_UnitTestDefault);
 
-			CVarMinConstraintsForColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.SolverPartitionManager.MinConstraintsForColoring"), false);
+			CVarMinConstraintsForColoring = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.PartitionManager.MinConstraintsForColoring"), false);
 			check(CVarMinConstraintsForColoring && CVarMinConstraintsForColoring->IsVariableInt());
 			MinConstraintsForColoring_EditorDefault = CVarMinConstraintsForColoring->GetInt();
 			CVarMinConstraintsForColoring->Set(MinConstraintsForColoring_UnitTestDefault);
