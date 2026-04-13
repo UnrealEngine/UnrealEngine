@@ -4981,7 +4981,7 @@ void UMaterialExpressionSwitch::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionTangentOutput::Build(MIR::FEmitter& Em)
 {
-	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 1);
+	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
 	Em.SetCustomOutputs(TEXTVIEW("TangentOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
