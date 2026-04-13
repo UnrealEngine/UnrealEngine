@@ -2091,7 +2091,6 @@ void IRigVMEditorAssetInterface::HandleReportFromCompiler(EMessageSeverity::Type
 	if (InSeverity == EMessageSeverity::Error)
 	{
 		SetAssetStatus(ERigVMAssetStatus::RVMA_Error);
-		(void)GetObject()->MarkPackageDirty();
 
 		// see UnitTest "ControlRig.Basics.OrphanedPins" to learn why errors are suppressed this way
 		if (GetVMCompileSettings().SurpressErrors)
