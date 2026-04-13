@@ -124,9 +124,9 @@ namespace EpicGames.UHT.Types
 		VerseDefaultValue = 1 << 19,
 
 		/// <summary>
-		/// If true, this property is not native
+		/// This property is wrapped by UE_VERSE_FIELD
 		/// </summary>
-		VerseOnly = 1 << 20,
+		VerseField = 1 << 20,
 	};
 
 	/// <summary>
@@ -1033,7 +1033,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// If true, then with the new VM, wrap the type in a rest value
 		/// </summary>
-		public virtual bool CodeGenWrapInRestValue => PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseOnly);
+		public virtual bool CodeGenWrapInRestValue => PropertyExportFlags.HasFlag(UhtPropertyExportFlags.VerseField);
 
 		/// <summary>
 		/// Name of the code generation structure used when doing params code gen

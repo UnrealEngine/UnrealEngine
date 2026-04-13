@@ -332,18 +332,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					#define UHT_STRUCT_BASE(INIT) UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>(UE::Private::AsStructBaseChain(INIT))
 					""");
 
-				// We need to emit the internal UClass needed for VMODULEs
-				foreach (UhtField field in HeaderFile.References.ExportTypes)
-				{
-					if (field is UhtClass classObj)
-					{
-						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
-						{
-							AppendClassDeclaration(builder, classObj);
-						}
-					}
-				}
-
 				Dictionary<UhtPackage, UhtRegistrations> packageRegistrations = [];
 				foreach (UhtField field in HeaderFile.References.ExportTypes)
 				{
@@ -2629,23 +2617,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\treturn Parms.ReturnValue;\r\n");
 			}
 			builder.Append("}\r\n");
-			return builder;
-		}
-
-		private StringBuilder AppendClassDeclaration(StringBuilder builder, UhtClass classObj)
-		{
-
-			// If we are a VMODULE, we need to emit the declaration
-			if (classObj.ClassType == UhtClassType.VModule)
-			{
-				classObj.Namespace.AppendMultipleLines(builder, (builder) =>
-				{
-					builder.Append($"class {classObj.SourceName} : public UObject\r\n");
-					builder.Append("{\r\n");
-					builder.Append('\t').AppendMacroName(this, classObj, GeneratedBodyMacroSuffix).Append("\r\n");
-					builder.Append("};\r\n");
-				});
-			}
 			return builder;
 		}
 

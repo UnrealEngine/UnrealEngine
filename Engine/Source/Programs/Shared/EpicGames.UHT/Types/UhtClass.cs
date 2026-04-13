@@ -102,6 +102,11 @@ namespace EpicGames.UHT.Types
 		/// Class is marked as final
 		/// </summary>
 		Final = 1 << 13,
+
+		/// <summary>
+		/// Class is a verse root module.
+		/// </summary>
+		VerseIsRootModule = 1 << 14,
 	}
 
 	/// <summary>
@@ -976,6 +981,18 @@ namespace EpicGames.UHT.Types
 
 						case UhtClassType.VModule:
 							ClassWithin = superClass != null ? superClass.ClassWithin : Session.UObject;
+
+							foreach (UhtType child in Children)
+							{
+								if (child is UhtFunction function)
+								{
+									if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static) ||
+										!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CppStatic))
+									{
+										this.LogError($"Verse modules class's '{SourceName}' function '{function.SourceName}' must be declared as static");
+									}
+								}
+							}
 							break;
 
 						default:
