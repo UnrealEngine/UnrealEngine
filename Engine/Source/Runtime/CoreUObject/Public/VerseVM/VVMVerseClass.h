@@ -419,57 +419,73 @@ public:
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 	void SetHasTransientSubobjects() { SolClassFlags |= VCLASS_HasTransientSubobjects; }
 
-	const FName* FindPredictsVarPropertyName(const FAnsiString& VarName)
+	/**
+	 * Walks the full UVerseClass hierarchy: this class, its super classes, and all DirectInterfaces (recursively).
+	 * @param Func Callback invoked for each UVerseClass in the hierarchy. Return true to continue, false to stop.
+	 * @param Flags Controls which axes to walk. Defaults to IncludeAll (supers + interfaces).
+	 * @return true if the full walk completed, false if the callback stopped it early.
+	 */
+	template <typename TFunc>
+	bool ForEachClassInHierarchy(TFunc&& Func, EFieldIterationFlags Flags = EFieldIterationFlags::IncludeAll) const
 	{
-		const UVerseClass* VerseClass = this;
-		while (VerseClass)
+		if (!Func(this))
 		{
-			if (const FName* VarPropertyName = VerseClass->PredictsVarNames.Find(VarName))
-			{
-				return VarPropertyName;
-			}
-
-			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
+			return false;
 		}
-		return nullptr;
+
+		if (EnumHasAnyFlags(Flags, EFieldIterationFlags::IncludeSuper))
+		{
+			if (const UVerseClass* Super = Cast<UVerseClass>(GetSuperClass()))
+			{
+				if (!Super->ForEachClassInHierarchy(Func, Flags))
+				{
+					return false;
+				}
+			}
+		}
+
+		if (EnumHasAnyFlags(Flags, EFieldIterationFlags::IncludeInterfaces))
+		{
+			for (const TObjectPtr<UVerseClass>& Interface : DirectInterfaces)
+			{
+				if (!Interface->ForEachClassInHierarchy(Func, Flags))
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	const FName* FindPredictsVarPropertyName(const FAnsiString& VarName) const
+	{
+		const FName* Result = nullptr;
+		ForEachClassInHierarchy([&Result, &VarName](const UVerseClass* Class) {
+			Result = Class->PredictsVarNames.Find(VarName);
+			return Result == nullptr;
+		});
+		return Result;
 	}
 
 	const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{
-		const UVerseClass* VerseClass = this;
-		while (VerseClass)
-		{
-			if (const FVerseClassVarAccessors* Accessors = VerseClass->VarAccessors.Find(VarName))
-			{
-				return Accessors;
-			}
-			// TODO: This code scan the interface once for each possible inheritance path, could keep precomputed list of all interfaces instead.
-			for (TObjectPtr<UVerseClass> Interface : VerseClass->DirectInterfaces)
-			{
-				if (const FVerseClassVarAccessors* Accessors = Interface->FindAccessors(VarName))
-				{
-					return Accessors;
-				}
-			}
-
-			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
-		}
-		return nullptr;
+		const FVerseClassVarAccessors* Result = nullptr;
+		ForEachClassInHierarchy([&Result, &VarName](const UVerseClass* Class) {
+			Result = Class->VarAccessors.Find(VarName);
+			return Result == nullptr;
+		});
+		return Result;
 	}
 
 	bool CanMemberFunctionBeCalledFromPredicts(FName FuncName)
 	{
-		const UVerseClass* VerseClass = this;
-		while (VerseClass)
-		{
-			if (VerseClass->PredictsFunctionNames.Contains(FuncName))
-			{
-				return true;
-			}
-
-			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
-		}
-		return false;
+		bool bFound = false;
+		ForEachClassInHierarchy([&bFound, &FuncName](const UVerseClass* Class) {
+			bFound = Class->PredictsFunctionNames.Contains(FuncName);
+			return !bFound;
+		});
+		return bFound;
 	}
 
 	COREUOBJECT_API bool CanMemberFunctionBeCalledFromGameplaySystems(FName FuncName);
@@ -561,6 +577,7 @@ public:
 	 */
 #if WITH_VERSE_BPVM
 	COREUOBJECT_API FVerseFunctionDescriptor FindVerseFunctionByDisplayName(UObject* Object, const FString& DisplayName, EFieldIterationFlags SearchFlags = EFieldIterationFlags::None);
+	COREUOBJECT_API FVerseFunctionDescriptor FindVerseFunctionByDisplayName(const FString& DisplayName, EFieldIterationFlags SearchFlags = EFieldIterationFlags::None);
 #endif // WITH_VERSE_BPVM
 
 	/**
