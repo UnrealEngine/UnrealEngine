@@ -84,33 +84,6 @@ static const TCHAR* MetaHumanCharacterEditorToolkitTransactionContext = TEXT("Me
 
 namespace UE::MetaHuman
 {
-	// Internal utility to duplicate a Skeletal Mesh asset and save it as a standalone object in the project
-	static void DuplicateSkeletalMeshAsStandalone(const UMetaHumanCharacter* MetaHumanCharacter, const FString& InNameSuffix, const USkeletalMesh* InSkeletalMeshAsset)
-	{
-		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-
-		// Create a unique package name and asset name for the actor skel mesh
-		const FString MetaHumanCharacterPackageName = MetaHumanCharacter->GetOutermost()->GetName();
-		const FString NewSkelMeshAssetName = MetaHumanCharacter->GetName() + InNameSuffix;
-		const FString TentativePackageName = FPaths::Combine(FPackageName::GetLongPackagePath(MetaHumanCharacterPackageName), NewSkelMeshAssetName);
-		const FString TentativePackagePath = UPackageTools::SanitizePackageName(TentativePackageName);
-		FString DefaultSuffix;
-		FString NewAssetName;
-		FString NewPackageName;
-		AssetToolsModule.Get().CreateUniqueAssetName(TentativePackagePath, DefaultSuffix, /*out*/ NewPackageName, /*out*/ NewAssetName);
-
-		UPackage* NewPackage = CreatePackage(*NewPackageName);
-		USkeletalMesh* NewAsset = DuplicateObject(InSkeletalMeshAsset, NewPackage, FName(NewAssetName));
-		UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(NewAsset);
-		if (DNAAsset)
-		{
-			DNAAsset->ConvertDNAReaderToInitialSource();
-		}
-		NewAsset->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
-
-		FAssetRegistryModule::AssetCreated(NewAsset);
-	}
-
 	static void SaveBufferToFileWithDialog(const FSharedBuffer& StateData)
 	{
 		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
@@ -650,11 +623,6 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 					FMetaHumanCharacterEditorDebugCommands DataCommands = FMetaHumanCharacterEditorDebugCommands::Get();
 					FToolMenuSection& DataSection = InMenu->AddSection(TEXT("MetaHumanCharacterDataActions"), LOCTEXT("MetaHumanCharacterDataActionsSection", "MetaHuman Character Data"));
 
-					// Meshes
-					DataSection.AddMenuEntry(DataCommands.ExportFaceSkelMesh);
-					DataSection.AddMenuEntry(DataCommands.ExportBodySkelMesh);
-					DataSection.AddMenuEntry(DataCommands.ExportCombinedSkelMesh);
-
 					// Identity state
 					//DataSection.AddMenuEntry(DataCommands.DebugSaveFaceState);
 					//DataSection.AddMenuEntry(DataCommands.DebugSaveFaceStateToDNA);
@@ -754,18 +722,6 @@ void FMetaHumanCharacterEditorToolkit::BindCommands()
 
 	// Add the debug menu if enabled
 	{
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().ExportFaceSkelMesh,
-		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportFaceSkelMesh),
-		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes));
-		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().ExportBodySkelMesh,
-		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportBodySkelMesh),
-		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes));
-	
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().ExportCombinedSkelMesh,
-								   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportCombinedSkelMesh),
-								   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportCombinedSkelMesh));
-
 		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveFaceDNA,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceDNA),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveFaceDNA));
@@ -1198,54 +1154,6 @@ void FMetaHumanCharacterEditorToolkit::AutoRigFace(EMetaHumanRigType InRigType)
 																  });
 }
 
-bool FMetaHumanCharacterEditorToolkit::CanExportCombinedSkelMesh() const
-{
-	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	if (MetaHumanCharacter->IsCharacterValid())
-	{
-		return true;
-	}
-
-	return false;
-}
-
-void FMetaHumanCharacterEditorToolkit::ExportCombinedSkelMesh()
-{
-	GetMetaHumanCharacterEditorMode()->RestartCurrentlyActiveTool();
-	
-	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	
-	FSaveAssetDialogConfig SaveAssetDialogConfig;
-	SaveAssetDialogConfig.DefaultPath = MetaHumanCharacter->GetPackage()->GetPathName();
-	SaveAssetDialogConfig.DefaultAssetName = FString::Format(TEXT("{0}_CombinedSkelMesh"), { MetaHumanCharacter->GetName() });
-	SaveAssetDialogConfig.AssetClassNames.Add(USkeletalMesh::StaticClass()->GetClassPathName());
-	SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
-	SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("ExportCombinedSkeletalMesh", "Export Combined Skeletal Mesh");
-
-	const FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-	const FString AssetPathAndName = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
-
-	if (!AssetPathAndName.IsEmpty())
-	{
-		// Save dialog gives an object path, but we need a package path. As the path will be
-		// sanitized by the Geometry Script, the path e.g. /Game/Test.Test will become /Game/Test_Test,
-		// which won't be something that user has selected in the dialog.
-		// 
-		// To avoid that, we're just passing the package path (e.g. /Game/Test).
-		UMetaHumanCharacterEditorSubsystem::Get()->CreateCombinedFaceAndBodyMesh(
-			MetaHumanCharacter,
-			FPackageName::ObjectPathToPackageName(AssetPathAndName));
-	}
-}
-
-bool FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes() const
-{
-	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-
-	// TODO: check if actors are available?
-	return MetaHumanCharacter->IsCharacterValid();
-}
-
 bool FMetaHumanCharacterEditorToolkit::CanSaveStates() const
 {
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
@@ -1267,34 +1175,6 @@ bool FMetaHumanCharacterEditorToolkit::CanSaveBodyDNA() const
 {
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	return MetaHumanCharacter->IsCharacterValid();
-}
-
-void FMetaHumanCharacterEditorToolkit::ExportFaceSkelMesh()
-{
-	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter->IsCharacterValid());
-
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(MetaHumanCharacterSubsystem);
-
-	const USkeletalMesh* FaceMeshAsset = MetaHumanCharacterSubsystem->Debug_GetFaceEditMesh(MetaHumanCharacter);
-	const FString FaceSuffix = TEXT("_ExportedFace");
-	UE::MetaHuman::DuplicateSkeletalMeshAsStandalone(MetaHumanCharacter, FaceSuffix, FaceMeshAsset);
-}
-
-void FMetaHumanCharacterEditorToolkit::ExportBodySkelMesh()
-{
-	GetMetaHumanCharacterEditorMode()->RestartCurrentlyActiveTool();
-	
-	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter->IsCharacterValid());
-
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(MetaHumanCharacterSubsystem);
-
-	const USkeletalMesh* BodyMeshAsset = MetaHumanCharacterSubsystem->Debug_GetBodyEditMesh(MetaHumanCharacter);
-	const FString BodySuffix = TEXT("_ExportedBody");
-	UE::MetaHuman::DuplicateSkeletalMeshAsStandalone(MetaHumanCharacter, BodySuffix, BodyMeshAsset);
 }
 
 void FMetaHumanCharacterEditorToolkit::SaveFaceState()
@@ -1363,7 +1243,7 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceStateToDNA()
 	else
 	{
 		// Otherwise, use the dna from the preview skeletal mesh
-		const USkeletalMesh* ConstFaceSkeletalMesh = MetaHumanCharacterSubsystem->Debug_GetFaceEditMesh(MetaHumanCharacter);
+		const USkeletalMesh* ConstFaceSkeletalMesh = MetaHumanCharacterSubsystem->GetFaceEditMesh(MetaHumanCharacter);
 		if (TSharedPtr<IDNAReader> FaceDNAReader = USkelMeshDNAUtils::GetDNAReader(const_cast<USkeletalMesh*>(ConstFaceSkeletalMesh)))
 		{
 			OutFaceStateDNAReader = MetaHumanCharacterSubsystem->GetFaceState(MetaHumanCharacter)->StateToDna(FaceDNAReader->Unwrap());
@@ -1431,7 +1311,7 @@ void FMetaHumanCharacterEditorToolkit::SaveBodyDNA()
 	check(MetaHumanCharacter->IsCharacterValid());
 	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 
-	const USkeletalMesh* ConstBodySkeletalMesh = MetaHumanCharacterSubsystem->Debug_GetBodyEditMesh(MetaHumanCharacter);
+	const USkeletalMesh* ConstBodySkeletalMesh = MetaHumanCharacterSubsystem->GetBodyEditMesh(MetaHumanCharacter);
 	// Cast away const-ness for GetAssetUserData. The mesh will not be modified.
 	USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
 	if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))

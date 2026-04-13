@@ -259,7 +259,7 @@ namespace UE::MetaHuman
 		TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 
 		// TODO: not use actor body skel mesh?
-		if (const USkeletalMesh* ConstBodySkeletalMesh = MetaHumanCharacterSubsystem->Debug_GetBodyEditMesh(InMetaHumanCharacter))
+		if (const USkeletalMesh* ConstBodySkeletalMesh = MetaHumanCharacterSubsystem->GetBodyEditMesh(InMetaHumanCharacter))
 		{
 			// Cast away const-ness for GetAssetUserData. The mesh will not be modified.
 			USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
