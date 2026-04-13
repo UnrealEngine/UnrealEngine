@@ -362,10 +362,10 @@ float FIOSPlatformMisc::GetDeviceTemperatureLevel()
 #if WITH_APPLICATION_CORE && !PLATFORM_TVOS
     switch ([[IOSAppDelegate GetDelegate] GetThermalState])
     {
-        case NSProcessInfoThermalStateNominal:	return (float)FCoreDelegates::ETemperatureSeverity::Good; break;
-        case NSProcessInfoThermalStateFair:		return (float)FCoreDelegates::ETemperatureSeverity::Bad; break;
-        case NSProcessInfoThermalStateSerious:	return (float)FCoreDelegates::ETemperatureSeverity::Serious; break;
-        case NSProcessInfoThermalStateCritical:	return (float)FCoreDelegates::ETemperatureSeverity::Critical; break;
+        case NSProcessInfoThermalStateNominal:	return (float)FCoreDelegates::ETemperatureSeverity::Good;
+        case NSProcessInfoThermalStateFair:		return (float)FCoreDelegates::ETemperatureSeverity::Bad;
+        case NSProcessInfoThermalStateSerious:	return (float)FCoreDelegates::ETemperatureSeverity::Serious;
+        case NSProcessInfoThermalStateCritical:	return (float)FCoreDelegates::ETemperatureSeverity::Critical;
     }
 #endif
 	return -1.0f;
@@ -382,10 +382,10 @@ EDeviceThermalState FIOSPlatformMisc::GetDeviceThermalState()
 	// Critical/Severe indicate that serious throttling is kicking in and the device is probably noticably hot to touch.
 	switch ([[IOSAppDelegate GetDelegate]GetThermalState] )
 	{
-	case NSProcessInfoThermalStateNominal:	return EDeviceThermalState::None; break;
-	case NSProcessInfoThermalStateFair:		return EDeviceThermalState::Light; break;
-	case NSProcessInfoThermalStateSerious:	return EDeviceThermalState::Moderate; break;
-	case NSProcessInfoThermalStateCritical:	return EDeviceThermalState::Severe; break;
+	case NSProcessInfoThermalStateNominal:	return EDeviceThermalState::None;
+	case NSProcessInfoThermalStateFair:		return EDeviceThermalState::Light;
+	case NSProcessInfoThermalStateSerious:	return EDeviceThermalState::Moderate;
+	case NSProcessInfoThermalStateCritical:	return EDeviceThermalState::Severe;
 	}
 #endif
 	return EDeviceThermalState::Unsupported;
@@ -396,8 +396,9 @@ bool FIOSPlatformMisc::IsInLowPowerMode()
 #if !PLATFORM_TVOS
     bool bInLowPowerMode = [[NSProcessInfo processInfo] isLowPowerModeEnabled];
     return bInLowPowerMode;
-#endif
+#else
     return false;
+#endif
 }
 
 bool FIOSPlatformMisc::IsDesignedForIpadOnVisionOS()
@@ -430,34 +431,24 @@ UIInterfaceOrientationMask GetUIInterfaceOrientationMask(EDeviceScreenOrientatio
 		// Fallthrough...
 	case EDeviceScreenOrientation::Unknown:
 		return UIInterfaceOrientationMaskAll;
-		break;
 	case EDeviceScreenOrientation::Portrait:
 		return UIInterfaceOrientationMaskPortrait;
-		break;
 	case EDeviceScreenOrientation::PortraitUpsideDown:
 		return UIInterfaceOrientationMaskPortraitUpsideDown;
-		break;
 	case EDeviceScreenOrientation::LandscapeLeft:
 		return UIInterfaceOrientationMaskLandscapeLeft;
-		break;
 	case EDeviceScreenOrientation::LandscapeRight:
 		return UIInterfaceOrientationMaskLandscapeRight;
-		break;
 	case EDeviceScreenOrientation::FaceUp:
 		return UIInterfaceOrientationMaskAll;
-		break;
 	case EDeviceScreenOrientation::FaceDown:
 		return UIInterfaceOrientationMaskAll;
-		break;
 	case EDeviceScreenOrientation::PortraitSensor:
 		return UIInterfaceOrientationMaskPortrait;
-		break;
 	case EDeviceScreenOrientation::LandscapeSensor:
 		return UIInterfaceOrientationMaskLandscape;
-		break;
 	case EDeviceScreenOrientation::FullSensor:
 		return UIInterfaceOrientationMaskAll;
-		break;
 	}
 }
 #endif
