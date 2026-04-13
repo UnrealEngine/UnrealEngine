@@ -390,7 +390,7 @@ void DenoiserTemporalCS(
 								// Speedup accumulation if history is far away from the current neighborhood
 								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistoryDiffuseLighting - HistoryDiffuseLighting) / max(dpv_lo(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
 								DiffuseConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
-								VisualizeTemporalFilter.y = NormalizedDistanceToNeighborhood;
+								VisualizeTemporalFilter.x = NormalizedDistanceToNeighborhood;
 
 								// Soft clamp in order to soften history transitions
 								ClampedHistoryDiffuseLighting = lerp(ClampedHistoryDiffuseLighting, HistoryDiffuseLighting, DiffuseConfidence);
@@ -406,7 +406,7 @@ void DenoiserTemporalCS(
 								// Speedup accumulation if history is far away from the current neighborhood
 								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistorySpecularLighting - HistorySpecularLighting) / max(dpv_hi(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
 								SpecularConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
-								VisualizeTemporalFilter.x = NormalizedDistanceToNeighborhood;
+								VisualizeTemporalFilter.y = NormalizedDistanceToNeighborhood;
 
 								// Soft clamp in order to soften history transitions
 								ClampedHistorySpecularLighting = lerp(ClampedHistorySpecularLighting, HistorySpecularLighting, SpecularConfidence);
