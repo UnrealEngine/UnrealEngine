@@ -4480,7 +4480,7 @@ bool URigVMCompiler::TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompile
 							}
 						}
 					}
-					else if (ensure(RootDefaultValueOperand.IsValid()) && VariableOperand.IsValid())
+					else if (VariableOperand.IsValid() && ensure(RootDefaultValueOperand.IsValid()))
 					{
 						for (const FString& PropertyPath : PropertyPathsRequiringCopy)
 						{
