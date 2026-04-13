@@ -102,18 +102,11 @@ bool URigVMUnitNode::IsPure() const
 
 	if (UScriptStruct* Struct = GetScriptStruct())
 	{
-		// Pure metadata explicitly marks nodes as pure, overriding hidden pin checks.
-		// This allows nodes with internal state (e.g., loop counters in control flow)
-		// to be marked pure as long as they have no external side effects.
-		if (Struct->HasMetaData(FRigVMStruct::PureMetaName))
+		if (FRigVMStruct::HasMetaData(Struct, FRigVMStruct::PureMetaName))
 		{
 			return true;
 		}
 	}
-
-	// For nodes without Pure metadata, fall back to base class logic which checks:
-	// 1. Not mutable (no execute context pins)
-	// 2. No hidden pins (no internal state)
 	return Super::IsPure();
 }
 
@@ -260,6 +253,21 @@ bool URigVMUnitNode::ShouldInputPinComputeLazily(const URigVMPin* InPin) const
 	}
 
 	return Super::ShouldInputPinComputeLazily(InPin);
+}
+
+bool URigVMUnitNode::IsPinConstant(const URigVMPin* InPin) const
+{
+	const URigVMPin* RootPin = InPin->GetRootPin();
+	check(RootPin->GetNode() == this);
+
+	if(const UScriptStruct* Struct = GetScriptStruct())
+	{
+		if(const FProperty* Property = Struct->FindPropertyByName(RootPin->GetFName()))
+		{
+			return Property->HasMetaData(FRigVMStruct::ConstantMetaName);
+		}
+	}
+	return Super::IsPinConstant(InPin);
 }
 
 FString URigVMUnitNode::GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const

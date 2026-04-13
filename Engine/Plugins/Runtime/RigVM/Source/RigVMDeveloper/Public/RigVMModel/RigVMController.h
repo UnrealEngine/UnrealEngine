@@ -1606,6 +1606,7 @@ protected:
 	UE_API FRigVMClientPatchResult PatchFunctionsWithInvalidReturnPaths();
 	UE_API FRigVMClientPatchResult PatchExecutePins();
 	UE_API FRigVMClientPatchResult PatchLazyPins();
+	UE_API FRigVMClientPatchResult PatchConstantPins();
 	UE_API FRigVMClientPatchResult PatchPinDefaultValues();
 	UE_API FRigVMClientPatchResult PatchUserDefinedStructPinNames();
 	UE_API FRigVMClientPatchResult PatchLocalVariableTypes();

@@ -122,7 +122,7 @@ struct FRigVMFunction_MathBoolMake : public FRigVMFunction_MathBoolBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	UPROPERTY(meta=(Input, Output))
+	UPROPERTY(meta=(Input, Output, Constant))
 	bool Value;
 
 	RIGVM_METHOD()

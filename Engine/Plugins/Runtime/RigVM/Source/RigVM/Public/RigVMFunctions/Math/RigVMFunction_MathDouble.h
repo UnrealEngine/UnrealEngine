@@ -122,7 +122,7 @@ struct FRigVMFunction_MathDoubleMake : public FRigVMFunction_MathDoubleBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	UPROPERTY(meta=(Input, Output))
+	UPROPERTY(meta=(Input, Output, Constant))
 	double Value;
 	
 	RIGVM_METHOD()

@@ -303,6 +303,25 @@ public:
 	static inline const FLazyName ControlFlowCountName = FLazyName(TEXT("Count"));
 	static inline const FLazyName ControlFlowIndexName = FLazyName(TEXT("Index"));
 
+#if WITH_EDITOR
+	/**
+	 * Checks if any struct in the hierarchy has the specified metadata.
+	 * UScriptStruct metadata is not inherited automatically, so this walks
+	 * up the hierarchy to check each struct in the chain.
+	 */
+	static bool HasMetaData(const UScriptStruct* InStruct, const FName& InMetaDataKey)
+	{
+		for (const UScriptStruct* Current = InStruct; Current; Current = Cast<UScriptStruct>(Current->GetSuperStruct()))
+		{
+			if (Current->HasMetaData(InMetaDataKey))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+#endif
+
 protected:
 
 	RIGVM_API static float GetRatioFromIndex(int32 InIndex, int32 InCount);
