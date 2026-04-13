@@ -100,6 +100,8 @@ namespace UE::Mutable::Private
 
 			ImageDesc = 1 << 3,
 			Void      = 1 << 4,
+			
+			ForceClearMarkedToKeep = 1 << 5,
 		};
 
 		enum class EAcquireSetResult : uint8
@@ -125,6 +127,7 @@ namespace UE::Mutable::Private
 		bool IsSet(FCacheAddress Address);
 		void UpdateHitCount(FCacheAddress Address, int8 Differential);
 		void LockAddress(FCacheAddress Address);
+		void MarkAddressToKeep(FCacheAddress Address);
 		void SetAborted(FCacheAddress Address);
 		bool IsAborted(FCacheAddress Address);
 
