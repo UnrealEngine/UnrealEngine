@@ -63,18 +63,26 @@ static FAutoConsoleVariableRef CVarUseShallowWaterSimulation(
 	ECVF_Scalability
 );
 
+bool bBuoyancyUseWaves = true;
+static FAutoConsoleVariableRef CVarBuoyancyUseWaves(
+	TEXT("p.Buoyancy.bUseWaves"),
+	bBuoyancyUseWaves,
+	TEXT("When true, buoyancy applies Gerstner wave displacement for water bodies that have waves"),
+	ECVF_Scalability
+);
+
+bool bBuoyancyUseSimpleWaves = false;
+static FAutoConsoleVariableRef CVarBuoyancyUseSimpleWaves(
+	TEXT("p.Buoyancy.bUseSimpleWaves"),
+	bBuoyancyUseSimpleWaves,
+	TEXT("When true, use the faster simple wave height evaluation (height only, no normal) instead of the full two-sample steepness evaluation"),
+	ECVF_Scalability
+);
+
 int32 bUseAccurateIntegrationForSplines = 0;
 static FAutoConsoleVariableRef CVarUseAccurateIntegrationForSplines(
 	TEXT("p.Buoyancy.bUseAccurateIntegrationForSplines"),
 	bUseAccurateIntegrationForSplines,
-	TEXT("Accurate buoyancy method for splines"),
-	ECVF_Scalability
-);
-
-float AccurateIntegrationDragMultiplier = 0.0075;
-static FAutoConsoleVariableRef CVarAccurateIntegrationDragMultiplier(
-	TEXT("p.Buoyancy.AccurateIntegrationDragMultiplier"),
-	AccurateIntegrationDragMultiplier,
 	TEXT("Accurate buoyancy method for splines"),
 	ECVF_Scalability
 );
@@ -217,6 +225,9 @@ void UBuoyancySubsystem::PostInitialize()
 {
 	Super::PostInitialize();
 
+	// Cache pointer to ocean fallback depth CVar (defined in Water module)
+	OceanFallbackDepthCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.OceanFallbackDepth"));
+
 	// Apply initial runtime settings
 	ApplyRuntimeSettings(GetDefault<UBuoyancyRuntimeSettings>(), EPropertyChangeType::ValueSet);
 
@@ -313,6 +324,9 @@ void UBuoyancySubsystem::Tick(float DeltaTime)
 		UpdateBuoyancySettings();
 	}
 
+	// Send wave reference time to physics thread every frame
+	UpdateWaveReferenceTime();
+
 	if (NetMode != World->GetNetMode())
 	{
 		NetMode = World->GetNetMode();
@@ -331,6 +345,7 @@ void UBuoyancySubsystem::UpdateAllAsyncInputs()
 	UpdateNetMode();
 	UpdateSplineData();
 	UpdateBuoyancySettings();
+	UpdateWaveReferenceTime();
 }
 
 void UBuoyancySubsystem::UpdateNetMode()
@@ -555,13 +570,38 @@ void UBuoyancySubsystem::UpdateSplineData()
 				// child particles and marshaled to PT.
 				const Chaos::FRigidTransform3 WaterTransform = WaterBodyComponent->GetComponentTransform();
 				const TOptional<FInterpCurveFloat> EmptyOptionalFloat;				
+
+				// Build wave data if this water body has Gerstner waves
+				TSharedPtr<FBuoyancyWaveData> WaveData;
+				if (bBuoyancyUseWaves && WaterBodyComponent->HasWaves())
+				{
+					if (UWaterWavesBase* WavesBase = WaterBodyComponent->GetWaterWaves())
+					{
+						if (const UGerstnerWaterWaves* GerstnerWaves = Cast<UGerstnerWaterWaves>(WavesBase->GetWaterWaves()))
+						{
+							WaveData = MakeShared<FBuoyancyGerstnerWaveData>(
+								GerstnerWaves->GetGerstnerWaves(),
+								GerstnerWaves->GetMaxWaveHeight(),
+								WaterBodyComponent->TargetWaveMaskDepth);
+						}
+					}
+				}
+
+				const float OceanFallbackDepth = OceanFallbackDepthCVar ? OceanFallbackDepthCVar->GetFloat() : 0.f;
+
 				TSharedPtr<FBuoyancyWaterSplineData> WaterSplineData = MakeShared<FBuoyancyWaterSplineData>(
 					WaterTransform,
 					SplineComponent->GetSplinePointsPosition(),
 					WaterBodyComponent->GetWaterBodyType(),
 					SplineMetadata ? SplineMetadata->RiverWidth : EmptyOptionalFloat,
 					SplineMetadata ? SplineMetadata->WaterVelocityScalar : EmptyOptionalFloat,
-					bUseShallowWaterSimulation && WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics() ? BakedSim->BakedSimulationData : nullptr
+					bUseShallowWaterSimulation && WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics() ? BakedSim->BakedSimulationData : nullptr,
+					WaveData,
+					SplineMetadata ? SplineMetadata->Depth : EmptyOptionalFloat,
+					WaterBodyComponent->GetChannelDepth(),
+					WaterBodyComponent->CurveSettings.CurveRampWidth,
+					WaterBodyComponent->CurveSettings.ChannelEdgeOffset,
+					OceanFallbackDepth
 				);
 
 				// Go over each physics object in each primitive component which was generated
@@ -597,6 +637,22 @@ void UBuoyancySubsystem::UpdateBuoyancySettings()
 		{
 			bBuoyancySettingsChanged = false;
 			AsyncInput->BuoyancySettings = MakeUnique<FBuoyancySettings>(BuoyancySettings);
+		}
+	}
+}
+
+void UBuoyancySubsystem::UpdateWaveReferenceTime()
+{
+	if (SimCallback)
+	{
+		if (FBuoyancySubsystemSimCallbackInput* AsyncInput = SimCallback->GetProducerInputData_External())
+		{
+			float Time = 0.f;
+			if (UWaterSubsystem* WaterSubsystem = UWaterSubsystem::GetWaterSubsystem(GetWorld()))
+			{
+				Time = WaterSubsystem->GetWaterTimeSeconds();
+			}
+			AsyncInput->WaveReferenceTime = Time;
 		}
 	}
 }
@@ -736,6 +792,7 @@ void FBuoyancySubsystemSimCallbackInput::Reset()
 	SplineData.Reset();
 	BuoyancySettings.Reset();
 	NetMode.Reset();
+	WaveReferenceTime.Reset();
 }
 
 void FBuoyancySubsystemSimCallbackOutput::Reset()
@@ -800,6 +857,11 @@ void FBuoyancySubsystemSimCallback::OnPreSimulate_Internal()
 				SplineKeyCache.SetGridSize(BuoyancySettings->SplineKeyCacheGridSize);
 				SplineKeyCache.SetCacheLimit(BuoyancySettings->SplineKeyCacheLimit);
 			}
+		}
+
+		if (Input->WaveReferenceTime.IsSet())
+		{
+			WaveReferenceTime = *Input->WaveReferenceTime;
 		}
 	}
 
@@ -1050,6 +1112,18 @@ bool FBuoyancySubsystemSimCallback::QuerySpline(
 				if (DiffProj < SMALL_NUMBER) { return false; }
 				break;
 			}
+
+			case EWaterBodyType::Ocean:
+			{
+				// Determine if we're inside the ocean by projecting the horizontal spline
+				// diff onto the cross product of the spline direction and the up-vector
+				// (ie, the right-vector).  Note this is reversed from lakes since the splines
+				// define the carved out area that is land.
+				const FVector RightVector = FVector::CrossProduct(ClosestPointDerivative, FVector::UpVector);
+				const float DiffProj = FVector::DotProduct(RightVector, LateralDiff);
+				if (DiffProj > SMALL_NUMBER) { return false; }
+				break;
+			}
 		}
 			
 #if CHAOS_DEBUG_DRAW
@@ -1147,7 +1221,31 @@ void FBuoyancySubsystemSimCallback::TrackInteraction(
 			return;
 		}		
 		
+		if (bBuoyancyUseWaves && WaterSpline.HasWaves())
+		{
+			WaterSampler = TSharedPtr<FBuoyancyWaterSampler>(new FBuoyancyConstantSplineWithWavesSampler(
+				WaterSpline, ParticlePos, ClosestPoint, ClosestPointDerivative, ClosestSplineKey, WaterN, WaveReferenceTime, bBuoyancyUseSimpleWaves));
+
+#if CHAOS_DEBUG_DRAW
+			if (bBuoyancyDebugDraw)
+			{
+				auto DerivedSampler = StaticCastSharedPtr<FBuoyancyConstantSplineWithWavesSampler>(WaterSampler);
+
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ParticlePos, ClosestPoint, 20, FColor::Purple, false, -1.f, -1, 2.f);
+				
+				FVector BottomPoint = ParticlePos;
+				FVector Vel;
+				float H, D;
+				DerivedSampler->SampleWaterAtPosition(ParticlePos, Vel, H, D);
+				BottomPoint.Z = ClosestPoint.Z - D;
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ParticlePos, BottomPoint, 20, FColor::Purple, false, -1.f, -1, 2.f);
+			}
+#endif
+		}
+		else
+		{
 		WaterSampler = TSharedPtr<FBuoyancyWaterSampler>(new FBuoyancyConstantSplineSampler(WaterSpline, ClosestPoint, ClosestPointDerivative, ClosestSplineKey, WaterN));				
+	}
 	}
 
 	{
@@ -1183,7 +1281,9 @@ void FBuoyancySubsystemSimCallback::ProcessInteractions(Chaos::FPBDRigidsEvoluti
 				UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped invalid buoyancy interaction"));
 				return;
 			}
-			else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ShallowWater || bUseAccurateIntegrationForSplines)
+			else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ShallowWater
+				|| Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ConstantSplineWithWaves
+				|| bUseAccurateIntegrationForSplines)
 			{
 				ProcessAccurateInteraction(Evolution, Interaction, Interaction.WaterSampler);
 			}
@@ -1205,9 +1305,6 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 	Chaos::FVec3 WorldTorque = Chaos::FVec3::ZeroVector;
 	float TotalParticleVol = 0;
 	
-	const float AccurateIntegrationDrag = AccurateIntegrationDragMultiplier * BuoyancySettings->WaterDrag;
-	const float AccurateIntegrationLift = AccurateIntegrationDragMultiplier * BuoyancySettings->WaterLift;
-
 	if (!Interaction.WaterSampler.IsValid())
 	{
 		UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped invalid buoyancy interaction "));
@@ -1218,7 +1315,15 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 		BuoyancyAlgorithms::ComputeSubmergedVolumeAndForcesForParticle(BuoyancyParticleData,
 			Interaction.RigidParticle, Interaction.WaterParticle,
 			StaticCastSharedPtr<FBuoyancyConstantSplineSampler>(Interaction.WaterSampler),
-			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, AccurateIntegrationDrag, AccurateIntegrationLift,
+			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag, BuoyancySettings->WaterLift,
+			TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);
+	}
+	else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ConstantSplineWithWaves)
+	{
+		BuoyancyAlgorithms::ComputeSubmergedVolumeAndForcesForParticle(BuoyancyParticleData,
+			Interaction.RigidParticle, Interaction.WaterParticle,
+			StaticCastSharedPtr<FBuoyancyConstantSplineWithWavesSampler>(Interaction.WaterSampler),
+			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag, BuoyancySettings->WaterLift,
 			TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);		
 	}
 	else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ShallowWater)
@@ -1226,7 +1331,7 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 		BuoyancyAlgorithms::ComputeSubmergedVolumeAndForcesForParticle(BuoyancyParticleData,
 			Interaction.RigidParticle, Interaction.WaterParticle,
 			StaticCastSharedPtr<FBuoyancyShallowWaterSampler>(Interaction.WaterSampler),
-			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, AccurateIntegrationDrag, AccurateIntegrationLift,
+			Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag, BuoyancySettings->WaterLift,
 			TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);
 	}
 
