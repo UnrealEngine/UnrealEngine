@@ -1,0 +1,393 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "FogSeparateComposition.h"
+#include "GlobalShader.h"
+#include "RenderGraphUtils.h"
+#include "RHIStaticStates.h"
+#include "SceneView.h"
+#include "SceneRendering.h"
+#include "PixelShaderUtils.h"
+#include "ScenePrivate.h"
+#include "SceneCore.h"
+
+
+static TAutoConsoleVariable<int32> CVarFogSeparateComposition(
+	TEXT("r.Fog.SeparateComposition"),
+	-1,
+	TEXT("Renders the fog into its own separate texture that can be then upsample on screen. It will contain height fog, volumetric fog as well as local fog volumes contributions. -1: default behavior, 0: force disabled. 1 force enabled."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+//static TAutoConsoleVariable<int32> CVarFogSeparateCompositionHalfResolution(
+//	TEXT("r.Fog.SeparateComposition.HalfResolution"),
+//	0,
+//	TEXT("Renders the fog into its own separate texture that can be then upsample on screen. It will contain height fog, volumetric fog as well as local fog volumes contributions. 0: Fog separate composition runs at full resolution, 1: Fog separate composition runs at half resolution."),
+//	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static TAutoConsoleVariable<int32> CVarFogScreenSpaceScattering(
+	TEXT("r.Fog.ScreenSpaceScattering"),
+	1,
+	TEXT("Enabled Fog Screen Space Scattering (FSSS). When 0, it is disabled."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+
+EPixelFormat GetFogSeparateCompositionSceneColorTransmittanceFormat()
+{
+	return PF_FloatRGBA;
+}
+
+static bool DoesPlatformSupportFSSS()
+{
+	// Fog screen space scattering requiers typed load through UAV
+	EPixelFormat PixelFormat					= GetFogSeparateCompositionSceneColorTransmittanceFormat();
+	const static bool bFormatSupported			= GPixelFormats[PixelFormat].Supported && UE::PixelFormat::HasCapabilities(PixelFormat, EPixelFormatCapabilities::TextureFilterable | EPixelFormatCapabilities::UAV);
+	const static bool bFormatTypedLoadSupported	= bFormatSupported && UE::PixelFormat::HasCapabilities(PixelFormat, EPixelFormatCapabilities::TypedUAVLoad);
+	return bFormatTypedLoadSupported;
+}
+
+bool SceneRequestsFSSS(const FScene* Scene)
+{
+	if (!DoesPlatformSupportFSSS())
+	{
+		return false;
+	}
+
+	if (Scene && Scene->HasAnyExponentialHeightFog() && CVarFogScreenSpaceScattering.GetValueOnAnyThread() > 0)
+	{
+		const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+		return FogInfo.bEnableFSSS;
+	}
+
+	return false;
+}
+
+bool ShouldRenderFogUsingSeparateComposition(const FScene* Scene)
+{
+	const bool SceneRequestFSSS = SceneRequestsFSSS(Scene);
+
+	const int32 CVarValue = CVarFogSeparateComposition.GetValueOnAnyThread();
+
+	// Enable if enforced, or if default behavior and the exponential height fog component request FSSS enabled.
+	return CVarValue == 1 || (CVarValue == -1 && SceneRequestFSSS);
+}
+
+bool ShouldRenderFogUsingSeparateCompositionHalfRes()
+{
+	return false; // Not fully implemented
+	//return CVarFogSeparateCompositionHalfResolution.GetValueOnAnyThread() > 0;
+}
+
+static bool CanRenderFogScreenSpaceScattering()
+{
+	// Fog screen space scattering requiers typed load through UAV
+
+	EPixelFormat PixelFormat				= GetFogSeparateCompositionSceneColorTransmittanceFormat();
+	const bool bFormatSupported				= GPixelFormats[PixelFormat].Supported && UE::PixelFormat::HasCapabilities(PixelFormat, EPixelFormatCapabilities::TextureFilterable | EPixelFormatCapabilities::UAV);
+	const bool bFormatTypedLoadSupported	= bFormatSupported && UE::PixelFormat::HasCapabilities(PixelFormat, EPixelFormatCapabilities::TypedUAVLoad);
+	return bFormatTypedLoadSupported;
+}
+
+
+//////////////////////////////////////////////////////////////////////////
+
+class FSSSDownsampleSceneColorCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FSSSDownsampleSceneColorCS);
+	SHADER_USE_PARAMETER_STRUCT(FSSSDownsampleSceneColorCS, FGlobalShader);
+
+	static const uint32 ThreadGroupSize = 8;
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(int32, SrcMipLevel)
+		SHADER_PARAMETER(FIntPoint, SrcMipResolution)
+		SHADER_PARAMETER(FIntPoint, DstMipResolution)
+		SHADER_PARAMETER(float, BlurMaxExposedLuminance)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SourceSampler)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutTextureMipColor)
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5; }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("DOWNSAMPLECOLORCS"), 1);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FSSSDownsampleSceneColorCS, "/Engine/Private/FogSeparateComposition.usf", "DownsampleColorCS", SF_Compute);
+
+static void AddDownsampleSceneColorPass(FRDGBuilder& GraphBuilder, FSSSDownsampleSceneColorCS::FParameters* PassParameters, bool bSSFS = false)
+{
+	FIntVector NumGroups = FIntVector::DivideAndRoundUp(
+		FIntVector(PassParameters->DstMipResolution.X, PassParameters->DstMipResolution.Y, 1),
+		FIntVector(FSSSDownsampleSceneColorCS::ThreadGroupSize, FSSSDownsampleSceneColorCS::ThreadGroupSize, 1));
+
+	FSSSDownsampleSceneColorCS::FPermutationDomain PermutationVector;
+	TShaderMapRef<FSSSDownsampleSceneColorCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
+
+	// Dispatch with GenerateMips: reading from a slice through SRV and writing into lower mip through UAV.
+	ClearUnusedGraphResources(ComputeShader, PassParameters);
+	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("FSSS::MipGen"), ComputeShader, PassParameters, NumGroups);
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+class FSSSUpsampleSceneColorCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FSSSUpsampleSceneColorCS);
+	SHADER_USE_PARAMETER_STRUCT(FSSSUpsampleSceneColorCS, FGlobalShader);
+
+	static const uint32 ThreadGroupSize = 8;
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(int32, SrcMipLevel)
+		SHADER_PARAMETER(float, UpsampleBlurFactor)
+		SHADER_PARAMETER(FIntPoint, SrcMipResolution)
+		SHADER_PARAMETER(FIntPoint, DstMipResolution)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SourceSampler)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutTextureMipColor)
+	END_SHADER_PARAMETER_STRUCT()
+
+public:
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5; }
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("UPSAMPLECOLORCS"), 1);
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads); // Because we are blending into OutTextureMipColor
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FSSSUpsampleSceneColorCS, "/Engine/Private/FogSeparateComposition.usf", "UpsampleColorCS", SF_Compute);
+
+static void AddUpsampleSceneColorPass(FRDGBuilder& GraphBuilder, FSSSUpsampleSceneColorCS::FParameters* PassParameters)
+{
+	FIntVector NumGroups = FIntVector::DivideAndRoundUp(
+		FIntVector(PassParameters->DstMipResolution.X, PassParameters->DstMipResolution.Y, 1),
+		FIntVector(FSSSUpsampleSceneColorCS::ThreadGroupSize, FSSSUpsampleSceneColorCS::ThreadGroupSize, 1));
+
+	FSSSUpsampleSceneColorCS::FPermutationDomain PermutationVector;
+	TShaderMapRef<FSSSUpsampleSceneColorCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
+
+	// Dispatch with GenerateMips: reading from a slice through SRV and writing into lower mip through UAV.
+	ClearUnusedGraphResources(ComputeShader, PassParameters);
+	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("FSSS::Upsample"), ComputeShader, PassParameters, NumGroups);
+}
+
+
+//////////////////////////////////////////////////////////////////////////
+
+
+void GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainParameters& Parameters)
+{
+	RDG_EVENT_SCOPE(GraphBuilder, "FSSS::GenerateMipChain");
+
+	FRDGTextureRef SourceTexture = Parameters.TextureWithMipChain;
+	check(SourceTexture);
+	const uint32 MipCount = SourceTexture->Desc.NumMips;
+	check(MipCount <= 32);
+	FIntPoint MipResolutions[32];
+
+	FIntPoint DstMipResolution = FIntPoint::ZeroValue;
+	FIntPoint SrcMipResolution = FIntPoint(SourceTexture->Desc.GetSize().X, SourceTexture->Desc.GetSize().Y);
+	for (uint32 DstMipLevel = 1; DstMipLevel < MipCount; ++DstMipLevel)
+	{
+		const uint32 SrcMipLevel = DstMipLevel - 1;
+		DstMipResolution = FIntPoint(FMath::Max(SrcMipResolution.X / 2, 1), FMath::Max(SrcMipResolution.Y / 2, 1));
+
+		FSSSDownsampleSceneColorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSSDownsampleSceneColorCS::FParameters>();
+		PassParameters->SrcMipLevel = SrcMipLevel;
+		PassParameters->SrcMipResolution = SrcMipResolution;
+		PassParameters->DstMipResolution = DstMipResolution;
+		PassParameters->BlurMaxExposedLuminance = Parameters.BlurMaxExposedLuminance;
+		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+
+		PassParameters->SourceTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SourceTexture, SrcMipLevel));
+		PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SourceTexture, DstMipLevel));
+		const bool bSSFS = true;
+		AddDownsampleSceneColorPass(GraphBuilder, PassParameters, bSSFS);
+
+		MipResolutions[SrcMipLevel] = SrcMipResolution;
+		SrcMipResolution = DstMipResolution;
+	}
+	MipResolutions[MipCount - 1] = SrcMipResolution;
+
+	for (int32 DstMipLevel = MipCount - 2; DstMipLevel >= 0; --DstMipLevel)
+	{
+		const int32 SrcMipLevel = DstMipLevel + 1;
+		SrcMipResolution = MipResolutions[SrcMipLevel];
+		DstMipResolution = MipResolutions[DstMipLevel];
+
+		FSSSUpsampleSceneColorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSSUpsampleSceneColorCS::FParameters>();
+		PassParameters->SrcMipLevel = SrcMipLevel;
+		PassParameters->SrcMipResolution = SrcMipResolution;
+		PassParameters->DstMipResolution = DstMipResolution;
+		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
+		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+
+		PassParameters->SourceTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SourceTexture, SrcMipLevel));
+		PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SourceTexture, DstMipLevel));
+		AddUpsampleSceneColorPass(GraphBuilder, PassParameters);
+
+		SrcMipResolution = DstMipResolution;
+	}
+}
+
+
+
+
+
+
+class FUpsampleHalfResTexturePS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FUpsampleHalfResTexturePS);
+	SHADER_USE_PARAMETER_STRUCT(FUpsampleHalfResTexturePS, FGlobalShader);
+
+	class FUpsampleFullResolution : SHADER_PERMUTATION_BOOL("PERMUTATION_UPSAMPLE_FULL_RESOLUTION");
+	using FPermutationDomain = TShaderPermutationDomain<FUpsampleFullResolution>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FIntVector4, HalfResDepthMinMaxCoord)
+		SHADER_PARAMETER(FVector4f, HalfResSourceResolutionAndInv)
+		SHADER_PARAMETER(float, FullResToFogResScale)
+		SHADER_PARAMETER(float, FSSSSpreadScale)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HalfResolutionSourceTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, HalfResolutionSourceSampler)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HalfResolutionSource2Texture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, HalfResolutionSource2Sampler)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HalfResDepthTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, HalfResDepthSampler)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FullResDepthTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, FullResDepthSampler)
+
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("HALFRESOLUTIONUPSAMPLERPS"), 1);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FUpsampleHalfResTexturePS, "/Engine/Private/FogSeparateComposition.usf", "HalfResolutionUpsamplerPS", SF_Pixel);
+
+
+
+
+
+static uint32 GetViewBlurMipChainMipCount(const FIntPoint TextureMip0Resolution)
+{
+	// We do not use max and do not add 1 to the result, this to not go down to the lowest mip level as this is not required.
+	const int32 MipCount = FMath::Max((int32)1, (int32)FMath::CeilLogTwo(FMath::Max((int32)1, FMath::Min(TextureMip0Resolution.X, TextureMip0Resolution.Y))));
+	check(MipCount >= 1);
+	return uint32(MipCount);
+}
+
+void FogSeparateCompositionAllocateResources(
+	FRDGBuilder& GraphBuilder,
+	FFogSeparateCompositionViewResources& FogSeparateCompositionViewResources,
+	const class FViewInfo& View,
+	const FScene* Scene)
+{
+	FogSeparateCompositionViewResources.ResolutionDivider = ShouldRenderFogUsingSeparateCompositionHalfRes() ? 2 : 1;
+
+	FogSeparateCompositionViewResources.ViewRect = GetDownscaledRect(View.ViewRect, FIntPoint(FogSeparateCompositionViewResources.ResolutionDivider, FogSeparateCompositionViewResources.ResolutionDivider));
+	const FIntPoint FogViewExtent = FogSeparateCompositionViewResources	.ViewRect.Size();
+
+	const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
+	const uint32 MipCount = bSceneRequestsFSSS ? GetViewBlurMipChainMipCount(FogViewExtent) : 1;
+
+	EPixelFormat SceneColorTransmittanceFormat		= GetFogSeparateCompositionSceneColorTransmittanceFormat();
+	const FRDGTextureDesc FogSeparateCompositionDesc		= FRDGTextureDesc::Create2D(FogViewExtent, SceneColorTransmittanceFormat,	FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable, MipCount);
+	const FRDGTextureDesc FogSeparateComposition2Desc		= FRDGTextureDesc::Create2D(FogViewExtent, PF_R16F,							FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable);
+	FogSeparateCompositionViewResources.FogSeparateCompositionTexture0	= GraphBuilder.CreateTexture(FogSeparateCompositionDesc, TEXT("FogSeparateComposition"));
+	FogSeparateCompositionViewResources.FogSeparateCompositionTexture1	= GraphBuilder.CreateTexture(FogSeparateComposition2Desc, TEXT("FogSeparateComposition2"));
+}
+
+
+
+
+void UpsampleFogSeparateCompositionTextureForView(
+	FRDGBuilder& GraphBuilder,
+	FSceneTextures& SceneTextures,
+	FFogSeparateCompositionViewResources& FogSeparateCompositionViewResources,
+	FViewInfo& View,
+	const FScene* Scene)
+{
+	const bool bShouldRenderFogForView = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0 != nullptr && FogSeparateCompositionViewResources.FogSeparateCompositionTexture1 != nullptr;
+	if (!bShouldRenderFogForView)
+	{
+		return;
+	}
+
+	const int32 ResolutionDivider = FogSeparateCompositionViewResources.ResolutionDivider;
+	check(ResolutionDivider == 1 || ResolutionDivider == 2); // Upsampling only support those two cases
+
+	check(Scene && Scene->ExponentialFogs.Num() > 0);
+	const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
+
+	FIntRect HalfResViewRect = GetDownscaledRect(View.ViewRect, FIntPoint(ResolutionDivider, ResolutionDivider));
+	FScreenPassTextureViewport HalfResViewport = FScreenPassTextureViewport(SceneTextures.DitheredHalfResDepth, HalfResViewRect);
+	FScreenPassTextureViewport FullResViewport = FScreenPassTextureViewport(SceneTextures.Color.Target, View.ViewRect);
+
+	const FVector2f HalfResExtentInv = FVector2f(1.0f, 1.0f) / FVector2f(HalfResViewport.Extent);
+
+	FScreenTransform SvPositionToViewportUV = FScreenTransform::SvPositionToViewportUV(FullResViewport.Rect);
+
+	FUpsampleHalfResTexturePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpsampleHalfResTexturePS::FParameters>();
+
+	const FVector2f SourceTextureResolution = FVector2f(FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.Extent.X, FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.Extent.Y);
+	const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
+
+	PassParameters->HalfResDepthMinMaxCoord = FIntVector4(HalfResViewRect.Min.X, HalfResViewRect.Min.Y, HalfResViewRect.Max.X, HalfResViewRect.Max.Y);
+	PassParameters->HalfResSourceResolutionAndInv = FVector4f(SourceTextureResolution.X, SourceTextureResolution.Y, 1.0f / SourceTextureResolution.X, 1.0f / SourceTextureResolution.Y);
+	PassParameters->FullResToFogResScale = 1.0f / float(ResolutionDivider);
+	PassParameters->FSSSSpreadScale = bSceneRequestsFSSS ? FogInfo.FSSSSpreadScale : 0.0f; // Spread of 0 if FSSS is not enabled and mip chain not generated.
+
+	PassParameters->HalfResDepthTexture = SceneTextures.DitheredHalfResDepth;
+	PassParameters->HalfResDepthSampler = TStaticSamplerState<SF_Point>::GetRHI();
+	PassParameters->FullResDepthTexture = SceneTextures.Depth.Resolve;
+	PassParameters->FullResDepthSampler = TStaticSamplerState<SF_Point>::GetRHI();
+
+	PassParameters->HalfResolutionSourceTexture = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0;
+	PassParameters->HalfResolutionSourceSampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
+
+	PassParameters->HalfResolutionSource2Texture = FogSeparateCompositionViewResources.FogSeparateCompositionTexture1;
+	PassParameters->HalfResolutionSource2Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
+
+	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
+
+	FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
+
+	FUpsampleHalfResTexturePS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FUpsampleHalfResTexturePS::FUpsampleFullResolution>(ResolutionDivider == 1);
+	TShaderMapRef<FUpsampleHalfResTexturePS> PixelShader(View.ShaderMap, PermutationVector);
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		View.ShaderMap,
+		RDG_EVENT_NAME("Fog::UpsampleSeparateCompositionTextures"),
+		PixelShader,
+		PassParameters,
+		FullResViewport.Rect,
+		BlendState);
+}

@@ -178,6 +178,7 @@
 #include "VT/VirtualTextureSystem.h"
 #include "WaterInfoTextureRendering.h"
 #include "SceneViewState.h"
+#include "FogSeparateComposition.h"
 
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
@@ -2258,12 +2259,17 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	// Must happen after visibility state & scene UB has been updated.
 	InstanceCullingManager.BeginDeferredCulling(GraphBuilder);
 
+	// Separate fog composition can only happen when deferred fog is enabled.
+	const bool bShouldRenderFogUsingSeparateComposition = ShouldRenderFogUsingSeparateComposition(Scene) && ShouldRenderDeferredFog(Scene) && ShouldRenderFog(ViewFamily);
+
 	const bool bUseGBuffer = IsUsingGBuffers(ShaderPlatform);
 	const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
 	const bool bShouldRenderLocalFogVolume = ShouldRenderLocalFogVolume(Scene, ViewFamily);
-	const bool bShouldRenderLocalFogVolumeDuringHeightFogPass = ShouldRenderLocalFogVolumeDuringHeightFogPass(Scene, ViewFamily);
+	const bool bShouldRenderLocalFogVolumeDuringHeightFogPass = ShouldRenderLocalFogVolumeDuringHeightFogPass(Scene, ViewFamily) || bShouldRenderFogUsingSeparateComposition;
 	const bool bShouldRenderLocalFogVolumeInVolumetricFog = ShouldRenderLocalFogVolumeInVolumetricFog(Scene, ViewFamily, bShouldRenderLocalFogVolume);
 	const bool bShouldRenderLocalFogVolumeVisualizationPass = ShouldRenderLocalFogVolumeVisualizationPass(Scene, ViewFamily);
+	const bool bFogComposeLocalFogVolumes = (bShouldRenderLocalFogVolumeInVolumetricFog && bShouldRenderVolumetricFog) || bShouldRenderLocalFogVolumeDuringHeightFogPass;
+	bool bHeightFogHasComposedLocalFogVolume = false;
 
 	const bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.Lighting
 		&& FeatureLevel >= ERHIFeatureLevel::SM5
@@ -2876,7 +2882,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		UpdateLumenScene(GraphBuilder, LumenFrameTemporaries);
 
-		FRDGTextureRef HalfResolutionDepthCheckerboardMinMaxTexture = nullptr;
+		// Reset the common DitheredHalfResDepth texture.
+		SceneTextures.DitheredHalfResDepth = nullptr;
+
 		FRDGTextureRef HalfResolutionDepthMinMaxTexture = nullptr;
 		FRDGTextureRef QuarterResolutionDepthMinMaxTexture = nullptr;
 		bool bQuarterResMinMaxDepthRequired = bShouldRenderVolumetricCloud && ShouldVolumetricCloudTraceWithMinMaxDepth(Views);
@@ -2892,7 +2900,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 			else
 			{
-				HalfResolutionDepthCheckerboardMinMaxTexture = CreateHalfResolutionDepthCheckerboardMinMax(GraphBuilder, Views, SceneDepthTexture);
+				SceneTextures.DitheredHalfResDepth = CreateHalfResolutionDepthCheckerboardMinMax(GraphBuilder, Views, SceneDepthTexture);
 			}
 		};
 		
@@ -3245,7 +3253,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				bool bSkipVolumetricRenderTarget = false;
 				bool bSkipPerPixelTracing = true;
 				RenderVolumetricCloud(GraphBuilder, SceneTextures, bSkipVolumetricRenderTarget, bSkipPerPixelTracing,
-					HalfResolutionDepthCheckerboardMinMaxTexture, QuarterResolutionDepthMinMaxTexture, true, InstanceCullingManager);
+					SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, true, InstanceCullingManager);
 			}
 
 			if (!bShadowMapsRenderedEarly && ShadowSceneRenderer.GetVirtualShadowMapArray().IsEnabled())
@@ -3573,12 +3581,13 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				bool bSkipVolumetricRenderTarget = false;
 				bool bSkipPerPixelTracing = true;
 				RenderVolumetricCloud(GraphBuilder, SceneTextures, bSkipVolumetricRenderTarget, bSkipPerPixelTracing,
-					HalfResolutionDepthCheckerboardMinMaxTexture, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
+					SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
 			}
 			// Reconstruct the volumetric cloud render target to be ready to compose it over the scene
-			ReconstructVolumetricRenderTarget(GraphBuilder, Views, SceneTextures.Depth.Resolve, HalfResolutionDepthCheckerboardMinMaxTexture, bAsyncComputeVolumetricCloud);
+			ReconstructVolumetricRenderTarget(GraphBuilder, Views, SceneTextures.Depth.Resolve, SceneTextures.DitheredHalfResDepth, bAsyncComputeVolumetricCloud);
 		}
 
+		bool bSceneHasSkyMaterial = false;
 		TArray<FScreenPassTexture, TInlineAllocator<4>> TSRFlickeringInputTextures;
 		if (!bHasRayTracedOverlay)
 		{
@@ -3586,6 +3595,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 			{
 				FViewInfo& View = Views[ViewIndex];
+				bSceneHasSkyMaterial |= View.bSceneHasSkyMaterial;
 				if (NeedTSRAntiFlickeringPass(View))
 				{
 					if (TSRFlickeringInputTextures.Num() == 0)
@@ -3613,23 +3623,78 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				LightShaftOcclusionTexture = RenderLightShaftOcclusion(GraphBuilder, SceneTextures);
 			}
 
+			const bool bShouldRenderFog = ShouldRenderFog(ViewFamily);
+			const bool bIsForwardShadingEnabled = IsForwardShadingEnabled(ShaderPlatform);
+			const bool bRenderSkyAtmosphere = !bHasRayTracedOverlay && bShouldRenderSkyAtmosphere && !bIsForwardShadingEnabled;
+			// Testing bSceneHasSkyMaterial is enough to not not render sky at half res when there is no sky dome and the sky is traced per pixel for instance.
+			const bool bRenderSkyAtmosphereInFogSeparateComposition = bRenderSkyAtmosphere && bShouldRenderFog && bShouldRenderFogUsingSeparateComposition && bSceneHasSkyMaterial;
+
+			TArray<FFogSeparateCompositionViewResources> FogSeparateCompositionViewResources;
+			FogSeparateCompositionViewResources.AddDefaulted(Views.Num());
+
+			// Generate half resolution min/max dithered depth buffer and render half resolution fog here, to overlap with Lumen work on the async pipe.
+			if (!bHasRayTracedOverlay && bShouldRenderFogUsingSeparateComposition)
+			{
+				// Render half resolution dithered depth texture for volumetric after water contribution to depth buffer.
+				if (!SceneTextures.DitheredHalfResDepth)
+				{
+					SceneTextures.DitheredHalfResDepth = CreateHalfResolutionDepthCheckerboardMinMax(GraphBuilder, Views, SceneTextures.Depth.Resolve);
+				}
+
+				// Render volumetric layer at desired resolution
+				{
+					RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderFog);
+					SCOPED_NAMED_EVENT(RenderFog, FColor::Emerald);
+					SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderFog);
+					RDG_EVENT_SCOPE(GraphBuilder, "Fog::RenderSeparateCompositionTextures");
+
+					RenderFogSeparateCompositionTextures(GraphBuilder, SceneTextures, FogSeparateCompositionViewResources, LightShaftOcclusionTexture, bFogComposeLocalFogVolumes, bRenderSkyAtmosphereInFogSeparateComposition);
+					bHeightFogHasComposedLocalFogVolume = bFogComposeLocalFogVolumes;
+				}
+			}
+
 			// Draw the sky atmosphere
-			if (!bHasRayTracedOverlay && bShouldRenderSkyAtmosphere && !IsForwardShadingEnabled(ShaderPlatform) && ViewFamily.EngineShowFlags.DeferredAtmospherePass)
+			if (!bHasRayTracedOverlay && bShouldRenderSkyAtmosphere && !bRenderSkyAtmosphereInFogSeparateComposition && !IsForwardShadingEnabled(ShaderPlatform) && ViewFamily.EngineShowFlags.DeferredAtmospherePass)
 			{
 				SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderSkyAtmosphere);
 				RenderSkyAtmosphere(GraphBuilder, SceneTextures);
 			}
 
 			// Draw fog.
-			bool bHeightFogHasComposedLocalFogVolume = false;
-			if (!bHasRayTracedOverlay && ShouldRenderFog(ViewFamily))
+			if (!bHasRayTracedOverlay && bShouldRenderFog)
 			{
 				RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderFog);
 				SCOPED_NAMED_EVENT(RenderFog, FColor::Emerald);
 				SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderFog);
-				const bool bFogComposeLocalFogVolumes = (bShouldRenderLocalFogVolumeInVolumetricFog && bShouldRenderVolumetricFog) || bShouldRenderLocalFogVolumeDuringHeightFogPass;
-				RenderFog(GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bFogComposeLocalFogVolumes);
-				bHeightFogHasComposedLocalFogVolume = bFogComposeLocalFogVolumes;
+				if (bShouldRenderFogUsingSeparateComposition)
+				{
+					for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+					{
+						FViewInfo& View = Views[ViewIndex];
+						FFogSeparateCompositionViewResources& FogSeparateCompositionViewResource = FogSeparateCompositionViewResources[ViewIndex];
+
+						const bool bShouldRenderFogForView = FogSeparateCompositionViewResource.FogSeparateCompositionTexture0 != nullptr && FogSeparateCompositionViewResource.FogSeparateCompositionTexture1 != nullptr;
+						if (!bShouldRenderFogForView)
+						{
+							continue;
+						}
+
+						RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+						RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+
+						UpsampleFogSeparateCompositionTextureForView(
+							GraphBuilder,
+							SceneTextures,
+							FogSeparateCompositionViewResource,
+							View,
+							Scene);
+					}
+				}
+				else
+				{
+					RenderFog(GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bFogComposeLocalFogVolumes);
+					bHeightFogHasComposedLocalFogVolume = bFogComposeLocalFogVolumes;
+				}
 			}
 
 			if (!bHasRayTracedOverlay) 
@@ -3657,7 +3722,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				bool bSkipVolumetricRenderTarget = true;
 				bool bSkipPerPixelTracing = false;
 				RenderVolumetricCloud(GraphBuilder, SceneTextures, bSkipVolumetricRenderTarget, bSkipPerPixelTracing,
-					HalfResolutionDepthCheckerboardMinMaxTexture, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
+					SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
 			}
 
 			// Or composite the off screen buffer over the scene.
@@ -3983,10 +4048,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (bShouldVisualizeVolumetricCloud && !bHasRayTracedOverlay)
 		{
-			RenderVolumetricCloud(GraphBuilder, SceneTextures, false, true, HalfResolutionDepthCheckerboardMinMaxTexture, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
-			ReconstructVolumetricRenderTarget(GraphBuilder, Views, SceneTextures.Depth.Resolve, HalfResolutionDepthCheckerboardMinMaxTexture, false);
+			RenderVolumetricCloud(GraphBuilder, SceneTextures, false, true, SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
+			ReconstructVolumetricRenderTarget(GraphBuilder, Views, SceneTextures.Depth.Resolve, SceneTextures.DitheredHalfResDepth, false);
 			ComposeVolumetricRenderTargetOverSceneForVisualization(GraphBuilder, Views, SceneTextures.Color.Target, SceneTextures);
-			RenderVolumetricCloud(GraphBuilder, SceneTextures, true, false, HalfResolutionDepthCheckerboardMinMaxTexture, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
+			RenderVolumetricCloud(GraphBuilder, SceneTextures, true, false, SceneTextures.DitheredHalfResDepth, QuarterResolutionDepthMinMaxTexture, false, InstanceCullingManager);
 		}
 
 		if (!bHasRayTracedOverlay)

@@ -975,6 +975,7 @@ TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 	AddTextureIfNonNull(GBufferD, Results);
 	AddTextureIfNonNull(GBufferE, Results);
 	AddTextureIfNonNull(GBufferF, Results);
+	AddTextureIfNonNull(DitheredHalfResDepth, Results);
 	AddTextureIfNonNull(GBufferSGGX, Results);
 	AddTextureIfNonNull(DepthAux, Results);
 	AddTextureIfNonNull(Velocity, Results);

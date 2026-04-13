@@ -190,6 +190,11 @@ public:
 	float VolumetricFogStartDistance;
 	float VolumetricFogNearFadeInDistance;
 
+	bool bEnableFSSS;
+	float FSSSSceneColorScatteringAmountScale;
+	float FSSSSpreadScale;
+	float FSSSBlurControl;
+
 	FLinearColor SkyAtmosphereAmbientContributionColorScale;
 
 	/** Initialization constructor. */

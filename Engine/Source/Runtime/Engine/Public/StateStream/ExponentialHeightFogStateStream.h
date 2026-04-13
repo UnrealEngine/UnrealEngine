@@ -91,6 +91,14 @@ struct FExponentialHeightFogDynamicState
 	UPROPERTY()
 	bool bOverrideLightColorsWithFogInscatteringColors = false;
 	UPROPERTY()
+	bool bEnableFSSS = false;
+	UPROPERTY()
+	float FSSSSceneColorScatteringAmountScale = 1.0f;
+	UPROPERTY()
+	float FSSSSpreadScale = 0.1f;
+	UPROPERTY()
+	float FSSSBlurControl = 0.5f;
+	UPROPERTY()
 	uint8 bHoldout : 1 = false;
 	UPROPERTY()
 	uint8 bRenderInMainPass : 1 = false;

@@ -138,6 +138,9 @@ struct FSceneTextures : public FMinimalSceneTextures
 	FRDGTextureRef GBufferF{};
 	FRDGTextureRef GBufferSGGX{};
 
+	// Texture containing dithered downsampled half res depth for occlusion.
+	FRDGTextureRef DitheredHalfResDepth{};
+
 	// Additional Buffer texture used by mobile
 	FRDGTextureMSAA DepthAux{};
 
