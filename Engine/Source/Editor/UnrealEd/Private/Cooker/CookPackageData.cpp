@@ -116,7 +116,7 @@ FPackageData::FPackageData(FPackageDatas& PackageDatas, const FName& InPackageNa
 	, bGenerated(0), bKeepReferencedDuringGC(0)
 	, bWasCookedThisSession(0)
 	, DoesGeneratedRequireGeneratorValue(static_cast<uint32>(ICookPackageSplitter::EGeneratedRequiresGenerator::None))
-	, bHasReplayedLogMessages(0)
+	, bHasReplayedLogMessages(0), bHasBeenLoadedForCooking(0)
 {
 	SetState(EPackageState::Idle);
 	SetSaveSubState(ESaveSubState::StartSave);
@@ -489,6 +489,7 @@ void FPackageData::ClearCookResults()
 	}
 	SetSuppressCookReason(ESuppressCookReason::NotSuppressed);
 	bHasReplayedLogMessages = false;
+	bHasBeenLoadedForCooking = false;
 }
 
 void FPackageData::ClearCookResults(const ITargetPlatform* TargetPlatform)
@@ -514,6 +515,7 @@ void FPackageData::ClearCookResults(const ITargetPlatform* TargetPlatform)
 		bWasCookedThisSession = false;
 		PackageDatas.GetMonitor().OnLastCookedPlatformRemoved(*this);
 		bHasReplayedLogMessages = false;
+		bHasBeenLoadedForCooking = false;
 	}
 }
 
