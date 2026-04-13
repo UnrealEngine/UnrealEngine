@@ -330,6 +330,8 @@ public:
 	virtual bool ShouldVisitLeafPathname(FStringView LeafNormalizedPathname) = 0;
 	virtual bool Visit(const FString& Filename, const FString& NormalizedFilename, bool bIsDir, FPakFile& PakFile) = 0;
 	// No need for CallShouldVisitAndVisit because we call ShouldVisitLeafPathname separately in all cases
+
+	bool bKeepIterating = true;
 };
 
 /** FPakFileDirectoryVisitorBase for a FDirectoryVisitor. */
@@ -347,7 +349,8 @@ public:
 	virtual bool Visit(const FString& Filename, const FString& NormalizedFilename,
 		bool bIsDir, FPakFile& PakFile) override
 	{
-		return Inner.Visit(*NormalizedFilename, bIsDir);
+		bKeepIterating = bKeepIterating && Inner.Visit(*NormalizedFilename, bIsDir);
+		return bKeepIterating;
 	}
 
 	IPlatformFile::FDirectoryVisitor& Inner;
@@ -415,7 +418,8 @@ public:
 			true	// IsReadOnly
 		);
 
-		return Inner.Visit(*NormalizedFilename, StatData);
+		bKeepIterating = bKeepIterating && Inner.Visit(*NormalizedFilename, StatData);
+		return bKeepIterating;
 	}
 
 	FPakPlatformFile& PlatformFile;
@@ -4933,22 +4937,33 @@ bool FPakPlatformFile::IterateDirectoryStatInternal(const TCHAR* Directory,
 	FPakFileDirectoryStatVisitor PakVisitor(*this, Visitor);
 	TSet<FString> FilesVisitedInPak;
 	bool Result = IterateDirectoryInPakFiles(Directory, PakVisitor, bRecursive, FilesVisitedInPak);
-	if (Result && LowerLevel->DirectoryExists(Directory))
+	if (!PakVisitor.bKeepIterating)
 	{
-		// Iterate inner filesystem but don't visit any files that were found in the Paks
-		FPreventDuplicatesStatVisitor PreventDuplicatesVisitor(Visitor, FilesVisitedInPak);
-		IPlatformFile::FDirectoryStatVisitor& LowerLevelVisitor(
-			// For performance, skip using PreventDuplicatedVisitor if there were no hits in pak
-			FilesVisitedInPak.Num() ? PreventDuplicatesVisitor : Visitor);
-		if (bRecursive)
-		{
-			Result = LowerLevel->IterateDirectoryStatRecursively(Directory, LowerLevelVisitor);
-		}
-		else
-		{
-			Result = LowerLevel->IterateDirectoryStat(Directory, LowerLevelVisitor);
-		}
+		return false;
 	}
+	bool bExistsInPakFiles = Result;
+	if (!LowerLevel->DirectoryExists(Directory))
+	{
+		return bExistsInPakFiles;
+	}
+
+	// Iterate inner filesystem but don't visit any files that were found in the Paks
+	FPreventDuplicatesStatVisitor PreventDuplicatesVisitor(Visitor, FilesVisitedInPak);
+	IPlatformFile::FDirectoryStatVisitor& LowerLevelVisitor(
+		// For performance, skip using PreventDuplicatedVisitor if there were no hits in pak
+		FilesVisitedInPak.Num() ? PreventDuplicatesVisitor : Visitor);
+	if (bRecursive)
+	{
+		Result = LowerLevel->IterateDirectoryStatRecursively(Directory, LowerLevelVisitor);
+	}
+	else
+	{
+		Result = LowerLevel->IterateDirectoryStat(Directory, LowerLevelVisitor);
+	}
+	// LowerLevel bDirectoryExists == true, so
+	// 1) Our contract to return (bKeepIterating && bDirectoryExists) therefore reduces to return (bKeepIterating).
+	// 2) LowerLevel IterateDirectoryStat return value also reduces to bKeepIterating.
+	// So just return Result.
 	return Result;
 }
 
@@ -5141,31 +5156,41 @@ bool FPakPlatformFile::IterateDirectoryInternal(const TCHAR* Directory,
 	FPakFileDirectoryVisitor PakVisitor(Visitor);
 	TSet<FString> FilesVisitedInPak;
 	bool Result = IterateDirectoryInPakFiles(Directory, PakVisitor, bRecursive, FilesVisitedInPak);
-	if (Result && LowerLevel->DirectoryExists(Directory))
+	if (!PakVisitor.bKeepIterating)
 	{
-		// Iterate inner filesystem but don't visit any files that were found in the Paks
-		FPreventDuplicatesVisitor PreventDuplicatesVisitor(Visitor, FilesVisitedInPak);
-		IPlatformFile::FDirectoryVisitor& LowerLevelVisitor(
-			// For performance, skip using PreventDuplicatedVisitor if there were no hits in pak
-			FilesVisitedInPak.Num() ? PreventDuplicatesVisitor : Visitor
-		);
-		if (bRecursive)
-		{
-			Result = LowerLevel->IterateDirectoryRecursively(Directory, LowerLevelVisitor);
-		}
-		else
-		{
-			Result = LowerLevel->IterateDirectory(Directory, LowerLevelVisitor);
-		}
+		return false;
 	}
+	bool bExistsInPakFiles = Result;
+	if (!LowerLevel->DirectoryExists(Directory))
+	{
+		return bExistsInPakFiles;
+	}
+
+	// Iterate inner filesystem but don't visit any files that were found in the Paks
+	FPreventDuplicatesVisitor PreventDuplicatesVisitor(Visitor, FilesVisitedInPak);
+	IPlatformFile::FDirectoryVisitor& LowerLevelVisitor(
+		// For performance, skip using PreventDuplicatedVisitor if there were no hits in pak
+		FilesVisitedInPak.Num() ? PreventDuplicatesVisitor : Visitor
+	);
+	if (bRecursive)
+	{
+		Result = LowerLevel->IterateDirectoryRecursively(Directory, LowerLevelVisitor);
+	}
+	else
+	{
+		Result = LowerLevel->IterateDirectory(Directory, LowerLevelVisitor);
+	}
+
+	// LowerLevel bDirectoryExists == true, so
+	// 1) Our contract to return (bKeepIterating && bDirectoryExists) therefore reduces to return (bKeepIterating).
+	// 2) LowerLevel IterateDirectory return value also reduces to bKeepIterating.
+	// So just return Result.
 	return Result;
 }
 
 bool FPakPlatformFile::IterateDirectoryInPakFiles(const TCHAR* Directory,
 	UE::PakFile::Private::FPakFileDirectoryVisitorBase& Visitor, bool bRecursive, TSet<FString>& FilesVisitedInPak)
 {
-	bool Result = true;
-
 	TArray<FPakListEntry> Paks;
 	FString StandardDirectory = Directory;
 	FPaths::MakeStandardFilename(StandardDirectory);
@@ -5183,14 +5208,28 @@ bool FPakPlatformFile::IterateDirectoryInPakFiles(const TCHAR* Directory,
 		GetMountedPaks(Paks);
 	}
 
+	bool bPathExistsInPak = false;
 	// Iterate pak files first
 	FString NormalizationBuffer;
 	TSet<FString> FilesVisitedInThisPak;
-	auto ShouldVisit = [&Visitor](FStringView UnnormalizedPath)
+	auto ShouldVisit = [&Visitor, &bPathExistsInPak](FStringView UnnormalizedPath)
 	{
+		// This calculation of bPathExistsInPak is currently correct but depends on bIncludeFiles=true and
+		// bIncludeFolders=true both being set. We need to report whether the queried directory exists in the pak
+		// file at all, but we only get a call to our ShouldVisit function here if it has files or folders in it.
+		// For pak files it is equivalent to say that PathExists <=> ItHasFilesOrFoldersInIt, so our equivalency
+		// that ShouldVisitIsCalled <=> bPathExistsInPak is valid.
+		// But if we were to set bIncludeFiles=false or bIncludeFolders=false, we would skip being called for
+		// in some cases even when PathExists, and that would break the equivalency.
+		// We rely on this behavior rather than changing FindPrunedFilesAtPathInternal to return whether the path
+		// exists because determining whether the path exists is expensive when FindPrunedFilesAtPathInternal is called
+		// for other purposes that don't care about bPathExistsInPak and want to skip the enumeration of files
+		// or folders.
+		bPathExistsInPak = true;
 		FStringView NormalizedPath = UE::String::RemoveFromEnd(UnnormalizedPath, TEXTVIEW("/"));
 		return Visitor.ShouldVisitLeafPathname(FPathViews::GetCleanFilename(NormalizedPath));
 	};
+
 	for (int32 PakIndex = 0; PakIndex < Paks.Num(); PakIndex++)
 	{
 		FPakFile& PakFile = *Paks[PakIndex].PakFile;
@@ -5200,7 +5239,7 @@ bool FPakPlatformFile::IterateDirectoryInPakFiles(const TCHAR* Directory,
 
 		FilesVisitedInThisPak.Reset();
 		PakFile.FindPrunedFilesAtPathInternal(*StandardDirectory, FilesVisitedInThisPak, FPakFile::FVisitFilter(ShouldVisit, bIncludeFiles, bIncludeFolders, bRecursive));
-		for (TSet<FString>::TConstIterator SetIt(FilesVisitedInThisPak); SetIt && Result; ++SetIt)
+		for (TSet<FString>::TConstIterator SetIt(FilesVisitedInThisPak); SetIt; ++SetIt)
 		{
 			const FString& Filename = *SetIt;
 			bool bIsDir = Filename.Len() && Filename[Filename.Len() - 1] == '/';
@@ -5218,11 +5257,14 @@ bool FPakPlatformFile::IterateDirectoryInPakFiles(const TCHAR* Directory,
 			if (!FilesVisitedInPak.Contains(*NormalizedFilename))
 			{
 				FilesVisitedInPak.Add(*NormalizedFilename);
-				Result = Visitor.Visit(Filename, *NormalizedFilename, bIsDir, PakFile) && Result;
+				if (!Visitor.Visit(Filename, *NormalizedFilename, bIsDir, PakFile))
+				{
+					return false;
+				}
 			}
 		}
 	}
-	return Result;
+	return bPathExistsInPak;
 }
 
 bool FPakPlatformFile::IterateDirectoryRecursively(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)

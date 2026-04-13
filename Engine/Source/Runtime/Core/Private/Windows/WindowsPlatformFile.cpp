@@ -1893,11 +1893,11 @@ bool FWindowsPlatformFile::IterateDirectoryCommon(const TCHAR* Directory, const 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsPlatformFile_IterateDirectoryCommon_WithCallback);
 
-	bool bResult = true;
 	WIN32_FIND_DATAW Data;
 	HANDLE Handle = FindFirstFileWithWildcard(Directory, /* Out */ Data);
 	if (Handle != INVALID_HANDLE_VALUE)
 	{
+		bool bResult = true;
 		do
 		{
 			if (FCString::Strcmp(Data.cFileName, TEXT(".")) && FCString::Strcmp(Data.cFileName, TEXT("..")))
@@ -1906,8 +1906,26 @@ bool FWindowsPlatformFile::IterateDirectoryCommon(const TCHAR* Directory, const 
 			}
 		} while (bResult && FindNextFileW(Handle, &Data));
 		FindClose(Handle);
+		return bResult;
 	}
-	return bResult;
+	else
+	{
+		// FindFirstFileWithWildcard can return an invalid handle even for directories that exist on disk, due to flags
+		// on the directory that instruct the operating system to hide them from various listings. e.g.
+		//     FILE_ATTRIBUTE_HIDDEN: The file or directory is hidden. It is not included in an ordinary directory listing.
+		//     FILE_ATTRIBUTE_REPARSE_POINT: A file or directory that has an associated reparse point, or a file that is a symbolic link.
+		//     FILE_ATTRIBUTE_SYSTEM: A file or directory that the operating system uses a part of, or uses exclusively.
+		// 
+		// But unfortunately, FindNextFileW on the parent directory will still report those hidden directories, and we
+		// therefore report them to our caller. IPlatformFile::IterateDirectoryRecursively on the parent
+		// directory reasonably expects that for these directories we report, calling IterateDirectory on them does
+		// not return false (unless the Visitor returns false).
+		//
+		// To workaround this issue, we return true for these hidden directories.
+		// But we still need to return false if the directory does not exist.
+		// DirectoryExists uses the function GetFileAttributes to decide whether the directory exists.
+		return DirectoryExists(Directory);
+	}
 }
 
 IPlatformFile& IPlatformFile::GetPlatformPhysical()
