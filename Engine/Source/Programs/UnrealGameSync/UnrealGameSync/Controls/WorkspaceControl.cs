@@ -1436,6 +1436,10 @@ namespace UnrealGameSync
 						StartWorkspaceUpdate(context, _updateCallback);
 						return;
 					}
+					else
+					{
+						_workspace?.ModifyState(x => x.CurrentChangeNumber = -1);
+					}
 				}
 			}
 			else if (result == WorkspaceUpdateResult.FailedToCompileWithCleanWorkspace)
