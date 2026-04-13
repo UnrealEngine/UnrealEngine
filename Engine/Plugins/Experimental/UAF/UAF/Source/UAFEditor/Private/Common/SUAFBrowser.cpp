@@ -668,13 +668,16 @@ void SUAFBrowser::OnBrowserColumnVisibilityChanged(const TArray<FString>& Hidden
 {
 	if (UUAFEditorUserSettings* UAFSettings = GetMutableDefault<UUAFEditorUserSettings>())
 	{
-		UAFSettings->UAFBrowserHiddenColumns = HiddenColumnIds;
-		UAFSettings->SaveConfig();
+		if (UAFSettings->UAFBrowserHiddenColumns != HiddenColumnIds)
+		{
+			UAFSettings->UAFBrowserHiddenColumns = HiddenColumnIds;
+			UAFSettings->SaveConfig();
 
-		// Write to .ini
-		SaveAssetViewSettingsDelegate.ExecuteIfBound();
+			// Write to .ini
+			SaveAssetViewSettingsDelegate.ExecuteIfBound();
 
-		UAFSettings->OnBrowserHiddenColumnsChanged.Broadcast(HiddenColumnIds);
+			UAFSettings->OnBrowserHiddenColumnsChanged.Broadcast(HiddenColumnIds);
+		}
 	}
 }
 
