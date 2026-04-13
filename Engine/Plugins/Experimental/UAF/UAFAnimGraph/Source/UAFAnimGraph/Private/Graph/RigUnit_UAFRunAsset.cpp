@@ -2,7 +2,7 @@
 
 #include "Graph/RigUnit_UAFRunAsset.h"
 
-#include "VirtualValueBundle_ValueBundle.h"
+#include "Graph/VirtualValueBundle_ValueBundle.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Module/AnimNextModuleInstance.h"
