@@ -60,13 +60,6 @@ namespace UE::Audio::Insights
 
 		static const FText SaveSnapshotTooltipText = LOCTEXT("AudioDashboardEditor_SnapshotButton_TooltipText", "Saves a snapshot of the most recent trace data to a .utrace file. By default snapshots are limited to 32MB and can be accessed in Unreal Insights. To specify a custom snapshot size (in MB) launch the editor executable with the -tracetailmb=<size> option.");
 
-		static const FText CachePauseTooltipText = LOCTEXT("AudioDashboardEditor_PauseButton_TooltipText", "Click to pause monitoring.\n\nDepending on your cache settings, this may also stop the cache collecting data from the current session.");
-		static const FText CacheResumeTooltipText = LOCTEXT("AudioDashboardEditor_ResumeButton_TooltipText", "Click to resume monitoring.");
-
-		static const FText CacheSettingsHeaderText = LOCTEXT("AudioDashboardEditor_CacheSettings_HeaderText", "Cache Settings");
-		static const FText CacheSettingsShowStatsText = LOCTEXT("AudioDashboardEditor_CacheSettings_ShowCacheStats", "Show Cache Stats");
-		static const FText CacheSettingsShowStatsTooltipText = LOCTEXT("AudioDashboardEditor_CacheSettings_ShowCacheStatsTooltip", "Shows/Hides Cache Stats");
-
 		static const FText SaveSnapshotNotificationText = LOCTEXT("AudioDashboardEditor_SnapshotButton_NotificationText", "Audio Insights Snapshot saved.");
 		static const FText SaveSnapshotNotificationSubText = LOCTEXT("AudioDashboardEditor_SnapshotButton_NotificationSubText", "A snapshot .utrace with the most recent events has been saved to your trace server.");
 
@@ -80,7 +73,6 @@ namespace UE::Audio::Insights
 		static const FText WorldFilterText = LOCTEXT("AudioDashboardEditor_WorldFilter_Text", "World Filter:");
 		static const FText WorldFilterTooltipText = LOCTEXT("AudioDashboardEditor_WorldFilter_TooltipText", "Select world(s) to monitor (worlds may share audio output).");
 
-		static const FText SettingsTooltipText = LOCTEXT("AudioDashboardEditor_Settings_TooltipText", "Settings");
 		static const FText EditorPreferencesTooltipText = LOCTEXT("AudioDashboardEditor_EditorPreferences_TooltipText", "Opens Audio Insights Editor Preferences.");
 		
 		void ShowNotification(const FText& InText, const FText& InSubText)
@@ -195,16 +187,6 @@ namespace UE::Audio::Insights
 	{
 		IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
 		TraceModule.OnOnlyTraceAudioChannelsStateChanged(bInOnlyTraceAudioChannels);
-	}
-
-	void FEditorDashboardFactory::OnTimingViewTimeMarkerChanged(double InTimeMarker)
-	{
-		bIsPaused = true;
-	}
-
-	void FEditorDashboardFactory::OnTimeControlMethodReset()
-	{
-		bIsPaused = false;
 	}
 
 	void FEditorDashboardFactory::CreateTraceBookmark()
@@ -330,21 +312,6 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		{
-			FAudioInsightsTimingViewExtender& TimingViewExtender = FAudioInsightsEditorModule::GetChecked().GetTimingViewExtender();
-	
-			if (OnTimingViewTimeMarkerChangedHandle.IsValid())
-			{
-				TimingViewExtender.OnTimingViewTimeMarkerChanged.Remove(OnTimingViewTimeMarkerChangedHandle);
-				OnTimingViewTimeMarkerChangedHandle.Reset();
-			}
-	
-			if (OnTimeControlMethodResetHandle.IsValid())
-			{
-				TimingViewExtender.OnTimeControlMethodReset.Remove(OnTimeControlMethodResetHandle);
-				OnTimeControlMethodResetHandle.Reset();
-			}
-		}
 	}
 
 	void FEditorDashboardFactory::BindCommands()
@@ -391,6 +358,8 @@ namespace UE::Audio::Insights
 			}
 		}));
 
+		ToolbarWidgets = MakeShared<FToolbarWidgets>();
+
 		InitDelegates();
 
 		RegisterTabSpawners();
@@ -433,6 +402,7 @@ namespace UE::Audio::Insights
 			}
 
 			ResetDelegates();
+			ToolbarWidgets.Reset();
 			UnregisterTabSpawners();
 			SaveLayoutToConfig();
 
@@ -605,14 +575,6 @@ namespace UE::Audio::Insights
 		static FSlateBrush BackgroundColorBrush;
 		BackgroundColorBrush.TintColor = FSlateColor(FLinearColor(0.018f, 0.018f, 0.018f, 1.0f));
 		BackgroundColorBrush.DrawAs = ESlateBrushDrawType::Box;
-
-		constexpr FLinearColor CacheStatsColor(1.0f, 1.0f, 1.0f, 0.5f);
-
-		const auto CacheStatsVisibilityLambda = []()
-		{
-			const TObjectPtr<const UAudioInsightsEditorSettings> Settings = GetDefault<UAudioInsightsEditorSettings>();
-			return (Settings && Settings->bShowCacheStats) ? EVisibility::Visible : EVisibility::Collapsed;
-		};
 
 		return SNew(SBorder)
 			.BorderImage(&BackgroundColorBrush)
@@ -820,106 +782,15 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 				[
-					SNew(SButton)
-					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-					.ToolTipText_Lambda([this]()
-					{
-						return bIsPaused ? CacheResumeTooltipText : CachePauseTooltipText;
-					})
-					.OnClicked_Lambda([this]()
-					{
-						FAudioInsightsTimingViewExtender& TimingViewExtender = FAudioInsightsEditorModule::GetChecked().GetTimingViewExtender();
-
-						if (bIsPaused)
-						{
-							TimingViewExtender.ResumeTimeMarker();
-						}
-						else
-						{
-							const double PauseTime = FAudioInsightsEditorModule::GetChecked().GetCacheManager().GetCacheEndTimeStamp();
-							TimingViewExtender.PauseTimeMarker(PauseTime, ESystemControllingTimeMarker::External);
-						}
-
-						return FReply::Handled();
-					})
-					[
-						SNew(SBox)
-						.HeightOverride(16.0f)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Center)
-							.AutoWidth()
-							[
-								SNew(SImage)
-								.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Pause"))
-								.ColorAndOpacity_Lambda([this]()
-								{
-									return bIsPaused ? FStyleColors::AccentBlue : FSlateColor::UseForeground();
-								})
-							]
-						]
-					]
+					ToolbarWidgets->MakePauseButtonWidget()
 				]
 
 				// Cache stats
 				+ SHorizontalBox::Slot()
-				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
 				.VAlign(VAlign_Center)
 				.AutoWidth()
 				[
-					SNew(STextBlock)
-					.Justification(ETextJustify::Center)
-					.ColorAndOpacity(CacheStatsColor)
-					.Text(LOCTEXT("AudioDashboardEditor_CacheStats_Title", "Cache Size: "))
-					.Visibility_Lambda(CacheStatsVisibilityLambda)
-				]
-
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				[
-					SNew(STextBlock)
-					.Justification(ETextJustify::Center)
-					.Text_Lambda([]()
-					{
-						FAudioInsightsCacheManager& CacheManager = FAudioInsightsEditorModule::GetChecked().GetCacheManager();
-						const float CacheSizeMb = static_cast<float>(CacheManager.GetUsedCacheSize()) / 1000000.0f;
-						const float MaxCacheSizeMb = static_cast<float>(CacheManager.GetMaxCacheSize()) / 1000000.0f;
-
-						return FText::Format(LOCTEXT("AudioDashboardEditor_CacheStats_Memory", "{0} / {1}")
-											, FText::AsNumber(CacheSizeMb, FSlateStyle::Get().GetMemoryFormat())
-											, FSlateStyle::Get().FormatMemoryAsMegabytes(MaxCacheSizeMb));
-					})
-					.Visibility_Lambda(CacheStatsVisibilityLambda)
-				]
-
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				[
-					SNew(STextBlock)
-					.Justification(ETextJustify::Center)
-					.ColorAndOpacity(CacheStatsColor)
-					.Text(LOCTEXT("AudioDashboardEditor_CacheStats_Duration", " : Duration: "))
-					.Visibility_Lambda(CacheStatsVisibilityLambda)
-				]
-
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				[
-					SNew(STextBlock)
-					.Justification(ETextJustify::Center)
-					.Text_Lambda([]()
-					{
-						FAudioInsightsCacheManager& CacheManager = FAudioInsightsEditorModule::GetChecked().GetCacheManager();
-						const float CacheDuration = CacheManager.GetCacheDuration();
-
-						return FText::Format(LOCTEXT("AudioDashboardEditor_CacheStats_DurationValue", "{0}s")
-											, FText::AsNumber(CacheDuration, FSlateStyle::Get().GetShortTimeFormat()));
-					})
-					.Visibility_Lambda(CacheStatsVisibilityLambda)
+					ToolbarWidgets->MakeCacheStatsWidget()
 				]
 
 				// World filter label
@@ -984,7 +855,7 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				.HAlign(HAlign_Right)
 				[
-					CreateSettingsButtonWidget()
+					ToolbarWidgets->MakeSettingsButtonWidget()
 				]
 			];
 	}
@@ -1150,72 +1021,6 @@ namespace UE::Audio::Insights
 			];
 	}
 
-	TSharedRef<SWidget> FEditorDashboardFactory::CreateSettingsButtonWidget()
-	{
-		if (OnGetSettingsMenuContent() == SNullWidget::NullWidget)
-		{
-			return SNullWidget::NullWidget;
-		}
-
-		return SNew(SComboButton)
-			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
-			.OnGetMenuContent(this, &FEditorDashboardFactory::OnGetSettingsMenuContent)
-			.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
-			.HasDownArrow(false)
-			.ToolTipText(EditorDashboardFactoryPrivate::SettingsTooltipText)
-			.ButtonContent()
-			[
-				SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(5.0, 0.0f)
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Settings"))
-					.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
-				]
-			];
-	}
-
-	TSharedRef<SWidget> FEditorDashboardFactory::OnGetSettingsMenuContent()
-	{
-		FMenuBuilder MenuBuilder(false /*bShouldCloseWindowAfterMenuSelection*/, CommandList);
-
-		MenuBuilder.BeginSection("AudioDashboardEditorSettingActions", EditorDashboardFactoryPrivate::CacheSettingsHeaderText);
-		{
-			MenuBuilder.AddMenuEntry(
-				EditorDashboardFactoryPrivate::CacheSettingsShowStatsText,
-				EditorDashboardFactoryPrivate::CacheSettingsShowStatsTooltipText,
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateLambda([]()
-					{
-						if (TObjectPtr<UAudioInsightsEditorSettings> Settings = GetMutableDefault<UAudioInsightsEditorSettings>())
-						{
-							Settings->bShowCacheStats = !Settings->bShowCacheStats;
-							Settings->SaveConfig();
-						}
-					}),
-					FCanExecuteAction(),
-					FIsActionChecked::CreateLambda([]()
-					{
-						const TObjectPtr<const UAudioInsightsEditorSettings> Settings = GetDefault<UAudioInsightsEditorSettings>();
-						return Settings && Settings->bShowCacheStats;
-					})
-				),
-				NAME_None,
-				EUserInterfaceActionType::ToggleButton
-			);
-		}
-
-		MenuBuilder.EndSection();
-
-		return MenuBuilder.MakeWidget();
-	}
-
 	void FEditorDashboardFactory::SetActiveDeviceId(const ::Audio::FDeviceId InDeviceId)
 	{
 		const TObjectPtr<const UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetDefault<UAudioInsightsEditorSettings>();
@@ -1266,19 +1071,6 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		{
-			FAudioInsightsTimingViewExtender& TimingViewExtender = FAudioInsightsEditorModule::GetChecked().GetTimingViewExtender();
-	
-			if (!OnTimingViewTimeMarkerChangedHandle.IsValid())
-			{
-				OnTimingViewTimeMarkerChangedHandle = TimingViewExtender.OnTimingViewTimeMarkerChanged.AddSP(this, &FEditorDashboardFactory::OnTimingViewTimeMarkerChanged);
-			}
-	
-			if (!OnTimeControlMethodResetHandle.IsValid())
-			{
-				OnTimeControlMethodResetHandle = TimingViewExtender.OnTimeControlMethodReset.AddSP(this, &FEditorDashboardFactory::OnTimeControlMethodReset);
-			}
-		}
 	}
 
 	TSharedRef<FTabManager::FLayout> FEditorDashboardFactory::GetDefaultTabLayout()

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "AudioInsightsToolbarWidgets.h"
 #include "Containers/Map.h"
 #include "Engine/World.h"
 #include "Framework/Docking/TabManager.h"
@@ -42,10 +43,6 @@ namespace UE::Audio::Insights
 
 		void OnOnlyTraceAudioChannelsPropertyChanged(const bool bInOnlyTraceAudioChannels);
 
-		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
-
-		void OnTimeControlMethodReset();
-
 		void CreateTraceBookmark();
 
 		void RefreshDeviceSelector();
@@ -59,8 +56,6 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> MakeTraceModeButton(const ETraceMode InTraceButtonMode);
 
 		TSharedRef<SWidget> CreateEditorPreferencesButtonWidget();
-		TSharedRef<SWidget> CreateSettingsButtonWidget();
-		TSharedRef<SWidget> OnGetSettingsMenuContent();
 
 		void SetActiveDeviceId(const ::Audio::FDeviceId InDeviceId);
 		void InitDelegates();
@@ -84,12 +79,9 @@ namespace UE::Audio::Insights
 
 		FDelegateHandle OnOnlyTraceAudioChannelsPropertyChangedHandle;
 
-		FDelegateHandle OnTimingViewTimeMarkerChangedHandle;
-		FDelegateHandle OnTimeControlMethodResetHandle;
-
 		bool bIsLayoutReseting = false;
 
-		bool bIsPaused { false };
+		TSharedPtr<FToolbarWidgets> ToolbarWidgets;
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;

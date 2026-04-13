@@ -15,3 +15,37 @@ FString UAudioInsightsSettings::GetAudioInsightsConfigFilename()
 	return GetConfigFilename(GetMutableDefault<UAudioInsightsSettings>());
 #endif
 }
+
+#if WITH_EDITOR
+void UAudioInsightsSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* const ActiveMemberNode = PropertyChangedEvent.PropertyChain.GetActiveMemberNode();
+	if (ActiveMemberNode == nullptr || ActiveMemberNode->GetValue() == nullptr)
+	{
+		return;
+	}
+
+	SavePropertyToConfigFile(ActiveMemberNode->GetValue());
+}
+#endif
+
+void UAudioInsightsSettings::SaveCacheSettings()
+{
+	const FProperty* const CacheSettingProperty = UAudioInsightsSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAudioInsightsSettings, CacheSettings));
+	ensure(CacheSettingProperty);
+
+	SavePropertyToConfigFile(CacheSettingProperty);
+}
+
+void UAudioInsightsSettings::SavePropertyToConfigFile(const FProperty* const PropertyToSave)
+{
+	if (PropertyToSave == nullptr)
+	{
+		return;
+	}
+	
+	// Save setting to config file
+	UpdateSinglePropertyInConfigFile(PropertyToSave, GetAudioInsightsConfigFilename());
+}
