@@ -38,6 +38,13 @@
 
 #define UE_MB2_ALLOCATOR_STATS				UE_MBC_ALLOCATOR_STATS
 
+// Double-free detection for small pool allocations. Writes a pointer-derived canary into freed
+// bins and checks for it on subsequent frees. Near-zero overhead (same cache line as free list
+// writes). Can be disabled if profiling shows unexpected impact.
+#ifndef UE_MB2_DOUBLE_FREE_DETECTION
+#	define UE_MB2_DOUBLE_FREE_DETECTION		0
+#endif
+
 // Canary value used in FFreeBlock
 // A constant value unless we're compiled with fork support in which case there are two values identifying whether the page
 // was allocated pre- or post-fork
@@ -224,6 +231,12 @@ private:
 	{
 		return (FFreeBlock*)AlignDown(Ptr, UE_MB2_LARGE_ALLOC);
 	}
+
+#if UE_MB2_DOUBLE_FREE_DETECTION
+	static void SetAndValidateDoubleFreeCanary(void* Ptr, uint32 BinSize);
+	static void ClearDoubleFreeCanary(void* Ptr, uint32 BinSize);
+	static void ReportSmallDoubleFree(void* Ptr);
+#endif
 
 public:
 	FMallocBinned2();
