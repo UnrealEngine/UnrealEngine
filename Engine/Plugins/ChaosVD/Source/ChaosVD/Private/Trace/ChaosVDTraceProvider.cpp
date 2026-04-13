@@ -759,11 +759,11 @@ void FChaosVDTraceProvider::ShowNativeSerializationDialog()
 			"This recording contains particle extra data using native struct serialization "
 			"for the following types:\n\n{0}\n\n"
 			"Native serialization reads bytes at fixed offsets and displays exact recorded values "
-			"— but only when the struct layout matches the one at record time. If the layout has "
+			"-- but only when the struct layout matches the one at record time. If the layout has "
 			"changed, the result may be a crash or silently corrupt values with no warning.\n\n"
-			"SerializeBin entries (also present) are crash-safe but may show inaccurate values "
+			"Reflection-based entries (also present) are crash-safe but may show inaccurate values "
 			"if struct properties were added, removed, or renamed since recording.\n\n"
-			"Choose 'SerializeBin Only' to strip native entries and avoid crash risk. "
+			"Choose 'Reflection-Based Only' to strip native entries and avoid crash risk. "
 			"Choose 'Load All' only if the recording and viewer binaries are known to match."),
 		FText::FromString(GenerateFormattedStringListFromSet(FormattedTypes)));
 
@@ -826,9 +826,9 @@ void FChaosVDTraceProvider::ShowNativeSerializationDialog()
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
 					SNew(SButton)
-					.Text(LOCTEXT("NativeSerializationSkip", "SerializeBin Only"))
+					.Text(LOCTEXT("NativeSerializationSkip", "Reflection-Based Only"))
 					.ToolTipText(LOCTEXT("NativeSerializationSkipTip",
-						"Strip native-serialized entries; only property-tagged data is displayed (safe)."))
+						"Strip natively-serialized entries; only reflection-based (property-tagged) data is displayed (safe)."))
 					.OnClicked_Lambda([DialogWindowWeak = TWeakPtr<SWindow>(DialogWindow), bSuppressInFuture, WeakSettings]() -> FReply
 					{
 						if (UChaosVDGeneralSettings* CVDSettings = WeakSettings.Get())
@@ -898,8 +898,8 @@ void FChaosVDTraceProvider::ShowSerializeBinOnlyStrippedDialog()
 		LOCTEXT("SerializeBinOnlyStrippedMessage",
 			"The following particle extra data types were recorded with native struct serialization "
 			"and have been stripped because Particle Extra Data Loading Mode is set to "
-			"SerializeBin Only:\n\n{0}\n\n"
-			"These entries are not shown. Native serialization reads bytes at fixed offsets — "
+			"Reflection-Based Only:\n\n{0}\n\n"
+			"These entries are not shown. Native serialization reads bytes at fixed offsets -- "
 			"if the struct layout has changed since recording, loading them may crash or display "
 			"corrupt values.\n\n"
 			"To load them anyway, set Particle Extra Data Loading Mode to 'Load All' in CVD "
