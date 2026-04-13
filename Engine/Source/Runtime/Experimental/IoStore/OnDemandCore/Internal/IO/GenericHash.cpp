@@ -3,6 +3,7 @@
 #include "GenericHash.h"
 
 #include "Containers/ArrayView.h"
+#include "Hash/Blake3.h"
 #include "IO/IoHash.h"
 #include "Misc/StringBuilder.h"
 #include "String/BytesToHex.h"
@@ -28,6 +29,16 @@ FString ToHex(FMemoryView Memory)
 	TStringBuilder<256> Sb;
 	ToHex(Memory, Sb);
 	return FString(Sb);
+}
+
+void HashBuffer(FMutableMemoryView Dst, FMemoryView Src)
+{
+	check(Dst.GetSize() > 0);
+	check(Src.GetSize() > 0);
+	FBlake3Hash		Blake = FBlake3::HashBuffer(Src);
+	const uint64	BlakeSize = uint64(sizeof(FBlake3Hash::ByteArray));
+
+	Dst.CopyFrom(FMemoryView(Blake.GetBytes(), FMath::Min(Dst.GetSize(), BlakeSize)));
 }
 
 } // namesapce UE::GenericHash
