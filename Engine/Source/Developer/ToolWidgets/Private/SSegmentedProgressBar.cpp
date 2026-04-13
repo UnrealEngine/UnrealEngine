@@ -2,10 +2,10 @@
 
 #include "SSegmentedProgressBar.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Colors/SColorBlock.h"
-#include "Styling/ProjectLauncherStyle.h"
 #include "Styling/StyleColors.h"
 #include "Layout/LayoutUtils.h"
 
@@ -34,6 +34,7 @@ SSegmentedProgressBar::FScopedWidgetSlotArguments SSegmentedProgressBar::InsertS
 
 void SSegmentedProgressBar::Construct( const FArguments& InArgs )
 {
+	Style = InArgs._Style;
 	ThrobberAnimation = FCurveSequence(0.0f, 1.0f);
 	ThrobberAnimation.Play(AsShared(), true);
 
@@ -95,14 +96,41 @@ void SSegmentedProgressBar::RebuildChildren()
 {
 	CacheChildStates();
 
-	TSharedPtr<SHorizontalBox> SlotBox;
-	ChildSlot
-	[
-		SAssignNew(SlotBox, SHorizontalBox)
-	];
+	TSharedPtr<SHorizontalBox> CircleRow;
 	
+	TSharedPtr<SVerticalBox> Container;
+	ChildSlot
+	[ 
+		SAssignNew(Container, SVerticalBox)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SAssignNew(CircleRow, SHorizontalBox)
+		]
+	];
 
-	// construct child widgets as needed
+	// Should we add optional labels?
+	TSharedPtr<SHorizontalBox> LabelRow;
+
+	bool bHasLabels = false;
+	for (int32 i = 0; i < Children.Num(); ++i)
+	{
+		if (Children[i].LabelContent.IsValid())
+		{
+			bHasLabels = true;
+			break;
+		}
+	}
+	if (bHasLabels)
+	{
+		Container->AddSlot()
+		.AutoHeight()
+		.Padding(0.0f, 4.0f, 0.0f, 0.0f)
+		[
+			SAssignNew(LabelRow, SHorizontalBox)
+		];
+	}
+
 	const int32 NumChildren = Children.Num();
 	for ( int32 ChildIndex = 0; ChildIndex < NumChildren; ChildIndex++ )
 	{
@@ -114,21 +142,50 @@ void SSegmentedProgressBar::RebuildChildren()
 			Child = ConstructChild(*ChildSlotPtr, ChildIndex);
 		}
 
-
 		// separator bar between previous and current
 		if (ChildIndex > 0)
 		{
-			AddChildSeparatorBar(SlotBox, ChildIndex);
+			AddChildSeparatorBar(CircleRow, ChildIndex);
+			if (LabelRow)
+			{
+				LabelRow->AddSlot()
+				.FillWidth(1)
+				[ 
+					SNullWidget::NullWidget 
+				];
+			}
 		}
 
 		// task item
-		SlotBox->AddSlot()
-		.VAlign(VAlign_Center)
+		CircleRow->AddSlot()
+		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Center)
 		.AutoWidth()
 		[
 			Child
 		];
+
+		if (LabelRow)
+		{
+			LabelRow->AddSlot()
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.WidthOverride(36.0f)
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Fill)
+					.Padding(-1000.0f, 0.0f)
+					[
+						ChildSlotPtr->LabelContent.IsValid()
+							? ChildSlotPtr->LabelContent.ToSharedRef()
+							: SNullWidget::NullWidget
+					]
+				]
+			];
+		}
 	}
 }
 
@@ -137,9 +194,10 @@ void SSegmentedProgressBar::RebuildChildren()
 void SSegmentedProgressBar::AddChildSeparatorBar( TSharedPtr<SHorizontalBox> SlotBox, int32 ChildIndex ) const
 {
 	SlotBox->AddSlot()
-	.VAlign(VAlign_Center)
+	.VAlign(VAlign_Top)
 	.HAlign(HAlign_Fill)
 	.FillWidth(1)
+	.Padding(0.0f, (36.0f - LineSize) / 2.0f, 0.0f, 0.0f)
 	[
 		SNew(SColorBlock)
 		.Color( this, &SSegmentedProgressBar::GetSeparatorBarColor, ChildIndex )
@@ -151,7 +209,8 @@ void SSegmentedProgressBar::AddChildSeparatorBar( TSharedPtr<SHorizontalBox> Slo
 
 TSharedRef<SWidget> SSegmentedProgressBar::ConstructChild( const FSlot& Slot, int32 ChildIndex ) const
 {
-	return SNew(SOverlay)
+	TSharedRef<SOverlay> CircleOverlay = SNew(SOverlay)
+	.ToolTipText(Slot.ToolTipText)
 
 	// full circle (only shown when fully complete or cancelled)
 	+SOverlay::Slot()
@@ -159,7 +218,7 @@ TSharedRef<SWidget> SSegmentedProgressBar::ConstructChild( const FSlot& Slot, in
 	.HAlign(HAlign_Center)
 	[
 		SNew(SImage)
-		.Image( FProjectLauncherStyle::Get().GetBrush("FullCircle") )
+		.Image( Style.FullCircleBrush )
 		.ColorAndOpacity( this, &SSegmentedProgressBar::GetCircleColor, ChildIndex)
 		.Visibility( this, &SSegmentedProgressBar::GetFullCircleVisibility, ChildIndex )
 
@@ -172,7 +231,7 @@ TSharedRef<SWidget> SSegmentedProgressBar::ConstructChild( const FSlot& Slot, in
 	[
 		SNew(SImage)
 		.DesiredSizeOverride(FVector2D(36,36))
-		.Image( FProjectLauncherStyle::Get().GetBrush("OuterCircle") )
+		.Image( Style.OuterCircleBrush )
 		.ColorAndOpacity( this, &SSegmentedProgressBar::GetCircleColor, ChildIndex )
 		.Visibility( this, &SSegmentedProgressBar::GetOuterCircleVisibility, ChildIndex )
 	]
@@ -184,8 +243,8 @@ TSharedRef<SWidget> SSegmentedProgressBar::ConstructChild( const FSlot& Slot, in
 	[
 		SNew(SImage)
 		.DesiredSizeOverride(FVector2D(36,36))
-		.Image( FProjectLauncherStyle::Get().GetBrush("OuterCircle.Busy") )
-		.ColorAndOpacity( FProjectLauncherStyle::Get().GetSlateColor("State.Busy") )
+		.Image( Style.OuterCircleBusyBrush )
+		.ColorAndOpacity( Style.BusyColor )
 		.Visibility( this, &SSegmentedProgressBar::GetProgressCircleVisibility, ChildIndex )
 		.RenderTransform( this, &SSegmentedProgressBar::GetProgressCircleTransform, ChildIndex)
 		.RenderTransformPivot(FVector2D(.5f,.5f))
@@ -200,7 +259,6 @@ TSharedRef<SWidget> SSegmentedProgressBar::ConstructChild( const FSlot& Slot, in
 		.Image(Slot.Image)
 		.ColorAndOpacity(this, &SSegmentedProgressBar::GetIconColor, ChildIndex)
 		.DesiredSizeOverride(FVector2D(16,16))
-		.ToolTipText(Slot.ToolTipText)
 	]
 
 	// task state overlay
@@ -213,6 +271,14 @@ TSharedRef<SWidget> SSegmentedProgressBar::ConstructChild( const FSlot& Slot, in
 		.Visibility( this, &SSegmentedProgressBar::GetOverlayVisibility, ChildIndex)
 	]
 	;
+
+	return SNew(SVerticalBox)
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	.HAlign(HAlign_Center)
+	[
+		CircleOverlay
+	];
 }
 
 
@@ -220,17 +286,18 @@ FLinearColor SSegmentedProgressBar::GetSeparatorBarColor( int32 ChildIndex ) con
 {
 	if (CachedOverallState == EState::Completed)
 	{
-		return FProjectLauncherStyle::Get().GetSlateColor("State.AllComplete").GetSpecifiedColor();
+		return Style.AllCompleteColor.GetSpecifiedColor();
 	}
 
 	EState State = GetChildState(ChildIndex);
 	switch (State)
 	{
-		case EState::Busy:		return FProjectLauncherStyle::Get().GetSlateColor("State.Busy").GetSpecifiedColor();
-		case EState::Canceled:  return FProjectLauncherStyle::Get().GetSlateColor("State.Canceled").GetSpecifiedColor();
-		case EState::Completed:
-		case EState::Failed:	return FProjectLauncherStyle::Get().GetSlateColor("State.Complete").GetSpecifiedColor(); // line indicates previous step succeeded in this case
-		case EState::Pending:	return FProjectLauncherStyle::Get().GetSlateColor("State.Pending").GetSpecifiedColor();
+		case EState::Busy:		return Style.BusyColor.GetSpecifiedColor();
+		case EState::Canceled:  return Style.CanceledColor.GetSpecifiedColor();
+		case EState::Skipped:   return Style.CanceledColor.GetSpecifiedColor(); // skipped can use canceled's color
+		case EState::Completed: return Style.CompleteColor.GetSpecifiedColor(); // line indicates previous step succeeded in this case
+		case EState::Failed:	return Style.CompleteColor.GetSpecifiedColor(); // failed can use complete's color
+		case EState::Pending:	return Style.PendingColor.GetSpecifiedColor();
 	}
 
 	return FSlateColor::UseForeground().GetSpecifiedColor();
@@ -240,17 +307,18 @@ FSlateColor SSegmentedProgressBar::GetCircleColor( int32 ChildIndex ) const
 {
 	if (CachedOverallState == EState::Completed)
 	{
-		return FProjectLauncherStyle::Get().GetSlateColor("State.AllComplete");
+		return Style.AllCompleteColor;
 	}
 
 	EState State = GetChildState(ChildIndex);
 	switch (State)
 	{
-		case EState::Busy:		return FProjectLauncherStyle::Get().GetSlateColor("State.Pending");
-		case EState::Canceled:  return FProjectLauncherStyle::Get().GetSlateColor("State.Canceled");
-		case EState::Completed:	return FProjectLauncherStyle::Get().GetSlateColor("State.Complete");
-		case EState::Failed:	return FProjectLauncherStyle::Get().GetSlateColor("State.Error");
-		case EState::Pending:	return FProjectLauncherStyle::Get().GetSlateColor("State.Pending");
+		case EState::Busy:		return Style.PendingColor;
+		case EState::Canceled:  return Style.CanceledColor;
+		case EState::Skipped:   return Style.CanceledColor; // skipped can use canceled's color
+		case EState::Completed:	return Style.CompleteColor;
+		case EState::Failed:	return Style.ErrorColor;
+		case EState::Pending:	return Style.PendingColor;
 	}
 
 	return FSlateColor::UseForeground();
@@ -268,7 +336,7 @@ FSlateColor SSegmentedProgressBar::GetIconColor( int32 ChildIndex ) const
 	}
 
 	EState State = GetChildState(ChildIndex);
-	if (State == EState::Canceled)
+	if (State == EState::Canceled || State == EState::Skipped)
 	{
 		return FStyleColors::Hover2;
 	}
@@ -279,7 +347,8 @@ FSlateColor SSegmentedProgressBar::GetIconColor( int32 ChildIndex ) const
 
 EVisibility SSegmentedProgressBar::GetFullCircleVisibility( int32 ChildIndex ) const
 {
-	if (CachedOverallState == EState::Completed || GetChildState(ChildIndex) == EState::Canceled)
+	EState ChildState = GetChildState(ChildIndex);
+	if (CachedOverallState == EState::Completed || ChildState == EState::Canceled || ChildState == EState::Skipped)
 	{
 		return EVisibility::Visible;
 	}
@@ -305,7 +374,8 @@ TOptional<FSlateRenderTransform> SSegmentedProgressBar::GetProgressCircleTransfo
 
 EVisibility SSegmentedProgressBar::GetOuterCircleVisibility( int32 ChildIndex ) const
 {
-	if (CachedOverallState != EState::Completed && GetChildState(ChildIndex) != EState::Canceled)
+	EState ChildState = GetChildState(ChildIndex);
+	if (CachedOverallState != EState::Completed && ChildState != EState::Canceled && ChildState != EState::Skipped)
 	{
 		return EVisibility::Visible;
 	}
@@ -345,14 +415,14 @@ const FSlateBrush* SSegmentedProgressBar::GetOverlayIcon( int32 ChildIndex ) con
 {
 	if (CachedOverallState == EState::Completed)
 	{
-		return FProjectLauncherStyle::Get().GetBrush("BadgeOutlined.AllComplete");
+		return Style.BadgeAllCompleteBrush;
 	}
 
 	EState State = GetChildState(ChildIndex);
 	switch (State)
 	{
-		case EState::Completed: return FProjectLauncherStyle::Get().GetBrush("BadgeOutlined.Success");
-		case EState::Failed:	return FProjectLauncherStyle::Get().GetBrush("BadgeOutlined.Error");
+		case EState::Completed: return Style.BadgeSuccessBrush;
+		case EState::Failed:	return Style.BadgeErrorBrush;
 	}
 
 	return FStyleDefaults::GetNoBrush();
