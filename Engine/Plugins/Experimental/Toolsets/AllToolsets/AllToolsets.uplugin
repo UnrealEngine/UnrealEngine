@@ -19,10 +19,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "AutomationTestToolset",
-			"Enabled": true
-		},
-		{
 			"Name": "ConversationToolset",
 			"Enabled": true
 		},
