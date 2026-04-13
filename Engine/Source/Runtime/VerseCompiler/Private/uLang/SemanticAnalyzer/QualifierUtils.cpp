@@ -13,7 +13,7 @@
 
 namespace uLang
 {
-using VstSharedRef = TSRef<Verse::Vst::Node>;
+using VstSharedRef = Verse::Vst::TNodeRef<Verse::Vst::Node>;
 
 bool HasDefinition(const CExprIdentifierBase& IdentifierBase)
 {

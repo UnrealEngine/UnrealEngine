@@ -41,8 +41,8 @@ public:
      * When the result is EResult::Unspecified, no Vst representation exists
      * When the result is EResult::Error, Vst representation exists, but an error occurred retrieving it
      **/
-    virtual TOptional<TSRef<Verse::Vst::Snippet>> GetVst() const = 0;
-    virtual void SetVst(TSRef<Verse::Vst::Snippet> Snippet) = 0;
+    virtual TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> GetVst() const = 0;
+    virtual void SetVst(Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet) = 0;
 
     /**
      * Source version tracking to facilitate some VST reuse across compiles
