@@ -242,6 +242,13 @@ bool FAvaTransitionBehaviorInstance::MakeContext(IAvaTransitionBehavior* InBehav
 	}
 
 	const FStateTreeReference& StateTreeReference = InBehavior->GetStateTreeReference();
+	if (!StateTreeReference.GetStateTree())
+	{
+		UE_LOG(LogAvaTransition, Error
+			, TEXT("SetContextRequirements failed for '%s'. StateTree is invalid")
+			, *LogContext);
+		return false;
+	}
 
 	FAvaTransitionExecutionContext& Context = OutContext.Emplace(*this, InBehavior->AsUObject(), *StateTreeReference.GetStateTree(), InstanceData);
 	if (!Context.IsValid())

@@ -55,4 +55,14 @@ public:
 
 	/** Gets the underlying State Tree reference that this transition behavior runs */
 	virtual const FStateTreeReference& GetStateTreeReference() const = 0;
+
+#if WITH_EDITOR
+	struct FPropertyContext
+	{
+		/** Name of the property */
+		FName Name;
+	};
+	/** Calls the given functor on each property that is allowed to be visible in an external details panel */
+	virtual void ForEachDetailsEditableProperty(TFunctionRef<void(const FPropertyContext&)> InFunc) const = 0;
+#endif
 };
