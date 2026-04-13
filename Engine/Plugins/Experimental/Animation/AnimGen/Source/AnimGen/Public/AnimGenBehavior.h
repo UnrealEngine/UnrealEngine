@@ -315,6 +315,58 @@ public:
 #endif
 };
 
+/** Behavior that encodes the controls of some sub-behavior. */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Encoded Behavior"))
+class UAnimGenBehavior_Encoded : public UAnimGenBehavior
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Sub-behavior */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimGenBehavior> Behavior;
+
+	/** Size to encode the sub-behaviors controls to */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (UIMin = "1", ClampMin = "1"))
+	int32 EncodingSize = 128;
+	
+	/** Number of layers to use to encode the sub-behavior controls */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (UIMin = "1", ClampMin = "1"))
+	int32 HiddenLayerNum = 1;
+	
+	/** Activation function to use to encode the sub-behavior controls */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	EAnimGenActivationFunction ActivationFunction = EAnimGenActivationFunction::ELU;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual FAnimGenControlSchemaElement SpecifyControl_Implementation(FAnimGenControlSchema& InControlSchema) const override;
+
+	UE_API virtual void MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const override;
+
+	UE_API virtual void DrawDebugControl_Implementation(
+		const FDebugDrawer& Drawer,
+		const FAnimGenControlObject& InControlObject,
+		const FAnimGenControlObjectElement InControlObjectElement,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) const override;
+
+#endif
+};
+
 /** Entry specifying a behavior */
 USTRUCT(BlueprintType)
 struct FAnimGenBehaviorEntry
@@ -443,6 +495,12 @@ public:
 	static UE_API FAnimGenControlObjectElement MakeMultiBehaviorControl(
 		UPARAM(ref) FAnimGenControlObject& InControlObject,
 		const FName Behavior,
+		const FAnimGenControlObjectElement& BehaviorControlElement);
+
+	/** Make a control object element for the Encoded Behavior */
+	UFUNCTION(BlueprintPure, Category = "AnimGen")
+	static UE_API FAnimGenControlObjectElement MakeEncodedBehaviorControl(
+		UPARAM(ref) FAnimGenControlObject& InControlObject,
 		const FAnimGenControlObjectElement& BehaviorControlElement);
 
 public:
