@@ -6,6 +6,7 @@
 #include "Algo/RemoveIf.h"
 #include "AnimDetails/AnimDetailsMultiEditUtil.h"
 #include "AnimDetails/AnimDetailsSelection.h"
+#include "AnimDetails/Customizations/AnimDetailsPropertyRowExtensions.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyBool.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyEnum.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyFloat.h"
@@ -44,11 +45,31 @@
 
 UAnimDetailsProxyManager::UAnimDetailsProxyManager()
 {
-	AnimDetailsSelection = NewObject<UAnimDetailsSelection>(this, "AnimDetailsSelection", RF_Transactional);
+	if (!IsTemplate())
+	{
+		AnimDetailsSelection = NewObject<UAnimDetailsSelection>(this, "AnimDetailsSelection", RF_Transactional);
+
+		UE::ControlRigEditor::FAnimDetailsPropertyRowExtensions::Get().RegisterRowExtensions();
+	}
+}
+
+void UAnimDetailsProxyManager::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (!IsTemplate())
+	{
+		UE::ControlRigEditor::FAnimDetailsPropertyRowExtensions::Get().UnregisterRowExtensions();
+	}
 }
 
 void UAnimDetailsProxyManager::SetSuspended(const bool bInSuspended)
 {
+	if (bSuspended == bInSuspended)
+	{
+		return;
+	}
+
 	bSuspended = bInSuspended;
 
 	if (bSuspended)
@@ -57,6 +78,7 @@ void UAnimDetailsProxyManager::SetSuspended(const bool bInSuspended)
 
 		// Clear out selection so it won't update itself
 		AnimDetailsSelection = nullptr;
+
 	}
 	else
 	{
@@ -64,6 +86,7 @@ void UAnimDetailsProxyManager::SetSuspended(const bool bInSuspended)
 
 		// Reinstall selection
 		AnimDetailsSelection = NewObject<UAnimDetailsSelection>(this, "AnimDetailsSelection", RF_Transactional);
+
 	}
 }
 

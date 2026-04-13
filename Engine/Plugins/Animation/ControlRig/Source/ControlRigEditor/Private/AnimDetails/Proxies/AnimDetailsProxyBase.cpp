@@ -35,64 +35,129 @@ namespace UE::ControlRigEditor
 {
 	namespace KeyUtils
 	{
-		/** Adds a key to the specified track */
-		static void KeyTrack(const TSharedPtr<ISequencer>& Sequencer, UAnimDetailsProxyBase* Proxy, UMovieScenePropertyTrack* Track, EControlRigContextChannelToKey ChannelToKey)
+		/** 
+		 * Maps EControlRigContextChannelToKey bits to channel indices using the canonical Transform layout: 
+		 * 0-2 = Translation, 3-5 = Rotation, 6-8 = Scale
+		 * Handles arbitrary bit combinations correctly, unlike a switch on compound values. 
+		 */
+		static TArray<int32, TFixedAllocator<9>> ChannelIndicesFromMask(EControlRigContextChannelToKey Mask)
 		{
-			using namespace UE::Sequencer;
-
-			if (!Sequencer.IsValid() || !Proxy || !Track)
-			{
-				return;
-			}
-
-			const FFrameNumber Time = Sequencer->GetLocalTime().Time.FloorToFrame();
-			float Weight = 0.0;
-
-			UMovieSceneSection* Section = Track->FindOrExtendSection(Time, Weight);
-
-			FScopedTransaction PropertyChangedTransaction(NSLOCTEXT("AnimDetailsProxyBase", "KeyProperty", "Key Property"), !GIsTransacting);
-			if (!Section || !Section->TryModify())
-			{
-				PropertyChangedTransaction.Cancel();
-				return;
-			}
-
-			const TSharedPtr<FSequencerEditorViewModel> EditorViewModel = Sequencer->GetViewModel();
-			const FViewModelPtr RootModel = EditorViewModel.IsValid() ? EditorViewModel->GetRootModel() : nullptr;
-			const FSectionModelStorageExtension* SectionModelStorage = RootModel.IsValid() ? RootModel->CastDynamic<FSectionModelStorageExtension>() : nullptr;
-			const TSharedPtr<FSectionModel> SectionHandle = SectionModelStorage ? SectionModelStorage->FindModelForSection(Section) : nullptr;
-			const TSharedPtr<FViewModel> ViewModel = SectionHandle.IsValid() ? SectionHandle->GetParentSectionOwnerModel().AsModel() : nullptr;
-			if (!EditorViewModel.IsValid() ||
-				!RootModel.IsValid() ||
-				!SectionModelStorage || 
-				!SectionHandle.IsValid() || 
-				!ViewModel.IsValid())
-			{
-				return;
-			}
-
-			TArray<TSharedRef<IKeyArea>> KeyAreas;
-			const TParentFirstChildIterator<FChannelGroupModel> KeyAreaNodes = ViewModel->GetDescendantsOfType<FChannelGroupModel>();
-			
-			for (const TViewModelPtr<FChannelGroupModel>& KeyAreaNode : KeyAreaNodes)
-			{
-				for (const TWeakViewModelPtr<FChannelModel>& Channel : KeyAreaNode->GetChannels())
-				{
-					if (const TSharedPtr<FChannelModel> ChannelModel = Channel.Pin())
-					{
-						const EControlRigContextChannelToKey ThisChannelToKey = Proxy->GetChannelToKeyFromChannelName(ChannelModel->GetChannelName().ToString());
-						if ((int32)ChannelToKey & (int32)ThisChannelToKey)
-						{
-							KeyAreas.Add(ChannelModel->GetKeyArea().ToSharedRef());
-						}
-					}
-				}
-			}
-
-			const TViewModelPtr<ITrackExtension> TrackModel = SectionHandle->FindAncestorOfType<ITrackExtension>();
-			FAddKeyOperation::FromKeyAreas(TrackModel->GetTrackEditor().Get(), KeyAreas).Commit(Time, *Sequencer);
+			TArray<int32, TFixedAllocator<9>> Indices;
+			if (EnumHasAnyFlags(Mask, EControlRigContextChannelToKey::TranslationX)) { Indices.Add(0); }
+			if (EnumHasAnyFlags(Mask, EControlRigContextChannelToKey::TranslationY)) { Indices.Add(1); }
+			if (EnumHasAnyFlags(Mask, EControlRigContextChannelToKey::TranslationZ)) { Indices.Add(2); }
+			if (EnumHasAnyFlags(Mask, EControlRigContextChannelToKey::RotationX)) { Indices.Add(3); }
+			if (EnumHasAnyFlags(Mask, EControlRigContextChannelToKey::RotationY)) { Indices.Add(4); }
+			if (EnumHasAnyFlags(Mask, EControlRigContextChannelToKey::RotationZ)) { Indices.Add(5); }
+			if (EnumHasAnyFlags(Mask, EControlRigContextChannelToKey::ScaleX)) { Indices.Add(6); }
+			if (EnumHasAnyFlags(Mask, EControlRigContextChannelToKey::ScaleY)) { Indices.Add(7); }
+			if (EnumHasAnyFlags(Mask, EControlRigContextChannelToKey::ScaleZ)) { Indices.Add(8); }
+			return Indices;
 		}
 
+		/** Runs function for each channel to key in given section */
+		static void ForEachChannelToKey(
+			const UControlRig* ControlRig,
+			const FName& ControlName,
+			const UMovieSceneControlRigParameterSection* Section,
+			EControlRigContextChannelToKey ChannelToKey,
+			const TFunctionRef<void(FMovieSceneFloatChannel*)> Function)
+		{
+			const FRigControlElement* ControlElement = ControlRig ? ControlRig->FindControl(ControlName) : nullptr;
+			if (!ControlElement)
+			{
+				return;
+			}
+
+			const TArrayView<FMovieSceneFloatChannel*> FloatChannels = FControlRigSequencerHelpers::GetFloatChannels(ControlRig, ControlName, Section);
+
+			switch (ControlElement->Settings.ControlType)
+			{
+			case ERigControlType::Float:
+			case ERigControlType::ScaleFloat:
+			case ERigControlType::Vector2D:
+			{
+				for (FMovieSceneFloatChannel* Channel : FloatChannels)
+				{
+					if (Channel)
+					{
+						Function(Channel);
+					}
+				}
+				break;
+			}
+			case ERigControlType::Position:
+			case ERigControlType::Transform:
+			case ERigControlType::TransformNoScale:
+			case ERigControlType::EulerTransform:
+			{
+				const TArray<EControlRigContextChannelToKey, TFixedAllocator<9>> TransformLayout =
+				{
+					EControlRigContextChannelToKey::TranslationX,
+					EControlRigContextChannelToKey::TranslationY,
+					EControlRigContextChannelToKey::TranslationZ,
+					EControlRigContextChannelToKey::RotationX,
+					EControlRigContextChannelToKey::RotationY,
+					EControlRigContextChannelToKey::RotationZ,
+					EControlRigContextChannelToKey::ScaleX,
+					EControlRigContextChannelToKey::ScaleY,
+					EControlRigContextChannelToKey::ScaleZ
+				};
+
+				for (int32 ChannelIndex = 0; ChannelIndex < FloatChannels.Num() && ChannelIndex < TransformLayout.Num(); ChannelIndex++)
+				{
+					if (EnumHasAnyFlags(ChannelToKey, TransformLayout[ChannelIndex]) &&
+						FloatChannels[ChannelIndex])
+					{
+						Function(FloatChannels[ChannelIndex]);
+					}
+				}
+				break;
+			}
+			case ERigControlType::Rotator:
+			{
+				const TArray<EControlRigContextChannelToKey, TFixedAllocator<3>>  RotatorLayout =
+				{
+					EControlRigContextChannelToKey::RotationX,
+					EControlRigContextChannelToKey::RotationY,
+					EControlRigContextChannelToKey::RotationZ,
+				};
+
+				for (int32 ChannelIndex = 0; ChannelIndex < FloatChannels.Num() && ChannelIndex < RotatorLayout.Num(); ChannelIndex++)
+				{
+					if (EnumHasAnyFlags(ChannelToKey, RotatorLayout[ChannelIndex]) &&
+						FloatChannels[ChannelIndex])
+					{
+						Function(FloatChannels[ChannelIndex]);
+					}
+				}
+				break;
+			}
+			case ERigControlType::Scale:
+			{
+				const TArray<EControlRigContextChannelToKey, TFixedAllocator<3>> ScaleLayout =
+				{
+					EControlRigContextChannelToKey::ScaleX,
+					EControlRigContextChannelToKey::ScaleY,
+					EControlRigContextChannelToKey::ScaleZ,
+				};
+
+				for (int32 ChannelIndex = 0; ChannelIndex < FloatChannels.Num() && ChannelIndex < 3; ++ChannelIndex)
+				{
+					if (EnumHasAnyFlags(ChannelToKey, ScaleLayout[ChannelIndex]) &&
+						FloatChannels[ChannelIndex])
+					{
+						Function(FloatChannels[ChannelIndex]);
+					}
+				}
+				break;
+			}
+			default:
+				break;
+			}
+		}
+
+		/** Returns the keyed status of a channel */
 		static EPropertyKeyedStatus GetChannelKeyStatus(
 			FMovieSceneChannel* InChannel, 
 			EPropertyKeyedStatus InSectionKeyedStatus, 
@@ -126,7 +191,53 @@ namespace UE::ControlRigEditor
 			return InSectionKeyedStatus;
 		}
 
-		static EPropertyKeyedStatus GetKeyedStatusInSection(
+		/** Returns the value of a key in a movie scene channel, given the value type is the value */
+		template<typename TValueType>
+		static std::enable_if_t<!std::is_class_v<TValueType>, TValueType>
+			UnwrapKeyElement(TValueType Elem)
+		{
+			return Elem;
+		}
+
+		/** Returns the value of a key in a movie scene channel, given the value type is a value struct */
+		template<typename TValueStructType>
+		static std::enable_if_t<std::is_class_v<TValueStructType>, decltype(std::declval<TValueStructType>().Value)>
+			UnwrapKeyElement(const TValueStructType& Elem)
+		{
+			return Elem.Value;
+		}
+
+		/** Deduces value or value struct type of a movie scene channel */
+		template<typename TMovieSceneChannel>
+		using TValueOrStructType = decltype(UnwrapKeyElement(std::declval<const TMovieSceneChannel>().GetValues()[0]));
+
+		/** Returns first key value of a movie scene channel */
+		template<typename TMovieSceneChannel> requires std::is_base_of_v<FMovieSceneChannel, TMovieSceneChannel>
+		static TValueOrStructType<TMovieSceneChannel> FirstKeyValue(const TMovieSceneChannel& Channel)
+		{
+			return Channel.GetValues().IsEmpty() ?
+				TValueOrStructType<TMovieSceneChannel>{} :
+				UnwrapKeyElement(Channel.GetValues()[0]);
+		}
+
+		/** Removes all keys from channel, deduces and preserves default value from keys or resets to 0 if no keys are present */
+		template<typename TMovieSceneChannel>
+		static void RemoveKeysAndPreserveDefault(TMovieSceneChannel& Channel)
+		{
+			TArray<FFrameNumber> Times;
+			TArray<FKeyHandle> Handles;
+			Channel.GetKeys(TRange<FFrameNumber>::All(), &Times, &Handles);
+			if (Handles.IsEmpty())
+			{
+				return;
+			}
+
+			Channel.SetDefault(FirstKeyValue(Channel));
+			Channel.DeleteKeys(Handles);
+		}
+
+		/** Returns the keyed status of channel to key in given control rig section */
+		static EPropertyKeyedStatus GetKeyedStatusInControlRigSection(
 			const UControlRig* ControlRig, 
 			const FName& ControlName, 
 			const UMovieSceneControlRigParameterSection* Section, 
@@ -146,7 +257,8 @@ namespace UE::ControlRigEditor
 			{
 			case ERigControlType::Bool:
 			{
-				const TArrayView<FMovieSceneBoolChannel*> BoolChannels = FControlRigSequencerHelpers::GetBoolChannels(ControlRig, ControlElement->GetKey().Name, Section);
+				const TArrayView<FMovieSceneBoolChannel*> BoolChannels = 
+					FControlRigSequencerHelpers::GetBoolChannels(ControlRig, ControlElement->GetKey().Name, Section);
 				for (FMovieSceneChannel* Channel : BoolChannels)
 				{
 					SectionKeyedStatus = GetChannelKeyStatus(Channel, SectionKeyedStatus, Range, EmptyChannelCount);
@@ -156,13 +268,15 @@ namespace UE::ControlRigEditor
 			}
 			case ERigControlType::Integer:
 			{
-				const TArrayView<FMovieSceneIntegerChannel*> IntegarChannels = FControlRigSequencerHelpers::GetIntegerChannels(ControlRig, ControlElement->GetKey().Name, Section);
-				for (FMovieSceneChannel* Channel : IntegarChannels)
+				const TArrayView<FMovieSceneIntegerChannel*> IntegerChannels = 
+					FControlRigSequencerHelpers::GetIntegerChannels(ControlRig, ControlElement->GetKey().Name, Section);
+				for (FMovieSceneChannel* Channel : IntegerChannels)
 				{
 					SectionKeyedStatus = GetChannelKeyStatus(Channel, SectionKeyedStatus, Range, EmptyChannelCount);
 				}
 
-				const TArrayView<FMovieSceneByteChannel*>  EnumChannels = FControlRigSequencerHelpers::GetByteChannels(ControlRig, ControlElement->GetKey().Name, Section);
+				const TArrayView<FMovieSceneByteChannel*>  EnumChannels = 
+					FControlRigSequencerHelpers::GetByteChannels(ControlRig, ControlElement->GetKey().Name, Section);
 				for (FMovieSceneChannel* Channel : EnumChannels)
 				{
 					SectionKeyedStatus = GetChannelKeyStatus(Channel, SectionKeyedStatus, Range, EmptyChannelCount);
@@ -170,219 +284,17 @@ namespace UE::ControlRigEditor
 
 				break;
 			}
-			case ERigControlType::Position:
-			case ERigControlType::Transform:
-			case ERigControlType::TransformNoScale:
-			case ERigControlType::EulerTransform:
-			case ERigControlType::Float:
-			case ERigControlType::ScaleFloat:
-			case ERigControlType::Vector2D:
-			{
-				const int32 IChannelToKey = (int32)ChannelToKey;
-				const TArrayView<FMovieSceneFloatChannel*> FloatChannels = FControlRigSequencerHelpers::GetFloatChannels(ControlRig, ControlElement->GetKey().Name, Section);
-
-				int32 Num = 0;
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::TranslationX))
+			default:
+				ForEachChannelToKey(ControlRig, ControlName, Section, ChannelToKey,
+					[&](FMovieSceneFloatChannel* Channel)
 					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::TranslationY))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::TranslationZ))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::RotationX))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::RotationY))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::RotationZ))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::ScaleX))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::ScaleY))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::ScaleZ))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
+						SectionKeyedStatus = GetChannelKeyStatus(Channel, SectionKeyedStatus, Range, EmptyChannelCount);
+					});
 				break;
 			}
-			case ERigControlType::Scale:
-			{
 
-				int32 IChannelToKey = (int32)ChannelToKey;
-				const TArrayView<FMovieSceneFloatChannel*> FloatChannels = FControlRigSequencerHelpers::GetFloatChannels(ControlRig, ControlElement->GetKey().Name, Section);
-
-				int32 Num = 0;
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::ScaleX))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::ScaleY))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::ScaleZ))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				break;
-			}
-			case ERigControlType::Rotator:
-			{
-				int32 IChannelToKey = (int32)ChannelToKey;
-				TArrayView<FMovieSceneFloatChannel*> FloatChannels = FControlRigSequencerHelpers::GetFloatChannels(ControlRig, ControlElement->GetKey().Name, Section);
-				int32 Num = 0;
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::RotationX))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::RotationY))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				++Num;
-
-				if (FloatChannels.Num() > Num)
-				{
-					if (IChannelToKey & int32(EControlRigContextChannelToKey::RotationZ))
-					{
-						SectionKeyedStatus = GetChannelKeyStatus(FloatChannels[Num], SectionKeyedStatus, Range, EmptyChannelCount);
-					}
-				}
-				else
-				{
-					break;
-				}
-				break;
-			}
-			}
-			if (EmptyChannelCount == 0 && SectionKeyedStatus == EPropertyKeyedStatus::PartiallyKeyed)
+			if (EmptyChannelCount == 0 && 
+				SectionKeyedStatus == EPropertyKeyedStatus::PartiallyKeyed)
 			{
 				SectionKeyedStatus = EPropertyKeyedStatus::KeyedInFrame;
 			}
@@ -390,7 +302,8 @@ namespace UE::ControlRigEditor
 			return SectionKeyedStatus;
 		}
 
-		static EPropertyKeyedStatus GetKeyedStatusInTrack(
+		/** Returns the keyed status of channel to key in given control rig track */
+		static EPropertyKeyedStatus GetKeyedStatusInControlRigTrack(
 			ISequencer& Sequencer,
 			const UControlRig* ControlRig, 
 			const FName& ControlName, 
@@ -419,9 +332,13 @@ namespace UE::ControlRigEditor
 			// If there's no layer selected, evaluate for the base layer only
 			if (SectionsToKey.IsEmpty())
 			{
-				UMovieSceneSection* BaseSection = Track->GetSectionToKey(ControlElement->GetFName()) ?
-					Track->GetSectionToKey(ControlElement->GetFName()) :
-					Track->GetAllSections()[0];
+				const TArray<UMovieSceneSection*>& AllSections = Track->GetAllSections();
+				if (AllSections.IsEmpty())
+				{
+					return SectionKeyedStatus;
+				}
+				UMovieSceneSection* const SectionToKey = Track->GetSectionToKey(ControlElement->GetFName());
+				UMovieSceneSection* const BaseSection = SectionToKey ? SectionToKey : AllSections[0];
 
 				SectionsToKey.AddUnique(BaseSection);
 			}
@@ -429,12 +346,12 @@ namespace UE::ControlRigEditor
 			for (const UMovieSceneSection* Section : SectionsToKey)
 			{
 				const UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(Section);
-				if (!Section)
+				if (!ParameterSection)
 				{
 					continue;
 				}
 
-				const EPropertyKeyedStatus NewSectionKeyedStatus = GetKeyedStatusInSection(ControlRig, ControlName, ParameterSection, Range, ChannelToKey);
+				const EPropertyKeyedStatus NewSectionKeyedStatus = GetKeyedStatusInControlRigSection(ControlRig, ControlName, ParameterSection, Range, ChannelToKey);
 				SectionKeyedStatus = FMath::Max(SectionKeyedStatus, NewSectionKeyedStatus);
 
 				// Maximum Status Reached no need to iterate further
@@ -447,7 +364,115 @@ namespace UE::ControlRigEditor
 			return SectionKeyedStatus;
 		}
 
-		static EPropertyKeyedStatus GetKeyedStatusInSection(
+		/** Removes all keys in given control rig section */
+		static void RemoveAllKeysInControlRigSection(
+			const UControlRig* ControlRig,
+			const FName& ControlName,
+			UMovieSceneControlRigParameterSection* Section,
+			EControlRigContextChannelToKey ChannelToKey)
+		{
+			if (!Section)
+			{
+				return;
+			}
+
+			const FRigControlElement* ControlElement = ControlRig ? ControlRig->FindControl(ControlName) : nullptr;
+			if (!ControlElement)
+			{
+				return;
+			}
+
+			Section->Modify();
+
+			switch (ControlElement->Settings.ControlType)
+			{
+			case ERigControlType::Bool:
+			{
+				for (FMovieSceneBoolChannel* Channel : FControlRigSequencerHelpers::GetBoolChannels(ControlRig, ControlName, Section))
+				{
+					if (Channel)
+					{
+						RemoveKeysAndPreserveDefault(*Channel);
+					}
+				}
+				break;
+			}
+			case ERigControlType::Integer:
+			{
+				for (FMovieSceneIntegerChannel* Channel : FControlRigSequencerHelpers::GetIntegerChannels(ControlRig, ControlName, Section))
+				{
+					if (Channel)
+					{
+						RemoveKeysAndPreserveDefault(*Channel);
+					}
+				}
+				for (FMovieSceneByteChannel* Channel : FControlRigSequencerHelpers::GetByteChannels(ControlRig, ControlName, Section))
+				{
+					if (Channel)
+					{
+						RemoveKeysAndPreserveDefault(*Channel);
+					}
+				}
+				break;
+			}
+			default:
+				ForEachChannelToKey(ControlRig, ControlName, Section, ChannelToKey,
+					[](FMovieSceneFloatChannel* Channel)
+					{
+						if (Channel)
+						{
+							RemoveKeysAndPreserveDefault(*Channel);
+						}
+					});
+				break;
+			}
+		}
+
+		/** Removes all keys in given control rig track */
+		static void RemoveAllKeysInControlRigTrack(
+			ISequencer& Sequencer,
+			const UControlRig* ControlRig,
+			const FName& ControlName,
+			const UMovieSceneControlRigParameterTrack* Track,
+			EControlRigContextChannelToKey ChannelToKey)
+		{
+			const FRigControlElement* ControlElement = ControlRig ? ControlRig->FindControl(ControlName) : nullptr;
+			if (!ControlElement)
+			{
+				return;
+			}
+
+			TArray<UMovieSceneSection*> SectionsToReset;
+			UAnimLayers* AnimLayers = UAnimLayers::HasAnimLayers(&Sequencer) ?
+				UAnimLayers::GetAnimLayers(&Sequencer) :
+				nullptr;
+			if (AnimLayers)
+			{
+				SectionsToReset = AnimLayers->GetSelectedLayerSections();
+			}
+			if (SectionsToReset.IsEmpty())
+			{
+				const TArray<UMovieSceneSection*>& AllSections = Track->GetAllSections();
+				if (AllSections.IsEmpty())
+				{
+					return;
+				}
+				UMovieSceneSection* const SectionToKey = Track->GetSectionToKey(ControlElement->GetFName());
+				UMovieSceneSection* const BaseSection = SectionToKey ? SectionToKey : AllSections[0];
+				SectionsToReset.AddUnique(BaseSection);
+			}
+
+			for (UMovieSceneSection* Section : SectionsToReset)
+			{
+				if (UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(Section))
+				{
+					RemoveAllKeysInControlRigSection(ControlRig, ControlName, ParameterSection, ChannelToKey);
+				}
+			}
+		}
+
+		/** Returns the keyed status of channel to key in section */
+		static EPropertyKeyedStatus GetKeyedStatusInPropertySection(
 			const UMovieSceneSection* Section, 
 			const TRange<FFrameNumber>& Range, 
 			const EControlRigContextChannelToKey ChannelToKey, 
@@ -457,46 +482,7 @@ namespace UE::ControlRigEditor
 
 			FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
 
-			TArray<int32, TFixedAllocator<3>> ChannelIndices;
-			switch (ChannelToKey)
-			{
-			case EControlRigContextChannelToKey::Translation:
-				ChannelIndices = { 0, 1, 2 };
-				break;
-			case EControlRigContextChannelToKey::TranslationX:
-				ChannelIndices = { 0 };
-				break;
-			case EControlRigContextChannelToKey::TranslationY:
-				ChannelIndices = { 1 };
-				break;
-			case EControlRigContextChannelToKey::TranslationZ:
-				ChannelIndices = { 2 };
-				break;
-			case EControlRigContextChannelToKey::Rotation:
-				ChannelIndices = { 3, 4, 5 };
-				break;
-			case EControlRigContextChannelToKey::RotationX:
-				ChannelIndices = { 3 };
-				break;
-			case EControlRigContextChannelToKey::RotationY:
-				ChannelIndices = { 4 };
-				break;
-			case EControlRigContextChannelToKey::RotationZ:
-				ChannelIndices = { 5 };
-				break;
-			case EControlRigContextChannelToKey::Scale:
-				ChannelIndices = { 6, 7, 8 };
-				break;
-			case EControlRigContextChannelToKey::ScaleX:
-				ChannelIndices = { 6 };
-				break;
-			case EControlRigContextChannelToKey::ScaleY:
-				ChannelIndices = { 7 };
-				break;
-			case EControlRigContextChannelToKey::ScaleZ:
-				ChannelIndices = { 8 };
-				break;
-			}
+			const TArray<int32, TFixedAllocator<9>> ChannelIndices = ChannelIndicesFromMask(ChannelToKey);
 
 			TSet<EPropertyKeyedStatus> PerChannelStatuses;
 			for (const FMovieSceneChannelEntry& ChannelEntry : ChannelProxy.GetAllEntries())
@@ -568,7 +554,8 @@ namespace UE::ControlRigEditor
 			return SectionKeyedStatus;
 		}
 
-		static EPropertyKeyedStatus GetKeyedStatusInTrack(
+		/** Returns the keyed status in given property track (non control rig) */
+		static EPropertyKeyedStatus GetKeyedStatusInPropertyTrack(
 			ISequencer& Sequencer,
 			const UMovieScenePropertyTrack* Track, 
 			const TRange<FFrameNumber>& Range, 
@@ -582,7 +569,7 @@ namespace UE::ControlRigEditor
 				{
 					continue;
 				}
-				const EPropertyKeyedStatus NewSectionKeyedStatus = GetKeyedStatusInSection(BaseSection, Range, ChannelToKey, MaxNumIndices);
+				const EPropertyKeyedStatus NewSectionKeyedStatus = GetKeyedStatusInPropertySection(BaseSection, Range, ChannelToKey, MaxNumIndices);
 				SectionKeyedStatus = FMath::Max(SectionKeyedStatus, NewSectionKeyedStatus);
 
 				// Maximum Status Reached no need to iterate further
@@ -593,6 +580,144 @@ namespace UE::ControlRigEditor
 			}
 
 			return SectionKeyedStatus;
+		}
+
+		/** Removes all keys in given property section (non control rig) */
+		static void RemoveAllKeysInPropertySection(
+			UMovieSceneSection* Section,
+			EControlRigContextChannelToKey ChannelToKey)
+		{
+			if (!Section)
+			{
+				return;
+			}
+
+			const TArray<int32, TFixedAllocator<9>> ChannelIndices = ChannelIndicesFromMask(ChannelToKey);
+			if (ChannelIndices.IsEmpty())
+			{
+				return;
+			}
+
+			Section->Modify();
+
+			FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
+			for (const FMovieSceneChannelEntry& ChannelEntry : ChannelProxy.GetAllEntries())
+			{
+				if (ChannelEntry.GetChannelTypeName() != FMovieSceneDoubleChannel::StaticStruct()->GetFName() &&
+					ChannelEntry.GetChannelTypeName() != FMovieSceneFloatChannel::StaticStruct()->GetFName() &&
+					ChannelEntry.GetChannelTypeName() != FMovieSceneBoolChannel::StaticStruct()->GetFName() &&
+					ChannelEntry.GetChannelTypeName() != FMovieSceneIntegerChannel::StaticStruct()->GetFName() &&
+					ChannelEntry.GetChannelTypeName() != FMovieSceneByteChannel::StaticStruct()->GetFName())
+				{
+					continue;
+				}
+
+				const FName TypeName = ChannelEntry.GetChannelTypeName();
+				const TConstArrayView<FMovieSceneChannel*> Channels = ChannelEntry.GetChannels();
+				for (int32 ChannelIndex = 0; ChannelIndex < Channels.Num(); ChannelIndex++)
+				{
+					if (!ChannelIndices.Contains(ChannelIndex))
+					{
+						continue;
+					}
+
+					FMovieSceneChannel* const Channel = Channels[ChannelIndex];
+					if (!Channel)
+					{
+						continue;
+					}
+
+					if (TypeName == FMovieSceneFloatChannel::StaticStruct()->GetFName())
+					{
+						RemoveKeysAndPreserveDefault(static_cast<FMovieSceneFloatChannel&>(*Channel));
+					}
+					else if (TypeName == FMovieSceneDoubleChannel::StaticStruct()->GetFName())
+					{
+						RemoveKeysAndPreserveDefault(static_cast<FMovieSceneDoubleChannel&>(*Channel));
+					}
+					else if (TypeName == FMovieSceneBoolChannel::StaticStruct()->GetFName())
+					{
+						RemoveKeysAndPreserveDefault(static_cast<FMovieSceneBoolChannel&>(*Channel));
+					}
+					else if (TypeName == FMovieSceneIntegerChannel::StaticStruct()->GetFName())
+					{
+						RemoveKeysAndPreserveDefault(static_cast<FMovieSceneIntegerChannel&>(*Channel));
+					}
+					else if (TypeName == FMovieSceneByteChannel::StaticStruct()->GetFName())
+					{
+						RemoveKeysAndPreserveDefault(static_cast<FMovieSceneByteChannel&>(*Channel));
+					}
+				}
+			}
+		}
+
+		/** Removes all keys in given property track (non control rig) */
+		static void RemoveAllKeysInPropertyTrack(
+			UMovieScenePropertyTrack* Track,
+			EControlRigContextChannelToKey ChannelToKey)
+		{
+			for (UMovieSceneSection* Section : Track->GetAllSections())
+			{
+				RemoveAllKeysInPropertySection(Section, ChannelToKey);
+			}
+		}
+
+		/** Adds a key to the specified track */
+		static void KeyTrack(const TSharedPtr<ISequencer>& Sequencer, UAnimDetailsProxyBase* Proxy, UMovieScenePropertyTrack* Track, EControlRigContextChannelToKey ChannelToKey)
+		{
+			using namespace UE::Sequencer;
+
+			if (!Sequencer.IsValid() || !Proxy || !Track)
+			{
+				return;
+			}
+
+			const FFrameNumber Time = Sequencer->GetLocalTime().Time.FloorToFrame();
+			float Weight = 0.0;
+
+			UMovieSceneSection* Section = Track->FindOrExtendSection(Time, Weight);
+
+			FScopedTransaction PropertyChangedTransaction(NSLOCTEXT("AnimDetailsProxyBase", "KeyProperty", "Key Property"), !GIsTransacting);
+			if (!Section || !Section->TryModify())
+			{
+				PropertyChangedTransaction.Cancel();
+				return;
+			}
+
+			const TSharedPtr<FSequencerEditorViewModel> EditorViewModel = Sequencer->GetViewModel();
+			const FViewModelPtr RootModel = EditorViewModel.IsValid() ? EditorViewModel->GetRootModel() : nullptr;
+			const FSectionModelStorageExtension* SectionModelStorage = RootModel.IsValid() ? RootModel->CastDynamic<FSectionModelStorageExtension>() : nullptr;
+			const TSharedPtr<FSectionModel> SectionHandle = SectionModelStorage ? SectionModelStorage->FindModelForSection(Section) : nullptr;
+			const TSharedPtr<FViewModel> ViewModel = SectionHandle.IsValid() ? SectionHandle->GetParentSectionOwnerModel().AsModel() : nullptr;
+			if (!EditorViewModel.IsValid() ||
+				!RootModel.IsValid() ||
+				!SectionModelStorage || 
+				!SectionHandle.IsValid() || 
+				!ViewModel.IsValid())
+			{
+				return;
+			}
+
+			TArray<TSharedRef<IKeyArea>> KeyAreas;
+			const TParentFirstChildIterator<FChannelGroupModel> KeyAreaNodes = ViewModel->GetDescendantsOfType<FChannelGroupModel>();
+			
+			for (const TViewModelPtr<FChannelGroupModel>& KeyAreaNode : KeyAreaNodes)
+			{
+				for (const TWeakViewModelPtr<FChannelModel>& Channel : KeyAreaNode->GetChannels())
+				{
+					if (const TSharedPtr<FChannelModel> ChannelModel = Channel.Pin())
+					{
+						const EControlRigContextChannelToKey ThisChannelToKey = Proxy->GetChannelToKeyFromChannelName(ChannelModel->GetChannelName().ToString());
+						if ((int32)ChannelToKey & (int32)ThisChannelToKey)
+						{
+							KeyAreas.Add(ChannelModel->GetKeyArea().ToSharedRef());
+						}
+					}
+				}
+			}
+
+			const TViewModelPtr<ITrackExtension> TrackModel = SectionHandle->FindAncestorOfType<ITrackExtension>();
+			FAddKeyOperation::FromKeyAreas(TrackModel->GetTrackEditor().Get(), KeyAreas).Commit(Time, *Sequencer);
 		}
 	}
 }
@@ -758,6 +883,46 @@ void UAnimDetailsProxyBase::SetKey(const IPropertyHandle& KeyedPropertyHandle)
 	}
 }
 
+void UAnimDetailsProxyBase::RemoveAllKeys(const IPropertyHandle& KeyedPropertyHandle)
+{
+	using namespace UE::ControlRigEditor;
+
+	const UAnimDetailsProxyManager* ProxyManager = GetTypedOuter<UAnimDetailsProxyManager>();
+	const TSharedPtr<ISequencer> Sequencer = ProxyManager ? ProxyManager->GetSequencer() : nullptr;
+	if (!Sequencer.IsValid() || !Sequencer->GetFocusedMovieSceneSequence())
+	{
+		return;
+	}
+
+	UControlRig* ControlRig = GetControlRig();
+	FRigControlElement* ControlElement = GetControlElement();
+
+	if (ControlRig && ControlElement)
+	{
+		if (ControlRig->GetHierarchy()->Contains(FRigElementKey(ControlElement->GetKey().Name, ERigElementType::Control)))
+		{
+			const FName PropertyName = KeyedPropertyHandle.GetProperty()->GetFName();
+			const EControlRigContextChannelToKey ChannelToKey = GetChannelToKeyFromPropertyName(PropertyName);
+
+			UMovieSceneControlRigParameterTrack* CRTrack =
+				FControlRigSequencerHelpers::FindControlRigTrack(Sequencer->GetFocusedMovieSceneSequence(), ControlRig);
+			if (CRTrack)
+			{
+				FScopedTransaction Transaction(NSLOCTEXT("AnimDetailsProxyBase", "RemoveAllKeys", "Remove All Keys"), !GIsTransacting);
+				KeyUtils::RemoveAllKeysInControlRigTrack(*Sequencer, ControlRig, ControlElement->GetFName(), CRTrack, ChannelToKey);
+			}
+		}
+	}
+	else if (UMovieScenePropertyTrack* PropertyTrack = Cast<UMovieScenePropertyTrack>(SequencerItem.GetMovieSceneTrack()))
+	{
+		const FName PropertyName = KeyedPropertyHandle.GetProperty()->GetFName();
+		const EControlRigContextChannelToKey ChannelToKey = GetChannelToKeyFromPropertyName(PropertyName);
+
+		FScopedTransaction Transaction(NSLOCTEXT("AnimDetailsProxyBase", "RemoveAllKeys", "Remove All Keys"), !GIsTransacting);
+		KeyUtils::RemoveAllKeysInPropertyTrack(PropertyTrack, ChannelToKey);
+	}
+}
+
 EPropertyKeyedStatus UAnimDetailsProxyBase::GetPropertyKeyedStatus(const IPropertyHandle& PropertyHandle) const
 {
 	using namespace UE::ControlRigEditor;
@@ -782,7 +947,7 @@ EPropertyKeyedStatus UAnimDetailsProxyBase::GetPropertyKeyedStatus(const IProper
 	UMovieSceneControlRigParameterTrack* ControlRigParameterTrack = ControlRig ? FControlRigSequencerHelpers::FindControlRigTrack(Sequencer->GetFocusedMovieSceneSequence(), ControlRig) : nullptr;
 	if (ControlRig && ControlElementKey.IsValid() && ControlRigParameterTrack)
 	{
-		const EPropertyKeyedStatus NewKeyedStatus = KeyUtils::GetKeyedStatusInTrack(*Sequencer.Get(), ControlRig, ControlElementKey.Name, ControlRigParameterTrack, FrameRange, ChannelToKey);
+		const EPropertyKeyedStatus NewKeyedStatus = KeyUtils::GetKeyedStatusInControlRigTrack(*Sequencer.Get(), ControlRig, ControlElementKey.Name, ControlRigParameterTrack, FrameRange, ChannelToKey);
 		KeyedStatus = FMath::Max(KeyedStatus, NewKeyedStatus);
 	}
 	else if (UMovieScenePropertyTrack* MovieScenePropertyTrack = Cast<UMovieScenePropertyTrack>(SequencerItem.GetMovieSceneTrack()))
@@ -797,7 +962,7 @@ EPropertyKeyedStatus UAnimDetailsProxyBase::GetPropertyKeyedStatus(const IProper
 			MaxNumIndices = 2;
 		}
 
-		const EPropertyKeyedStatus NewKeyedStatus = KeyUtils::GetKeyedStatusInTrack(*Sequencer.Get(), MovieScenePropertyTrack, FrameRange, ChannelToKey, MaxNumIndices);
+		const EPropertyKeyedStatus NewKeyedStatus = KeyUtils::GetKeyedStatusInPropertyTrack(*Sequencer.Get(), MovieScenePropertyTrack, FrameRange, ChannelToKey, MaxNumIndices);
 		KeyedStatus = FMath::Max(KeyedStatus, NewKeyedStatus);
 	}
 

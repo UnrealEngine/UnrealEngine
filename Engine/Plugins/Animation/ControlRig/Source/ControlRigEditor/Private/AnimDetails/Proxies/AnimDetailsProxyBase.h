@@ -62,8 +62,11 @@ public:
 	/** Returns the display name for this proxy as text */
 	FText GetDisplayNameText(const EElementNameDisplayMode ElementNameDisplayMode = EElementNameDisplayMode::Auto) const;
 
-	/** Sets a key from current values in sequencer */
+	/** Sets a key for this property in sequencer */
 	void SetKey(const IPropertyHandle& KeyedPropertyHandle);
+
+	/** Removes all keys for this property in sequencer */
+	void RemoveAllKeys(const IPropertyHandle& KeyedPropertyHandle);
 
 	/** Gets the keyed status of a property */
 	EPropertyKeyedStatus GetPropertyKeyedStatus(const IPropertyHandle& PropertyHandle) const;
