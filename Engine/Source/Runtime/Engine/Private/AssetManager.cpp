@@ -1737,15 +1737,15 @@ bool UAssetManager::AddDynamicAsset(const FPrimaryAssetId& PrimaryAssetId, const
 			*PrimaryAssetId.ToString(), *OldData->GetAssetPtr().ToString(), *AssetPath.ToString());
 	}
 
-	TypeData.FindOrAddAsset(PrimaryAssetId.PrimaryAssetName, FSoftObjectPtr(AssetPath), AssetPath, AssetPathMap);
-
 	if (BundleData.Bundles.Num() > 0)
 	{
+		TypeData.FindOrAddAsset(PrimaryAssetId.PrimaryAssetName, FSoftObjectPtr(AssetPath), AssetPath, AssetPathMap);
 		CachedAssetBundles.Add(PrimaryAssetId, MakeShared<FAssetBundleData, ESPMode::ThreadSafe>(BundleData));
 	}
 	else if (OldData)
 	{
 		CachedAssetBundles.Remove(PrimaryAssetId);
+		TypeData.RemoveAsset(PrimaryAssetId.PrimaryAssetName, AssetPathMap);
 	}
 
 	return true;
