@@ -216,7 +216,8 @@ namespace EpicGames.UHT.Parsers
 		public static bool HasInitializer(this UhtPropertyMacroType propertyMacroType) =>
 			propertyMacroType switch
 			{
-				UhtPropertyMacroType.LayoutFieldInitialized => true,
+				UhtPropertyMacroType.LayoutFieldInitialized or
+				UhtPropertyMacroType.VerseField => true,
 				_ => false,
 			};
 
@@ -1000,8 +1001,7 @@ namespace EpicGames.UHT.Parsers
 			// Adjust property settings for property macros.
 			if (propertyMacroType.IsVerseField())
 			{
-				newProperty.PropertyExportFlags |= UhtPropertyExportFlags.VerseOnly;
-				newProperty.SourceName = UhtNames.VerseNotNativePrefix + newProperty.SourceName;
+				newProperty.PropertyExportFlags |= UhtPropertyExportFlags.VerseField;
 			}
 
 			// Adjust the name for verse
@@ -1070,6 +1070,7 @@ namespace EpicGames.UHT.Parsers
 		#region Keywords
 		[UhtKeyword(Extends = UhtTableNames.Class)]
 		[UhtKeyword(Extends = UhtTableNames.ScriptStruct)]
+		[UhtKeyword(Extends = UhtTableNames.VModule)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtParseResult UPROPERTYKeyword(UhtParsingScope topScope, UhtParsingScope actionScope, ref UhtToken token)
