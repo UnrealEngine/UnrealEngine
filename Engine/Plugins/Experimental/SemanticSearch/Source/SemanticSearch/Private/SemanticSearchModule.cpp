@@ -483,6 +483,13 @@ void FSemanticSearchModule::DismissProgressNotification()
 
 void FSemanticSearchModule::OnFilesLoaded()
 {
+	// Guard against OnFilesLoaded being called multiple times by the asset registry
+	if (bFilesLoaded)
+	{
+		return;
+	}
+	bFilesLoaded = true;
+
 	// Anything left in LoadedPackageHashes was not seen during OnAssetAdded — the asset was deleted
 	if (!LoadedPackageHashes.IsEmpty())
 	{
