@@ -19,9 +19,43 @@ FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress)
 
 	IsConnecting = false;
 
-	if (HostAddress.Contains(TEXT(":")) == false)
+	// Detect whether the address already includes a port
+	bool bHasPort = false;
+	if (HostAddress.StartsWith(TEXT("[")))
 	{
-		HostAddress += FString::Printf(TEXT(":%d"), (int32)IRemoteSessionModule::kDefaultPort);
+		// IPv6 bracket notation — port follows the closing bracket, e.g. [::1]:2049
+		int32 CloseBracket;
+		if (HostAddress.FindChar(TEXT(']'), CloseBracket))
+		{
+			bHasPort = HostAddress.Mid(CloseBracket + 1).StartsWith(TEXT(":"));
+		}
+	}
+	else
+	{
+		// A single colon means IPv4/hostname with port (e.g. "192.168.1.1:2049").
+		// Multiple colons means bare IPv6 without port (e.g. "::1", "fd00::1").
+		int32 FirstColon = HostAddress.Find(TEXT(":"), ESearchCase::IgnoreCase, ESearchDir::FromStart);
+		int32 LastColon = HostAddress.Find(TEXT(":"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+		bHasPort = (FirstColon != INDEX_NONE && FirstColon == LastColon);
+	}
+
+	if (!bHasPort)
+	{
+		if (HostAddress.StartsWith(TEXT("[")))
+		{
+			// [::1] -> [::1]:2049
+			HostAddress += FString::Printf(TEXT(":%d"), (int32)IRemoteSessionModule::kDefaultPort);
+		}
+		else if (HostAddress.Contains(TEXT(":")))
+		{
+			// Bare IPv6 like "::1" -> "[::1]:2049"
+			HostAddress = FString::Printf(TEXT("[%s]:%d"), *HostAddress, (int32)IRemoteSessionModule::kDefaultPort);
+		}
+		else
+		{
+			// IPv4 or hostname -> "host:2049"
+			HostAddress += FString::Printf(TEXT(":%d"), (int32)IRemoteSessionModule::kDefaultPort);
+		}
 	}
 
 	// OnReceiveHello will enable PixelStreaming if supported by both host and client
