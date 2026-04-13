@@ -13,11 +13,6 @@
 class UMaterialExpressionComment;
 class UMaterialExpressionComposite;
 
-namespace UE::Shader
-{
-enum class EValueType : uint8;
-}
-
 DECLARE_DELEGATE_RetVal( bool, FRealtimeStateGetter );
 DECLARE_DELEGATE( FSetMaterialDirty );
 DECLARE_DELEGATE_OneParam( FToggleExpressionCollapsed, UMaterialExpression* );

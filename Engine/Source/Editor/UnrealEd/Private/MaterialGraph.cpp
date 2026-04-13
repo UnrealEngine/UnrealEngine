@@ -27,6 +27,7 @@
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInsights.h"
 
+#include "MaterialGraph/MaterialShaderValueTypeObject.h"
 #include "MaterialGraphNode_Knot.h"
 
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -123,47 +124,47 @@ UMaterialGraphNode_Base* FindGraphNodeForObject(const UObject* Object)
 
 void UMaterialGraph::UpdatePinTypes()
 {
-	if (Material->IsUsingNewHLSLGenerator())
+	if (!Material || !Material->IsUsingNewHLSLGenerator())
 	{
-		const FMaterialInsights* Insight = Material->MaterialInsight.Get();
-		if (!Insight)
-		{
-			return;
-		}
+		return;
+	}
 
-		// Reset all pins to void category.
-		for (UEdGraphNode* Node :Nodes)
+	const FMaterialInsights* Insight = Material->MaterialInsight.Get();
+	if (!Insight)
+	{
+		return;
+	}
+
+	// Clear any previously-set value type objects, preserving UEnum objects used for inline editing.
+	for (UEdGraphNode* Node : Nodes)
+	{
+		for (UEdGraphPin* Pin : Node->Pins)
 		{
-			for (UEdGraphPin* Pin : Node->Pins)
+			if (Cast<UMaterialShaderValueTypeObject>(Pin->PinType.PinSubCategoryObject.Get()))
 			{
-				if (Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
-				{
-					Pin->PinType.PinCategory = UMaterialGraphSchema::PC_Void;
-				}
+				Pin->PinType.PinSubCategoryObject = nullptr;
 			}
 		}
-		
-		for (const FMaterialInsights::FConnectionInsight& ConnectionInsight : Insight->ConnectionInsights)
-		{
-			if (UMaterialGraphNode_Base* InputNode = ::Private::FindGraphNodeForObject(ConnectionInsight.InputObject))
-			{
-				const int32 InputIndex = InputNode->GetSourceIndexForInputIndex(ConnectionInsight.InputIndex);
-				if (UEdGraphPin* InputPin = InputNode->GetInputPin(InputIndex))
-				{
-					const UE::Shader::FValueTypeDescription InputTypeDesc = UE::Shader::GetValueTypeDescription(ConnectionInsight.ValueType);
-					InputPin->PinType.PinCategory = UMaterialGraphSchema::PC_ValueType;
-					InputPin->PinType.PinSubCategory = InputTypeDesc.Name;
-				}
-			}
+	}
 
-			if (UMaterialGraphNode_Base* OutputNode = ::Private::FindGraphNodeForObject(ConnectionInsight.OutputExpression))
+	for (const FMaterialInsights::FConnectionInsight& ConnectionInsight : Insight->ConnectionInsights)
+	{
+		UMaterialShaderValueTypeObject* ValueTypeObj = UMaterialShaderValueTypeObject::Get(ConnectionInsight.ValueType);
+
+		if (UMaterialGraphNode_Base* InputNode = ::Private::FindGraphNodeForObject(ConnectionInsight.InputObject))
+		{
+			const int32 InputIndex = InputNode->GetSourceIndexForInputIndex(ConnectionInsight.InputIndex);
+			if (UEdGraphPin* InputPin = InputNode->GetInputPin(InputIndex))
 			{
-				if (UEdGraphPin* OutputPin = OutputNode->GetOutputPin(ConnectionInsight.OutputIndex))
-				{
-					const UE::Shader::FValueTypeDescription InputTypeDesc = UE::Shader::GetValueTypeDescription(ConnectionInsight.ValueType);
-					OutputPin->PinType.PinCategory = UMaterialGraphSchema::PC_ValueType;
-					OutputPin->PinType.PinSubCategory = InputTypeDesc.Name;
-				}
+				InputPin->PinType.PinSubCategoryObject = ValueTypeObj;
+			}
+		}
+
+		if (UMaterialGraphNode_Base* OutputNode = ::Private::FindGraphNodeForObject(ConnectionInsight.OutputExpression))
+		{
+			if (UEdGraphPin* OutputPin = OutputNode->GetOutputPin(ConnectionInsight.OutputIndex))
+			{
+				OutputPin->PinType.PinSubCategoryObject = ValueTypeObj;
 			}
 		}
 	}
