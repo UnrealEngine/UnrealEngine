@@ -5,17 +5,11 @@
 
 #include "CompositeColorKeyerCommon.ush"
 
-#ifndef TILE_SIZE
-    #error TILE_SIZE must be defined
-#endif
-
 Texture2D Input_Texture;
 SamplerState Input_Sampler;
 
 Texture2D CleanPlate_Texture;
 SamplerState CleanPlate_Sampler;
-
-RWTexture2D<float4> RWOutputTexture;
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
@@ -56,21 +50,10 @@ float4 Output(float4 Color)
 	return Premultiply(Color);
 }
 
-[numthreads(TILE_SIZE, TILE_SIZE, 1)]
-void MainCS(
-    uint2 GroupId : SV_GroupID,
-    uint2 GroupThreadId : SV_GroupThreadID,
-    uint GroupThreadIndex : SV_GroupIndex,
-    uint2 DispatchThreadId : SV_DispatchThreadID)
+void MainPS(
+    float4 SvPosition : SV_POSITION,
+    out float4 OutColor : SV_Target0)
 {
-	float4 SvPosition = float4((float2)DispatchThreadId + Output_ViewportMin + 0.5f, 0.0f, 1.0f);
-	float2 OutputUV = (SvPosition.xy) * Output_ExtentInverse;
-
-	if (IsComputeUVOutOfBounds(OutputUV))
-	{
-		return;
-	}
-
 	// Input parameters
 	const float3 ChannelWeights = Params0.xyz;
 	const float DespillStrength = Params0.w;
@@ -78,7 +61,7 @@ void MainCS(
 	const float AlphaMax = Params1.y;
 	const float DevignetteStrength = Params1.z;
 	float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
-	
+
 	float4 Foreground = Input_Texture.SampleLevel(Input_Sampler, InputUV, 0);
 #if USE_CLEAN_PLATE
 	float3 Background = CleanPlate_Texture.SampleLevel(CleanPlate_Sampler, InputUV, 0).rgb;
@@ -140,7 +123,6 @@ void MainCS(
 	// Apply final alpha threshold
 	Result.a = Linearstep(AlphaMin, AlphaMax, Result.a);
 #endif
-	
-	const uint2 PixelPos = DispatchThreadId + Output_ViewportMin;
-	RWOutputTexture[PixelPos] = Output(Result);
+
+	OutColor = Output(Result);
 }
