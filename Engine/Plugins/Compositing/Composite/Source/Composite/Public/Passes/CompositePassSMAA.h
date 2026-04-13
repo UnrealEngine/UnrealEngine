@@ -31,7 +31,7 @@ public:
 
 	/** Apply a display transform (tonemap + gamma encode) before AA and invert it after. Improves perceptual edge detection on linear content but may darken edges at alpha boundaries. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
-	bool bDisplayTransform = true;
+	bool bDisplayTransform = false;
 };
 
 #undef UE_API
