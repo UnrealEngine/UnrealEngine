@@ -12,6 +12,7 @@ public class EditorPerformance : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"CrashDiagnostics",
 				"Engine",
 				"Slate",
 				"ApplicationCore",
