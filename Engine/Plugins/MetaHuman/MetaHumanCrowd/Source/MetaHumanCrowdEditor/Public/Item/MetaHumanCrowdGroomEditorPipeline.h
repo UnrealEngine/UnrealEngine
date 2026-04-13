@@ -65,6 +65,37 @@ enum class EMetaHumanCrowdGroomSkinWeightCopyMethod : uint8
 	SingleBone
 };
 
+/** Parameters for converting groom hair cards to skinned skeletal meshes. */
+USTRUCT()
+struct FGroomCardConversionParams
+{
+	GENERATED_BODY()
+
+	/** Method used to copy skin weights from source mesh to converted cards. */
+	UPROPERTY(EditAnywhere, Category = "Groom")
+	EMetaHumanCrowdGroomSkinWeightCopyMethod SkinWeightMethod = EMetaHumanCrowdGroomSkinWeightCopyMethod::StrandBased;
+
+	/** Minimum weight threshold for bone influences. Weights below this value are discarded. */
+	UPROPERTY(EditAnywhere, Category = "Groom")
+	float BlendWeightsThreshold = 0.002f;
+
+	/**
+	 * Material slot names to exclude from source mesh when finding closest triangles.
+	 * Useful for excluding geometry like eyelashes that would cause incorrect weight transfer.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Groom")
+	TArray<FName> ExcludedMaterialSlotNames;
+
+	/**
+	 * Target bone used by multiple skin weight methods:
+	 *  - SingleBone: All vertices are assigned to this bone with weight 1.0
+	 *  - StrandBased: Only source triangles influenced by this bone or its descendants
+	 *    are considered for anchor matching (prevents long hair from picking up body weights)
+	 */
+	UPROPERTY(EditAnywhere, Category = "Groom")
+	FName TargetBoneName;
+};
+
 UCLASS(EditInlineNew)
 class UMetaHumanCrowdGroomEditorPipeline : public UMetaHumanItemEditorPipeline
 {
@@ -84,29 +115,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Groom")
 	TSoftObjectPtr<UMaterialInterface> CardsMaterial;
 
-	/** Method used to copy skin weights from source mesh to converted cards. */
+	/** Parameters controlling how groom hair cards are converted to skinned skeletal meshes. */
 	UPROPERTY(EditAnywhere, Category = "Groom")
-	EMetaHumanCrowdGroomSkinWeightCopyMethod SkinCopyMethod = EMetaHumanCrowdGroomSkinWeightCopyMethod::StrandBased;
-
-	/**
-	 * Target bone used by multiple skin weight methods:
-	 *  - SingleBone: All vertices are assigned to this bone with weight 1.0
-	 *  - StrandBased: Only source triangles influenced by this bone or its descendants
-	 *    are considered for anchor matching (prevents long hair from picking up body weights)
-	 */
-	UPROPERTY(EditAnywhere, Category = "Groom")
-	FName TargetBoneName;
-
-	/** Minimum weight threshold for bone influences. Weights below this value are discarded. */
-	UPROPERTY(EditAnywhere, Category = "Groom")
-	float BlendWeightsThreshold = 0.002f;
-
-	/**
-	 * Material slot names to exclude from source mesh when finding closest triangles.
-	 * Useful for excluding geometry like eyelashes that would cause incorrect weight transfer.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Groom")
-	TArray<FName> ExcludedMaterialSlotNames;
+	FGroomCardConversionParams CardConversionParams;
 
 private:
 	UPROPERTY()

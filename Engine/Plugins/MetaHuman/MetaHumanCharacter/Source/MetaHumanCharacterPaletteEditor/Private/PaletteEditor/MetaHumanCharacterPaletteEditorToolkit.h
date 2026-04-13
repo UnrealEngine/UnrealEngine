@@ -89,6 +89,8 @@ private:
 	void ToggleBuildAllItemsOnEdit();
 	bool ShouldBuildAllItemsOnEdit() const;
 
+	void ClearBuildCache();
+
 	void UpdatePreview();
 	void OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status);
 

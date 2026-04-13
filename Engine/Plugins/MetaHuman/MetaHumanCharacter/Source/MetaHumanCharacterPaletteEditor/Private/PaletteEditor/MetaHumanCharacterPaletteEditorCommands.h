@@ -18,5 +18,6 @@ public:
 	TSharedPtr<FUICommandInfo> RebuildProduction;
 	TSharedPtr<FUICommandInfo> AutoBuildPreview;
 	TSharedPtr<FUICommandInfo> BuildAllItemsOnEdit;
+	TSharedPtr<FUICommandInfo> ClearBuildCache;
 };
 

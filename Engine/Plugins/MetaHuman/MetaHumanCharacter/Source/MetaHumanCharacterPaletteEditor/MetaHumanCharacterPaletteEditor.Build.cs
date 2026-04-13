@@ -33,6 +33,7 @@ public class MetaHumanCharacterPaletteEditor : ModuleRules
 			"PropertyEditor",
 			"ContentBrowser",
 			"MessageLog",
+			"ToolWidgets",
 
 			"MetaHumanCharacterPalette",
 			"MetaHumanSDKEditor",

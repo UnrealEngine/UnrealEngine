@@ -2,15 +2,14 @@
 
 #include "MetaHumanCrowdEditorPipeline.h"
 
+#include "Item/MetaHumanCrowdCharacterEditorPipeline.h"
+#include "Item/MetaHumanCrowdCharacterPipeline.h"
 #include "Item/MetaHumanCrowdGroomEditorPipeline.h"
 #include "Item/MetaHumanCrowdGroomPipeline.h"
-#include "Item/MetaHumanCrowdHeadEditorPipeline.h"
-#include "Item/MetaHumanCrowdHeadPipeline.h"
 #include "Item/MetaHumanCrowdOutfitEditorPipeline.h"
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
+#include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActor.h"
-#include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCrowdEditorLog.h"
 #include "MetaHumanCrowdEditorPipelineLocals.h"
@@ -19,6 +18,7 @@
 #include "MetaHumanItemEditorPipeline.h"
 #include "MetaHumanStructHost.h"
 #include "MetaHumanCrowdAnimationConfig.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Logging/LogMacros.h"
@@ -34,7 +34,12 @@ UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 
 	{
 		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanCrowdPipeline::HeadSlotName);
-		Slot.BuildInputStruct = FMetaHumanCrowdHeadBuildInput::StaticStruct();
+		Slot.BuildInputStruct = FMetaHumanCrowdCharacterBuildInput::StaticStruct();
+	}
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanCrowdPipeline::BodySlotName);
+		Slot.BuildInputStruct = FMetaHumanCrowdCharacterBuildInput::StaticStruct();
 	}
 
 	{
@@ -45,8 +50,6 @@ UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 
 void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 {
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-
 	// Make BuiltData visible to GC, in case there's a GC during the build (some items force a GC)
 	TStrongObjectPtr<UMetaHumanStructHost> BuiltDataHost = TStrongObjectPtr(NewObject<UMetaHumanStructHost>());
 	FMetaHumanCollectionBuiltData* BuiltData = &BuiltDataHost->Struct.InitializeAs<FMetaHumanCollectionBuiltData>();
@@ -61,8 +64,14 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		return;
 	}
 
+	// Heads
 	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
 	{
+		if (Item.SlotName != UMetaHumanCrowdPipeline::HeadSlotName)
+		{
+			continue;
+		}
+
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 		const FMetaHumanPaletteItemKey ItemKey(Item.GetItemKey());
 		const FMetaHumanPaletteItemPath ItemPath(ItemKey);
@@ -72,132 +81,150 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			continue;
 		}
 
-		if (Item.SlotName == UMetaHumanCrowdPipeline::HeadSlotName)
+		if (!PrincipalAsset || !PrincipalAsset->IsA<UMetaHumanCharacter>())
 		{
-			if (!PrincipalAsset || 
-				!(PrincipalAsset->IsA<UMetaHumanCharacter>() || PrincipalAsset->IsA<USkeletalMesh>()))
+			continue;
+		}
+
+		const UMetaHumanItemPipeline* ItemPipeline = nullptr;
+		static_cast<void>(Params.Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
+
+		if (!ItemPipeline)
+		{
+			ItemPipeline = GetDefault<UMetaHumanCrowdCharacterPipeline>();
+		}
+
+		const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
+		if (!ItemEditorPipeline)
+		{
+			// Can't build this item without an editor pipeline
+
+			// TODO: Log
+			continue;
+		}
+
+		FInstancedStruct ItemBuildInput;
+		FMetaHumanCrowdCharacterBuildInput& CharacterBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdCharacterBuildInput>();
+		// Face needs to be modifiable because we strip LODs etc
+		CharacterBuildInput.FaceMeshRequirement = EMetaHumanCrowdCharacterMeshRequirement::Modifiable;
+		CharacterBuildInput.BodyMeshRequirement = EMetaHumanCrowdCharacterMeshRequirement::NotNeeded;
+		CharacterBuildInput.MergedHeadAndBodyMeshRequirement = EMetaHumanCrowdCharacterMeshRequirement::NotNeeded;
+		CharacterBuildInput.bGenerateBodyMeasurements = false;
+
+		FMetaHumanPaletteBuiltData ItemBuiltData;
+
+		const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
+		{
+			.ItemPath = ItemPath,
+			.WardrobeItem = Item.WardrobeItem,
+			.Quality = Params.Collection->GetQuality(),
+			.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
+			.BuildInput = MoveTemp(ItemBuildInput),
+			.BuildCacheGuid = Params.Collection->BuildCacheGuid
+		};
+
+		ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
+
+		if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
+		{
+			const FMetaHumanCrowdCharacterBuildOutput* CharacterOutput = ItemBuiltData.ItemBuiltData.View()[ItemPath].BuildOutput.GetPtr<FMetaHumanCrowdCharacterBuildOutput>();
+			if (CharacterOutput && CharacterOutput->FaceMesh)
 			{
-				continue;
-			}
+				FMetaHumanCrowdGroomFitTarget& GroomFitTarget = Locals.HeadGroomFitTargets.Add(ItemKey);
+				GroomFitTarget.OptionalCharacter = Cast<UMetaHumanCharacter>(PrincipalAsset);
+				GroomFitTarget.TargetMesh = CharacterOutput->FaceMesh;
 
-			const UMetaHumanItemPipeline* ItemPipeline = nullptr;
-			static_cast<void>(Params.Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
+				// Transform the character pipeline's build output into the collection-level head build output
+				FMetaHumanPaletteBuiltData HeadBuiltData;
+				FMetaHumanPipelineBuiltData& HeadPipelineBuiltData = HeadBuiltData.ItemBuiltData.Edit().Add(ItemPath);
+				FMetaHumanCrowdCollectionHeadBuildOutput& HeadBuildOutput = HeadPipelineBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionHeadBuildOutput>();
+				HeadBuildOutput.FaceMesh = CharacterOutput->FaceMesh;
+				HeadPipelineBuiltData.DefaultUnpackSubfolder = ItemBuiltData.ItemBuiltData.View()[ItemPath].DefaultUnpackSubfolder;
+				HeadPipelineBuiltData.Metadata = MoveTemp(ItemBuiltData.ItemBuiltData.MutableView()[ItemPath].Metadata);
 
-			if (!ItemPipeline)
-			{
-				ItemPipeline = GetDefault<UMetaHumanCrowdHeadPipeline>();
-			}
-
-			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
-			if (!ItemEditorPipeline)
-			{
-				// Can't build this item without an editor pipeline
-
-				// TODO: Log
-				continue;
-			}
-
-			// TODO: There should be more checking here to make sure the item pipeline is 
-			// compatible with this slot. This currently involves a lot of boilerplate, which
-			// I don't want to add here. Once the boilerplate has been refactored to a nice 
-			// helper function, we can call that from here to do the necessary checks.
-
-			FInstancedStruct ItemBuildInput;
-			FMetaHumanCrowdHeadBuildInput& HeadBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdHeadBuildInput>();
-			HeadBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
-
-			FMetaHumanPaletteBuiltData ItemBuiltData;
-
-			const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
-			{
-				.ItemPath = ItemPath,
-				.WardrobeItem = Item.WardrobeItem,
-				.Quality = Params.Collection->GetQuality(),
-				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
-				.BuildInput = MoveTemp(ItemBuildInput)
-			};
-
-			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
-
-			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
-			{
-				if (const FMetaHumanCrowdHeadBuildOutput* HeadOutput = ItemBuiltData.ItemBuiltData.View()[ItemPath].BuildOutput.GetPtr<FMetaHumanCrowdHeadBuildOutput>())
-				{
-					if (HeadOutput->HeadMesh)
-					{
-						FMetaHumanCrowdGroomFitTarget& GroomFitTarget = Locals.HeadGroomFitTargets.Add(ItemKey);
-						GroomFitTarget.OptionalCharacter = Cast<UMetaHumanCharacter>(PrincipalAsset);
-						GroomFitTarget.TargetMesh = HeadOutput->HeadMesh;
-					}
-				}
-
-				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(HeadBuiltData));
 			}
 		}
-		else if (Item.SlotName == UMetaHumanCrowdPipeline::BodySlotName)
+	}
+
+	// Bodies
+	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
+	{
+		if (Item.SlotName != UMetaHumanCrowdPipeline::BodySlotName)
 		{
-			UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(PrincipalAsset);
-			USkeletalMesh* SourceMesh = Cast<USkeletalMesh>(PrincipalAsset);
-			if (!Character && !SourceMesh)
+			continue;
+		}
+
+		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
+		const FMetaHumanPaletteItemKey ItemKey(Item.GetItemKey());
+		const FMetaHumanPaletteItemPath ItemPath(ItemKey);
+
+		if (Params.SortedItemsToExclude.Contains(ItemPath))
+		{
+			continue;
+		}
+
+		if (!PrincipalAsset || !PrincipalAsset->IsA<UMetaHumanCharacter>())
+		{
+			continue;
+		}
+
+		const UMetaHumanItemPipeline* ItemPipeline = nullptr;
+		static_cast<void>(Params.Collection->TryResolveItemPipeline(ItemPath, ItemPipeline));
+
+		if (!ItemPipeline)
+		{
+			ItemPipeline = GetDefault<UMetaHumanCrowdCharacterPipeline>();
+		}
+
+		const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
+		if (!ItemEditorPipeline)
+		{
+			// Can't build this item without an editor pipeline
+
+			// TODO: Log
+			continue;
+		}
+
+		FInstancedStruct ItemBuildInput;
+		FMetaHumanCrowdCharacterBuildInput& CharacterBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdCharacterBuildInput>();
+		CharacterBuildInput.FaceMeshRequirement = EMetaHumanCrowdCharacterMeshRequirement::NotNeeded;
+		CharacterBuildInput.BodyMeshRequirement = EMetaHumanCrowdCharacterMeshRequirement::Modifiable;
+		// The merged mesh is only used for outfit fitting, so it can be read only
+		CharacterBuildInput.MergedHeadAndBodyMeshRequirement = EMetaHumanCrowdCharacterMeshRequirement::ReadOnly;
+		CharacterBuildInput.bGenerateBodyMeasurements = true;
+
+		FMetaHumanPaletteBuiltData ItemBuiltData;
+
+		const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
+		{
+			.ItemPath = ItemPath,
+			.WardrobeItem = Item.WardrobeItem,
+			.Quality = Params.Collection->GetQuality(),
+			.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
+			.BuildInput = MoveTemp(ItemBuildInput),
+			.BuildCacheGuid = Params.Collection->BuildCacheGuid
+		};
+
+		ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
+
+		if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
+		{
+			if (const FMetaHumanCrowdCharacterBuildOutput* CharacterOutput = ItemBuiltData.ItemBuiltData.View()[ItemPath].BuildOutput.GetPtr<FMetaHumanCrowdCharacterBuildOutput>())
 			{
-				continue;
-			}
-
-			const FMetaHumanCharacterGeneratedAssetOptions Options
-			{
-				.bGenerateFaceMesh = false,
-				.bGenerateMergedHeadAndBodyMesh = true,
-				.bGenerateBodyMeasurements = true
-			};
-
-			FMetaHumanCharacterGeneratedAssets GeneratedAssets;
-			if (Character && !MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, Params.OuterForGeneratedAssets, Options, GeneratedAssets))
-			{
-				continue;
-			}
-
-			if (GeneratedAssets.BodyMesh)
-			{
-				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(GeneratedAssets.BodyMesh);
-
-				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.BodyMesh, BodyLODsToKeep);
-
-				if (bGenerateNaniteMeshes)
-				{
-					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(GeneratedAssets.BodyMesh);
-				}
-
-				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(GeneratedAssets.BodyMesh);
-				UE::MetaHuman::CrowdEditorUtilities::RebindToSkeleton(GeneratedAssets.BodyMesh, TargetSkeleton);
-			}
-
-			FInstancedStruct ItemBuildOutput;
-			FMetaHumanCrowdBodyBuildOutput& BodyBuildOutput = ItemBuildOutput.InitializeAs<FMetaHumanCrowdBodyBuildOutput>();
-			BodyBuildOutput.BodyMesh = Character ? GeneratedAssets.BodyMesh : TObjectPtr<USkeletalMesh>(SourceMesh);
-
-			if (BodyBuildOutput.BodyMesh)
-			{
-				FMetaHumanPipelineBuiltData ItemBuiltData;
-				ItemBuiltData.SlotName = Item.SlotName;
-				ItemBuiltData.DefaultUnpackSubfolder = FString::Format(TEXT("Bodies/{0}"), { PrincipalAsset->GetName() });
-				ItemBuiltData.Metadata.Emplace(BodyBuildOutput.BodyMesh, ItemBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_{0}"), { PrincipalAsset->GetName() }));
-
-				// Note that BodyBuildOutput can't be accessed after this point, due to the MoveTemp
-				ItemBuiltData.BuildOutput = MoveTemp(ItemBuildOutput);
-
-				BuiltData->PaletteBuiltData.ItemBuiltData.Edit().Add(ItemPath, MoveTemp(ItemBuiltData));
-
-				if (GeneratedAssets.MergedHeadAndBodyMesh)
+				if (CharacterOutput->MergedHeadAndBodyMesh)
 				{
 					const FMetaHumanCrowdOutfitFitTarget FitTarget
 					{
-						.BodyCharacter = Character,
-						.MergedHeadAndBodyMesh = GeneratedAssets.MergedHeadAndBodyMesh
+						.BodyCharacter = Cast<UMetaHumanCharacter>(PrincipalAsset),
+						.MergedHeadAndBodyMesh = CharacterOutput->MergedHeadAndBodyMesh
 					};
 
 					Locals.OutfitFitTargets.Add(ItemKey, FitTarget);
 				}
 			}
+
+			BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
 		}
 	}
 
@@ -258,7 +285,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				.WardrobeItem = Item.WardrobeItem,
 				.Quality = Params.Collection->GetQuality(),
 				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
-				.BuildInput = MoveTemp(ItemBuildInput)
+				.BuildInput = MoveTemp(ItemBuildInput),
+				.BuildCacheGuid = Params.Collection->BuildCacheGuid
 			};
 
 			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
@@ -308,7 +336,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				.WardrobeItem = Item.WardrobeItem,
 				.Quality = Params.Collection->GetQuality(),
 				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
-				.BuildInput = MoveTemp(ItemBuildInput)
+				.BuildInput = MoveTemp(ItemBuildInput),
+				.BuildCacheGuid = Params.Collection->BuildCacheGuid
 			};
 
 			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
@@ -320,44 +349,95 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		}
 	}
 
-	// Apply post pipeline steps to head meshes
-	for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& HeadGroomFitTarget : Locals.HeadGroomFitTargets)
+	// Apply post pipeline steps to body meshes
+	for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
 	{
-		USkeletalMesh* HeadMesh = HeadGroomFitTarget.Value.TargetMesh;
-		if (!HeadMesh)
+		if (Pair.Value.SlotName != UMetaHumanCrowdPipeline::BodySlotName)
 		{
 			continue;
 		}
 
-		const FMetaHumanPaletteItemPath HeadItemPath(HeadGroomFitTarget.Key);
-		FMetaHumanPipelineBuiltData* HeadItemBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(HeadItemPath);
-		if (!HeadItemBuiltData)
+		if (const FMetaHumanCrowdCharacterBuildOutput* CharacterOutput = Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCharacterBuildOutput>())
 		{
-			continue;
-		}
-
-		FMetaHumanCrowdHeadBuildOutput* HeadBuildOutput = HeadItemBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdHeadBuildOutput>();
-		if (!HeadBuildOutput)
-		{
-			continue;
-		}
-
-		{
-			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(HeadMesh);
-
-			FMetaHumanCharacterEditorBuild::StripLODsFromMesh(HeadMesh, FaceLODsToKeep);
-
-			if (bGenerateNaniteMeshes)
+			USkeletalMesh* Mesh = CharacterOutput->BodyMesh;
+			if (Mesh)
 			{
-				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(HeadMesh);
+				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
+
+				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(Mesh, BodyLODsToKeep);
+			
+				if (bGenerateNaniteMeshes)
+				{
+					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(Mesh);
+				}
+
+				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(Mesh);
+				if (!UE::MetaHuman::CrowdEditorUtilities::TryRebindToSkeleton(Mesh, TargetSkeleton))
+				{
+					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+					return;
+				}
+			}
+		}
+	}
+
+	// Apply post pipeline steps to head meshes
+	for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
+	{
+		if (Pair.Value.SlotName != UMetaHumanCrowdPipeline::HeadSlotName)
+		{
+			continue;
+		}
+
+		if (const FMetaHumanCrowdCollectionHeadBuildOutput* HeadOutput = Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCollectionHeadBuildOutput>())
+		{
+			USkeletalMesh* Mesh = HeadOutput->FaceMesh;
+			if (Mesh)
+			{
+				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
+
+				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(Mesh, FaceLODsToKeep);
+			
+				if (bGenerateNaniteMeshes)
+				{
+					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(Mesh);
+				}
+
+				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(Mesh);
+				if (!UE::MetaHuman::CrowdEditorUtilities::TryRebindToSkeleton(Mesh, TargetSkeleton))
+				{
+					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+					return;
+				}
+			}
+		}
+	}
+
+	if (AnimationConfig)
+	{
+		for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget>& HeadGroomFitTarget : Locals.HeadGroomFitTargets)
+		{
+			// This is non-const because BakeAnimation requires it, but in practice BakeAnimation 
+			// is not expected to modify it.
+			USkeletalMesh* HeadMesh = HeadGroomFitTarget.Value.TargetMesh;
+			if (!HeadMesh)
+			{
+				continue;
 			}
 
-			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(HeadMesh);
-			UE::MetaHuman::CrowdEditorUtilities::RebindToSkeleton(HeadMesh, TargetSkeleton);
-		}
+			const FMetaHumanPaletteItemPath HeadItemPath(HeadGroomFitTarget.Key);
+			FMetaHumanPipelineBuiltData* HeadItemBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(HeadItemPath);
+			if (!HeadItemBuiltData)
+			{
+				continue;
+			}
 
-		if (AnimationConfig)
-		{
+			FMetaHumanCrowdCollectionHeadBuildOutput* HeadBuildOutput = HeadItemBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdCollectionHeadBuildOutput>();
+			if (!HeadBuildOutput)
+			{
+				continue;
+			}
+
 			const FString HeadCharacterName = HeadGroomFitTarget.Value.OptionalCharacter
 				? HeadGroomFitTarget.Value.OptionalCharacter->GetName()
 				: HeadMesh->GetName();

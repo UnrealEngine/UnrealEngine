@@ -2,15 +2,32 @@
 
 #pragma once
 
+#include "IO/IoHash.h"
 #include "Misc/NotNull.h"
 #include "UObject/NameTypes.h"
 
 class UAnimSequence;
+class UObject;
+class UScriptStruct;
 class USkeletalMesh;
 class USkeleton;
 
 namespace UE::MetaHuman::CrowdEditorUtilities
 {
+	/**
+	 * Hashes state of a UObject via its Serialize path.
+	 *
+	 * The hash is stable across editor sessions.
+	 */
+	FIoHash HashUObject(TNotNull<const UObject*> Object);
+
+	/**
+	 * Hashes state of a USTRUCT instance via UStruct::SerializeItem.
+	 *
+	 * The hash is stable across editor sessions.
+	 */
+	FIoHash HashUStruct(TNotNull<const UScriptStruct*> Struct, TNotNull<const void*> StructData);
+
 	/**
 	 * Enables Nanite on a mesh, changing any settings necessary to ensure it will render correctly.
 	 */
@@ -28,9 +45,10 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 	 * reference skeleton is then rebuilt to match the new skeleton and the skeleton pointer is updated.
 	 *
 	 * @param Mesh			The skeletal mesh to rebind.
-	 * @param NewSkeleton	The target skeleton. Must share at least the root bone with the mesh.
+	 * @param NewSkeleton	The target skeleton. Must share at least one bone with the mesh.
+	 * @return true if the rebind succeeded, false otherwise.
 	 */
-	void RebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> NewSkeleton);
+	bool TryRebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> NewSkeleton);
 
 	/**
 	 * Bake a source animation through a target mesh's post-process ABP, producing a UAnimSequence

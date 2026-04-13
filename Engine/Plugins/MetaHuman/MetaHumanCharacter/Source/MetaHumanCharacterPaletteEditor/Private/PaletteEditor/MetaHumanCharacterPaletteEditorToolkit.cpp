@@ -20,7 +20,9 @@
 #include "Selection.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ToolMenus.h"
+#include "Dialog/SCustomDialog.h"
 #include "Widgets/SCollectionItemTileView.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
 
@@ -386,6 +388,13 @@ void FMetaHumanCharacterPaletteEditorToolkit::RegisterToolbar()
 		FIsActionChecked::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::ShouldBuildAllItemsOnEdit),
 		FIsActionButtonVisible::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::IsCollectionEditable));
 
+	ToolkitCommands->MapAction(
+		FMetaHumanCharacterPaletteEditorCommands::Get().ClearBuildCache,
+		FExecuteAction::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::ClearBuildCache),
+		FCanExecuteAction(),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::IsCollectionEditable));
+
 	FName ParentToolbarName;
 	const FName ToolbarName = GetToolMenuToolbarName(ParentToolbarName);
 	UToolMenu* AssetToolbar = UToolMenus::Get()->ExtendMenu(ToolbarName);
@@ -396,6 +405,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::RegisterToolbar()
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterPaletteEditorCommands::Get().RebuildProduction));
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterPaletteEditorCommands::Get().AutoBuildPreview));
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterPaletteEditorCommands::Get().BuildAllItemsOnEdit));
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterPaletteEditorCommands::Get().ClearBuildCache));
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
@@ -591,6 +601,35 @@ bool FMetaHumanCharacterPaletteEditorToolkit::ShouldBuildAllItemsOnEdit() const
 	check(Editor->GetMetaHumanCollection());
 	
 	return Editor->GetMetaHumanCollection()->bBuildAllItemsForPreview;
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::ClearBuildCache()
+{
+	check(PreviewCollection.IsValid());
+
+	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
+		.Title(LOCTEXT("ClearBuildCacheTitle", "Clear Build Cache"))
+		.Content()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("ClearBuildCacheMessage",
+				"This will clear the build cache for this Collection.\n\n"
+				"The next time the Collection is built, all items will be rebuilt from scratch, which may take a long time.\n\n"
+				"Do you want to continue?"))
+			.AutoWrapText(true)
+		]
+		.Buttons({
+			SCustomDialog::FButton(LOCTEXT("ClearBuildCacheConfirm", "Clear Build Cache"))
+				.SetPrimary(true),
+			SCustomDialog::FButton(LOCTEXT("ClearBuildCacheCancel", "Cancel"))
+		});
+
+	// ShowModal returns the index of the button pressed, or -1 if the window was closed
+	if (Dialog->ShowModal() == 0)
+	{
+		PreviewCollection->RefreshBuildCacheGuid();
+		bCollectionHasUnappliedEdits = true;
+	}
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreview()

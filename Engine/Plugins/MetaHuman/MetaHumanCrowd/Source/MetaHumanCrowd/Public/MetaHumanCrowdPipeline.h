@@ -4,20 +4,26 @@
 
 #include "MetaHumanCollectionPipeline.h"
 
+#include "Item/MetaHumanCrowdCharacterPipeline.h"
 #include "Item/MetaHumanCrowdGroomPipeline.h"
 
 #include "MetaHumanCrowdPipeline.generated.h"
 
 #define UE_API METAHUMANCROWD_API
 
+class UAnimSequenceTransformProviderData;
+
 USTRUCT()
-struct FMetaHumanCrowdBodyBuildOutput
+struct FMetaHumanCrowdCollectionHeadBuildOutput
 {
 	GENERATED_BODY()
 
 public:
 	UPROPERTY()
-	TObjectPtr<class USkeletalMesh> BodyMesh;
+	TObjectPtr<USkeletalMesh> FaceMesh;
+
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceTransformProviderData> BakedAnimRootProvider;
 };
 
 USTRUCT(BlueprintType)

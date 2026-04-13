@@ -48,6 +48,36 @@ UE_API TSet<UObject*> GetDirectSubobjectsOfTopLevelAssetFromStruct(
 UE_API TSet<UObject*> GetDirectSubobjectsOfTopLevelAssetFromRoots(const TArray<UObject*>& RootObjects, TNotNull<const UObject*> TopLevelAsset, bool bRecursive);
 
 /**
+ * Returns a set of objects that are referenced from the given root objects and are in
+ * TopLevelAsset's outer chain (i.e. subobjects at any nesting depth).
+ *
+ * If bRecursive is true, references from objects (including those not under TopLevelAsset) will be
+ * recursively followed until all referenced objects have been found.
+ *
+ * If bRecursive is false, only objects referenced from the root objects will be included in the
+ * results.
+ */
+UE_API TSet<UObject*> GetAllSubobjectsOfTopLevelAssetFromRoots(const TArray<UObject*>& RootObjects, TNotNull<const UObject*> TopLevelAsset, bool bRecursive);
+
+/**
+ * Returns the set of objects in TopLevelAsset's package that are not referenced (directly or
+ * indirectly) from the principal asset of that package.
+ *
+ * TopLevelAsset must be a top level asset (i.e. its direct outer must be a UPackage).
+ *
+ * This is useful for finding orphaned subobjects that are no longer needed.
+ */
+UE_API TSet<UObject*> GetUnreferencedObjectsInPackage(TNotNull<const UObject*> TopLevelAsset);
+
+/**
+ * Finds all unreferenced objects in TopLevelAsset's package and marks them as RF_Transient
+ * to prevent them from being saved with the package.
+ *
+ * TopLevelAsset must be a top level asset (i.e. its direct outer must be a UPackage).
+ */
+UE_API void MarkUnreferencedObjectsInPackageAsTransient(TNotNull<const UObject*> TopLevelAsset);
+
+/**
  * Attempt to move the given object out of TopLevelAsset's package and into its own package as a 
  * standalone asset.
  * 

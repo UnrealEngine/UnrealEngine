@@ -56,6 +56,7 @@ public:
 		FInstancedStruct BuildInput;
 		TConstArrayView<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections;
 		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude;
+		FGuid BuildCacheGuid;
 	};
 
 	virtual UE::Tasks::TTask<FMetaHumanPaletteBuiltData> BuildItem(const FBuildItemParams& Params) const
