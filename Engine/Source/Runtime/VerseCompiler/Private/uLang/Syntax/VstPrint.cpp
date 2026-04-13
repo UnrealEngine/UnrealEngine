@@ -68,7 +68,7 @@ namespace Verse
             Attributes      // no separator, '<' & '>' around macros
         };
 
-        void VisitWith(const TSRef<Vst::Node>& Node, EFormat InFormat)
+        void VisitWith(const Vst::TNodeRef<Vst::Node>& Node, EFormat InFormat)
         {
             EFormat OldFormat = Format;
             Format = InFormat;
@@ -89,7 +89,7 @@ namespace Verse
             }
         }
 
-        void PrintAuxAfter(const TSPtr<Vst::Clause>& Aux)
+        void PrintAuxAfter(const Vst::TNodePtr<Vst::Clause>& Aux)
         {
             if (!Aux)
             {
@@ -98,7 +98,7 @@ namespace Verse
             VisitClauseWithFormat(*Aux, EFormat::Attributes);
         }
 
-        void PrintElementWithFormat(const TSRef<Vst::Node>& InNode, EFormat InFormat)
+        void PrintElementWithFormat(const Vst::TNodeRef<Vst::Node>& InNode, EFormat InFormat)
         {
             EFormat OldFormat = Format;
             Format = InFormat;
@@ -106,9 +106,9 @@ namespace Verse
             Format = OldFormat;
         }
 
-        void PrintElement(const TSRef<Vst::Node>& InNode)
+        void PrintElement(const Vst::TNodeRef<Vst::Node>& InNode)
         {
-            const TSPtr<Vst::Clause>& Aux = InNode->GetAux();
+            const Vst::TNodePtr<Vst::Clause>& Aux = InNode->GetAux();
             bool bPrintAuxAfter = InNode->IsA<Vst::Identifier>() || InNode->IsA<Vst::PrePostCall>();
             bool bPrintAnyAux = Aux.IsValid() && !InNode->IsA<Vst::Mutation>();
             
@@ -131,13 +131,13 @@ namespace Verse
             }
         }
 
-        const TSRef<Vst::Node>& StripAnyClause(const TSRef<Vst::Node>& Node)
+        const Vst::TNodeRef<Vst::Node>& StripAnyClause(const Vst::TNodeRef<Vst::Node>& Node)
         {
             ULANG_ASSERT(Node.IsValid());
             if (const Vst::Clause* Clause = Node->AsNullable<Vst::Clause>())
             {
                 ULANG_ASSERTF(Clause->GetChildCount() == 1, "expected clause with a single child");
-                const TSRef<Vst::Node>& Child = Clause->GetChildren()[0];
+                const Vst::TNodeRef<Vst::Node>& Child = Clause->GetChildren()[0];
                 ULANG_ASSERT(Child.IsValid());
                 return Child;
             }
@@ -180,7 +180,7 @@ namespace Verse
             const int32_t NumExpressions = Expressions.Num();
             for (int32_t Idx = 0; Idx < NumExpressions; ++Idx)
             {
-                const TSRef<Vst::Node>& Expression = StripAnyClause(Expressions[Idx]);
+                const Vst::TNodeRef<Vst::Node>& Expression = StripAnyClause(Expressions[Idx]);
                 if (!Expression->IsA<Vst::Comment>())
                 {
                     if (Format == uLang::Cases<EFormat::Newline>)
@@ -217,7 +217,7 @@ namespace Verse
             bNewlinesOk = bOldNewlinesOk;
         }
 
-        void VisitBinaryOp(const TSRef<Vst::Node>& Operand1, const char* OperandCstr, const TSRef<Vst::Node>& Operand2, bool bRhsNewLinesOk)
+        void VisitBinaryOp(const Vst::TNodeRef<Vst::Node>& Operand1, const char* OperandCstr, const Vst::TNodeRef<Vst::Node>& Operand2, bool bRhsNewLinesOk)
         {
             // operand operator
             //      operand
@@ -231,7 +231,7 @@ namespace Verse
             indent_amount += 2;
             if (Operand2->GetElementType() == Vst::NodeType::Clause)
             {
-                const TSRef<Vst::Clause>& RhsClause = Operand2.As<Vst::Clause>();
+                const Vst::TNodeRef<Vst::Clause>& RhsClause = Operand2.As<Vst::Clause>();
                 PrintClause(*RhsClause);
             } 
             else
@@ -251,7 +251,7 @@ namespace Verse
 
         void visit(const Vst::Project& node)
         {
-            for (const TSRef<Vst::Node>& child : node.GetChildren())
+            for (const Vst::TNodeRef<Vst::Node>& child : node.GetChildren())
             {
                 PrintElement(child);
             }
@@ -259,7 +259,7 @@ namespace Verse
 
         void visit(const Vst::Package& node)
         {
-            for (const TSRef<Vst::Node>& child : node.GetChildren())
+            for (const Vst::TNodeRef<Vst::Node>& child : node.GetChildren())
             {
                 PrintElement(child);
             }
@@ -267,7 +267,7 @@ namespace Verse
 
         void visit(const Vst::Module& node)
         {
-            for (const TSRef<Vst::Node>& child : node.GetChildren())
+            for (const Vst::TNodeRef<Vst::Node>& child : node.GetChildren())
             {
                 PrintElement(child);
             }
@@ -281,14 +281,14 @@ namespace Verse
         void visit(const Vst::PrefixOpLogicalNot& node)
         {
             os.Append("not");
-            const TSRef<Vst::Node>& Operand = node.GetInnerNode();
+            const Vst::TNodeRef<Vst::Node>& Operand = node.GetInnerNode();
             os.Append(' ');
             Vst::Node::VisitWith(Operand, *this);
         }
 
         void visit(const Vst::Definition& Node)
         {
-            const TSRef<Vst::Node>& LeftOperand = Node.GetOperandLeft();
+            const Vst::TNodeRef<Vst::Node>& LeftOperand = Node.GetOperandLeft();
 
             const char* OpCStr;
             if (LeftOperand->IsA<Vst::TypeSpec>())
@@ -299,7 +299,7 @@ namespace Verse
             {
                 OpCStr = " := ";
             }
-            const TSRef<Vst::Node>& RightOperand = Node.GetOperandRight();
+            const Vst::TNodeRef<Vst::Node>& RightOperand = Node.GetOperandRight();
             VisitBinaryOp(LeftOperand, OpCStr, RightOperand, true);
         }
 
@@ -369,7 +369,7 @@ namespace Verse
             }
         }
 
-        void PrintBinaryOp(Vst::NodeType NodeType, const CUTF8String& String, const TSRef<Vst::Node>& Left, const TSRef<Vst::Node>& Right)
+        void PrintBinaryOp(Vst::NodeType NodeType, const CUTF8String& String, const Vst::TNodeRef<Vst::Node>& Left, const Vst::TNodeRef<Vst::Node>& Right)
         {
             const int32_t Op_Precedence = GetOperatorPrecedence(NodeType);
 
@@ -382,7 +382,7 @@ namespace Verse
             PrintElementParen(Right, Right->GetPrecedence() <= Op_Precedence);
         }
 
-        void PrintElementParen(const TSRef<Vst::Node>& Node, bool bUseParen = true)
+        void PrintElementParen(const Vst::TNodeRef<Vst::Node>& Node, bool bUseParen = true)
         {
             if (bUseParen) os.Append('(');
             PrintElement(Node);
@@ -524,7 +524,7 @@ namespace Verse
                 PrintElementParen(Lhs, Lhs->GetPrecedence() <= GetOperatorPrecedence(Vst::NodeType::TypeSpec));
                 os.Append(':');
 
-                for (const TSRef<Vst::Node>& CommentNode : node._TypeSpecComments)
+                for (const Vst::TNodeRef<Vst::Node>& CommentNode : node._TypeSpecComments)
                 {
                     Vst::Node::VisitWith(CommentNode, *this);
                 }
@@ -553,7 +553,7 @@ namespace Verse
 
             for (int32_t Ix = 0; Ix < NumChildren; Ix += 1)
             {
-                const TSRef<Vst::Clause>& Clause = NodeChildren[Ix].As<Vst::Clause>();
+                const Vst::TNodeRef<Vst::Clause>& Clause = NodeChildren[Ix].As<Vst::Clause>();
 
                 const char* Keyword = nullptr;
                 switch (Clause->GetTag<EOp>())
@@ -691,7 +691,7 @@ namespace Verse
             const int32_t NumNodes = Nodes.Num();
             for (int32_t Idx = 0; Idx < NumNodes; ++Idx)
             {
-                const TSRef<Vst::Node>& Node = StripAnyClause(Nodes[Idx]);
+                const Vst::TNodeRef<Vst::Node>& Node = StripAnyClause(Nodes[Idx]);
                 if (!Node->IsA<Vst::Comment>())
                 {
                     Count++;
@@ -734,7 +734,7 @@ namespace Verse
         void visit(const Vst::InterpolatedString& node)
         {
             os.Append("\"");
-            for (const TSRef<Vst::Node>& Child : node.GetChildren())
+            for (const Vst::TNodeRef<Vst::Node>& Child : node.GetChildren())
             {
                 if (const Vst::StringLiteral* StringLiteral = Child->AsNullable<Vst::StringLiteral>())
                 {
@@ -800,7 +800,7 @@ namespace Verse
 
             if (bPrintReturnExpression)
             {
-                const TSRef<Vst::Node>& ReturnExpr = node.GetReturnExpression();
+                const Vst::TNodeRef<Vst::Node>& ReturnExpr = node.GetReturnExpression();
                 if (ReturnExpr.IsValid())
                 {
                     // Append a space after the `return` token.
@@ -816,7 +816,7 @@ namespace Verse
         void visit(const Vst::Macro& Node)
         {
             ULANG_ENSUREF(Node.GetChildCount() > 1, "Malformed macro");
-            const TSRef<Vst::Node>& Name = Node.GetName();
+            const Vst::TNodeRef<Vst::Node>& Name = Node.GetName();
             CUTF8String NameString = "";
             if (Vst::Identifier* Identifier = Name->AsNullable<Vst::Identifier>())
             {
@@ -849,7 +849,7 @@ namespace Verse
 
             for (int ChildIndex = 1; ChildIndex < Node.GetChildCount(); ++ChildIndex)
             {
-                const TSRef<Vst::Clause>& Child = Node.GetChildren()[ChildIndex].As<Vst::Clause>();
+                const Vst::TNodeRef<Vst::Clause>& Child = Node.GetChildren()[ChildIndex].As<Vst::Clause>();
                 vsyntax::res_t ChildTag = Child->GetTag<vsyntax::res_t>();
                 if (ChildTag == vsyntax::res_of)
                 {
@@ -942,7 +942,7 @@ namespace Verse
         int NumberOfNewlines{ 0 };
     };    // CVstPrinter
 
-    void VstPrintAppend(const TSRef<Vst::Node>& VstNode, uLang::CUTF8StringBuilder& Source)
+    void VstPrintAppend(const Vst::TNodeRef<Vst::Node>& VstNode, uLang::CUTF8StringBuilder& Source)
     {
         CVstPrinter VstPrinter(Source);
         Vst::Node::VisitWith(VstNode, VstPrinter);

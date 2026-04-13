@@ -25,6 +25,118 @@ namespace Verse
 namespace Vst
 {
 struct Node;
+
+/**
+ * Reference-counted smart pointer to a Vst::Node or any type descended from it.
+ *
+ * Use TNodeRef<T> (non-nullable) and TNodePtr<T> (nullable) aliases below
+ * rather than instantiating TNodePtrG directly.
+ */
+template<class NodeType, bool AllowNull, class AllocatorType, typename... AllocatorArgsType>
+struct TNodePtrG final
+{
+private:
+    struct CSharedMixAccessor : uLang::CSharedMix { using uLang::CSharedMix::SharedThis; };
+    // Store as non-const internally so TSPtrG's Deallocate works with void*.
+    // Const-correctness is enforced through the public interface (operator->, operator*, Get).
+    using TMutableNodeType = std::remove_const_t<NodeType>;
+    using TPayload = uLang::TSPtrG<TMutableNodeType, AllowNull, AllocatorType, AllocatorArgsType...>;
+
+    TPayload Payload;
+
+    // Private constructor from raw TSPtrG — only for internal factory methods (New, MakeSharedFromThis)
+    explicit TNodePtrG(TPayload&& InPayload) : Payload(uLang::Move(InPayload)) {}
+
+    template<class OtherNodeType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType>
+    friend struct TNodePtrG;
+
+public:
+    // Construct from another TNodePtrG with convertible type
+    template<class OtherNodeType, bool OtherAllowNull>
+        requires (std::is_convertible_v<OtherNodeType*, NodeType*> && (AllowNull || !OtherAllowNull))
+    TNodePtrG(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) : Payload(Other.Payload) {}
+
+    template<class OtherNodeType, bool OtherAllowNull>
+        requires (std::is_convertible_v<OtherNodeType*, NodeType*> && (AllowNull || !OtherAllowNull))
+    TNodePtrG(TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>&& Other) : Payload(uLang::Move(Other.Payload)) {}
+
+    // Default construction (only for AllowNull=true)
+    TNodePtrG() : Payload(nullptr) { static_assert(AllowNull, "Cannot default-construct a non-null TNodePtrG."); }
+    TNodePtrG(uLang::NullPtrType) : Payload(nullptr) { static_assert(AllowNull, "Cannot construct a non-null TNodePtrG from nullptr."); }
+
+    template <typename... CtorArgsType>
+    static TNodePtrG New(CtorArgsType&&... CtorArgs) { return TNodePtrG(TPayload::New(uLang::ForwardArg<CtorArgsType>(CtorArgs)...)); }
+
+    template <typename... CtorArgsType>
+    TNodePtrG& SetNew(CtorArgsType&&... CtorArgs) { Payload.SetNew(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); return *this; }
+
+    static TNodePtrG MakeSharedFromThis(const NodeType* const Node) { return TNodePtrG(CSharedMixAccessor::SharedThis(const_cast<NodeType*>(Node))); }
+
+    // Assignment from TNodePtrG
+    template<class OtherNodeType, bool OtherAllowNull>
+        requires (std::is_convertible_v<OtherNodeType*, NodeType*> && (AllowNull || !OtherAllowNull))
+    TNodePtrG& operator=(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) { Payload = Other.Payload; return *this; }
+    template<class OtherNodeType, bool OtherAllowNull>
+        requires (std::is_convertible_v<OtherNodeType*, NodeType*> && (AllowNull || !OtherAllowNull))
+    TNodePtrG& operator=(TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>&& Other) { Payload = uLang::Move(Other.Payload); return *this; }
+
+    // Assignment from nullptr (only for AllowNull=true)
+    TNodePtrG& operator=(uLang::NullPtrType) { static_assert(AllowNull, "Cannot assign null to non-null TNodePtrG."); Payload = nullptr; return *this; }
+
+    // Forwarded accessors
+    NodeType* operator->() const { return Payload.Get(); }
+    NodeType& operator*() const { return *Payload; }
+    NodeType* Get() const { return Payload.Get(); }
+    operator NodeType* () const { return Payload.Get(); }
+    void Reset() { Payload.Reset(); }
+    bool IsValid() const { return Payload.IsValid(); }
+
+    // Bool / validation
+    operator bool() const { return Payload.IsValid(); }
+    bool operator!() const { return !Payload.IsValid(); }
+
+    // Type cast (reinterpret the pointer to a different node type)
+    template<class OtherNodeType>
+    TNodePtrG<OtherNodeType, AllowNull, AllocatorType, AllocatorArgsType...>& As() { return reinterpret_cast<TNodePtrG<OtherNodeType, AllowNull, AllocatorType, AllocatorArgsType...>&>(*this); }
+    template<class OtherNodeType>
+    const TNodePtrG<OtherNodeType, AllowNull, AllocatorType, AllocatorArgsType...>& As() const { return reinterpret_cast<const TNodePtrG<OtherNodeType, AllowNull, AllocatorType, AllocatorArgsType...>&>(*this); }
+
+    // AsRef: convert nullable TNodePtr to non-null TNodeRef
+    TNodePtrG<NodeType, false, AllocatorType, AllocatorArgsType...>& AsRef()
+    {
+        static_assert(AllowNull, "Unnecessary AsRef on non-null TNodePtrG!");
+        ULANG_ASSERTF(Payload.Get(), "Converting null TNodePtr to TNodeRef!");
+        return reinterpret_cast<TNodePtrG<NodeType, false, AllocatorType, AllocatorArgsType...>&>(*this);
+    }
+    const TNodePtrG<NodeType, false, AllocatorType, AllocatorArgsType...>& AsRef() const
+    {
+        static_assert(AllowNull, "Unnecessary AsRef on non-null TNodePtrG!");
+        ULANG_ASSERTF(Payload.Get(), "Converting null TNodePtr to TNodeRef!");
+        return reinterpret_cast<const TNodePtrG<NodeType, false, AllocatorType, AllocatorArgsType...>&>(*this);
+    }
+
+    // Comparison operators
+    bool operator==(uLang::NullPtrType) const { return Payload.Get() == nullptr; }
+    bool operator!=(uLang::NullPtrType) const { return Payload.Get() != nullptr; }
+    bool operator==(NodeType* Other) const { return Payload.Get() == Other; }
+    bool operator!=(NodeType* Other) const { return Payload.Get() != Other; }
+    bool operator==(const TNodePtrG& Other) const { return Payload.Get() == Other.Payload.Get(); }
+    bool operator!=(const TNodePtrG& Other) const { return Payload.Get() != Other.Payload.Get(); }
+    template<class OtherNodeType, bool OtherAllowNull>
+    bool operator==(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) const { return Payload.Get() == Other.Get(); }
+    template<class OtherNodeType, bool OtherAllowNull>
+    bool operator!=(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) const { return Payload.Get() != Other.Get(); }
+
+    // Swap support
+    friend void Swap(TNodePtrG& A, TNodePtrG& B) { uLang::Swap(A.Payload, B.Payload); }
+};
+
+/// Non-nullable shared reference to a Vst node. Guarantees the pointee is always valid.
+template<typename NodeType> using TNodeRef = TNodePtrG<NodeType, false, uLang::CHeapRawAllocator>;
+
+/// Nullable shared pointer to a Vst node. May be null -- check before dereferencing.
+template<typename NodeType> using TNodePtr = TNodePtrG<NodeType, true, uLang::CHeapRawAllocator>;
+
 }
 }    // namespace Verse
 
@@ -37,7 +149,7 @@ struct SIndexedSourceText;
 /// This is used as a helper struct for storing the result of a signed distance check.
 struct LocusDistanceResult
 {
-    TSRef<Verse::Vst::Node> Node;
+    Verse::Vst::TNodeRef<Verse::Vst::Node> Node;
     int32_t Distance;
 };
 }    // namespace uLang
@@ -56,12 +168,6 @@ using SIndexedSourceText = uLang::SIndexedSourceText;
 using ChType = uLang::UTF8Char;
 
 // uLang Types
-template<typename T>
-using TSPtr = uLang::TSPtr<T>;
-
-template<typename T>
-using TSRef = uLang::TSRef<T>;
-
 template<typename T>
 using LArray = uLang::TArray<T>;
 
@@ -148,7 +254,7 @@ namespace Vst
 
     struct Node : public CSharedMix
     {
-        using NodeArray = LArray<TSRef<Node>>;
+        using NodeArray = LArray<TNodeRef<Node>>;
 
         Node()
             : _Children()
@@ -198,9 +304,6 @@ namespace Vst
             return SLocus();
         }
 
-        TSRef<Node> AsShared() { return CSharedMix::SharedThis(this); }
-        //TSRef<const Node> AsShared() const { return CSharedMix::SharedThis(this); }
-
         template<typename TNodeType>
         TNodeType& As() { ULANG_ASSERTF(IsA<TNodeType>(), "Vst Node is type `%s` not of expected type `%s` so cannot cast!", NodeInfos[GetElementTypeInt()].FormalName, NodeInfos[static_cast<int32_t>(TNodeType::StaticType)].FormalName); return *static_cast<TNodeType*>(this); }
 
@@ -243,20 +346,20 @@ namespace Vst
             return nullptr;
         }
 
-        UE_API void PrependAux(const TSRef<Node>& AuxChild);
+        UE_API void PrependAux(const TNodeRef<Node>& AuxChild);
         UE_API void PrependAux(const NodeArray& AuxChildren);
-        UE_API void AppendAux(const TSRef<Node>& AuxChild);
+        UE_API void AppendAux(const TNodeRef<Node>& AuxChild);
         UE_API void AppendAux(const NodeArray& AuxChildren);
-        UE_API void AppendAuxAt(const TSRef<Node>& AuxChild, int32_t Idx);
-        const TSPtr<Clause>& GetAux() const { return _Aux; }
-        UE_API void SetAux(const TSRef<Clause>& Aux);
+        UE_API void AppendAuxAt(const TNodeRef<Node>& AuxChild, int32_t Idx);
+        const TNodePtr<Clause>& GetAux() const { return _Aux; }
+        UE_API void SetAux(const TNodeRef<Clause>& Aux);
         void RemoveAux() { _Aux.Reset(); }
 
-        UE_API void AppendPrefixComment(const TSRef<Node>& CommentNode);
-        UE_API void AppendPrefixComment(TSRef<Node>&& CommentNode);
+        UE_API void AppendPrefixComment(const TNodeRef<Node>& CommentNode);
+        UE_API void AppendPrefixComment(TNodeRef<Node>&& CommentNode);
         UE_API void AppendPrefixComments(const NodeArray& CommentNodes);
-        UE_API void AppendPostfixComment(const TSRef<Node>& CommentNode);
-        UE_API void AppendPostfixComment(TSRef<Node>&& CommentNode);
+        UE_API void AppendPostfixComment(const TNodeRef<Node>& CommentNode);
+        UE_API void AppendPostfixComment(TNodeRef<Node>&& CommentNode);
         UE_API void AppendPostfixComments(const NodeArray& CommentNodes);
         const NodeArray& GetPrefixComments() const { return _PreComments; }
         const NodeArray& GetPostfixComments() const { return _PostComments; }
@@ -269,9 +372,9 @@ namespace Vst
         UE_API const CUTF8String& GetSnippetPath() const;
         UE_API const Snippet* FindSnippetByFilePath(const CUTF8StringView& FilePath) const;
         UE_API const Node* FindChildByPosition(const SPosition& TextPosition) const;
-        UE_API const TSRef<Node> FindChildClosestToPosition(const SPosition& TextPosition, const SIndexedSourceText& SourceText) const;
+        UE_API const TNodeRef<Node> FindChildClosestToPosition(const SPosition& TextPosition, const SIndexedSourceText& SourceText) const;
         template<class VisitPolicy, typename ReturnType = void >
-        static void VisitWith(const TSRef<Vst::Node>& node, VisitPolicy& visit_policy);
+        static void VisitWith(const TNodeRef<Node>& node, VisitPolicy& visit_policy);
 
         const NodeInfo& GetElementInfo() const { return NodeInfos[GetElementTypeInt()]; }
         const ChType* GetElementName() const { return (const ChType*)NodeInfos[GetElementTypeInt()].FormalName; }
@@ -340,23 +443,23 @@ namespace Vst
         NodeArray& AccessChildren() { return _Children; }
         NodeArray TakeChildren()
         {
-            for (const TSRef<Node>& Child : _Children)
+            for (const TNodeRef<Node>& Child : _Children)
             {
                 Child->_Parent = nullptr;
             }
             return Move(_Children);
         }
-        TSPtr<Node> GetRightmostChild() const
+        TNodePtr<Node> GetRightmostChild() const
         {
             return GetChildCount() > 0
-                ? GetChildren()[GetChildCount() - 1]
-                : TSPtr<Node>(nullptr);
+                ? TNodePtr<Node>(GetChildren()[GetChildCount() - 1])
+                : TNodePtr<Node>(nullptr);
         }
         Node* AccessParent() { return _Parent; }
-        TSRef<Node> GetSharedSelf() { return SharedThis(this); }
-        TSRef<Node> GetSharedSelf() const { return SharedThis(const_cast<Node*>(this)); }
+        TNodeRef<Node> GetSharedSelf() { return TNodeRef<Node>::MakeSharedFromThis(this); }
+        TNodeRef<Node> GetSharedSelf() const { return TNodeRef<Node>::MakeSharedFromThis(this); }
         const Node* GetParent() const { return _Parent; }
-        void SetParentInternal(TSRef<Node> InParent) { DropParent(SharedThis(this)); _Parent = InParent; }
+        void SetParentInternal(TNodeRef<Node> InParent) { DropParent(GetSharedSelf()); _Parent = InParent; }
         bool HasParent() const
         {
             return this->GetParent() != nullptr;
@@ -395,10 +498,10 @@ namespace Vst
         {
             struct FVstContains_Visitor
             {
-                static bool Contains(const TSRef<Node>& Root, const Node& RecursiveTarget)
+                static bool Contains(const TNodeRef<Node>& Root, const Node& RecursiveTarget)
                 {
                     bool bRecursiveContains = false;
-                    for (const TSPtr<Node> Child : Root->AccessChildren())
+                    for (const TNodePtr<Node> Child : Root->AccessChildren())
                     {
                         if (Child.Get() == &RecursiveTarget)
                         {
@@ -420,7 +523,7 @@ namespace Vst
             };
 
             bool bContains = false;
-            for (const TSRef<Node>& Child : _Children)
+            for (const TNodeRef<Node>& Child : _Children)
             {
                 if (Child.Get() == &Target)
                 {
@@ -455,7 +558,7 @@ namespace Vst
             const NodeArray& Children = Parent->GetChildren();
             for (int32_t Index = 0; Index < NumChildren; ++Index)
             {
-                const TSRef<Node>& CurNode = Children[Index];
+                const TNodeRef<Node>& CurNode = Children[Index];
                 if (CurNode == this)
                 {
                     return Index - 1;
@@ -464,7 +567,7 @@ namespace Vst
             return uLang::IndexNone;
         }
 
-        const TSRef<Node>& AppendChild(const TSRef<Node>& child)
+        const TNodeRef<Node>& AppendChild(const TNodeRef<Node>& child)
         {
             DropParent(child);
             child->_Parent = this;
@@ -473,7 +576,7 @@ namespace Vst
             return _Children.Last();
         }
 
-        const TSRef<Node>& AppendChild(const TSRef<Node>&& child)
+        const TNodeRef<Node>& AppendChild(const TNodeRef<Node>&& child)
         {
             DropParent(child);
             child->_Parent = this;
@@ -482,7 +585,7 @@ namespace Vst
             return _Children.Last();
         }
 
-        const TSRef<Node>& AppendChildAt(const TSRef<Node>& child, int32_t idx)
+        const TNodeRef<Node>& AppendChildAt(const TNodeRef<Node>& child, int32_t idx)
         {
             DropParent(child);
             child->_Parent = this;
@@ -491,7 +594,7 @@ namespace Vst
             return _Children[idx];
         }
 
-        void SetChildAt(int32_t Index, TSRef<Node> Child)
+        void SetChildAt(int32_t Index, TNodeRef<Node> Child)
         {
             DropParent(Child);
             Child->_Parent = this;
@@ -499,7 +602,7 @@ namespace Vst
             DebugOrphanCheck();
         }
 
-        TSRef<Node> TakeChildAt(int32_t idx, const TSPtr<Node> Replacement = TSPtr<Node>())
+        TNodeRef<Node> TakeChildAt(int32_t idx, const TNodePtr<Node> Replacement = TNodePtr<Node>())
         {
             const auto ChildAtIdx = _Children[idx];
             if (Replacement.IsValid())
@@ -515,18 +618,7 @@ namespace Vst
             return ChildAtIdx;
         }
 
-        void AppendChildren(const uLang::TArray<TSRef<Node>>& Children, int32_t NumToAppend = -1)
-        {
-            NumToAppend = NumToAppend == -1 ? Children.Num() : NumToAppend;
-            _Children.Reserve(_Children.Num() + NumToAppend);
-            for(int32_t i=0; i<NumToAppend; i+=1)
-            {
-                const auto& Expr = Children[i];
-                AppendChild(Expr);
-            }
-        }
-
-        void AppendChildren(const uLang::TSRefArray<Node>& Children, int32_t NumToAppend = -1)
+        void AppendChildren(const NodeArray& Children, int32_t NumToAppend = -1)
         {
             NumToAppend = NumToAppend == -1 ? Children.Num() : NumToAppend;
             _Children.Reserve(_Children.Num() + NumToAppend);
@@ -539,7 +631,7 @@ namespace Vst
 
         // Prepend the given nodes to this node's child list in reverse order
         // i.e. the last node in the given list will end up as the first child of this node.
-        void PrependChildren(const uLang::TArray<TSRef<Node>>& Children, int32_t NumToAppend = -1)
+        void PrependChildren(const uLang::TArray<TNodeRef<Node>>& Children, int32_t NumToAppend = -1)
         {
             NumToAppend = NumToAppend == -1 ? Children.Num() : NumToAppend;
             _Children.Reserve(_Children.Num() + NumToAppend);
@@ -550,7 +642,7 @@ namespace Vst
             }
         }
 
-        UE_API void ReplaceSelfWith(const TSRef<Node>& replacement);
+        UE_API void ReplaceSelfWith(const TNodeRef<Node>& replacement);
         
         // Supply an index if you have one
         UE_API bool RemoveFromParent(int32_t idx = uLang::IndexNone);
@@ -584,7 +676,7 @@ namespace Vst
             return root;
         }
 
-        static void TransferChildren(const TSRef<Node>& From, const TSRef<Node>& To, int32_t First, int32_t Last)
+        static void TransferChildren(const TNodeRef<Node>& From, const TNodeRef<Node>& To, int32_t First, int32_t Last)
         {
             ULANG_ASSERTF(Last <= From->GetChildCount() - 1, "Not enough elements in source array");
 
@@ -600,17 +692,17 @@ namespace Vst
             From->AccessChildren().RemoveAt(First, Last - First + 1);
         }
 
-        static void TransferChildren(const TSRef<Node>& From, const TSRef<Node>& To)
+        static void TransferChildren(const TNodeRef<Node>& From, const TNodeRef<Node>& To)
         {
             TransferChildren(From, To, 0, From->GetChildCount() - 1);
         }
 
-        static void TransferPrefixComments(const TSRef<Node>& From, const TSRef<Node>& To)
+        static void TransferPrefixComments(const TNodeRef<Node>& From, const TNodeRef<Node>& To)
         {
             NodeArray& ToPrefixComments = To->AccessPrefixComments();
             NodeArray& FromPrefixComments = From->AccessPrefixComments();
             ToPrefixComments.Reserve(ToPrefixComments.Num() + FromPrefixComments.Num());
-            for (TSRef<Node>& FromPrefixComment : FromPrefixComments)
+            for (TNodeRef<Node>& FromPrefixComment : FromPrefixComments)
             {
                 FromPrefixComment->_Parent = nullptr;
                 To->AppendPrefixComment(FromPrefixComment);
@@ -618,12 +710,12 @@ namespace Vst
             FromPrefixComments.Empty();
         }
 
-        static void TransferPostfixComments(const TSRef<Node>& From, const TSRef<Node>& To)
+        static void TransferPostfixComments(const TNodeRef<Node>& From, const TNodeRef<Node>& To)
         {
             NodeArray& ToPostfixComments = To->AccessPostfixComments();
             NodeArray& FromPostfixComments = From->AccessPostfixComments();
             ToPostfixComments.Reserve(ToPostfixComments.Num() + FromPostfixComments.Num());
-            for (TSRef<Node>& FromPostfixComment : FromPostfixComments)
+            for (TNodeRef<Node>& FromPostfixComment : FromPostfixComments)
             {
                 FromPostfixComment->_Parent = nullptr;
                 To->AppendPostfixComment(FromPostfixComment);
@@ -647,7 +739,7 @@ namespace Vst
             return _Tile;
         }
 
-        VERSECOMPILER_API virtual TSRef<Node> CloneNode() const;
+        VERSECOMPILER_API virtual TNodeRef<Node> CloneNode() const;
         void CloneNodeFields(Node* DestOther) const;
 
     protected:
@@ -672,7 +764,7 @@ namespace Vst
             LArray<SChildParent> Stack;
             // NOTE: (YiLiangSiew) Arbitrary stack size chosen here to try avoiding re-allocation during traversal.
             Stack.Reserve(256);
-            for (const TSRef<Node>& CurChild : InNode.GetChildren())
+            for (const TNodeRef<Node>& CurChild : InNode.GetChildren())
             {
                 Stack.Add({CurChild.Get(), &InNode});
             }
@@ -683,7 +775,7 @@ namespace Vst
                 {
                     return CurPair._Child;
                 }
-                for (const TSRef<Node>& CurChild : CurPair._Child->GetChildren())
+                for (const TNodeRef<Node>& CurChild : CurPair._Child->GetChildren())
                 {
                     Stack.Add({CurChild, CurPair._Child});
                 }
@@ -695,7 +787,7 @@ namespace Vst
          * Validates that the child being added to this node is currently orphaned.
          * If the child has a parent, then two nodes would own the same child, which is impossible.
          */
-        void DropParent(const TSRef<Node>& Child)
+        void DropParent(const TNodeRef<Node>& Child)
         {
             if (ULANG_ENSUREF(Child->GetParent()==nullptr, "Child already has a parent!"))
             {
@@ -707,7 +799,7 @@ namespace Vst
             }
         }
 
-        void AppendChildInternal(const TSRef<Node>& child)
+        void AppendChildInternal(const TNodeRef<Node>& child)
         {
             DropParent(child);
 
@@ -717,7 +809,7 @@ namespace Vst
             DebugOrphanCheck();
         }
 
-        void AppendChildInternal(TSRef<Node>&& child)
+        void AppendChildInternal(TNodeRef<Node>&& child)
         {
             DropParent(child);
 
@@ -731,7 +823,7 @@ namespace Vst
         /** VstNodes point at their parent. We guarantee that a VstNode can only exist in one place in the Vst tree at a time, so the Parent<->Child relationship is unique. */
         Node* _Parent;
         /** Auxiliary data such as attributes associated with this VstNode. The transaction system addresses this via child index -1. */
-        TSPtr<Clause> _Aux;
+        TNodePtr<Clause> _Aux;
 
         // list of comment nodes that appear before or after this node
         NodeArray _PreComments;
@@ -793,7 +885,7 @@ namespace Vst
             _Tag = ClauseType;
         }
 
-        Clause(const TSRef<Node>& Child, const SLocus& Whence, EForm Form) : Clause(0, Whence, Form)
+        Clause(const TNodeRef<Node>& Child, const SLocus& Whence, EForm Form) : Clause(0, Whence, Form)
         {
             AppendChild(Child);
         }
@@ -803,17 +895,7 @@ namespace Vst
             AppendChildren(Children);
         }
 
-        Clause(const uLang::TSRefArray<Node>& Children, const SLocus& Whence, EForm Form) : Clause(0, Whence, Form)
-        {
-            AppendChildren(Children);
-        }
-
         Clause(const NodeArray& Children, int32_t NumToAdd, const SLocus& Whence, EForm Form) : Clause(0, Whence, Form)
-        {
-            AppendChildren(Children, NumToAdd);
-        }
-
-        Clause(const uLang::TSRefArray<Node>& Children, int32_t NumToAdd, const SLocus& Whence, EForm Form) : Clause(0, Whence, Form)
         {
             AppendChildren(Children, NumToAdd);
         }
@@ -833,7 +915,7 @@ namespace Vst
             this->_Punctuation = InPunctuation;
         }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
 
     private:
         EForm _Form;
@@ -842,7 +924,7 @@ namespace Vst
         EPunctuation _Punctuation;
     };
 
-    VERSECOMPILER_API const TSRef<Node> MakeStub(const SLocus& Whence);
+    VERSECOMPILER_API const TNodeRef<Node> MakeStub(const SLocus& Whence);
 
     /**
      * Syntax element that does not need children. These nodes do not have a structure (i.e. no children), but
@@ -873,7 +955,7 @@ namespace Vst
 
         Comment(EType Type, const CUTF8StringView& InText, const SLocus& Whence) : CAtom(InText, StaticType, Whence), _Type(Type) {}
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
 
         EType _Type;
     };
@@ -886,13 +968,13 @@ namespace Vst
         static const Vst::NodeType StaticType = NodeType::Snippet;
         Snippet() : Node(StaticType) {}
         Snippet(const CUTF8StringView& Path) : Node(StaticType), _Path(Path) {}
-        Snippet(const CUTF8StringView& Path, const TSRef<Vst::Node>& FirstChild) : Node(StaticType, FirstChild->Whence()), _Path(Path) { AppendChild(FirstChild); }
-        Snippet(const TSRef<Vst::Node>& FirstChild) : Node(StaticType, FirstChild->Whence()) { AppendChild(FirstChild); }
+        Snippet(const CUTF8StringView& Path, const TNodeRef<Node>& FirstChild) : Node(StaticType, FirstChild->Whence()), _Path(Path) { AppendChild(FirstChild); }
+        Snippet(const TNodeRef<Node>& FirstChild) : Node(StaticType, FirstChild->Whence()) { AppendChild(FirstChild); }
 
         bool HasErrors() const
         {
             bool bHasErrors = false;
-            for (const TSRef<Node>& Node : _Children)
+            for (const TNodeRef<Node>& Node : _Children)
             {
                 if (Node->IsError())
                 {
@@ -906,7 +988,7 @@ namespace Vst
         Clause::EForm GetForm() const { return _Form; }
         void SetForm(Clause::EForm Form) { _Form = Form; }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
         void CloneNodeFields(Snippet* DestNode) const;
 
         // A place to remember what source version this snippet represents.
@@ -925,7 +1007,7 @@ namespace Vst
         static const Vst::NodeType StaticType = NodeType::Module;
         Module(const CUTF8StringView& Name) : Node(StaticType), _Name(Name) {}
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
         void CloneNodeFields(Module* DestNode) const;
 
         // The name of this module
@@ -990,10 +1072,10 @@ namespace Vst
         // Whether Scene Graph Animation is enabled or not. Impacts the asset digest generated.
         bool _bEnableSceneGraphAnimation = false;
 
-        VERSECOMPILER_API TSRef<Module> FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName = CUTF8StringView());
-        VERSECOMPILER_API static uLang::TOptional<TSRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
+        VERSECOMPILER_API TNodeRef<Module> FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName = CUTF8StringView());
+        VERSECOMPILER_API static uLang::TOptional<TNodeRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
         void CloneNodeFields(Package* DestNode) const;
     };
 
@@ -1010,8 +1092,8 @@ namespace Vst
         // File path of vproject file if exists, empty otherwise
         CUTF8String _FilePath;
 
-        VERSECOMPILER_API const TSRef<Module>& FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& FilePath, const CUTF8StringView& ParentModuleName = CUTF8StringView());
-        VERSECOMPILER_API static uLang::TOptional<TSRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
+        VERSECOMPILER_API const TNodeRef<Module>& FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& FilePath, const CUTF8StringView& ParentModuleName = CUTF8StringView());
+        VERSECOMPILER_API static uLang::TOptional<TNodeRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
 
         /**
          * Removes any packages from the project that have the given name.
@@ -1034,7 +1116,7 @@ namespace Vst
             int32_t NumPackagesRemoved = 0;
             for (int32_t Index = NumChildren - 1; Index >= 0; --Index)
             {
-                TSRef<Node> CurChild = Children[Index];
+                TNodeRef<Node> CurChild = Children[Index];
                 if (!CurChild->IsA<Package>())
                 {
                     continue;
@@ -1048,19 +1130,19 @@ namespace Vst
             return NumPackagesRemoved > 0;
         }
 
-        bool ReplaceSnippet(const CUTF8StringView& PathOfOldSnippetToReplace, TSRef<Snippet> NewSnippet, TSPtr<Snippet>* OutOldSnippet = nullptr)
+        bool ReplaceSnippet(const CUTF8StringView& PathOfOldSnippetToReplace, TNodeRef<Snippet> NewSnippet, TNodePtr<Snippet>* OutOldSnippet = nullptr)
         {
-            for (const TSRef<Node>& CurChild : this->_Children)
+            for (const TNodeRef<Node>& CurChild : this->_Children)
             {
                 if (CurChild->IsA<Package>())
                 {
                     Package& CurPackage = CurChild->As<Package>();
-                    for (const TSRef<Node>& CurPkgChild : CurPackage.GetChildren())
+                    for (const TNodeRef<Node>& CurPkgChild : CurPackage.GetChildren())
                     {
                         if (CurPkgChild->IsA<Module>())
                         {
                             Module& CurModule = CurPkgChild->As<Module>();
-                            for (const TSRef<Node>& CurModuleChild : CurModule.GetChildren())
+                            for (const TNodeRef<Node>& CurModuleChild : CurModule.GetChildren())
                             {
                                 if (CurModuleChild->IsA<Snippet>())
                                 {
@@ -1096,7 +1178,7 @@ namespace Vst
             return false;
         }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
         void CloneNodeFields(Project* DestNode) const;
     };
 
@@ -1134,7 +1216,7 @@ namespace Vst
     {
         static const Vst::NodeType StaticType = NodeType::Definition;
 
-        Definition(const SLocus& Whence, const TSRef<Vst::Node>& Lhs, const TSRef<Vst::Node>& Rhs) : Node(StaticType, Whence)
+        Definition(const SLocus& Whence, const TNodeRef<Node>& Lhs, const TNodeRef<Node>& Rhs) : Node(StaticType, Whence)
         {
             _Children.Reserve(2);
             AppendChildInternal(Lhs);
@@ -1146,10 +1228,10 @@ namespace Vst
         {
         }
 
-        const TSRef<Vst::Node>& GetOperandLeft() const { return _Children[0]; }
-        const TSRef<Vst::Node>& GetOperandRight() const { return _Children[1]; }
+        const TNodeRef<Node>& GetOperandLeft() const { return _Children[0]; }
+        const TNodeRef<Node>& GetOperandRight() const { return _Children[1]; }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     /**
@@ -1175,7 +1257,7 @@ namespace Vst
         static const Vst::NodeType StaticType = NodeType::Assignment;
         enum class EOp : uint8_t { assign, addAssign, subAssign, mulAssign, divAssign };
 
-        Assignment(const SLocus& Whence, const TSRef<Vst::Node>& lhs, EOp InOp, const TSRef<Vst::Node>& rhs) : Node(StaticType, Whence)
+        Assignment(const SLocus& Whence, const TNodeRef<Node>& lhs, EOp InOp, const TNodeRef<Node>& rhs) : Node(StaticType, Whence)
         {
             _Children.Reserve(2);
             AppendChildInternal(lhs);
@@ -1189,10 +1271,10 @@ namespace Vst
         {
         }
 
-        const TSRef<Vst::Node>& GetOperandLeft() const { return _Children[0]; }
-        const TSRef<Vst::Node>& GetOperandRight() const { return _Children[1]; }
+        const TNodeRef<Node>& GetOperandLeft() const { return _Children[0]; }
+        const TNodeRef<Node>& GetOperandRight() const { return _Children[1]; }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     inline const char* AssignmentOpAsCString(Assignment::EOp Op)
@@ -1245,18 +1327,18 @@ namespace Vst
 
         FlowIf(const SLocus& Whence) : Node(StaticType, Whence)  {}
 
-        void AddIfIdentifier(const TSRef<Node>& Child) { Child->SetTag(static_cast<uint8_t>(ClauseTag::if_identifier)); AppendChildInternal(Child); }
-        void AddCondition(const TSRef<Node>& Child)    { Child->SetTag(static_cast<uint8_t>(ClauseTag::condition)); AppendChildInternal(Child); }
-        void AddBody(const TSRef<Node>& Child)         { Child->SetTag(static_cast<uint8_t>(ClauseTag::then_body)); AppendChildInternal(Child); }
-        void AddElseBody(const TSRef<Node>& Child)     { Child->SetTag(static_cast<uint8_t>(ClauseTag::else_body)); AppendChildInternal(Child); }
+        void AddIfIdentifier(const TNodeRef<Node>& Child) { Child->SetTag(static_cast<uint8_t>(ClauseTag::if_identifier)); AppendChildInternal(Child); }
+        void AddCondition(const TNodeRef<Node>& Child)    { Child->SetTag(static_cast<uint8_t>(ClauseTag::condition)); AppendChildInternal(Child); }
+        void AddBody(const TNodeRef<Node>& Child)         { Child->SetTag(static_cast<uint8_t>(ClauseTag::then_body)); AppendChildInternal(Child); }
+        void AddElseBody(const TNodeRef<Node>& Child)     { Child->SetTag(static_cast<uint8_t>(ClauseTag::else_body)); AppendChildInternal(Child); }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpLogicalOr : public Node
     {
         static const Vst::NodeType StaticType = NodeType::BinaryOpLogicalOr;
-        BinaryOpLogicalOr(const SLocus& Whence, const TSRef<Vst::Node>& Lhs, const TSRef<Vst::Node>& Rhs)
+        BinaryOpLogicalOr(const SLocus& Whence, const TNodeRef<Node>& Lhs, const TNodeRef<Node>& Rhs)
             : Node(StaticType, Whence)
         {
             _Children.Reserve(2);
@@ -1270,15 +1352,15 @@ namespace Vst
         {
         }
 
-        void AppendChild(const TSRef<Vst::Node>& Rhs) { AppendChildInternal(Rhs); }
+        void AppendChild(const TNodeRef<Node>& Rhs) { AppendChildInternal(Rhs); }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpLogicalAnd : public Node
     {
         static const Vst::NodeType StaticType = NodeType::BinaryOpLogicalAnd;
-        BinaryOpLogicalAnd(const SLocus& Whence, const TSRef<Node>& Lhs, const TSRef<Node>& Rhs)
+        BinaryOpLogicalAnd(const SLocus& Whence, const TNodeRef<Node>& Lhs, const TNodeRef<Node>& Rhs)
             : Node(StaticType, Whence)
         {
             _Children.Reserve(2);
@@ -1292,15 +1374,15 @@ namespace Vst
         {
         }
 
-        void AppendChild(const TSRef<Vst::Node>& Rhs) { AppendChildInternal(Rhs); }
+        void AppendChild(const TNodeRef<Node>& Rhs) { AppendChildInternal(Rhs); }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct PrefixOpLogicalNot : public Node
     {
         static const Vst::NodeType StaticType = NodeType::PrefixOpLogicalNot;
-        PrefixOpLogicalNot( const SLocus& Whence, const TSRef<Node>& Rhs)
+        PrefixOpLogicalNot( const SLocus& Whence, const TNodeRef<Node>& Rhs)
             : Node(StaticType, Whence)
         {
             AppendChildInternal(Rhs);
@@ -1312,9 +1394,9 @@ namespace Vst
         {
         }
 
-        const TSRef<Vst::Node>& GetInnerNode() const { return _Children[0]; }
+        const TNodeRef<Node>& GetInnerNode() const { return _Children[0]; }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpCompare : public Node
@@ -1323,7 +1405,7 @@ namespace Vst
 
         enum class op : uint8_t { lt, lteq, gt, gteq, eq, noteq };
 
-        BinaryOpCompare(const SLocus& Whence, const TSRef<Vst::Node>& lhs, op in_op, const TSRef<Vst::Node>& rhs)
+        BinaryOpCompare(const SLocus& Whence, const TNodeRef<Node>& lhs, op in_op, const TNodeRef<Node>& rhs)
             : Node(StaticType, Whence)
         {
             _Children.Reserve(2);
@@ -1338,11 +1420,11 @@ namespace Vst
         {
         }
 
-        TSRef<Vst::Node> GetOperandLeft() const { return _Children[0]; }
-        TSRef<Vst::Node> GetOperandRight() const { return _Children[1]; }
+        TNodeRef<Node> GetOperandLeft() const { return _Children[0]; }
+        TNodeRef<Node> GetOperandRight() const { return _Children[1]; }
         op GetOp() const { return _Children[1]->GetTag<op>(); }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     inline const char* BinaryCompareOpAsCString(BinaryOpCompare::op Op)
@@ -1377,25 +1459,14 @@ namespace Vst
     {
         static const NodeType StaticType = NodeType::Where;
 
-        using RhsView = uLang::TRangeView<const TSRef<Node>*, const TSRef<Node>*>;
+        using RhsView = uLang::TRangeView<const TNodeRef<Node>*, const TNodeRef<Node>*>;
 
-        Where(const SLocus& Whence, const TSRef<Node>& Lhs, const uLang::TArray<TSRef<Node>>& RhsArray)
+        Where(const SLocus& Whence, const TNodeRef<Node>& Lhs, const NodeArray& RhsArray)
             : Node(StaticType, Whence)
         {
             _Children.Reserve(1 + RhsArray.Num());
             AppendChildInternal(Lhs);
-            for (const TSRef<Node>& Rhs : RhsArray)
-            {
-                AppendChildInternal(Rhs);
-            }
-        }
-
-        Where(const SLocus& Whence, const TSRef<Node>& Lhs, const uLang::TSRefArray<Node>& RhsArray)
-            : Node(StaticType, Whence)
-        {
-            _Children.Reserve(1 + RhsArray.Num());
-            AppendChildInternal(Lhs);
-            for (const TSRef<Node>& Rhs : RhsArray)
+            for (const TNodeRef<Node>& Rhs : RhsArray)
             {
                 AppendChildInternal(Rhs);
             }
@@ -1407,12 +1478,12 @@ namespace Vst
         {
         }
 
-        TSRef<Node> GetLhs() const
+        TNodeRef<Node> GetLhs() const
         {
             return _Children[0];
         }
 
-        void SetLhs(TSRef<Node> Lhs)
+        void SetLhs(TNodeRef<Node> Lhs)
         {
             SetChildAt(0, Move(Lhs));
         }
@@ -1422,7 +1493,7 @@ namespace Vst
             return {_Children.begin() + 1, _Children.end()};
         }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct Mutation : Node
@@ -1436,7 +1507,7 @@ namespace Vst
             Live
         };
 
-        Mutation(const SLocus& Whence, const TSRef<Node>& Child, EKeyword Keyword, bool bLive)
+        Mutation(const SLocus& Whence, const TNodeRef<Node>& Child, EKeyword Keyword, bool bLive)
             : Node(StaticType, Whence)
             , _Keyword(Keyword)
             , _bLive(bLive)
@@ -1453,7 +1524,7 @@ namespace Vst
         {
         }
 
-        TSRef<Node> Child() const
+        TNodeRef<Node> Child() const
         {
             return _Children[0];
         }
@@ -1462,7 +1533,7 @@ namespace Vst
 
         bool _bLive;
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct TypeSpec : public Node
@@ -1472,7 +1543,7 @@ namespace Vst
         // comments that go after the ':' of the typespec
         NodeArray _TypeSpecComments;
 
-        TypeSpec(const SLocus& Whence, const TSRef<Node>& Lhs, const TSRef<Node>& Rhs)
+        TypeSpec(const SLocus& Whence, const TNodeRef<Node>& Lhs, const TNodeRef<Node>& Rhs)
             : Node(NodeType::TypeSpec, Whence)
             , _TypeSpecComments()
         {
@@ -1481,7 +1552,7 @@ namespace Vst
             AppendChildInternal(Rhs);
         }
 
-        TypeSpec(const SLocus& Whence, const TSRef<Node>& Rhs)
+        TypeSpec(const SLocus& Whence, const TNodeRef<Node>& Rhs)
             : Node(NodeType::TypeSpec, Whence)
             , _TypeSpecComments()
         {
@@ -1498,24 +1569,24 @@ namespace Vst
         }
 
         bool HasLhs() const { return _Children.Num() == 2; }
-        TSRef<Vst::Node> GetLhs() const { ULANG_ASSERTF(HasLhs(), "Lhs assumes we have at least two children."); return _Children[0]; }
-        TSRef<Vst::Node> TakeLhs() { ULANG_ASSERTF(HasLhs(), "Lhs assumes we have at least two children."); return TakeChildAt(0, MakeStub(Whence())); }
-        TSRef<Vst::Node> GetRhs() const { return _Children[_Children.Num()-1]; }
-        TSRef<Vst::Node> TakeRhs() { return TakeChildAt(_Children.Num()-1, MakeStub(Whence())); }
+        TNodeRef<Node> GetLhs() const { ULANG_ASSERTF(HasLhs(), "Lhs assumes we have at least two children."); return _Children[0]; }
+        TNodeRef<Node> TakeLhs() { ULANG_ASSERTF(HasLhs(), "Lhs assumes we have at least two children."); return TakeChildAt(0, MakeStub(Whence())); }
+        TNodeRef<Node> GetRhs() const { return _Children[_Children.Num()-1]; }
+        TNodeRef<Node> TakeRhs() { return TakeChildAt(_Children.Num()-1, MakeStub(Whence())); }
 
-        void AppendTypeSpecComment(const TSRef<Node>& NewComment)
+        void AppendTypeSpecComment(const TNodeRef<Node>& NewComment)
         {
             NewComment->SetParentInternal(GetSharedSelf());
             _TypeSpecComments.Add(NewComment);
         }
 
-        void AppendTypeSpecComment(TSRef<Node>&& NewComment)
+        void AppendTypeSpecComment(TNodeRef<Node>&& NewComment)
         {
             NewComment->SetParentInternal(GetSharedSelf());
             _TypeSpecComments.Emplace(NewComment);
         }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
         void CloneNodeFields(TypeSpec* DestNode) const;
     };
 
@@ -1543,7 +1614,7 @@ namespace Vst
         void SetCanBeQualified(const bool bCanBeQualified) { _bCanBeQualified = bCanBeQualified; }
         bool CanBeQualified() const { return _bCanBeQualified; }
         bool IsQualified() const { return _Children.Num() > 0; }
-        const TSRef<Node>& GetQualification() const { return _Children[0]; }
+        const TNodeRef<Node>& GetQualification() const { return _Children[0]; }
 
         /**
          * Adds a qualifier if un-qualified.
@@ -1554,7 +1625,7 @@ namespace Vst
          */
         bool AddQualifier(const uLang::CUTF8StringView& InQualifier);
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
         void CloneNodeFields(Identifier* DestNode) const;
 
     private:
@@ -1568,7 +1639,7 @@ namespace Vst
         Operator(const CUTF8StringView& InSourceText, const SLocus& Whence)
             : CAtom(InSourceText, StaticType, Whence)
         {}
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct BinaryOp : public Node
@@ -1576,21 +1647,21 @@ namespace Vst
         enum class op : uint8_t { Operator, Operand };
 
         BinaryOp(const SLocus& Whence, Vst::NodeType NodeType) : Node(NodeType, Whence) {}
-        BinaryOp(const SLocus& Whence, const TSRef<Node>& LhsOperand, Vst::NodeType NodeType)
+        BinaryOp(const SLocus& Whence, const TNodeRef<Node>& LhsOperand, Vst::NodeType NodeType)
             : Node(NodeType, Whence)
         {
             LhsOperand->SetTag((uint8_t)op::Operand);
             AppendChildInternal(LhsOperand);
         }
 
-        void AppendChild(op in_op, const TSRef<Node> in_child)
+        void AppendChild(op in_op, const TNodeRef<Node> in_child)
         {
             in_child->SetTag(static_cast<uint8_t>(in_op));
             AppendChildInternal(in_child);
         }
 
     protected:
-        void AppendOperation_Internal(const TSRef<Node>& InOperator, const TSRef<Node>& Operand)
+        void AppendOperation_Internal(const TNodeRef<Node>& InOperator, const TNodeRef<Node>& Operand)
         {
             InOperator->SetTag((uint8_t)op::Operator);
             AppendChildInternal(InOperator);
@@ -1605,15 +1676,15 @@ namespace Vst
         static const Vst::NodeType StaticType = NodeType::BinaryOpAddSub;
 
         BinaryOpAddSub(const SLocus& Whence) : BinaryOp(Whence, StaticType) {}
-        BinaryOpAddSub(const SLocus& Whence, const TSRef<Node>& LhsOperand)
+        BinaryOpAddSub(const SLocus& Whence, const TNodeRef<Node>& LhsOperand)
             : BinaryOp(Whence, LhsOperand, StaticType)
         {
         }
 
-        VERSECOMPILER_API void AppendAddOperation(const SLocus& AddWhence, const TSRef<Node>& RhsOperand);
-        VERSECOMPILER_API void AppendSubOperation(const SLocus& SubWhence, const TSRef<Node>& RhsOperand);
+        VERSECOMPILER_API void AppendAddOperation(const SLocus& AddWhence, const TNodeRef<Node>& RhsOperand);
+        VERSECOMPILER_API void AppendSubOperation(const SLocus& SubWhence, const TNodeRef<Node>& RhsOperand);
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpMulDivInfix : public BinaryOp
@@ -1621,26 +1692,26 @@ namespace Vst
         static const Vst::NodeType StaticType = NodeType::BinaryOpMulDivInfix;
 
         BinaryOpMulDivInfix(const SLocus& Whence) : BinaryOp(Whence, StaticType) {}
-        BinaryOpMulDivInfix(const SLocus& Whence, const TSRef<Node>& LhsOperand)
+        BinaryOpMulDivInfix(const SLocus& Whence, const TNodeRef<Node>& LhsOperand)
             : BinaryOp(Whence, LhsOperand, StaticType)
         {
         }
 
-        void AppendInfixOperation(const TSRef<Identifier>& OpIdentifier, const TSRef<Node>& RhsOperand)
+        void AppendInfixOperation(const TNodeRef<Identifier>& OpIdentifier, const TNodeRef<Node>& RhsOperand)
         {
             AppendOperation_Internal(OpIdentifier, RhsOperand);
         }
 
-        VERSECOMPILER_API void AppendMulOperation(const SLocus& MulWhence, const TSRef<Node>& RhsOperand);
-        VERSECOMPILER_API void AppendDivOperation(const SLocus& DivWhence, const TSRef<Node>& RhsOperand);
+        VERSECOMPILER_API void AppendMulOperation(const SLocus& MulWhence, const TNodeRef<Node>& RhsOperand);
+        VERSECOMPILER_API void AppendDivOperation(const SLocus& DivWhence, const TNodeRef<Node>& RhsOperand);
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpRange : public Node
     {
         static const Vst::NodeType StaticType = NodeType::BinaryOpRange;
-        BinaryOpRange(const SLocus& Whence, const TSRef<Node>& Lhs, const TSRef<Node>& Rhs)
+        BinaryOpRange(const SLocus& Whence, const TNodeRef<Node>& Lhs, const TNodeRef<Node>& Rhs)
             : Node(StaticType, Whence)
         {
             _Children.Reserve(2);
@@ -1654,15 +1725,15 @@ namespace Vst
         {
         }
 
-        void AppendChild(const TSRef<Vst::Node>& Rhs) { AppendChildInternal(Rhs); }
+        void AppendChild(const TNodeRef<Node>& Rhs) { AppendChildInternal(Rhs); }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct BinaryOpArrow : public Node
     {
         static const Vst::NodeType StaticType = NodeType::BinaryOpArrow;
-        BinaryOpArrow(const SLocus& Whence, const TSRef<Node>& Lhs, const TSRef<Node>& Rhs)
+        BinaryOpArrow(const SLocus& Whence, const TNodeRef<Node>& Lhs, const TNodeRef<Node>& Rhs)
             : Node(StaticType, Whence)
         {
             _Children.Reserve(2);
@@ -1675,7 +1746,7 @@ namespace Vst
         {
         }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct PrePostCall : public Node
@@ -1684,7 +1755,7 @@ namespace Vst
 
         enum Op { Expression, Option, Pointer, DotIdentifier, SureCall, FailCall };
 
-        PrePostCall(const TSRef<Node>& FirstChild, const SLocus& Whence) : Node(StaticType, Whence)
+        PrePostCall(const TNodeRef<Node>& FirstChild, const SLocus& Whence) : Node(StaticType, Whence)
         {
             AppendChild(FirstChild);
         }
@@ -1715,13 +1786,13 @@ namespace Vst
         }
 
         VERSECOMPILER_API
-        TSRef<Clause> PrependQMark(const SLocus& Whence);
+        TNodeRef<Clause> PrependQMark(const SLocus& Whence);
 
         VERSECOMPILER_API
-        TSRef<Clause> PrependHat(const SLocus& Whence);
+        TNodeRef<Clause> PrependHat(const SLocus& Whence);
 
         VERSECOMPILER_API
-        void PrependCallArgs(bool bCanFail, const TSRef<Clause>& Args);
+        void PrependCallArgs(bool bCanFail, const TNodeRef<Clause>& Args);
 
         VERSECOMPILER_API
         void AppendQMark(const SLocus& Whence);
@@ -1730,15 +1801,15 @@ namespace Vst
         void AppendHat(const SLocus& Whence);
 
         VERSECOMPILER_API
-        void AppendCallArgs(bool bCanFail, const TSRef<Clause>& Args);
+        void AppendCallArgs(bool bCanFail, const TNodeRef<Clause>& Args);
 
         VERSECOMPILER_API
-        void AppendDotIdent(const SLocus& Whence, const TSRef<Identifier>& Ident);
+        void AppendDotIdent(const SLocus& Whence, const TNodeRef<Identifier>& Ident);
 
         VERSECOMPILER_API
-        TSPtr<Clause> TakeLastArgs();
+        TNodePtr<Clause> TakeLastArgs();
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct IntLiteral : public CAtom
@@ -1747,7 +1818,7 @@ namespace Vst
 
         IntLiteral(const CUTF8StringView& InSourceText, const SLocus& Whence) : CAtom(InSourceText, StaticType, Whence) {}
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct FloatLiteral : public CAtom
@@ -1769,7 +1840,7 @@ namespace Vst
             , _Format(Format)
         {}
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct CharLiteral : public Node
@@ -1794,7 +1865,7 @@ namespace Vst
             , _Value(Value)
         {}
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
 
         VERSECOMPILER_API CUTF8String ToString() const;
     };
@@ -1807,7 +1878,7 @@ namespace Vst
             : CAtom(SyntaxSource, StaticType, Whence)
         {}
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct PathLiteral : public CAtom
@@ -1816,7 +1887,7 @@ namespace Vst
 
         PathLiteral(const CUTF8StringView& InPath, const SLocus& Whence) : CAtom(InPath, StaticType, Whence) {}
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct Interpolant : public CAtom
@@ -1827,7 +1898,7 @@ namespace Vst
             : CAtom(SyntaxSource, StaticType, Whence)
         {}
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct InterpolatedString : public CAtom
@@ -1838,14 +1909,14 @@ namespace Vst
             : CAtom(SyntaxSource, StaticType, Whence)
         {}
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct Lambda : public Node
     {
         static const Vst::NodeType StaticType = NodeType::Lambda;
 
-        Lambda(const SLocus& Whence, const TSRef<Node>& Domain, const TSRef<Node>& Range)
+        Lambda(const SLocus& Whence, const TNodeRef<Node>& Domain, const TNodeRef<Node>& Range)
             : Node(StaticType, Whence)
         {
             _Children.Reserve(2);
@@ -1859,10 +1930,10 @@ namespace Vst
         {
         }
 
-        const TSRef<Node>& GetDomain() const { return _Children[0]; }
-        const TSRef<Clause>& GetRange() const { return _Children[1].As<Clause>(); }
+        const TNodeRef<Node>& GetDomain() const { return _Children[0]; }
+        const TNodeRef<Clause>& GetRange() const { return _Children[1].As<Clause>(); }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct Control : public Node
@@ -1881,26 +1952,26 @@ namespace Vst
         {
         }
 
-        Control(const TSRef<Node>& Child, const SLocus& Whence, EKeyword Keyword)
+        Control(const TNodeRef<Node>& Child, const SLocus& Whence, EKeyword Keyword)
             : Control(Whence, Keyword)
         {
             AppendChild(Child);
         }
 
-        const TSRef<Vst::Node>& GetReturnExpression() const { return _Children[0]; }
+        const TNodeRef<Node>& GetReturnExpression() const { return _Children[0]; }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
 
         EKeyword _Keyword;
     };
 
-    using ClauseArray = LArray<TSRef<Clause>>;
+    using ClauseArray = LArray<TNodeRef<Clause>>;
 
     struct Macro : public Node
     {
         static const Vst::NodeType StaticType = NodeType::Macro;
 
-        Macro(SLocus Whence, const TSRef<Vst::Node>& MacroName, const uLang::TArray<TSRef<Vst::Clause>>& InChildren) : Node(StaticType, Whence)
+        Macro(SLocus Whence, const TNodeRef<Node>& MacroName, const uLang::TArray<TNodeRef<Clause>>& InChildren) : Node(StaticType, Whence)
         {
             _Children.Empty(InChildren.Num() + 1);
             AppendChildInternal(MacroName);
@@ -1915,16 +1986,16 @@ namespace Vst
         {
         }
 
-        const TSRef<Vst::Node>& GetName() const { return GetChildren()[0]; }
-        const TSRef<Vst::Clause>& GetClause(int32_t ClauseIndex) const { return GetChildren()[ClauseIndex + 1].As<Clause>(); }
-        TSRef<Clause> TakeClause(int32_t ClauseIndex, const TSPtr<Node> Replacement = TSPtr<Clause>())
+        const TNodeRef<Node>& GetName() const { return GetChildren()[0]; }
+        const TNodeRef<Clause>& GetClause(int32_t ClauseIndex) const { return GetChildren()[ClauseIndex + 1].As<Clause>(); }
+        TNodeRef<Clause> TakeClause(int32_t ClauseIndex, const TNodePtr<Node> Replacement = TNodePtr<Clause>())
         {
             return TakeChildAt(ClauseIndex + 1, Replacement).As<Clause>();
         }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
 
-        void ReplaceWith(const TSRef<Vst::Node>& MacroName, const TSRef<Vst::Clause>& Child) {
+        void ReplaceWith(const TNodeRef<Node>& MacroName, const TNodeRef<Clause>& Child) {
             _Children.Empty(2);
             AppendChildInternal(MacroName);
             AppendChildInternal(Child);
@@ -1945,19 +2016,9 @@ namespace Vst
             }
         }
 
-        Parens(SLocus Whence, Clause::EForm Form, const uLang::TSRefArray<Node>& InChildren)
-            : Node(StaticType, Whence), _Form(Form)
-        {
-            _Children.Reserve(InChildren.Num());
-            for (const auto& Child : InChildren)
-            {
-                AppendChild(Child);
-            }
-        }
-
         Clause::EForm GetForm() const { return _Form; }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
 
     private:
         Clause::EForm _Form;
@@ -1967,13 +2028,13 @@ namespace Vst
     {
         static const Vst::NodeType StaticType = NodeType::Commas;
 
-        Commas(SLocus Whence, const uLang::TSRefArray<Node>& InChildren = {})
+        Commas(SLocus Whence, const NodeArray& InChildren = {})
             : Node(StaticType, Whence)
         {
             AppendChildren(InChildren);
         }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct Placeholder : public CAtom
@@ -1983,7 +2044,7 @@ namespace Vst
         Placeholder(const SLocus& Whence) : CAtom("", StaticType, Whence) {};
         Placeholder(const uLang::CUTF8StringView& CodeStr, const SLocus& Whence) : CAtom(CodeStr, StaticType, Whence) {};
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     struct ParseError : public Node
@@ -1999,9 +2060,9 @@ namespace Vst
 
         const char* GetError() const { return _Error; }
 
-        void AddChild(const TSRef<Vst::Node>& InnerError) { AppendChildInternal(InnerError); }
+        void AddChild(const TNodeRef<Node>& InnerError) { AppendChildInternal(InnerError); }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
 
     private:
         const char* _Error;
@@ -2012,7 +2073,7 @@ namespace Vst
     {
         static const Vst::NodeType StaticType = NodeType::Escape;
 
-        Escape(const SLocus& Whence, const TSRef<Node>& Child)
+        Escape(const SLocus& Whence, const TNodeRef<Node>& Child)
             : Node(StaticType, Whence)
         {
             AppendChild(Child);
@@ -2024,7 +2085,7 @@ namespace Vst
         {
         }
 
-        VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+        VERSECOMPILER_API TNodeRef<Node> CloneNode() const override;
     };
 
     /**
@@ -2055,7 +2116,7 @@ namespace Vst
      **/
 
     template <class VisitPolicy, typename ReturnType>
-    void Node::VisitWith(const TSRef<Vst::Node>& node, VisitPolicy& visit_policy)
+    void Node::VisitWith(const TNodeRef<Node>& node, VisitPolicy& visit_policy)
     {
         const Vst::NodeType node_type = node->GetElementType();
         switch (node_type)
@@ -2104,8 +2165,8 @@ ULANG_ENUM_BIT_FLAGS(EPrettyPrintBehaviour, inline);
  * @param Source string to append to
  * @see VstSnippetAsCodeSourceChain(), VstSnippetAsCodeSource(), VstAsCodeSourceAppend()
  **/
-VERSECOMPILER_API void VstPrintAppend(const TSRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
-inline CUTF8String PrintVst(const TSRef<Vst::Node>& VstNode)
+VERSECOMPILER_API void VstPrintAppend(const Vst::TNodeRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
+inline CUTF8String PrintVst(const Vst::TNodeRef<Vst::Node>& VstNode)
 {
     CUTF8StringBuilder Source; VstPrintAppend(VstNode, Source); return Source.MoveToString();
 }
@@ -2118,35 +2179,35 @@ inline CUTF8String PrintVst(const TSRef<Vst::Node>& VstNode)
  * @param Source string to append to
  * @see VstSnippetAsCodeSourceChain(), VstSnippetAsCodeSource(), VstAsCodeSourceAppend()
  **/
-VERSECOMPILER_API void VstAsCodeSourceAppend(const TSRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
-VERSECOMPILER_API void VstAsCodeSourceAppend(const TSRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags, CUTF8StringBuilder& Source);
-VERSECOMPILER_API void VstAsCodeSourceAppend(const TSRef<Vst::PrePostCall>& VstNode, CUTF8StringBuilder& OutSource, int32_t FirstChildIndex, int32_t LastChildIndex);
-VERSECOMPILER_API void VstAsCodeSourceAppend(const TSRef<Vst::Clause>& VstClause, CUTF8StringBuilder& OutSource, int32_t InitialIndent, CUTF8String const& Separator);
+VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
+VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags, CUTF8StringBuilder& Source);
+VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::PrePostCall>& VstNode, CUTF8StringBuilder& OutSource, int32_t FirstChildIndex, int32_t LastChildIndex);
+VERSECOMPILER_API void VstAsCodeSourceAppend(const Vst::TNodeRef<Vst::Clause>& VstClause, CUTF8StringBuilder& OutSource, int32_t InitialIndent, CUTF8String const& Separator);
 
-inline CUTF8String PrettyPrintVst(const TSRef<Vst::Node>& VstNode)
+inline CUTF8String PrettyPrintVst(const Vst::TNodeRef<Vst::Node>& VstNode)
 {
     CUTF8StringBuilder Source; VstAsCodeSourceAppend(VstNode, Source); return Source.MoveToString();
 }
 
-inline CUTF8String PrettyPrintVst(const TSRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags)
+inline CUTF8String PrettyPrintVst(const Vst::TNodeRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags)
 {
     CUTF8StringBuilder Source; VstAsCodeSourceAppend(VstNode, Flags, Source); return Source.MoveToString();
 }
 
-inline CUTF8String PrettyPrintVst(const TSRef<Vst::PrePostCall>& VstNode, int32_t FirstChildIndex, int32_t LastChildIndex)
+inline CUTF8String PrettyPrintVst(const Vst::TNodeRef<Vst::PrePostCall>& VstNode, int32_t FirstChildIndex, int32_t LastChildIndex)
 {
     CUTF8StringBuilder Source; VstAsCodeSourceAppend(VstNode, Source, FirstChildIndex, LastChildIndex); return Source.MoveToString();
 }
 
-inline CUTF8String PrettyPrintClause(const TSRef<Vst::Clause>& VstClause, int32_t InitialIndent, CUTF8String const& Separator)
+inline CUTF8String PrettyPrintClause(const Vst::TNodeRef<Vst::Clause>& VstClause, int32_t InitialIndent, CUTF8String const& Separator)
 {
     CUTF8StringBuilder OutSource;
     VstAsCodeSourceAppend(VstClause, OutSource, InitialIndent, Separator);
     return OutSource.MoveToString();
 }
 
-VERSECOMPILER_API bool GeneratePathToNode(const TSRef<Vst::Node>& Node, const TSRef<Vst::Snippet>& VstSnippet, SPathToNode& PathToNode);
-VERSECOMPILER_API TSPtr<Vst::Node> GetNodeFromPath(const TSRef<Vst::Snippet>& VstSnippet, const SPathToNode& Path, bool bReturnParent=false);
+VERSECOMPILER_API bool GeneratePathToNode(const Vst::TNodeRef<Vst::Node>& Node, const Vst::TNodeRef<Vst::Snippet>& VstSnippet, SPathToNode& PathToNode);
+VERSECOMPILER_API Vst::TNodePtr<Vst::Node> GetNodeFromPath(const Vst::TNodeRef<Vst::Snippet>& VstSnippet, const SPathToNode& Path, bool bReturnParent=false);
 
 /** 
  * Gets the signed distance between a locus and a row/column text position. The closest distance to the locus range is used.

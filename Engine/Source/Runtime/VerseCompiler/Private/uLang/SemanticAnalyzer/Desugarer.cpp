@@ -38,7 +38,7 @@ public:
         };
         uLang::TArray<SPackageVertex> Vertices;
         Vertices.Reserve(VstProject.GetChildCount());
-        for (const TSRef<Vst::Node>& VstPackage : VstProject.GetChildren())
+        for (const Vst::TNodeRef<Vst::Node>& VstPackage : VstProject.GetChildren())
         {
             ULANG_ASSERTF(VstPackage->GetElementType() == Vst::NodeType::Package, "Toolchain must ensure that a project only ever contains packages.");
             Vertices.Add({ DesugarPackage(static_cast<const Vst::Package&>(*VstPackage)), {} });
@@ -166,7 +166,7 @@ private:
         uLang::TGuardValue<CAstPackage*> CurrentPackageGuard(_Package, AstPackage.Get());
 
         // Desugar all the package's modules or snippets.
-        for (const TSRef<Vst::Node>& VstNode : VstPackage.GetChildren())
+        for (const Vst::TNodeRef<Vst::Node>& VstNode : VstPackage.GetChildren())
         {
             if (VstNode->GetElementType() == Vst::NodeType::Module)
             {
@@ -198,7 +198,7 @@ private:
         }
 
         // Desugar the module's children, which may be either submodules or snippets.
-        for (const TSRef<Vst::Node>& VstNode : VstModule.GetChildren())
+        for (const Vst::TNodeRef<Vst::Node>& VstNode : VstModule.GetChildren())
         {
             if (VstNode->GetElementType() == Vst::NodeType::Module)
             {
@@ -223,7 +223,7 @@ private:
         TSRef<CExprSnippet> AstSnippet = TSRef<CExprSnippet>::New(VstSnippet._Path);
 
         // Desugar all the snippet's top-level expressions.
-        for (const TSRef<Vst::Node>& VstNode : VstSnippet.GetChildren())
+        for (const Vst::TNodeRef<Vst::Node>& VstNode : VstSnippet.GetChildren())
         {
             if (!VstNode->IsA<Vst::Comment>())
             {
@@ -283,7 +283,7 @@ private:
         Vst::Where::RhsView RhsVstView = WhereVst.GetRhs();
         TSPtrArray<CExpressionBase> RhsAst;
         RhsAst.Reserve(RhsVstView.Num());
-        for (const TSRef<Vst::Node>& RhsVst : RhsVstView)
+        for (const Vst::TNodeRef<Vst::Node>& RhsVst : RhsVstView)
         {
             RhsAst.Add(DesugarExpressionVst(*RhsVst));
         }
@@ -318,7 +318,7 @@ private:
         const Vst::Definition& DefinitionVst,
         const Vst::Identifier& MessageKeyVst,
         const CUTF8String& MessageDefaultText,
-        const TSRef<Vst::Node>& MessageTypeVst,
+        const Vst::TNodeRef<Vst::Node>& MessageTypeVst,
         const uLang::TArray<SNameTypeIdentifierPair>& NameTypePairs,
         bool bIsFunction)
     {
@@ -545,7 +545,7 @@ private:
         const Vst::Definition& DefinitionVst,
         const Vst::Identifier& MessageKeyVst,
         const CUTF8String& MessageDefaultText,
-        const TSRef<Vst::Node>& MessageTypeVst,
+        const Vst::TNodeRef<Vst::Node>& MessageTypeVst,
         TArray<TSRef<CExpressionBase>>& Parameters,
         bool bIsFunction)
     {
@@ -660,7 +660,7 @@ private:
 
     TSPtr<CExpressionBase> TryDesugarLocalizable(const Vst::Definition& DefinitionVst)
     {
-        TSRef<Vst::Node> LhsVst = DefinitionVst.GetOperandLeft();
+        Vst::TNodeRef<Vst::Node> LhsVst = DefinitionVst.GetOperandLeft();
 
         bool bEnableNamedParametersForLocalize = VerseFN::UploadedAtFNVersion::EnableNamedParametersForLocalize(_Package->_UploadedAtFNVersion);
 
@@ -680,7 +680,7 @@ private:
         //
 
         const Vst::Identifier* MaybeLocalizedIdentifier = nullptr;
-        TSPtr<Vst::Node> MaybeLocalizedType;
+        Vst::TNodePtr<Vst::Node> MaybeLocalizedType;
         const Vst::Clause* MaybeLocalizedArgs = nullptr;
 
         if (const Vst::Identifier* LhsIdentifier = LhsVst->AsNullable<Vst::Identifier>())
@@ -705,8 +705,8 @@ private:
 
                     if (PrePostCallNode && (PrePostCallNode->GetChildCount() >= 2))
                     {
-                        TSRef<Vst::Node> PrePostCallFirstChild = PrePostCallNode->GetChildren()[0];
-                        TSRef<Vst::Node> PrePostCallSecondChild = PrePostCallNode->GetChildren()[1];
+                        Vst::TNodeRef<Vst::Node> PrePostCallFirstChild = PrePostCallNode->GetChildren()[0];
+                        Vst::TNodeRef<Vst::Node> PrePostCallSecondChild = PrePostCallNode->GetChildren()[1];
 
                         // this is case 4 and 6
                         MaybeLocalizedIdentifier = PrePostCallFirstChild->AsNullable<Vst::Identifier>();
@@ -722,8 +722,8 @@ private:
             // this is hit for case 3 and 5
             if (PrePostCallNode->GetChildCount() >= 2)
             {
-                TSRef<Vst::Node> PrePostCallFirstChild = PrePostCallNode->GetChildren()[0];
-                TSRef<Vst::Node> PrePostCallSecondChild = PrePostCallNode->GetChildren()[1];
+                Vst::TNodeRef<Vst::Node> PrePostCallFirstChild = PrePostCallNode->GetChildren()[0];
+                Vst::TNodeRef<Vst::Node> PrePostCallSecondChild = PrePostCallNode->GetChildren()[1];
 
                 // this is case 3 and 5
                 MaybeLocalizedIdentifier = PrePostCallFirstChild->AsNullable<Vst::Identifier>();
@@ -739,7 +739,7 @@ private:
                 if (MaybeLocalizedArgs)
                 {
                     // this collects the pairs of function parameter name and type, (Subject,string) and (Rank,int) in the above example
-                    for (const TSRef<Vst::Node>& ArgNode : MaybeLocalizedArgs->GetChildren())
+                    for (const Vst::TNodeRef<Vst::Node>& ArgNode : MaybeLocalizedArgs->GetChildren())
                     {
                         if (ArgNode->GetElementType() == Vst::NodeType::TypeSpec)
                         {
@@ -775,7 +775,7 @@ private:
                 {
                     if (MaybeLocalizedArgs)
                     {
-                        for (const TSRef<Vst::Node>& ParamVst : MaybeLocalizedArgs->GetChildren())
+                        for (const Vst::TNodeRef<Vst::Node>& ParamVst : MaybeLocalizedArgs->GetChildren())
                         {
                             Arguments.Add(DesugarExpressionVst(*ParamVst));
                         }
@@ -783,8 +783,8 @@ private:
                 }
 
                 // Now get the RHS value
-                TSRef<Vst::Node> RhsVst    = DefinitionVst.GetOperandRight();
-                TSPtr<Vst::Node> ValueNode = RhsVst;
+                Vst::TNodeRef<Vst::Node> RhsVst    = DefinitionVst.GetOperandRight();
+                Vst::TNodePtr<Vst::Node> ValueNode = RhsVst;
 
                 // Unwrap if wrapped in a clause
                 if (RhsVst->GetElementType() == Vst::NodeType::Clause)
@@ -817,7 +817,7 @@ private:
                         bool bHasNonLiteralInterpolants = false;
                         CUTF8StringBuilder DecodedString;
 
-                        for (const TSRef<Vst::Node>& RhsChildNode : RhsInterpolatedString->GetChildren())
+                        for (const Vst::TNodeRef<Vst::Node>& RhsChildNode : RhsInterpolatedString->GetChildren())
                         {
                             auto AppendInvalidInterpolantError = [&]()
                             {
@@ -925,8 +925,8 @@ private:
 
     TSRef<CExpressionBase> DesugarDefinition(const Vst::Definition& DefinitionVst)
     {
-        TSRef<Vst::Node> LhsVst = DefinitionVst.GetOperandLeft();
-        TSRef<Vst::Node> RhsVst = DefinitionVst.GetOperandRight();
+        Vst::TNodeRef<Vst::Node> LhsVst = DefinitionVst.GetOperandLeft();
+        Vst::TNodeRef<Vst::Node> RhsVst = DefinitionVst.GetOperandRight();
         TSPtr<CExpressionBase> Element;
         TSPtr<CExpressionBase> ValueDomain;
         CSymbol                Name;
@@ -969,8 +969,8 @@ private:
 
     TSRef<CExpressionBase> DesugarAssignment(const Vst::Assignment& AssignmentVst)
     {
-        TSRef<Vst::Node> LhsVst = AssignmentVst.GetOperandLeft();
-        TSRef<Vst::Node> RhsVst = AssignmentVst.GetOperandRight();
+        Vst::TNodeRef<Vst::Node> LhsVst = AssignmentVst.GetOperandLeft();
+        Vst::TNodeRef<Vst::Node> RhsVst = AssignmentVst.GetOperandRight();
         Vst::Assignment::EOp Op = RhsVst->GetTag<Vst::Assignment::EOp>();
         // Desugar the LHS and RHS subexpressions.
         TSRef<CExpressionBase> LhsAst = DesugarExpressionVst(*LhsVst);
@@ -1193,7 +1193,7 @@ private:
     {
         if ((VstNode.GetElementType() == Vst::NodeType::PrePostCall) && (VstNode.GetChildCount() >= 2))
         {
-            TSRef<Vst::Node> VarChild0 = VstNode.GetChildren()[0];
+            Vst::TNodeRef<Vst::Node> VarChild0 = VstNode.GetChildren()[0];
             Vst::Node* VarChild1 = VstNode.GetChildren()[1];
 
             // No qualified named parameters yet
@@ -1355,7 +1355,7 @@ private:
             //@jira SOL-998 : This use-case needs to be updated
             for (int32_t i = ExpressionIndex-1; i >= 0; i -= 1)
             {
-                const TSRef<Vst::Node>& PpcChildNode = Ppc.GetChildren()[i];
+                const Vst::TNodeRef<Vst::Node>& PpcChildNode = Ppc.GetChildren()[i];
                 switch (PpcChildNode->GetTag<PpcOp>())
                 {
                 case PpcOp::Expression: { ULANG_ERRORF("Expression should have been processed by the 'HANDLE POSTFIXES' above."); } break;
@@ -1383,7 +1383,7 @@ private:
                         ULANG_ASSERTF(PpcChildNode->IsA<Vst::Clause>(), "Expected prefix [] operand to be a clause");
                         Vst::Clause& LhsClause = PpcChildNode->As<Vst::Clause>();
                         uLang::TArray<TSRef<CExpressionBase>> LhsAsts;
-                        for (const TSRef<Vst::Node>& LhsVst : LhsClause.GetChildren())
+                        for (const Vst::TNodeRef<Vst::Node>& LhsVst : LhsClause.GetChildren())
                         {
                             LhsAsts.Add(DesugarExpressionVst(*LhsVst));
                         }
@@ -1573,7 +1573,7 @@ private:
 
         TArray<TSRef<CExpressionBase>> DesugaredChildren;
         TSPtr<CExprString> TailString;
-        for (const TSRef<Vst::Node>& ChildNode : InterpolatedStringNode.GetChildren())
+        for (const Vst::TNodeRef<Vst::Node>& ChildNode : InterpolatedStringNode.GetChildren())
         {
             if (Vst::StringLiteral* StringLiteral = ChildNode->AsNullable<Vst::StringLiteral>())
             {
@@ -1945,7 +1945,7 @@ private:
         return Move(AstNode);
     }
     
-    uLang::TArray<SAttribute> DesugarAttributes(const uLang::TArray<TSRef<Vst::Node>>& AttributeVsts)
+    uLang::TArray<SAttribute> DesugarAttributes(const uLang::TArray<Vst::TNodeRef<Vst::Node>>& AttributeVsts)
     {
         auto FilterAcceptAll = [](const Vst::Node&)->bool { return true; };
 
@@ -1953,10 +1953,10 @@ private:
     }
 
     template<typename TPredicate>
-    uLang::TArray<SAttribute> DesugarAttributesFiltered(const uLang::TArray<TSRef<Vst::Node>>& AttributeVsts, TPredicate FilterPredicate)
+    uLang::TArray<SAttribute> DesugarAttributesFiltered(const uLang::TArray<Vst::TNodeRef<Vst::Node>>& AttributeVsts, TPredicate FilterPredicate)
     {
         uLang::TArray<SAttribute> AttributeAsts;
-        for (const TSRef<Vst::Node>& AttributeWrapperVst : AttributeVsts)
+        for (const Vst::TNodeRef<Vst::Node>& AttributeWrapperVst : AttributeVsts)
         {
             // the actual attribute node is wrapped in a dummy Clause (used to preserve comments
             // in the VST and tell us whether it's a prepend attribute or append specifier)

@@ -44,12 +44,12 @@ struct SGenerateVstCapture final
 {
 	/// The significant syntax nodes that have been created as part of the string
 	/// being captured above.
-	TArray<TSRef<Node>> Nodes; // TSRefArray<Node> seems to give memory leaks
-							   // during Linux ASAN/UBSAN tests
+	TArray<TNodeRef<Node>> Nodes; // Node::NodeArray seems to give memory leaks
+								  // during Linux ASAN/UBSAN tests
 
 	/// These are the full captures for the string that allows reconstruction of
 	/// `String` from the contents here.
-	TArray<TSRef<Node>> CaptureNodes;
+	TArray<TNodeRef<Node>> CaptureNodes;
 
 	bool IsEmpty() const
 	{
@@ -110,8 +110,8 @@ private:
 struct SGenerateCommon
 {
 	// Common Types.
-	using SyntaxType = TSRef<Node>;
-	using SyntaxesType = TSRefArray<Node>; // Was uLang::TArray<SyntaxType>
+	using SyntaxType = TNodeRef<Node>;
+	using SyntaxesType = Node::NodeArray;
 	using ErrorType =
 		TSPtr<SGlitch>; // Must use TSPtr<> rather than TSRef<> since
 						// Verse::Grammar::TResult<> needs default constructor
@@ -187,24 +187,6 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 
 	//-------------------------------------------------------------------------------------------------
 	static SLocus CombineLocus(const SyntaxesType& Nodes)
-	{
-		if (ULANG_ENSUREF(
-				Nodes.IsFilled(),
-				"No syntax nodes - cannot compute combined text range."))
-		{
-			SLocus Whence = Nodes[0]->Whence();
-			for (int32_t Index = 1; Index < Nodes.Num(); ++Index)
-			{
-				Whence |= Nodes[Index]->Whence();
-			}
-			return Whence;
-		}
-
-		return SLocus();
-	}
-
-	//-------------------------------------------------------------------------------------------------
-	static SLocus CombineLocus(const NodeArray& Nodes)
 	{
 		if (ULANG_ENSUREF(
 				Nodes.IsFilled(),
@@ -329,9 +311,9 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	{
 		S.Append(T);
 
-		for (const TSRef<Node>& Ref : T.Nodes)
+		for (const TNodeRef<Node>& Ref : T.Nodes)
 		{
-			TSRef<Node> NewRef = Ref;
+			TNodeRef<Node> NewRef = Ref;
 			S.Nodes.Add(NewRef);
 		}
 	}
@@ -371,11 +353,11 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		if (!bHasFraction && !bHasExponent)
 		{
 			// It is an integer
-			return TSRef<IntLiteral>::New(NumText, AsLocus(Snippet));
+			return TNodeRef<IntLiteral>::New(NumText, AsLocus(Snippet));
 		}
 
 		// It is a 64-bit float
-		return TSRef<FloatLiteral>::New(NumText, FloatLiteral::EFormat::F64,
+		return TNodeRef<FloatLiteral>::New(NumText, FloatLiteral::EFormat::F64,
 			AsLocus(Snippet));
 	}
 
@@ -386,7 +368,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		HexString.Append("0x");
 		HexString.Append(AsStringView(Digits));
 
-		return TSRef<IntLiteral>::New(HexString, AsLocus(Snippet));
+		return TNodeRef<IntLiteral>::New(HexString, AsLocus(Snippet));
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -484,7 +466,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				}
 
 				NumStr.Append(AsStringView(Units));
-				return TSRef<FloatLiteral>::New(NumStr, Format, Num->Whence() | Whence);
+				return TNodeRef<FloatLiteral>::New(NumStr, Format, Num->Whence() | Whence);
 			}
 
 			case 'r':
@@ -559,7 +541,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			// preceding it which is usually an identifier.
 			AppendSpecifiers(MacroCommand, Clause1.Specifiers);
 		}
-		TSRef<Clause> ArgClauseNode = TSRef<Clause>::New(
+		TNodeRef<Clause> ArgClauseNode = TNodeRef<Clause>::New(
 			uint8_t(TokenToRes(Clause1)), AsLocus(Clause1.BlockSnippet),
 			AsClauseForm(Clause1));
 		SetClausePunctuation(Clause1, *ArgClauseNode);
@@ -590,8 +572,8 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 
 			vsyntax::res_t Reserved = TokenToRes(*Clause2);
 			// Should essentially be the same as Clause1 above
-			TSRef<Clause> DoClauseNode =
-				TSRef<Clause>::New(uint8_t(Reserved), AsLocus(Clause2->BlockSnippet),
+			TNodeRef<Clause> DoClauseNode =
+				TNodeRef<Clause>::New(uint8_t(Reserved), AsLocus(Clause2->BlockSnippet),
 					AsClauseForm(*Clause2));
 			SetClausePunctuation(*Clause2, *DoClauseNode);
 			DoClauseNode->AppendChildren(Clause2->Elements);
@@ -620,7 +602,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			}
 
 			// Should essentially be the same as Clause1 above
-			TSRef<Clause> PostClauseNode = TSRef<Clause>::New(
+			TNodeRef<Clause> PostClauseNode = TNodeRef<Clause>::New(
 				uint8_t(TokenToRes(*Clause3)), AsLocus(Clause3->BlockSnippet),
 				AsClauseForm(*Clause3));
 			SetClausePunctuation(*Clause3, *PostClauseNode);
@@ -658,7 +640,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				// TODO: (yiliang.siew) This is a little tricky because it's not clear
 				// how to handle newlines within the leading token punctuation
 				// appropriately in this case. We're just dealing with comments for now.
-				for (const TSRef<Node>& CurNode : Clause3->TokenLeading.Nodes)
+				for (const TNodeRef<Node>& CurNode : Clause3->TokenLeading.Nodes)
 				{
 					if (CurNode->IsA<Verse::Vst::Comment>())
 					{
@@ -676,7 +658,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 
 		if (!MacroCommand->IsA<Identifier>())
 		{
-			return TSRef<Macro>::New(Whence, MacroCommand, Clauses);
+			return TNodeRef<Macro>::New(Whence, MacroCommand, Clauses);
 		}
 
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -686,16 +668,16 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 
 		if (MacroStr == CUTF8StringView("stub"))
 		{
-			TSPtr<Placeholder> NewPlaceholderVstNode;
+			TNodePtr<Placeholder> NewPlaceholderVstNode;
 
 			if (Clauses.IsFilled() && Clauses[0]->GetChildren().IsFilled())
 			{
 				CUTF8String tx = Verse::PrettyPrintVst(Clauses[0]->GetChildren()[0]);
-				NewPlaceholderVstNode = TSRef<Placeholder>::New(tx, Whence);
+				NewPlaceholderVstNode = TNodeRef<Placeholder>::New(tx, Whence);
 			}
 			else
 			{
-				NewPlaceholderVstNode = TSRef<Placeholder>::New(Whence);
+				NewPlaceholderVstNode = TNodeRef<Placeholder>::New(Whence);
 			}
 
 			return NewPlaceholderVstNode.AsRef();
@@ -703,10 +685,10 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 
 		if (MacroStr == CUTF8StringView("if"))
 		{
-			TSPtr<Clause> ConditionalClause;
-			const TSRef<FlowIf> NewIfNode = TSRef<FlowIf>::New(Whence);
-			const TSRef<Clause> IfIdentifierClause =
-				TSRef<Clause>::New(MacroCommand->Whence(), Clause::EForm::Synthetic);
+			TNodePtr<Clause> ConditionalClause;
+			const TNodeRef<FlowIf> NewIfNode = TNodeRef<FlowIf>::New(Whence);
+			const TNodeRef<Clause> IfIdentifierClause =
+				TNodeRef<Clause>::New(MacroCommand->Whence(), Clause::EForm::Synthetic);
 			NewIfNode->AddIfIdentifier(IfIdentifierClause);
 			// We must also transfer the comments over from the `if` identifier to the
 			// newly-created clause.
@@ -718,7 +700,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			bool bThenClause = false;
 			bool bElseClause = false;
 
-			for (const TSRef<Clause>& CurrentClause : Clauses)
+			for (const TNodeRef<Clause>& CurrentClause : Clauses)
 			{
 				// Treat any clause after `else` encountered as unexpected otherwise
 				// handle known clause tags
@@ -816,7 +798,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					{
 						// NOTE: (yiliang.siew) We also have to transfer any comments here
 						// as part of the flattening process.
-						const TSRef<Node> FlowIfNode = CurrentClause->GetChildren()[0];
+						const TNodeRef<Node> FlowIfNode = CurrentClause->GetChildren()[0];
 						// NOTE: (yiliang.siew) This is the condition clause of the "else
 						// if" token.
 						if (FlowIfNode->GetChildCount() == 0)
@@ -828,7 +810,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 						}
 						else
 						{
-							const TSRef<Node> ClauseToTransferTo =
+							const TNodeRef<Node> ClauseToTransferTo =
 								FlowIfNode->GetChildren()[0];
 							Node::TransferPrefixComments(CurrentClause, ClauseToTransferTo);
 							Node::TransferPostfixComments(CurrentClause, ClauseToTransferTo);
@@ -837,7 +819,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 						// form desired, so just append them to the current `if` node. Note
 						// that the nested `if` may not have an `else` block itself so the
 						// flattened multi-`if` may also have no `else` block.
-						const TSRef<Node> NestedIf = CurrentClause->TakeChildAt(0);
+						const TNodeRef<Node> NestedIf = CurrentClause->TakeChildAt(0);
 						Node::TransferChildren(NestedIf, NewIfNode);
 					}
 					else
@@ -862,19 +844,19 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			}
 			return NewIfNode;
 		}
-		return TSRef<Macro>::New(Whence, MacroCommand, Clauses);
+		return TNodeRef<Macro>::New(Whence, MacroCommand, Clauses);
 	}
 
 	//-------------------------------------------------------------------------------------------------
 	ResultType Native(const SSnippet& Snippet, const SText& Name) const
 	{
-		return TSRef<Identifier>::New(AsStringView(Name), AsLocus(Snippet));
+		return TNodeRef<Identifier>::New(AsStringView(Name), AsLocus(Snippet));
 	}
 
 	//-------------------------------------------------------------------------------------------------
 	ResultType Native(const SSnippet& Snippet, const char* NameCStr) const
 	{
-		return TSRef<Identifier>::New(CUTF8StringView(NameCStr), AsLocus(Snippet));
+		return TNodeRef<Identifier>::New(CUTF8StringView(NameCStr), AsLocus(Snippet));
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -888,7 +870,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		Name.Append(AsStringView(NameB));
 		Name.Append(AsStringView(NameC));
 
-		return TSRef<Identifier>::New(Name, AsLocus(Snippet));
+		return TNodeRef<Identifier>::New(Name, AsLocus(Snippet));
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -899,10 +881,10 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		{
 			const int32_t NumLeadingNewLines =
 				QualifierBlock.PunctuationLeading.CountNumTrailingNewLines();
-			const TSRef<Node>& FirstNodeInQualifier = QualifierBlock.Elements.First();
+			const TNodeRef<Node>& FirstNodeInQualifier = QualifierBlock.Elements[0];
 			FirstNodeInQualifier->SetNumNewLinesBefore(
 				FirstNodeInQualifier->NumNewLinesBefore() + NumLeadingNewLines);
-			for (const TSRef<Node>& CurNode :
+			for (const TNodeRef<Node>& CurNode :
 				QualifierBlock.PunctuationLeading.Nodes)
 			{
 				if (CurNode->IsA<Verse::Vst::Comment>())
@@ -915,10 +897,10 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		if (!QualifierBlock.ElementsTrailing.IsEmpty() && !QualifierBlock.Elements.IsEmpty())
 		{
 			const int32_t NumTrailingNewLines = QualifierBlock.ElementsTrailing.CountNumLeadingNewLines();
-			const TSRef<Node>& LastNodeInQualifier = QualifierBlock.Elements.Last();
+			const TNodeRef<Node>& LastNodeInQualifier = QualifierBlock.Elements.Last();
 			LastNodeInQualifier->SetNumNewLinesAfter(
 				LastNodeInQualifier->NumNewLinesAfter() + NumTrailingNewLines);
-			for (const TSRef<Node>& CurNode : QualifierBlock.ElementsTrailing.Nodes)
+			for (const TNodeRef<Node>& CurNode : QualifierBlock.ElementsTrailing.Nodes)
 			{
 				if (CurNode->IsA<Verse::Vst::Comment>())
 				{
@@ -936,8 +918,8 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 
 		// Translate qualified identifiers to an identifier with the qualifiers as
 		// children.
-		TSRef<Identifier> Result =
-			TSRef<Identifier>::New(AsStringView(Name), AsLocus(Snippet));
+		TNodeRef<Identifier> Result =
+			TNodeRef<Identifier>::New(AsStringView(Name), AsLocus(Snippet));
 		Result->AppendChildren(QualifierBlock.Elements);
 
 		// NOTE: (yiliang.siew) Again, we're purposely re-jiggering the comments
@@ -947,7 +929,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		{
 			const int32_t NumLeadingNewLines = QualifierBlock.ElementsTrailing.CountNumLeadingNewLines();
 			Result->SetNumNewLinesAfter(NumLeadingNewLines);
-			for (const TSRef<Node>& CurNode :
+			for (const TNodeRef<Node>& CurNode :
 				QualifierBlock.PunctuationTrailing.Nodes)
 			{
 				if (CurNode->IsA<Verse::Vst::Comment>())
@@ -979,28 +961,28 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 
 	//-------------------------------------------------------------------------------------------------
 	// This is near the top-level entry point for parsing the entire snippet.
-	TSRef<Clause> File(const BlockType& Block) const
+	TNodeRef<Clause> File(const BlockType& Block) const
 	{
 		SyntaxesType Result = Block.Elements;
 		// NOTE: (yiliang.siew) For any comments remaining that haven't been added,
 		// just add them as block-level comments after everything else.
 		// TODO: (yiliang.siew) This doesn't take newlines leading the nodes here
 		// into account, nor newlines between these nodes.
-		for (const TSRef<Node>& TrailingNode : Block.ElementsTrailing.Nodes)
+		for (const TNodeRef<Node>& TrailingNode : Block.ElementsTrailing.Nodes)
 		{
 			Result.Add(TrailingNode);
 		}
 
-		const TSRef<Clause> BlockAsClause = TSRef<Clause>::New(
+		const TNodeRef<Clause> BlockAsClause = TNodeRef<Clause>::New(
 			Result, BlockElementsLocus(Block), AsClauseForm(Block));
 
 		return BlockAsClause;
 	}
 
-	TSRef<Clause> MakeParameterClause(const BlockType& CallBlock) const
+	TNodeRef<Clause> MakeParameterClause(const BlockType& CallBlock) const
 	{
 		// This handles adding comments for things like `F(G<#Comment#>) := 0`
-		TSRefArray<Node> FinalCallBlockElements;
+		Node::NodeArray FinalCallBlockElements;
 		bool bUseMutatedBlockElements = false;
 		if (!CallBlock.ElementsTrailing.Nodes.IsEmpty())
 		{
@@ -1012,7 +994,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			// they are, since that is the most appropriate.
 			if (NumCallBlockElements == 0)
 			{
-				for (const TSRef<Node>& CurNode : CallBlock.ElementsTrailing.Nodes)
+				for (const TNodeRef<Node>& CurNode : CallBlock.ElementsTrailing.Nodes)
 				{
 					if (CurNode->IsA<Verse::Vst::Comment>())
 					{
@@ -1025,8 +1007,8 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			// only comments are supported.
 			else
 			{
-				const TSRef<Node>& LastElementInCallBlock = CallBlock.Elements.Last();
-				for (const TSRef<Node>& CurNode : CallBlock.ElementsTrailing.Nodes)
+				const TNodeRef<Node>& LastElementInCallBlock = CallBlock.Elements.Last();
+				for (const TNodeRef<Node>& CurNode : CallBlock.ElementsTrailing.Nodes)
 				{
 					if (CurNode->IsA<Verse::Vst::Comment>())
 					{
@@ -1039,7 +1021,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 
 		// Is there a way in which CallBlock.Specifiers may be filled - and then
 		// processed?
-		return TSRef<Clause>::New(
+		return TNodeRef<Clause>::New(
 			bUseMutatedBlockElements ? FinalCallBlockElements : CallBlock.Elements,
 			AsLocus(CallBlock.BlockSnippet), AsClauseForm(CallBlock));
 	}
@@ -1062,7 +1044,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		const SLocus Whence = AsLocus(Snippet);
 		const bool bCanFail = (Mode == EMode::Closed); // Func[]
 
-		TSRef<Clause> ParametersClause = MakeParameterClause(CallBlock);
+		TNodeRef<Clause> ParametersClause = MakeParameterClause(CallBlock);
 
 		if (ReceiverSyntax->IsA<PrePostCall>())
 		{
@@ -1107,7 +1089,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		else
 		{
 			const auto NewCall =
-				TSRef<PrePostCall>::New(Whence | ReceiverSyntax->Whence());
+				TNodeRef<PrePostCall>::New(Whence | ReceiverSyntax->Whence());
 			NewCall->AppendChild(ReceiverSyntax);
 			NewCall->AppendCallArgs(bCanFail, ParametersClause);
 
@@ -1124,7 +1106,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	//-------------------------------------------------------------------------------------------------
 	ResultType Char8(const SSnippet& Snippet, char8_t Char8) const
 	{
-		return TSRef<CharLiteral>::New(CharLiteral::EFormat::UTF8CodeUnit,
+		return TNodeRef<CharLiteral>::New(CharLiteral::EFormat::UTF8CodeUnit,
 			(char32_t)Char8, AsLocus(Snippet));
 	}
 
@@ -1157,19 +1139,19 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 									: CharLiteral::EFormat::UnicodeScalar;
 		}
 
-		return TSRef<CharLiteral>::New(Format, Char32, AsLocus(Snippet));
+		return TNodeRef<CharLiteral>::New(Format, Char32, AsLocus(Snippet));
 	}
 
 	//-------------------------------------------------------------------------------------------------
 	ResultType Path(const SSnippet& Snippet, SText Value) const
 	{
-		return TSRef<PathLiteral>::New(AsStringView(Value), AsLocus(Snippet));
+		return TNodeRef<PathLiteral>::New(AsStringView(Value), AsLocus(Snippet));
 	}
 
 	//-------------------------------------------------------------------------------------------------
 	ResultType Escape(const SSnippet& Snippet, const SyntaxType& Escaped) const
 	{
-		return TSRef<Verse::Vst::Escape>::New(AsLocus(Snippet), Escaped);
+		return Verse::Vst::TNodeRef<Verse::Vst::Escape>::New(AsLocus(Snippet), Escaped);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -1180,7 +1162,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		CUTF8StringBuilder Literal;
 		// Note that Snippet is just the string - and not any surrounding double
 		// quotes.
-		for (const TSRef<Verse::Vst::Node>& CurrentNode : String.CaptureNodes)
+		for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& CurrentNode : String.CaptureNodes)
 		{
 			if (CurrentNode->IsA<Verse::Vst::Comment>())
 			{
@@ -1201,7 +1183,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				Literal.Append(SyntaxElement->GetSourceText());
 			}
 		}
-		return TSRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet),
+		return Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet),
 			Literal.ToStringView());
 	}
 
@@ -1214,7 +1196,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		// produce a StringLiteral node.
 		if (Splices.Num() == 0)
 		{
-			return TSRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet), "");
+			return Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(AsLocus(Snippet), "");
 		}
 		else if (Splices.Num() == 1 && Splices[0]->IsA<Verse::Vst::StringLiteral>())
 		{
@@ -1227,8 +1209,8 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		SLocus UnquotedLocus = AsLocus(UnquotedSnippet);
 
 		// Wrap in a InterpolatedString node so extra processing can be done on it
-		const TSRef<InterpolatedString> InterpolatedStringNode =
-			TSRef<InterpolatedString>::New(UnquotedLocus,
+		const TNodeRef<InterpolatedString> InterpolatedStringNode =
+			TNodeRef<InterpolatedString>::New(UnquotedLocus,
 				AsStringView(UnquotedSnippet.Text));
 		InterpolatedStringNode->AppendChildren(Splices);
 
@@ -1242,7 +1224,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	{
 		SSnippet UnquotedSnippet = CropSnippet1(Snippet);
 
-		TSRef<Interpolant> InterpolantNode = TSRef<Interpolant>::New(
+		TNodeRef<Interpolant> InterpolantNode = TNodeRef<Interpolant>::New(
 			AsLocus(Snippet), AsStringView(UnquotedSnippet.Text));
 		InterpolantNode->AppendChild(MakeParameterClause(Block));
 		return InterpolantNode;
@@ -1262,7 +1244,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			case Verse::Grammar::EPlace::Space:
 			case Verse::Grammar::EPlace::String:
 			case Verse::Grammar::EPlace::Content:
-				Capture.CaptureNodes.Add(TSRef<Verse::Vst::StringLiteral>::New(
+				Capture.CaptureNodes.Add(Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(
 					AsLocus(Snippet), AsStringView(Snippet.Text)));
 				break;
 			// We already create specific node types for these capture place types.
@@ -1290,7 +1272,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 						  : Backslashed == 't' ? '\t'
 											   : Backslashed;
 
-			Capture.CaptureNodes.Add(TSRef<Verse::Vst::StringLiteral>::New(
+			Capture.CaptureNodes.Add(Verse::Vst::TNodeRef<Verse::Vst::StringLiteral>::New(
 				AsLocus(Snippet), AsString(Char8)));
 		}
 	}
@@ -1316,7 +1298,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			"Markup from content array is not yet supported.");
 
 		// Will eventually look something like this:
-		// return Call(Snippet, EMode::Open, TSRef<Identifier>::New("array",
+		// return Call(Snippet, EMode::Open, TNodeRef<Identifier>::New("array",
 		// AsLocus0(Snippet)), BlockType{ Snippet, Splices });
 	}
 
@@ -1347,7 +1329,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		{
 			const int32_t NumTrailingNewLines =
 				CountNumTrailingNewLines(SnippetStringView);
-			TSRef<Node> LastNodeInCapture = Capture.Nodes.Last();
+			TNodeRef<Node> LastNodeInCapture = Capture.Nodes.Last();
 			LastNodeInCapture->SetNumNewLinesAfter(NumTrailingNewLines);
 		}
 		Capture.Append(Snippet.Text);
@@ -1405,10 +1387,10 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			// prepend attribute clause that we can prefix the comments to so that we
 			// can distinguish the actual VST structure better as described above and
 			// thus roundtrip the syntax correctly.
-			TSPtr<Node> SyntaxToAppendTo = Syntax;
+			TNodePtr<Node> SyntaxToAppendTo = Syntax;
 			if (Syntax->HasAttributes())
 			{
-				const TSPtr<Clause>& SyntaxAttributes = Syntax->GetAux();
+				const TNodePtr<Clause>& SyntaxAttributes = Syntax->GetAux();
 				for (const auto& AttributeClause : SyntaxAttributes->GetChildren())
 				{
 					if (AttributeClause->IsA<Clause>() && AttributeClause->As<Clause>().GetForm() == Clause::EForm::IsPrependAttributeHolder)
@@ -1429,7 +1411,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				Identifier& SyntaxAsIdentifier = Syntax->As<Identifier>();
 				if (SyntaxAsIdentifier.IsQualified())
 				{
-					for (const TSRef<Node>& CurrentNode : Capture.Nodes)
+					for (const TNodeRef<Node>& CurrentNode : Capture.Nodes)
 					{
 						if (CurrentNode->IsA<Verse::Vst::Comment>())
 						{
@@ -1440,7 +1422,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					return Syntax;
 				}
 			}
-			for (const TSRef<Node>& CurrentNode : Capture.Nodes)
+			for (const TNodeRef<Node>& CurrentNode : Capture.Nodes)
 			{
 				if (CurrentNode->IsA<Verse::Vst::Comment>())
 				{
@@ -1465,7 +1447,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		}
 		if (Capture.Nodes.IsFilled())
 		{
-			for (const TSRef<Node>& Node : Capture.Nodes)
+			for (const TNodeRef<Node>& Node : Capture.Nodes)
 			{
 				if (Node->IsA<Verse::Vst::Comment>())
 				{
@@ -1477,9 +1459,9 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		return Syntax;
 	}
 
-	TSRef<Clause> MakeSpecifier(const SyntaxType& Attr) const
+	TNodeRef<Clause> MakeSpecifier(const SyntaxType& Attr) const
 	{
-		TSRef<Clause> SpecifierClause = TSRef<Clause>::New(
+		TNodeRef<Clause> SpecifierClause = TNodeRef<Clause>::New(
 			Attr->Whence(), Clause::EForm::IsAppendAttributeHolder);
 		SpecifierClause->AppendChild(Attr);
 		return SpecifierClause;
@@ -1503,7 +1485,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					"%s:%u:%u: Lifting prefix operator '%s' is not yet supported.",
 					_SnippetPath.AsCString(), Whence.BeginRow() + 1,
 					Whence.BeginColumn() + 1, *SymbolStr));
-			return TSRef<Placeholder>::New(Whence);
+			return TNodeRef<Placeholder>::New(Whence);
 		}
 
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1517,7 +1499,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			case SToken(u8"return"):
 			{
 				const auto NewControlNode =
-					TSRef<Control>::New(Whence, Control::EKeyword::Return);
+					TNodeRef<Control>::New(Whence, Control::EKeyword::Return);
 
 				if (RightBlock.Elements.IsFilled())
 				{
@@ -1531,7 +1513,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			case SToken(u8"break"):
 			{
 				const auto NewControlNode =
-					TSRef<Control>::New(Whence, Control::EKeyword::Break);
+					TNodeRef<Control>::New(Whence, Control::EKeyword::Break);
 
 				if (RightBlock.Elements.IsFilled())
 				{
@@ -1545,12 +1527,12 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			case SToken(u8"yield"):
 				AppendGlitch(Whence, EDiagnostic::ErrSyntax_Unimplemented,
 					"'yield' is reserved for future use...");
-				return TSRef<Placeholder>::New(Whence);
+				return TNodeRef<Placeholder>::New(Whence);
 
 			case SToken(u8"continue"):
 				AppendGlitch(Whence, EDiagnostic::ErrSyntax_Unimplemented,
 					"'continue' is reserved for future use...");
-				return TSRef<Placeholder>::New(Whence);
+				return TNodeRef<Placeholder>::New(Whence);
 
 			default:
 				break;
@@ -1565,14 +1547,14 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		{
 			case SToken(u8"-"):
 			{
-				const auto AddSubNode = TSRef<BinaryOpAddSub>::New(Whence);
+				const auto AddSubNode = TNodeRef<BinaryOpAddSub>::New(Whence);
 				AddSubNode->AppendSubOperation(TokenWhence, RightExpr);
 				return AddSubNode;
 			}
 
 			case SToken(u8"+"):
 			{
-				const auto AddSubNode = TSRef<BinaryOpAddSub>::New(Whence);
+				const auto AddSubNode = TNodeRef<BinaryOpAddSub>::New(Whence);
 				AddSubNode->AppendAddOperation(TokenWhence, RightExpr);
 				return AddSubNode;
 			}
@@ -1580,14 +1562,14 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			case SToken(u8":"):
 				// Note that `X:t=V` parses as `(X):=((:t)=V)` which is rearranged to
 				// `(X:t):=(V)` in `DefineFromType()`
-				return TSRef<TypeSpec>::New(Whence, RightExpr);
+				return TNodeRef<TypeSpec>::New(Whence, RightExpr);
 
 			case SToken(u8"?"):
 			{
 				const auto PpcNode = RightExpr->IsA<PrePostCall>()
 									   ? RightExpr.As<PrePostCall>()
-									   : TSRef<PrePostCall>::New(RightExpr, Whence);
-				TSRef<Clause> QMark = PpcNode->PrependQMark(TokenWhence);
+									   : TNodeRef<PrePostCall>::New(RightExpr, Whence);
+				TNodeRef<Clause> QMark = PpcNode->PrependQMark(TokenWhence);
 				PpcNode->CombineWhenceWith(TokenWhence);
 				return PpcNode;
 			}
@@ -1596,22 +1578,22 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			{
 				const auto PpcNode = RightExpr->IsA<PrePostCall>()
 									   ? RightExpr.As<PrePostCall>()
-									   : TSRef<PrePostCall>::New(RightExpr, Whence);
-				TSRef<Clause> Hat = PpcNode->PrependHat(TokenWhence);
+									   : TNodeRef<PrePostCall>::New(RightExpr, Whence);
+				TNodeRef<Clause> Hat = PpcNode->PrependHat(TokenWhence);
 				PpcNode->CombineWhenceWith(TokenWhence);
 				return PpcNode;
 			}
 
 			case SToken(u8"not"):
-				return TSRef<PrefixOpLogicalNot>::New(Whence, RightExpr);
+				return TNodeRef<PrefixOpLogicalNot>::New(Whence, RightExpr);
 
 			case SToken(u8"set"):
-				return TSRef<Mutation>::New(Whence, RightExpr, Mutation::EKeyword::Set,
+				return TNodeRef<Mutation>::New(Whence, RightExpr, Mutation::EKeyword::Set,
 					bLive);
 
 			case SToken(u8"var"):
 			{
-				TSRef<Mutation> Result = TSRef<Mutation>::New(
+				TNodeRef<Mutation> Result = TNodeRef<Mutation>::New(
 					Whence, RightExpr, Mutation::EKeyword::Var, bLive);
 				for (const SyntaxType& Specifier : Specifiers)
 				{
@@ -1621,7 +1603,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			}
 
 			case SToken(u8"live"):
-				return TSRef<Mutation>::New(Whence, RightExpr, Mutation::EKeyword::Live,
+				return TNodeRef<Mutation>::New(Whence, RightExpr, Mutation::EKeyword::Live,
 					bLive);
 
 			default:
@@ -1661,7 +1643,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		const auto RhsPpc =
 			RightExpr->IsA<PrePostCall>()
 				? RightExpr.As<PrePostCall>()
-				: TSRef<PrePostCall>::New(RightExpr, RightExpr->Whence());
+				: TNodeRef<PrePostCall>::New(RightExpr, RightExpr->Whence());
 
 		// Determine bracket locus
 		const SLocus KeyWhence = AsLocus(LeftBlock.BlockSnippet);
@@ -1672,10 +1654,10 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		const auto Args =
 			LeftBlock.Elements.IsEmpty()
 				// array specifier '[]element_type'
-				? TSRef<Clause>::New(SyntaxesType(), 0, BracketsWhence,
+				? TNodeRef<Clause>::New(SyntaxesType(), 0, BracketsWhence,
 					Clause::EForm::Synthetic)
 				// map specifier '[key_type]value_type'?
-				: TSRef<Clause>::New(LeftBlock.Elements, LeftBlock.Elements.Num(),
+				: TNodeRef<Clause>::New(LeftBlock.Elements, LeftBlock.Elements.Num(),
 					BracketsWhence, AsClauseForm(LeftBlock));
 
 		RhsPpc->PrependCallArgs(true, Args);
@@ -1700,27 +1682,27 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		switch (Token8(SymbolStr))
 		{
 			case SToken(u8"="):
-				return TSRef<BinaryOpCompare>::New(Whence, Left, BinaryOpCompare::op::eq,
+				return TNodeRef<BinaryOpCompare>::New(Whence, Left, BinaryOpCompare::op::eq,
 					Right);
 
 			case SToken(u8"<>"):
-				return TSRef<BinaryOpCompare>::New(Whence, Left,
+				return TNodeRef<BinaryOpCompare>::New(Whence, Left,
 					BinaryOpCompare::op::noteq, Right);
 
 			case SToken(u8"<"):
-				return TSRef<BinaryOpCompare>::New(Whence, Left, BinaryOpCompare::op::lt,
+				return TNodeRef<BinaryOpCompare>::New(Whence, Left, BinaryOpCompare::op::lt,
 					Right);
 
 			case SToken(u8"<="):
-				return TSRef<BinaryOpCompare>::New(Whence, Left,
+				return TNodeRef<BinaryOpCompare>::New(Whence, Left,
 					BinaryOpCompare::op::lteq, Right);
 
 			case SToken(u8">"):
-				return TSRef<BinaryOpCompare>::New(Whence, Left, BinaryOpCompare::op::gt,
+				return TNodeRef<BinaryOpCompare>::New(Whence, Left, BinaryOpCompare::op::gt,
 					Right);
 
 			case SToken(u8">="):
-				return TSRef<BinaryOpCompare>::New(Whence, Left,
+				return TNodeRef<BinaryOpCompare>::New(Whence, Left,
 					BinaryOpCompare::op::gteq, Right);
 
 			case SToken(u8"+"):
@@ -1732,7 +1714,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					return Left;
 				}
 
-				const auto NewOpAdd = TSRef<BinaryOpAddSub>::New(Whence, Left);
+				const auto NewOpAdd = TNodeRef<BinaryOpAddSub>::New(Whence, Left);
 				NewOpAdd->AppendAddOperation(SymbolWhence, Right);
 				return NewOpAdd;
 			}
@@ -1747,7 +1729,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					// the entire operation, which would place it in the wrong position.
 					if (Left->GetPostfixComments().Num() != 0)
 					{
-						const TSPtr<Node> RightmostChildOfLeft = Left->GetRightmostChild();
+						const TNodePtr<Node> RightmostChildOfLeft = Left->GetRightmostChild();
 						if (RightmostChildOfLeft)
 						{
 							Node::TransferPostfixComments(Left, RightmostChildOfLeft.AsRef());
@@ -1758,7 +1740,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					return Left;
 				}
 
-				const auto NewOpSub = TSRef<BinaryOpAddSub>::New(Whence, Left);
+				const auto NewOpSub = TNodeRef<BinaryOpAddSub>::New(Whence, Left);
 				NewOpSub->AppendSubOperation(SymbolWhence, Right);
 				return NewOpSub;
 			}
@@ -1775,7 +1757,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					// the entire operation, which would place it in the wrong position.
 					if (Left->GetPostfixComments().Num() != 0)
 					{
-						const TSPtr<Node> RightmostChildOfLeft = Left->GetRightmostChild();
+						const TNodePtr<Node> RightmostChildOfLeft = Left->GetRightmostChild();
 						if (RightmostChildOfLeft)
 						{
 							Node::TransferPostfixComments(Left, RightmostChildOfLeft.AsRef());
@@ -1786,7 +1768,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					return Left;
 				}
 
-				const auto NewOpMul = TSRef<BinaryOpMulDivInfix>::New(Whence, Left);
+				const auto NewOpMul = TNodeRef<BinaryOpMulDivInfix>::New(Whence, Left);
 				NewOpMul->AppendMulOperation(SymbolWhence, Right);
 				return NewOpMul;
 			}
@@ -1803,7 +1785,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					// the entire operation, which would place it in the wrong position.
 					if (Left->GetPostfixComments().Num() != 0)
 					{
-						const TSPtr<Node> RightmostChildOfLeft = Left->GetRightmostChild();
+						const TNodePtr<Node> RightmostChildOfLeft = Left->GetRightmostChild();
 						if (RightmostChildOfLeft)
 						{
 							Node::TransferPostfixComments(Left, RightmostChildOfLeft.AsRef());
@@ -1814,7 +1796,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					return Left;
 				}
 
-				const auto NewOpDiv = TSRef<BinaryOpMulDivInfix>::New(Whence, Left);
+				const auto NewOpDiv = TNodeRef<BinaryOpMulDivInfix>::New(Whence, Left);
 				NewOpDiv->AppendDivOperation(SymbolWhence, Right);
 				return NewOpDiv;
 			}
@@ -1832,7 +1814,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					// the entire operation, which would place it in the wrong position.
 					if (Left->GetPostfixComments().Num() != 0)
 					{
-						const TSPtr<Node> RightmostChildOfLeft = Left->GetRightmostChild();
+						const TNodePtr<Node> RightmostChildOfLeft = Left->GetRightmostChild();
 						if (RightmostChildOfLeft)
 						{
 							Node::TransferPostfixComments(Left, RightmostChildOfLeft.AsRef());
@@ -1849,7 +1831,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				}
 				else
 				{
-					const auto NewPpc = TSRef<PrePostCall>::New(Whence);
+					const auto NewPpc = TNodeRef<PrePostCall>::New(Whence);
 					NewPpc->AppendChild(Left);
 					ULANG_ASSERTF(
 						Right->IsA<Identifier>(),
@@ -1860,19 +1842,19 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			}
 
 			case SToken(u8"and"):
-				return TSRef<BinaryOpLogicalAnd>::New(Whence, Left, Right);
+				return TNodeRef<BinaryOpLogicalAnd>::New(Whence, Left, Right);
 
 			case SToken(u8"or"):
-				return TSRef<BinaryOpLogicalOr>::New(Whence, Left, Right);
+				return TNodeRef<BinaryOpLogicalOr>::New(Whence, Left, Right);
 
 			case SToken(u8":"):
-				return TSRef<TypeSpec>::New(Whence, Left, Right);
+				return TNodeRef<TypeSpec>::New(Whence, Left, Right);
 
 			case SToken(u8".."):
-				return TSRef<BinaryOpRange>::New(Whence, Left, Right);
+				return TNodeRef<BinaryOpRange>::New(Whence, Left, Right);
 
 			case SToken(u8"->"):
-				return TSRef<BinaryOpArrow>::New(Whence, Left, Right);
+				return TNodeRef<BinaryOpArrow>::New(Whence, Left, Right);
 
 			default:
 				return NewGlitch(
@@ -1939,8 +1921,8 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				// Swap Assignment node with Definition node
 				NodeArray AssignOperands = AssignOp.TakeChildren();
 				const int32_t NumNewLinesAfterNewlines = AssignOp.NumNewLinesAfter();
-				const TSRef<Clause> WrappedClause = AsWrappedClause(AssignOperands[1]);
-				TSRef<Definition> NewDefinition = TSRef<Definition>::New(
+				const TNodeRef<Clause> WrappedClause = AsWrappedClause(AssignOperands[1]);
+				TNodeRef<Definition> NewDefinition = TNodeRef<Definition>::New(
 					Left->Whence() | AssignOp.Whence(), LeftAssign,
 					// Later definition code expects definition RHS to always be wrapped
 					// in a clause $Revisit - Clause wrapper seems redundant and could
@@ -1990,12 +1972,12 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 		// `a:b<op>c` case is translated to: `a:type{:b<op>c}`
 		const SLocus RightWhence = Right->Whence();
-		TSRef<Clause> RightClause = TSRef<Clause>::New(
+		TNodeRef<Clause> RightClause = TNodeRef<Clause>::New(
 			Right, RightWhence, Clause::EForm::NoSemicolonOrNewline);
-		TSRef<Macro> TypeMacro = TSRef<Macro>::New(
-			RightWhence, TSRef<Identifier>::New("type", RightWhence.GetBegin()),
+		TNodeRef<Macro> TypeMacro = TNodeRef<Macro>::New(
+			RightWhence, TNodeRef<Identifier>::New("type", RightWhence.GetBegin()),
 			ClauseArray{RightClause});
-		return TSRef<TypeSpec>::New(AsLocus(Snippet), Left, TypeMacro);
+		return TNodeRef<TypeSpec>::New(AsLocus(Snippet), Left, TypeMacro);
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -2007,13 +1989,13 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		// should be removed.
 		if (Left->IsA<Verse::Vst::TypeSpec>() && !Left->IsEmpty())
 		{
-			const TSPtr<Verse::Vst::Node> TypeSpecRhs = Left->GetRightmostChild();
+			const Verse::Vst::TNodePtr<Verse::Vst::Node> TypeSpecRhs = Left->GetRightmostChild();
 			if (TypeSpecRhs)
 			{
-				if (const TSPtr<Verse::Vst::Clause> Aux = TypeSpecRhs->GetAux();
+				if (const Verse::Vst::TNodePtr<Verse::Vst::Clause> Aux = TypeSpecRhs->GetAux();
 					Aux && !Aux->IsEmpty())
 				{
-					for (const TSRef<Verse::Vst::Node>& AuxElement : Aux->GetChildren())
+					for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& AuxElement : Aux->GetChildren())
 					{
 						const Verse::Vst::Clause* AuxChildClause =
 							AuxElement->AsNullable<Verse::Vst::Clause>();
@@ -2070,10 +2052,10 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			}
 
 			// Wrap the RHS expression(s) in a Clause node.
-			const TSRef<Clause> WrappedClause =
+			const TNodeRef<Clause> WrappedClause =
 				AsWrappedClause(BlockAsSingleExpression(RightBlock));
-			TSRef<Definition> NewDefinition =
-				TSRef<Definition>::New(Whence, Left, WrappedClause);
+			TNodeRef<Definition> NewDefinition =
+				TNodeRef<Definition>::New(Whence, Left, WrappedClause);
 			// TODO: (yiliang.siew) This is a HACK, but we will move the newline
 			// before from the first child of the clause of the typespec to be a line
 			// after the typespec. This is in keeping with the expectations of the
@@ -2100,10 +2082,10 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 			//    right hand side.");
 			//}
 			SyntaxType RightBlockExpr = BlockAsSingleExpression(RightBlock);
-			TSRef<Clause> WrappedClause = AsWrappedClause(RightBlockExpr);
+			TNodeRef<Clause> WrappedClause = AsWrappedClause(RightBlockExpr);
 			SetClausePunctuation(RightBlock, *WrappedClause);
 
-			return TSRef<Lambda>::New(Whence, Left, WrappedClause);
+			return TNodeRef<Lambda>::New(Whence, Left, WrappedClause);
 		}
 
 		if (SymbolId == SToken(u8"where"))
@@ -2117,7 +2099,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 					"yet implemented.");
 			}
 
-			return TSRef<Verse::Vst::Where>::New(Whence, Left, RightBlock.Elements);
+			return Verse::Vst::TNodeRef<Verse::Vst::Where>::New(Whence, Left, RightBlock.Elements);
 		}
 
 		//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -2157,7 +2139,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				}
 				// Note that `X:t=V` parses as `(X):=((:t)=V)` which is rearranged to
 				// `(X:t):=(V)` in `DefineFromType()`
-				return TSRef<Assignment>::New(Whence, Left, Assignment::EOp::assign,
+				return TNodeRef<Assignment>::New(Whence, Left, Assignment::EOp::assign,
 					RightExpr);
 
 			case SToken(u8"+="):
@@ -2170,7 +2152,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 						"empty braced block `{}` on its right hand side.");
 				}
 
-				return TSRef<Assignment>::New(Whence, Left, Assignment::EOp::addAssign,
+				return TNodeRef<Assignment>::New(Whence, Left, Assignment::EOp::addAssign,
 					RightExpr);
 
 			case SToken(u8"-="):
@@ -2181,7 +2163,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 						"empty braced block `{}` on its right hand side.");
 				}
 
-				return TSRef<Assignment>::New(Whence, Left, Assignment::EOp::subAssign,
+				return TNodeRef<Assignment>::New(Whence, Left, Assignment::EOp::subAssign,
 					RightExpr);
 
 			case SToken(u8"*="):
@@ -2192,7 +2174,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 						"empty braced block `{}` on its right hand side.");
 				}
 
-				return TSRef<Assignment>::New(Whence, Left, Assignment::EOp::mulAssign,
+				return TNodeRef<Assignment>::New(Whence, Left, Assignment::EOp::mulAssign,
 					RightExpr);
 
 			case SToken(u8"/="):
@@ -2203,7 +2185,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 						"empty braced block `{}` on its right hand side.");
 				}
 
-				return TSRef<Assignment>::New(Whence, Left, Assignment::EOp::divAssign,
+				return TNodeRef<Assignment>::New(Whence, Left, Assignment::EOp::divAssign,
 					RightExpr);
 
 			default:
@@ -2219,7 +2201,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 	{
 		const auto PpcNode = Left->IsA<PrePostCall>()
 							   ? Left.As<PrePostCall>()
-							   : TSRef<PrePostCall>::New(Left, Left->Whence());
+							   : TNodeRef<PrePostCall>::New(Left, Left->Whence());
 
 		const CUTF8String SymbolStr(AsStringView(Symbol));
 		const SLocus Whence = AsLocus(Snippet);
@@ -2267,7 +2249,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 				ULANG_ERRORF("%s:%u:%u: Unrecognized postfix operator '%s'.",
 					_SnippetPath.AsCString(), Whence.BeginRow() + 1,
 					Whence.BeginColumn() + 1, *SymbolStr);
-				return TSRef<Placeholder>::New(Whence);
+				return TNodeRef<Placeholder>::New(Whence);
 		}
 
 		return PpcNode;
@@ -2294,7 +2276,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		}
 		Capture.Append(Snippet.Text);
 		const CUTF8StringView CommentText = AsStringView(Snippet.Text);
-		Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(
+		Capture.Nodes.Add(Verse::Vst::TNodeRef<Verse::Vst::Comment>::New(
 			Verse::Vst::Comment::EType::line, CommentText, AsLocus(Snippet)));
 	}
 
@@ -2308,7 +2290,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		}
 		Capture.Append(Snippet.Text);
 		const CUTF8StringView CommentText = AsStringView(Snippet.Text);
-		Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(
+		Capture.Nodes.Add(Verse::Vst::TNodeRef<Verse::Vst::Comment>::New(
 			Verse::Vst::Comment::EType::block, CommentText, AsLocus(Snippet)));
 	}
 
@@ -2322,7 +2304,7 @@ struct SGenerateVst : public Verse::Grammar::TGenerate<SGenerateCommon>
 		}
 		Capture.Append(Snippet.Text);
 		const CUTF8StringView CommentText = AsStringView(Snippet.Text);
-		Capture.Nodes.Add(TSRef<Verse::Vst::Comment>::New(
+		Capture.Nodes.Add(Verse::Vst::TNodeRef<Verse::Vst::Comment>::New(
 			Verse::Vst::Comment::EType::ind, CommentText, AsLocus(Snippet)));
 	}
 
@@ -2379,8 +2361,8 @@ protected:
 
 		// specifier nodes need to be wrapped in a Clause to hold the attribute
 		// comments
-		const TSRef<Clause> CommentClause =
-			TSRef<Clause>::New(Whence, Clause::EForm::IsAppendAttributeHolder);
+		const TNodeRef<Clause> CommentClause =
+			TNodeRef<Clause>::New(Whence, Clause::EForm::IsAppendAttributeHolder);
 
 		CommentClause->AppendChild(Specifier);
 		Base->AppendAux(CommentClause);
@@ -2399,7 +2381,7 @@ protected:
 		{
 			// specifier nodes need to be wrapped in a Clause to hold the attribute
 			// comments
-			const TSRef<Clause> CommentClause = TSRef<Clause>::New(
+			const TNodeRef<Clause> CommentClause = TNodeRef<Clause>::New(
 				Specifier->Whence(), Clause::EForm::IsAppendAttributeHolder);
 
 			CommentClause->AppendChild(Specifier);
@@ -2419,7 +2401,7 @@ protected:
 
 		// attribute nodes need to be wrapped in a Clause to hold the attribute
 		// comments
-		const TSRef<Clause> CommentClause = TSRef<Clause>::New(
+		const TNodeRef<Clause> CommentClause = TNodeRef<Clause>::New(
 			Attribute->Whence(), Clause::EForm::IsAppendAttributeHolder);
 
 		CommentClause->AppendChild(Attribute);
@@ -2438,7 +2420,7 @@ protected:
 
 		// attribute nodes need to be wrapped in a Clause to hold the attribute
 		// comments
-		const TSRef<Clause> CommentClause = TSRef<Clause>::New(
+		const TNodeRef<Clause> CommentClause = TNodeRef<Clause>::New(
 			Attribute->Whence(), Clause::EForm::IsPrependAttributeHolder);
 
 		CommentClause->AppendChild(Attribute);
@@ -2475,8 +2457,8 @@ protected:
 		// elements, add all leading/trailing comments as block-level elements in
 		// the clause and set the leading/trailing newlines as appropriate.
 		const uint32_t NumBlockElements = Block.Elements.Num();
-		TSRefArray<Node> MutableBlockElements;
-		TSRefArray<Node> LeadingBlockElements;
+		Node::NodeArray MutableBlockElements;
+		Node::NodeArray LeadingBlockElements;
 		if (NumBlockElements == 0)
 		{
 			MutableBlockElements.Reserve(NumBlockElements + Block.ElementsTrailing.Nodes.Num());
@@ -2488,7 +2470,7 @@ protected:
 			LeadingBlockElements.Reserve(Block.PunctuationLeading.Nodes.Num());
 			// If there are no elements in the block, just add any comment nodes as
 			// block-level comments.
-			for (const TSRef<Node>& CurNode : Block.PunctuationLeading.Nodes)
+			for (const TNodeRef<Node>& CurNode : Block.PunctuationLeading.Nodes)
 			{
 				if (CurNode->IsA<Verse::Vst::Comment>())
 				{
@@ -2501,7 +2483,7 @@ protected:
 				{
 					const int32_t NumLeadingNewLines =
 						Block.PunctuationLeading.CountNumTrailingNewLines();
-					const TSRef<Node>& FirstElementInBlock = LeadingBlockElements.First();
+					const TNodeRef<Node>& FirstElementInBlock = LeadingBlockElements[0];
 					FirstElementInBlock->SetNumNewLinesBefore(NumLeadingNewLines);
 				}
 			}
@@ -2509,7 +2491,7 @@ protected:
 			{
 				const int32_t NumLeadingNewLines =
 					Block.PunctuationLeading.CountNumTrailingNewLines();
-				const TSRef<Node>& FirstElementInBlock = Block.Elements.First();
+				const TNodeRef<Node>& FirstElementInBlock = Block.Elements[0];
 				FirstElementInBlock->SetNumNewLinesBefore(NumLeadingNewLines);
 			}
 		}
@@ -2517,7 +2499,7 @@ protected:
 		{
 			if (NumBlockElements == 0)
 			{
-				for (const TSRef<Node>& CurNode : Block.ElementsTrailing.Nodes)
+				for (const TNodeRef<Node>& CurNode : Block.ElementsTrailing.Nodes)
 				{
 					if (CurNode->IsA<Verse::Vst::Comment>())
 					{
@@ -2533,10 +2515,10 @@ protected:
 			}
 			else
 			{
-				const TSRef<Node>& LastElementInBlock = Block.Elements.Last();
+				const TNodeRef<Node>& LastElementInBlock = Block.Elements.Last();
 				const int32_t NumTrailingNewLines = Block.ElementsTrailing.CountNumLeadingNewLines();
 				LastElementInBlock->SetNumNewLinesAfter(NumTrailingNewLines);
-				for (const TSRef<Node>& CurNode : Block.ElementsTrailing.Nodes)
+				for (const TNodeRef<Node>& CurNode : Block.ElementsTrailing.Nodes)
 				{
 					if (CurNode->IsA<Verse::Vst::Comment>())
 					{
@@ -2545,10 +2527,10 @@ protected:
 				}
 			}
 		}
-		TSPtr<Node> Result = nullptr;
+		TNodePtr<Node> Result = nullptr;
 		if (Block.Punctuation == Verse::Grammar::EPunctuation::Parens)
 		{
-			Result = TSRef<Parens>::New(
+			Result = TNodeRef<Parens>::New(
 				NumBlockElements ? BlockElementsLocus(Block)
 								 : AsLocus(Block.BlockSnippet),
 				AsClauseForm(
@@ -2558,7 +2540,7 @@ protected:
 		else if (NumBlockElements == 1 && Block.Punctuation != Verse::Grammar::EPunctuation::Braces)
 		{
 			// If only one element then return it
-			Result = Block.Elements.First();
+			Result = Block.Elements[0];
 		}
 		else
 		{
@@ -2566,14 +2548,14 @@ protected:
 			if (Form == Clause::EForm::NoSemicolonOrNewline && Block.Punctuation == Verse::Grammar::EPunctuation::None)
 			{
 				ULANG_ASSERT(Block.Form == Verse::Grammar::EForm::Commas);
-				Result = TSRef<Commas>::New(
+				Result = TNodeRef<Commas>::New(
 					NumBlockElements ? BlockElementsLocus(Block)
 									 : AsLocus(Block.BlockSnippet),
 					NumBlockElements == 0 ? MutableBlockElements : Block.Elements);
 			}
 			else
 			{
-				Result = TSRef<Clause>::New(
+				Result = TNodeRef<Clause>::New(
 					NumBlockElements == 0 ? MutableBlockElements : Block.Elements,
 					NumBlockElements ? BlockElementsLocus(Block)
 									 : AsLocus(Block.BlockSnippet),
@@ -2581,7 +2563,7 @@ protected:
 			}
 		}
 		ULANG_ASSERT(Result.IsValid());
-		for (const TSRef<Node>& CurNode : LeadingBlockElements)
+		for (const TNodeRef<Node>& CurNode : LeadingBlockElements)
 		{
 			ULANG_ASSERT(CurNode->IsA<Verse::Vst::Comment>());
 			Result->AppendPrefixComment(CurNode);
@@ -2596,18 +2578,18 @@ protected:
 	//-------------------------------------------------------------------------------------------------
 	// Ensure that syntax element is wrapped in a clause - if it is already a
 	// clause then just pass it on
-	const TSRef<Clause> AsWrappedClause(const SyntaxType& Element) const
+	const TNodeRef<Clause> AsWrappedClause(const SyntaxType& Element) const
 	{
 		if (Element->IsA<Clause>())
 		{
 			// Already a clause node - just return it
-			// return TSRef<Clause>(Element->As<Clause>());
-			return *reinterpret_cast<const TSRef<Clause>*>(&Element);
+			// return TNodeRef<Clause>(Element->As<Clause>());
+			return *reinterpret_cast<const TNodeRef<Clause>*>(&Element);
 		}
 
 		// Synthetic might make sense here though it currently confuses
 		// round-tripping to a string
-		return TSRef<Clause>::New(Element, Element->Whence(),
+		return TNodeRef<Clause>::New(Element, Element->Whence(),
 			Clause::EForm::NoSemicolonOrNewline);
 	}
 
@@ -2621,11 +2603,11 @@ protected:
 	 * @param InClause 	The clause to mutate.
 	 */
 	static void ProcessBlockPunctuationForClause(const BlockType& InBlock,
-		TSRef<Clause> InClause)
+		TNodeRef<Clause> InClause)
 	{
 		if (!InBlock.PunctuationLeading.IsEmpty())
 		{
-			for (const TSRef<Node>& Element : InBlock.PunctuationLeading.Nodes)
+			for (const TNodeRef<Node>& Element : InBlock.PunctuationLeading.Nodes)
 			{
 				if (Element->IsA<Verse::Vst::Comment>())
 				{
@@ -2644,7 +2626,7 @@ protected:
 		// check first and associate as needed.
 		if (!InBlock.ElementsTrailing.IsEmpty() || !InBlock.PunctuationTrailing.IsEmpty())
 		{
-			TSRef<Node> NodeToSuffixCommentsTo = InClause;
+			TNodeRef<Node> NodeToSuffixCommentsTo = InClause;
 			const int32_t NumInClauseChildren = InClause->GetChildCount();
 			// NOTE: (yiliang.siew) If there are no children in the clause at all, we
 			// add each comment as a block-level element inside of the clause instead
@@ -2656,7 +2638,7 @@ protected:
 			// node. Plus, it's also easier to inspect the tree in a debugger.
 			if (NumInClauseChildren == 0)
 			{
-				for (const TSRef<Node>& Element : InBlock.ElementsTrailing.Nodes)
+				for (const TNodeRef<Node>& Element : InBlock.ElementsTrailing.Nodes)
 				{
 					if (Element->IsA<Verse::Vst::Comment>())
 					{
@@ -2667,7 +2649,7 @@ protected:
 			else
 			{
 				NodeToSuffixCommentsTo = InClause->GetChildren().Last();
-				for (const TSRef<Node>& Element : InBlock.ElementsTrailing.Nodes)
+				for (const TNodeRef<Node>& Element : InBlock.ElementsTrailing.Nodes)
 				{
 					if (Element->IsA<Verse::Vst::Comment>())
 					{
@@ -2675,7 +2657,7 @@ protected:
 					}
 				}
 			}
-			for (const TSRef<Node>& PunctuationElement :
+			for (const TNodeRef<Node>& PunctuationElement :
 				InBlock.PunctuationTrailing.Nodes)
 			{
 				if (PunctuationElement->IsA<Verse::Vst::Comment>())
@@ -2695,7 +2677,7 @@ protected:
 				// of the order, we cannot yet make this determination accurately.
 				if (InClause->GetChildCount() != 0)
 				{
-					const TSRef<Node>& LastElementInClause =
+					const TNodeRef<Node>& LastElementInClause =
 						InClause->AccessChildren().Last();
 					LastElementInClause->SetNumNewLinesAfter(
 						NumLeadingNewLinesTrailingElements);
@@ -2773,7 +2755,7 @@ protected:
 			return false;
 		}
 
-		TSRef<Node>& InClauseFirstChild = InClause.AccessChildren()[0];
+		TNodeRef<Node>& InClauseFirstChild = InClause.AccessChildren()[0];
 		InClauseFirstChild->SetNumNewLinesBefore(
 			InClauseFirstChild->NumNewLinesBefore() - 1);
 		ClauseToApplyTrailingNewLineTo.SetNumNewLinesAfter(
@@ -2931,7 +2913,7 @@ protected:
 }; // SGenerateVst
 
 //-------------------------------------------------------------------------------------------------
-void CParserPass::ProcessSnippet(const TSRef<Verse::Vst::Snippet>& OutVst,
+void CParserPass::ProcessSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst,
 	const CUTF8String& TextSnippet,
 	const SBuildContext& BuildContext,
 	const uint32_t VerseVersion,
@@ -2951,7 +2933,7 @@ void CParserPass::ProcessSnippet(const TSRef<Verse::Vst::Snippet>& OutVst,
 
 	if (Result)
 	{
-		const TSRef<Verse::Vst::Clause> FileClause =
+		const Verse::Vst::TNodeRef<Verse::Vst::Clause> FileClause =
 			Result->As<Verse::Vst::Clause>();
 		Verse::Vst::Node::TransferChildren(FileClause, OutVst);
 		OutVst->SetForm(FileClause->GetForm());

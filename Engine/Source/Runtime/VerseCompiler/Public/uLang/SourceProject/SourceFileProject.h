@@ -31,8 +31,8 @@ public:
     virtual CUTF8String GetPath() const override { return _FilePath; }
     virtual void SetPath(const CUTF8String& Path) override { _FilePath = Path; }
     VERSECOMPILER_API virtual TOptional<CUTF8String> GetText() const override;
-    virtual TOptional<uLang::TSRef<Verse::Vst::Snippet>> GetVst() const override { return _Vst; }
-    virtual void SetVst(TSRef<Verse::Vst::Snippet> Snippet) override { _Vst = Snippet; };
+    virtual TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> GetVst() const override { return _Vst; }
+    virtual void SetVst(Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet) override { _Vst = Snippet; };
     //~ End ISourceSnippet interface
 
     const CUTF8StringView& GetFilePath() const { return _FilePath; }
@@ -65,7 +65,7 @@ private:
     TOptional<CUTF8String> _ModifiedText;          // Version of the file content that was edited in memory, if exists
     TSRef<IFileSystem>     _FileSystem;
 
-    TOptional<TSRef<Verse::Vst::Snippet>> _Vst;
+    TOptional<Verse::Vst::TNodeRef<Verse::Vst::Snippet>> _Vst;
     uint64_t               _SnippetVersion = 1;    // This is analogous to the LSP file version, but not the same thing. The protocol doesn't version file changes to closed files
 
     TArray<int64_t>        _LineIndexCache;        // File offset cache for each line in the file. 

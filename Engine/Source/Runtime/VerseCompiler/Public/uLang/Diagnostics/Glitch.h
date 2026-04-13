@@ -374,10 +374,10 @@ struct SGlitchLocus
 
     // Unique identifier for abstract syntax tree element where glitch occurred or 0
     // if general error without associated Vst element.
-    TSPtr<Verse::Vst::Node> _VstIdentifier;
+    Verse::Vst::TNodePtr<Verse::Vst::Node> _VstIdentifier;
 
     SGlitchLocus() {}
-    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range, const TSPtr<Verse::Vst::Node> VstIdentifier) : _SnippetPath(SnippetPath), _Range(Range), _ResultPos(Range.GetEnd()), _VstIdentifier(VstIdentifier) {}
+    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range, const Verse::Vst::TNodePtr<Verse::Vst::Node> VstIdentifier) : _SnippetPath(SnippetPath), _Range(Range), _ResultPos(Range.GetEnd()), _VstIdentifier(VstIdentifier) {}
     SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range) : _SnippetPath(SnippetPath), _Range(Range), _ResultPos(Range.GetEnd()) {}
     VERSECOMPILER_API SGlitchLocus(const Verse::Vst::Node* VstNode);
     VERSECOMPILER_API SGlitchLocus(const CAstNode* AstNode);
