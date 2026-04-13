@@ -220,6 +220,9 @@ public:
 	/** Returns the asset path and its root folder (which might be different if the schema defines a default assembly path) */
 	CINEASSEMBLYTOOLS_API void GetAssetPathAndRootFolder(FString& OutAssetPath, FString& OutRootFolder);
 
+	/** Removes an associated asset by its AssetID, and cleans up any MetadataLinks that referenced it */
+	CINEASSEMBLYTOOLS_API void RemoveAssociatedAsset(const FGuid& InAssetID);
+
 	/** Recursively duplicates all managed SubAssemblies, replacing each with a new transient copy */
 	CINEASSEMBLYTOOLS_API void DuplicateManagedSubAssemblies();
 
@@ -298,6 +301,10 @@ public:
 	/** Array of associated asset definitions, used to create additional assets alongside this assembly */
 	UPROPERTY()
 	TArray<FAssemblyAssociatedAssetDesc> AssociatedAssets;
+
+	/** Links metadata keys to the associated assets to auto-populate the value of the linked metadata field when the asset is created */
+	UPROPERTY()
+	TMap<FString, FGuid> MetadataLinks;
 
 	/** Array of Subsequence Sections created based on the schema */
 	UPROPERTY()

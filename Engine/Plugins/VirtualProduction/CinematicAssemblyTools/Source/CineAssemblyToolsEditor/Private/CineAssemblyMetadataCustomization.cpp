@@ -3,6 +3,7 @@
 #include "CineAssemblyMetadataCustomization.h"
 
 #include "Algo/Contains.h"
+#include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "CineAssembly.h"
 #include "CineAssemblyNamingTokens.h"
@@ -12,6 +13,7 @@
 #include "NamingTokensEngineSubsystem.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SNamingTokensEditableTextBox.h"
+#include "UI/SAssemblyMetadataLink.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
@@ -143,11 +145,16 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 			}
 		}
 
+		TSharedPtr<IPropertyHandle> MetadataAssetClassHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, AssetClass));
+		MetadataAssetClassHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateRaw(this, &FCineAssemblyMetadataCustomization::ClearIncompatibleMetadataLink));
+
 		// Create a widget switcher that can display the appropriate widget based on the metadata type
 		TSharedPtr<IPropertyHandle> MetadataTypeHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, Type));
 
-		MetadataTypeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([&MetadataDesc]()
+		MetadataTypeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this, &MetadataDesc]()
 			{
+				ClearIncompatibleMetadataLink();
+
 				if ((MetadataDesc.Type == ECineAssemblyMetadataType::String) ||
 					(MetadataDesc.Type == ECineAssemblyMetadataType::AssetPath) ||
 					(MetadataDesc.Type == ECineAssemblyMetadataType::CineAssembly))
@@ -183,7 +190,10 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 
 		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::String)
 			[
-				MakeStringDefaultValueWidget(MetadataDesc, PropertyHandle)
+				SNew(SAssemblyMetadataLink, Schema->TemplateSequence, MetadataDesc.Key)
+					[
+						MakeStringDefaultValueWidget(MetadataDesc, PropertyHandle)
+					]
 			];
 
 		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::Bool)
@@ -243,30 +253,32 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 
 		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::AssetPath)
 			[
-				SNew(SObjectPropertyEntryBox)
-					.ThumbnailPool(CustomizationUtils.GetThumbnailPool())
-					.AllowCreate(true)
-					.OnShouldFilterAsset_Lambda([&MetadataDesc](const FAssetData& InAssetData) -> bool
-						{
-							// Filter out all assets that do not match the selected Asset Class for this metadata struct
-							if (MetadataDesc.AssetClass.IsNull())
-							{
-								return true;
-							}
-							return (InAssetData.AssetClassPath != MetadataDesc.AssetClass.GetAssetPath());
-						})
-					.ObjectPath_Lambda([&MetadataDesc]() -> FString
-						{
-							if (const FString* Value = MetadataDesc.DefaultValue.TryGet<FString>())
-							{
-								return *Value;
-							}
-							return FString();
-						})
-					.OnObjectChanged_Lambda([&MetadataDesc](const FAssetData& InAssetData)
-						{
-							MetadataDesc.DefaultValue.Set<FString>(InAssetData.GetObjectPathString());
-						})
+				SNew(SAssemblyMetadataLink, Schema->TemplateSequence, MetadataDesc.Key)
+					[
+						SNew(SObjectPropertyEntryBox)
+							.ThumbnailPool(CustomizationUtils.GetThumbnailPool())
+							.AllowCreate(true)
+							.OnShouldFilterAsset_Lambda([&MetadataDesc](const FAssetData& InAssetData) -> bool
+								{
+									if (MetadataDesc.AssetClass.IsNull())
+									{
+										return false;
+									}
+									return (InAssetData.AssetClassPath != MetadataDesc.AssetClass.GetAssetPath());
+								})
+							.ObjectPath_Lambda([&MetadataDesc]() -> FString
+								{
+									if (const FString* Value = MetadataDesc.DefaultValue.TryGet<FString>())
+									{
+										return *Value;
+									}
+									return FString();
+								})
+							.OnObjectChanged_Lambda([&MetadataDesc](const FAssetData& InAssetData)
+								{
+									MetadataDesc.DefaultValue.Set<FString>(InAssetData.GetObjectPathString());
+								})
+					]
 			];
 
 		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::CineAssembly)
@@ -277,6 +289,11 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 					.AllowCreate(true)
 					.OnShouldFilterAsset_Lambda([&MetadataDesc](const FAssetData& InAssetData) -> bool
 						{
+							if (!MetadataDesc.SchemaType.IsValid())
+							{
+								return false;
+							}
+
 							// Filter out all Cine Assembly assets that do not match the selected Schema Type for this metadata struct
 							const FAssetDataTagMapSharedView::FFindTagResult AssemblyType = InAssetData.TagsAndValues.FindTag(UCineAssembly::AssetRegistryTag_AssemblyType);
 							if (AssemblyType.IsSet())
@@ -310,6 +327,45 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 			[
 				DefaultValueWidget.ToSharedRef()
 			];
+	}
+}
+
+void FCineAssemblyMetadataCustomization::ClearIncompatibleMetadataLink()
+{
+	if (!Schema || !Schema->TemplateSequence || !Schema->AssemblyMetadata.IsValidIndex(ArrayIndex))
+	{
+		return;
+	}
+
+	const FAssemblyMetadataDesc& MetadataDesc = Schema->AssemblyMetadata[ArrayIndex];
+	const FGuid* LinkedGuid = Schema->TemplateSequence->MetadataLinks.Find(MetadataDesc.Key);
+	if (!LinkedGuid)
+	{
+		return;
+	}
+
+	if (MetadataDesc.Type != ECineAssemblyMetadataType::AssetPath && MetadataDesc.Type != ECineAssemblyMetadataType::String)
+	{
+		Schema->TemplateSequence->Modify();
+		Schema->TemplateSequence->MetadataLinks.Remove(MetadataDesc.Key);
+		return;
+	}
+
+	const UClass* NewAllowedClass = MetadataDesc.AssetClass.ResolveClass();
+	if (!NewAllowedClass)
+	{
+		// No class filter means any asset is compatible — keep the link
+		return;
+	}
+
+	if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Schema->TemplateSequence->AssociatedAssets, *LinkedGuid, &FAssemblyAssociatedAssetDesc::AssetID))
+	{
+		UClass* AssetClass = AssetDesc->AssetClass.LoadSynchronous();
+		if (!AssetClass || !AssetClass->IsChildOf(NewAllowedClass))
+		{
+			Schema->TemplateSequence->Modify();
+			Schema->TemplateSequence->MetadataLinks.Remove(MetadataDesc.Key);
+		}
 	}
 }
 

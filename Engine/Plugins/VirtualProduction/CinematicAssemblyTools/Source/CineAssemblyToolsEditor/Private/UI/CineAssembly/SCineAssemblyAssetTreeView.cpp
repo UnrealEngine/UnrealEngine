@@ -14,6 +14,7 @@
 #include "MovieSceneSubAssemblyTrack.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Styling/SlateIconFinder.h"
+#include "UI/SAssemblyMetadataLink.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -431,8 +432,7 @@ namespace UE::CineAssemblyTools::Private
 	{
 		if (UCineAssembly* Assembly = AssetItem->GetAssembly())
 		{
-			Assembly->Modify();
-			Assembly->AssociatedAssets.RemoveAll([&AssetItem](const FAssemblyAssociatedAssetDesc& AssetDesc) { return AssetDesc.AssetID == AssetItem->AssetID; });
+			Assembly->RemoveAssociatedAsset(AssetItem->AssetID);
 		}
 	}
 
@@ -800,7 +800,32 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 						.Font(FCoreStyle::GetDefaultFontStyle("Italic", 10))
 						.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.3f)))
 				]
+
+			+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					MakeMetadataLinkButton(TreeItem)
+				]
 		];
+}
+
+TSharedRef<SWidget> SCineAssemblyAssetTreeView::MakeMetadataLinkButton(TSharedPtr<ICineAssemblyTreeItem> TreeItem)
+{
+	TSharedPtr<FAssociatedAssetItem> AssetItem = TreeItem->AsAssociatedAsset();
+	if (!AssetItem || bIsReadOnly)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	const FAssemblyAssociatedAssetDesc* AssetDesc = AssetItem->FindAssetDesc();
+	if (!AssetDesc)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	return SNew(SAssemblyMetadataLink, AssetItem->GetAssembly(), AssetDesc->AssetID);
 }
 
 void SCineAssemblyAssetTreeView::OnGetChildren(TSharedPtr<ICineAssemblyTreeItem> TreeItem, TArray<TSharedPtr<ICineAssemblyTreeItem>>& OutNodes)
