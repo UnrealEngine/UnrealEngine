@@ -8427,7 +8427,7 @@ private:
         // underscore allowance flag set. hoping this whole flag is very temporary
         SExprCtx ExprCtx = InExprCtx.DisallowReservedUnderscoreFunctionIdentifier();
 
-        TSRef<Vst::Node> const DefVst = const_cast<Vst::Node*>(DefinitionAst.GetMappedVstNode())->AsShared();
+        Vst::TNodeRef<Vst::Node> const DefVst = const_cast<Vst::Node*>(DefinitionAst.GetMappedVstNode())->GetSharedSelf();
         // Peek at the VST attributes to determine pieces important to the signature.
         ULANG_ASSERTF(ElementAnalysis.InvocationAst, "Expected an invocation in the element of a function definition");
 

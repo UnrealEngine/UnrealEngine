@@ -162,7 +162,7 @@ namespace uLang
          * 3. Post Vst filters
          * 4. Post parse injections (from both toolchain and build context)
          */
-        UE_API ECompilerResult ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst,
+        UE_API ECompilerResult ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst,
                                      const CUTF8String& TextSnippet,
                                      const SBuildContext& BuildContext,
                                      const uint32_t VerseVersion = Verse::Version::Default,
@@ -171,7 +171,7 @@ namespace uLang
         /**
          * Run SemanticAnalyzeVst and AssembleProgram on an Vst.
          */
-        UE_API ECompilerResult CompileVst(const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
+        UE_API ECompilerResult CompileVst(const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
 
         /**
          * Run semantic analysis on a given Vst snippet
@@ -181,7 +181,7 @@ namespace uLang
          * 3. Post expression filters
          * 4. Post semantic analysis injections (from both toolchain and build context)
          */
-        UE_API ECompilerResult SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
+        UE_API ECompilerResult SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext, const SProgramContext& ProgramContext);
 
         /**
         * Extract localization information.
@@ -220,7 +220,7 @@ namespace uLang
         const TSRefArray<IPostSemanticAnalysisFilter>&  GetPostSemanticAnalysisFilters() const { return _Params.PostSemanticAnalysisFilters; }
         const TSRefArray<IPostIrFilter>&                GetPostIrFilters() const { return _Params.PostIrFilters; }
         const TOptional<TSRef<IAssemblerPass>>&         GetAssembler() const { return _Params.Assembler; }
-        const TSPtr<Verse::Vst::Project>&               GetProjectVst() const { return _ProjectVst; }
+        const Verse::Vst::TNodePtr<Verse::Vst::Project>&               GetProjectVst() const { return _ProjectVst; }
 
         /**
          * Directly sets the cached VST project to the new project specified.
@@ -232,7 +232,7 @@ namespace uLang
          *
          * @param NewProject    The new project to store.
          */
-        void SetProjectVst(const TSRef<Verse::Vst::Project>& NewProject)
+        void SetProjectVst(const Verse::Vst::TNodeRef<Verse::Vst::Project>& NewProject)
         {
             this->_ProjectVst = NewProject;
         }
@@ -269,7 +269,7 @@ namespace uLang
 
         SToolchainParams _Params;
 
-        TSPtr<Verse::Vst::Project> _ProjectVst; 
+        Verse::Vst::TNodePtr<Verse::Vst::Project> _ProjectVst; 
 
         // Localization and string information stored here, see SetPathToSource for usage.
         TArray<FSolLocalizationInfo> _LocalizationInfo;

@@ -67,15 +67,15 @@ public:
     void SetPathToSource(uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>* PathToSource) { _Toolchain->SetPathToSource(PathToSource); }
 
     UE_API SBuildResults BuildProject(const CSourceProject& SourceProject, const SBuildContext& BuildContext);
-    UE_API ECompilerResult ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst, const CUTF8String& TextSnippet, const SBuildContext& BuildContext);
-    UE_API ECompilerResult SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const TSRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext);
+    UE_API ECompilerResult ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst, const CUTF8String& TextSnippet, const SBuildContext& BuildContext);
+    UE_API ECompilerResult SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext);
     UE_API ECompilerResult IrGenerateProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext);
     UE_API ECompilerResult AssembleProgram(const TSRef<CSemanticProgram>& Program, const SBuildContext& BuildContext);
     UE_API ELinkerResult Link(const SBuildContext& BuildContext);
 
     UE_API void ResetSemanticProgram();
-    const TSPtr<Verse::Vst::Project>& GetProjectVst() const { return _Toolchain->GetProjectVst(); }
-    void SetProjectVst(const TSRef<Verse::Vst::Project>& NewProject)
+    const Verse::Vst::TNodePtr<Verse::Vst::Project>& GetProjectVst() const { return _Toolchain->GetProjectVst(); }
+    void SetProjectVst(const Verse::Vst::TNodeRef<Verse::Vst::Project>& NewProject)
     {
         return _Toolchain->SetProjectVst(NewProject);
     }

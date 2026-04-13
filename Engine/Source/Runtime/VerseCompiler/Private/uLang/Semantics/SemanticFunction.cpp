@@ -54,7 +54,7 @@ void CFunction::MapSignature(const CFunctionType& FuncType, SemanticRevision Nex
     CLogicalScope::SetRevision(NextRevision);
 }
 
-Verse::TSPtr<uLang::CExprClassDefinition> CFunction::GetBodyClassDefinitionAst() const
+uLang::TSPtr<uLang::CExprClassDefinition> CFunction::GetBodyClassDefinitionAst() const
 {
     ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");
     if (TSPtr<CExpressionBase> BodyAst = GetBodyAst())
@@ -67,7 +67,7 @@ Verse::TSPtr<uLang::CExprClassDefinition> CFunction::GetBodyClassDefinitionAst()
     return nullptr;
 }
 
-Verse::TSPtr<uLang::CExprInterfaceDefinition> CFunction::GetBodyInterfaceDefinitionAst() const
+uLang::TSPtr<uLang::CExprInterfaceDefinition> CFunction::GetBodyInterfaceDefinitionAst() const
 {
     ULANG_ASSERTF(!GetIrNode(true), "Called AST function on when IR available");
     if (TSPtr<CExpressionBase> BodyAst = GetBodyAst())
