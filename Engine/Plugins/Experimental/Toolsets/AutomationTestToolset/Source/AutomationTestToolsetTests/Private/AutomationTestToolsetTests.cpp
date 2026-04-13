@@ -7,7 +7,7 @@
 #include "Editor.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
-TEST_CLASS(AutomationTestToolsetTest, "Editor.AutomationTestToolset")
+TEST_CLASS(AutomationTestToolsetTest, "AI.Toolsets.AutomationTestToolset")
 {
 	// ── DiscoverTests ───────────────────────────────────────────────
 
