@@ -40,6 +40,10 @@ public:
 	/** If true, a "recording stopped" event from this device will also cause Live Link Hub to stop recording. */
 	UPROPERTY(EditAnywhere, Category="Unreal Device", AdvancedDisplay)
 	bool bHasRecordStopAuthority = true;
+
+	/** If true, slate/take changed events from this device will also cause Live Link Hub to update. */
+	UPROPERTY(EditAnywhere, Category="Unreal Device", AdvancedDisplay)
+	bool bHasTakeMetadataAuthority = true;
 };
 
 
@@ -125,4 +129,12 @@ private:
 
 	/** Recording state is updated in response to device event messages. */
 	bool bIsRecording = false;
+
+	/**
+	 * Guards against feedback loops when receiving slate/take changes from UE.
+	 * Set true while processing an incoming command so that the resulting
+	 * ILiveLinkRecordingSession delegate doesn't re-send the same command back.
+	 */
+	bool bSuppressSlateNameSend = false;
+	bool bSuppressTakeNumberSend = false;
 };

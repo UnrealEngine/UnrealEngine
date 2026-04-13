@@ -192,6 +192,11 @@ bool ULiveLinkUnrealDevice::IsRecording_Implementation() const
 
 void ULiveLinkUnrealDevice::HandleSlateNameChanged(FStringView InSlateName)
 {
+	if (bSuppressSlateNameSend)
+	{
+		return;
+	}
+
 	if (MessageEndpoint && DeviceAddress.IsValid())
 	{
 		FLiveLinkTakeRecorderCmd_SetSlateName* Message = FMessageEndpoint::MakeMessage<FLiveLinkTakeRecorderCmd_SetSlateName>();
@@ -203,6 +208,11 @@ void ULiveLinkUnrealDevice::HandleSlateNameChanged(FStringView InSlateName)
 
 void ULiveLinkUnrealDevice::HandleTakeNumberChanged(int32 InTakeNumber)
 {
+	if (bSuppressTakeNumberSend)
+	{
+		return;
+	}
+
 	if (MessageEndpoint && DeviceAddress.IsValid())
 	{
 		FLiveLinkTakeRecorderCmd_SetTakeNumber* Message = FMessageEndpoint::MakeMessage<FLiveLinkTakeRecorderCmd_SetTakeNumber>();
@@ -296,6 +306,50 @@ void ULiveLinkUnrealDevice::HandleMessageCatchall(const TSharedRef<IMessageConte
 				UE_LOGFMT(LogLiveLinkUnrealDevice, Log, "{DeviceName}: Has record stop authority; "
 					"bWasRecording={bWasRecording}, bStoppedRecording={bStoppedRecording}",
 					GetSettings()->DisplayName, bWasRecording, bStoppedRecording);
+			}
+		}
+		else if (MessageTypeInfo == FLiveLinkTakeRecorderCmd_SetSlateName::StaticStruct())
+		{
+			const FLiveLinkTakeRecorderCmd_SetSlateName* Cmd =
+				static_cast<const FLiveLinkTakeRecorderCmd_SetSlateName*>(InContext->GetMessage());
+
+			UE_LOGFMT(LogLiveLinkUnrealDevice, Log, "{DeviceName}: SetSlateName(\"{SlateName}\") from {RemoteAddress}",
+				GetSettings()->DisplayName, Cmd->SlateName, InContext->GetSender().ToString());
+
+			if (GetDeviceSettings<ULiveLinkUnrealDeviceSettings>()->bHasTakeMetadataAuthority)
+			{
+				ILiveLinkRecordingSession& Session = ILiveLinkRecordingSession::Get();
+				const FString PrevSlateName = Session.GetSlateName();
+
+				bSuppressSlateNameSend = true;
+				Session.SetSlateName(Cmd->SlateName);
+				bSuppressSlateNameSend = false;
+
+				UE_LOGFMT(LogLiveLinkUnrealDevice, Log, "{DeviceName}: Has take metadata authority; "
+					"PrevSlateName={PrevSlateName}, NewSlateName={NewSlateName}",
+					GetSettings()->DisplayName, PrevSlateName, Cmd->SlateName);
+			}
+		}
+		else if (MessageTypeInfo == FLiveLinkTakeRecorderCmd_SetTakeNumber::StaticStruct())
+		{
+			const FLiveLinkTakeRecorderCmd_SetTakeNumber* Cmd =
+				static_cast<const FLiveLinkTakeRecorderCmd_SetTakeNumber*>(InContext->GetMessage());
+
+			UE_LOGFMT(LogLiveLinkUnrealDevice, Log, "{DeviceName}: SetTakeNumber({TakeNumber}) from {RemoteAddress}",
+				GetSettings()->DisplayName, Cmd->TakeNumber, InContext->GetSender().ToString());
+
+			if (GetDeviceSettings<ULiveLinkUnrealDeviceSettings>()->bHasTakeMetadataAuthority)
+			{
+				ILiveLinkRecordingSession& Session = ILiveLinkRecordingSession::Get();
+				const int32 PrevTakeNumber = Session.GetTakeNumber();
+
+				bSuppressTakeNumberSend = true;
+				Session.SetTakeNumber(Cmd->TakeNumber);
+				bSuppressTakeNumberSend = false;
+
+				UE_LOGFMT(LogLiveLinkUnrealDevice, Log, "{DeviceName}: Has take metadata authority; "
+					"PrevTakeNumber={PrevTakeNumber}, NewTakeNumber={NewTakeNumber}",
+					GetSettings()->DisplayName, PrevTakeNumber, Cmd->TakeNumber);
 			}
 		}
 	}

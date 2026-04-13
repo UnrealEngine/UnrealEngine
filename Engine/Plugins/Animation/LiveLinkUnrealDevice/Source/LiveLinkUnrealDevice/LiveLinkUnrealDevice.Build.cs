@@ -23,6 +23,7 @@ public class LiveLinkUnrealDevice : ModuleRules
 				"Slate",
 				"SlateCore",
 				"TakeRecorder",
+				"TakesCore",
 			}
 		);
 

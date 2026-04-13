@@ -14,12 +14,13 @@ struct FLiveLinkTakeRecorderCmd_StartRecording;
 struct FLiveLinkTakeRecorderCmd_StopRecording;
 class FMessageEndpoint;
 class IMessageContext;
+class UTakeMetaData;
 class UTakeRecorder;
 
 
 /**
  * Configures a Live Link Hub auxiliary message channel for communicating with Unreal devices.
- * 
+ *
  * Handles incoming Take Recorder commands, and relays events to connected devices.
  */
 class FLiveLinkHubUnrealDeviceAuxManager
@@ -36,6 +37,8 @@ private:
 	// Take Recorder event handlers
 	void OnRecordingStarted(UTakeRecorder* InRecorder);
 	void OnRecordingStopped(UTakeRecorder* InRecorder);
+	void OnSlateNameChanged(const FString& InSlateName, UTakeMetaData* InTakeMetaData);
+	void OnTakeNumberChanged(int32 InTakeNumber, UTakeMetaData* InTakeMetaData);
 
 	// Message handlers
 	bool IsKnownSender(const FMessageAddress& InAddress) const;
@@ -47,9 +50,20 @@ private:
 	void HandleStartRecording(const FLiveLinkTakeRecorderCmd_StartRecording& InCmd, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 	void HandleStopRecording(const FLiveLinkTakeRecorderCmd_StopRecording& InCmd, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 
+	/** Broadcast a message to all connected channels, optionally excluding one address. */
+	void BroadcastToChannels(void* InMessage, UScriptStruct* InTypeInfo, const TOptional<FMessageAddress>& InExclude = {});
+
 private:
 	TSharedPtr<FMessageEndpoint> MessageEndpoint;
 
 	TMap<FGuid, FMessageAddress> ChannelToAddress;
 	TMap<FMessageAddress, FGuid> AddressToChannel;
+
+	/**
+	 * When processing an incoming slate/take change from a remote device, we note the sender
+	 * address here so that the corresponding outgoing broadcast (triggered by the local delegate)
+	 * can exclude that sender and avoid a feedback loop.
+	 */
+	TOptional<FMessageAddress> SlateNameChangeSource;
+	TOptional<FMessageAddress> TakeNumberChangeSource;
 };
