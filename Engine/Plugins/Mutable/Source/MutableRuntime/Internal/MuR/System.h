@@ -247,6 +247,34 @@ namespace UE::Mutable::Private
 	};
 	
 	
+	struct FGetImageResult
+	{
+		TManagedPtr<const FImage> MutableImage;
+		
+		bool bWasOperationSuccessful = true;
+	};
+	
+	struct FGetMaterialResult
+	{
+		TManagedPtr<const FMaterial> MutableMaterial;
+		
+		bool bWasOperationSuccessful = true;
+	};
+	
+	struct FGetSkeletalMeshResult
+	{
+		TManagedPtr<const FSkeletalMesh> MutableSkeletalMesh;
+		
+		bool bWasOperationSuccessful = true;
+	};
+		
+	struct FGetMeshResult
+	{
+		TManagedPtr<const FMesh> MutableMesh;
+		
+		bool bWasOperationSuccessful = true;
+	};
+	
     /** Main system class to load models and build instances. */
 	class FSystem
 	{
@@ -319,12 +347,12 @@ namespace UE::Mutable::Private
 		//! \param MipsToSkip Number of mips to skip compared from the full image.
 		//! If 0, all mip levels will be generated. If more levels than possible to discard are specified, 
 		//! the image will still contain a minimum number of mips specified at model compile time.
-		UE_API UE::Tasks::TTask<TManagedPtr<const FImage>> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
+		UE_API UE::Tasks::TTask<FGetImageResult> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
 
 		//! Only valid between BeginUpdate and EndUpdate
-		UE_API UE::Tasks::TTask<TManagedPtr<const FMesh>> GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
+		UE_API UE::Tasks::TTask<FGetMeshResult> GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
 		
-		UE_API UE::Tasks::TTask<TManagedPtr<const FSkeletalMesh>> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags MeshContentFilter);
+		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags MeshContentFilter);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
@@ -339,7 +367,7 @@ namespace UE::Mutable::Private
         //! Only valid between BeginUpdate and EndUpdate
 		UE_API TManagedPtr<const FMesh> GetMeshInline(const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
 		
-		UE_API UE::Tasks::TTask<TManagedPtr<const FMaterial>> GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId);
+		UE_API UE::Tasks::TTask<FGetMaterialResult> GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId);
 		
         //! Invalidate and free the last Instance data returned by a call to BeginUpdate with
         //! the same instance index. After a call to this method, that Instance cannot be used any
@@ -382,11 +410,6 @@ namespace UE::Mutable::Private
 
         //! Data streaming interface, if any.
 		TSharedPtr<FModelReader> StreamInterface;
-    	
-		/** This flag is turned on when a streaming error or similar happens. Results are not usable.
-		* This should only happen in-editor.
-		*/
-		bool bUnrecoverableError = false;
 		
 		FWorkingMemoryManager WorkingMemoryManager;
 
@@ -395,7 +418,10 @@ namespace UE::Mutable::Private
 		
 		MUTABLERUNTIME_API static bool CheckForUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>& InOldParameters);
 		
-		void RunCode(
+		/** Runs the mutable code 
+		 * @return true if the execution was successful and false otherwise
+		 */
+		bool RunCode(
 			const TSharedRef<FLiveInstance>& InLiveInstance,
 			FOperation::ADDRESS,
 			uint32 LODs = AllLODs,
