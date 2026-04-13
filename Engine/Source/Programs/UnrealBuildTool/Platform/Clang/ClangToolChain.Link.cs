@@ -93,6 +93,8 @@ namespace UnrealBuildTool
 				{
 					arguments.Add("-flto");
 				}
+
+				AddDisableAutoUpgradeDebugInfoFlags(arguments);
 			}
 		}
 
@@ -173,6 +175,12 @@ namespace UnrealBuildTool
 			GetLinkArguments_Sanitizers(linkEnvironment, arguments);
 
 			GetLinkArguments_WarningsAndErrors(linkEnvironment, arguments);
+		}
+
+		protected virtual void AddDisableAutoUpgradeDebugInfoFlags(List<string> Arguments)
+		{
+			// we build everything with the same toolchain, so we don't want to upgrade debug info because it runs validation and is expensive
+			Arguments.Add("-Wl,-mllvm,-disable-auto-upgrade-debug-info");
 		}
 	}
 }

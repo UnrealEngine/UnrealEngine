@@ -642,7 +642,7 @@ namespace UnrealBuildTool
 
 			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization) && Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
 			{
-				arguments.Add("-Wl,-mllvm,-disable-auto-upgrade-debug-info, -Wl,-mllvm,-enable-ext-tsp-block-placement=1");
+				arguments.Add("-Wl,-mllvm,-enable-ext-tsp-block-placement=1");
 			}
 		}
 
