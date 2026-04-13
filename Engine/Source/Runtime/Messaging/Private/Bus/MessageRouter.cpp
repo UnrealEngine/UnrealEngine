@@ -126,11 +126,14 @@ void FMessageRouter::DispatchMessage(const TSharedRef<IMessageContext, ESPMode::
 		// get recipients, either from the context...
 		if (RecipientCount > 0)
 		{
+
+#if !NO_LOGGING
 			if (UE_GET_LOG_VERBOSITY(LogMessaging) >= ELogVerbosity::Verbose)
 			{
 				FString RecipientStr = FString::JoinBy(Context->GetRecipients(), TEXT("+"), &FMessageAddress::ToString);
 				UE_LOGF(LogMessaging, Verbose, "Dispatching %ls from %ls to %ls", *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString(), *RecipientStr);
 			}
+#endif
 
 			FilterRecipients(Context, Recipients);
 

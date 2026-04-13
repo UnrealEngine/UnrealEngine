@@ -392,7 +392,8 @@ void FRemoteSessionRole::OnReceiveLegacyVersion(IBackChannelPacket& Message)
 	else
 	{
 		// this path should not be possible..
-		if (ensureMsgf(false, TEXT("Received new protocol version through legacy handshake!")))
+		bool value = ensureMsgf(false, TEXT("Received new protocol version through legacy handshake!"));
+		if (value)
 		{
 			RemoteVersion = VersionString;
 		}
