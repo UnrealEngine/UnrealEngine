@@ -32,7 +32,7 @@ void SDMXPixelMappingPreviewViewport::Construct(const FArguments& InArgs, TWeakP
 		];
 
 	ViewportClient = MakeShared<FDMXPixelMappingPreviewViewportClient>(InWeakToolkit, SharedThis(this));
-	Viewport = MakeShared<FDMXPixelMappingSceneViewport>(ViewportClient.Get(), ViewportWidget);
+	Viewport = MakeShared<FDMXPixelMappingSceneViewport>(ViewportClient, ViewportWidget);
 
 	ViewportWidget->SetViewportInterface(Viewport.ToSharedRef());
 }

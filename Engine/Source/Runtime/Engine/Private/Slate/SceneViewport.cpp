@@ -33,8 +33,28 @@ DEFINE_LOG_CATEGORY(LogViewport);
 
 extern EWindowMode::Type GetWindowModeType(EWindowMode::Type WindowMode);
 
-FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SViewport> InViewportWidget )
-	: FViewport( InViewportClient )
+FSceneViewport::FSceneViewport(const TStrongPtrVariant<FViewportClient>& InClient, const TSharedPtr<SViewport>& Widget)
+	: FSceneViewport(InClient, InClient.Get(), Widget)
+{
+}
+
+FSceneViewport::FSceneViewport(const TSharedPtr<FViewportClient>& Client, const TSharedPtr<SViewport>& Widget)
+	: FSceneViewport(Client, Client.Get(), Widget)
+{
+}
+
+FSceneViewport::FSceneViewport(FViewportClient* const InClient, const TSharedPtr<SViewport>& Widget)
+	: FSceneViewport(nullptr, InClient, Widget)
+{
+}
+
+FSceneViewport::FSceneViewport(UScriptViewportClient* const InClient, const TSharedPtr<SViewport>& Widget)
+	: FSceneViewport(InClient, InClient, Widget)
+{
+}
+
+FSceneViewport::FSceneViewport(const TStrongPtrVariant<FViewportClient>& InClient, FViewportClient* const RawClient, const TSharedPtr<SViewport>& InViewportWidget)
+	: FViewport(InClient, RawClient)
 	, CurrentReplyState( FReply::Unhandled() )
 	, CachedCursorPos(-1, -1)
 	, PreCaptureCursorPos(-1, -1)
@@ -71,9 +91,11 @@ FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SV
 	bIsSlateViewport = true;
 	RenderThreadSlateTexture = new FSlateRenderTargetRHI(nullptr, 0, 0);
 
-	if (InViewportClient)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		bShouldCaptureMouseOnActivate = InViewportClient->CaptureMouseOnLaunch();
+		bShouldCaptureMouseOnActivate = ClientPtr->CaptureMouseOnLaunch();
 	}
 }
 
@@ -178,8 +200,11 @@ bool FSceneViewport::KeyState( FKey Key ) const
 
 void FSceneViewport::Destroy()
 {
-	ViewportClient = NULL;
-	
+	Client.Reset();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	UpdateViewportRHI( true, 0, 0, EWindowMode::Windowed, PF_Unknown );	
 }
 
@@ -289,53 +314,59 @@ void FSceneViewport::UpdateModifierKeys( const FPointerEvent& InMouseEvent )
 
 void FSceneViewport::ApplyModifierKeys(const FModifierKeysState& InKeysState, const uint64 Timestamp)
 {
-	if (ViewportClient && GetSizeXY() != FIntPoint::ZeroValue)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue)
 	{
 		const FInputDeviceId DefaultInputDevice = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
-		
+
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 		if (InKeysState.IsLeftAltDown())
 		{
-			ViewportClient->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::LeftAlt, IE_Pressed, Timestamp));
+			ClientPtr->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::LeftAlt, IE_Pressed, Timestamp));
 		}
 		if (InKeysState.IsRightAltDown())
 		{
-			ViewportClient->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::RightAlt, IE_Pressed, Timestamp));
+			ClientPtr->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::RightAlt, IE_Pressed, Timestamp));
 		}
 		if (InKeysState.IsLeftControlDown())
 		{
-			ViewportClient->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::LeftControl, IE_Pressed, Timestamp));
+			ClientPtr->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::LeftControl, IE_Pressed, Timestamp));
 		}
 		if (InKeysState.IsRightControlDown())
 		{
-			ViewportClient->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::RightControl, IE_Pressed, Timestamp));
+			ClientPtr->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::RightControl, IE_Pressed, Timestamp));
 		}
 		if (InKeysState.IsLeftShiftDown())
 		{
-			ViewportClient->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::LeftShift, IE_Pressed, Timestamp));
+			ClientPtr->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::LeftShift, IE_Pressed, Timestamp));
 		}
 		if (InKeysState.IsRightShiftDown())
 		{
-			ViewportClient->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::RightShift, IE_Pressed, Timestamp));
+			ClientPtr->InputKey(FInputKeyEventArgs(this, DefaultInputDevice, EKeys::RightShift, IE_Pressed, Timestamp));
 		}
 	}
 }
 
 void FSceneViewport::ProcessAccumulatedPointerInput()
 {
-	if( !ViewportClient )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!ClientPtr)
 	{
 		return;
 	}
 
 	// Switch to the viewport clients world before processing input
-	FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+	FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 	const bool bViewportHasCapture = ViewportWidget.IsValid() && ViewportWidget.Pin()->HasMouseCapture();
 
-	ViewportClient->ProcessAccumulatedPointerInput(this);
+	ClientPtr->ProcessAccumulatedPointerInput(this);
 
 	if (NumMouseSamplesX > 0 || NumMouseSamplesY > 0)
 	{
@@ -345,24 +376,24 @@ void FSceneViewport::ProcessAccumulatedPointerInput()
 		const uint64 MoseRecentMouseTimestamp = 0u;
 		
 		FInputKeyEventArgs MouseXArgs (this, DefaultInputDevice, EKeys::MouseX, MouseDelta.X, DeltaTime, NumMouseSamplesX, MoseRecentMouseTimestamp);
-		ViewportClient->InputAxis(MouseXArgs);
+		ClientPtr->InputAxis(MouseXArgs);
 
 		FInputKeyEventArgs MouseYArgs (this, DefaultInputDevice, EKeys::MouseY, MouseDelta.Y, DeltaTime, NumMouseSamplesY, MoseRecentMouseTimestamp);
-		ViewportClient->InputAxis(MouseYArgs);
+		ClientPtr->InputAxis(MouseYArgs);
 	}
 
 	if ( bCursorHiddenDueToCapture )
 	{
-		switch ( ViewportClient->GetMouseCaptureMode() )
+		switch (ClientPtr->GetMouseCaptureMode())
 		{
 		case EMouseCaptureMode::NoCapture:
 		case EMouseCaptureMode::CaptureDuringMouseDown:
 		case EMouseCaptureMode::CaptureDuringRightMouseDown:
 			if ( !bViewportHasCapture )
 			{
-				bool bShouldMouseBeVisible = ViewportClient->GetCursor(this, GetMouseX(), GetMouseY()) != EMouseCursor::None;
+				bool bShouldMouseBeVisible = ClientPtr->GetCursor(this, GetMouseX(), GetMouseY()) != EMouseCursor::None;
 
-				UWorld* World = ViewportClient->GetWorld();
+				UWorld* World = ClientPtr->GetWorld();
 				if ( World && World->IsGameWorld() && World->GetGameInstance() )
 				{
 					APlayerController* PC = World->GetGameInstance()->GetFirstLocalPlayerController();
@@ -438,7 +469,9 @@ static void ComputeSceneViewportHDRMetaData(FHDRMetaData& OutHDRMetaData, const 
 void FSceneViewport::OnDrawViewport( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled )
 {
 	// Switch to the viewport clients world before resizing
-	FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Check to see if the viewport should be resized */
 	if (!bForceViewportSize)
@@ -539,11 +572,14 @@ FCursorReply FSceneViewport::OnCursorQuery( const FGeometry& MyGeometry, const F
 
 	// If the cursor should be hidden, use EMouseCursor::None,
 	// only when in the foreground, or we'll hide the mouse in the window/program above us.
-	if( ViewportClient && GetSizeXY() != FIntPoint::ZeroValue  )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue)
 	{
 		const int32 MouseX = GetMouseX();
 		const int32 MouseY = GetMouseY();
-		MouseCursorToUse = ViewportClient->GetCursor(this, MouseX, MouseY);
+		MouseCursorToUse = ClientPtr->GetCursor(this, MouseX, MouseY);
 	}
 
 	// In game mode we may be using a borderless window, which needs OnCursorQuery call to handle window resize cursors
@@ -566,9 +602,12 @@ FCursorReply FSceneViewport::OnCursorQuery( const FGeometry& MyGeometry, const F
 
 TOptional<TSharedRef<SWidget>> FSceneViewport::OnMapCursor(const FCursorReply& CursorReply)
 {
-	if (ViewportClient && GetSizeXY() != FIntPoint::ZeroValue)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue)
 	{
-		return ViewportClient->MapCursor(this, CursorReply);
+		return ClientPtr->MapCursor(this, CursorReply);
 	}
 	return ISlateViewport::OnMapCursor(CursorReply);
 }
@@ -596,8 +635,11 @@ FReply FSceneViewport::OnMouseButtonDown( const FGeometry& InGeometry, const FPo
 	}
 
 	// Switch to the viewport clients world before processing input
-	FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
-	if (ViewportClient && GetSizeXY() != FIntPoint::ZeroValue)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
+	if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue)
 	{
 		// If we're obtaining focus, we have to copy the modifier key states prior to processing this mouse button event, as this is the only point at which the mouse down
 		// event is processed when focus initially changes and the modifier keys need to be in-place to detect any unique drag-like events.
@@ -607,19 +649,20 @@ FReply FSceneViewport::OnMouseButtonDown( const FGeometry& InGeometry, const FPo
 			ApplyModifierKeys(KeysState, InMouseEvent.GetEventTimestamp());
 		}
 
-		const bool bTemporaryCapture = 
-			ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown ||
-			(ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringRightMouseDown && InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton);
+		const bool bTemporaryCapture =
+			ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown ||
+			(ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringRightMouseDown && InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton);
 
 		// Process primary input if we aren't currently a game viewport, we already have capture, or we are permanent capture that doesn't consume the mouse down.
-		const bool bProcessInputPrimary = !IsCurrentlyGameViewport() || HasMouseCapture() || (ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
+		const bool bProcessInputPrimary = !IsCurrentlyGameViewport() || HasMouseCapture()
+			|| ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown;
 
 		const bool bAnyMenuWasVisible = FSlateApplication::Get().AnyMenusVisible();
 
 		// Process the mouse event
 		if (bTemporaryCapture || bProcessInputPrimary)
 		{
-			if (!ViewportClient->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), InMouseEvent.GetEffectingButton(), IE_Pressed, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp())))
+			if (!ClientPtr->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), InMouseEvent.GetEffectingButton(), IE_Pressed, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp())))
 			{
 				CurrentReplyState = FReply::Unhandled();
 			}
@@ -629,10 +672,10 @@ FReply FSceneViewport::OnMouseButtonDown( const FGeometry& InGeometry, const FPo
 		const bool bNewMenuWasOpened = !bAnyMenuWasVisible && FSlateApplication::Get().AnyMenusVisible();
 
 		const bool bPermanentCapture =
-			(ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently) ||
-			(ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
+			ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently ||
+			ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown;
 
-		if (FSlateApplication::Get().IsActive() && !ViewportClient->IgnoreInput() &&
+		if (FSlateApplication::Get().IsActive() && !ClientPtr->IgnoreInput() &&
 			!bNewMenuWasOpened && // We should not focus the viewport if a menu was opened as it would close the menu
 			(bPermanentCapture || bTemporaryCapture))
 		{
@@ -656,12 +699,13 @@ FReply FSceneViewport::AcquireFocusAndCapture(FIntPoint MousePosition, EFocusCau
 	// Mouse down should focus viewport for user input
 	ReplyState.SetUserFocus(ViewportWidgetRef, FocusCause);
 
-	UWorld* World = ViewportClient->GetWorld();
+	FViewportClient& ViewportClientRef = GetClientChecked();
+	UWorld* World = ViewportClientRef.GetWorld();
 	if (World && World->IsGameWorld() && World->GetGameInstance() && (World->GetGameInstance()->GetFirstLocalPlayerController() || World->IsPlayInEditor()))
 	{
 		ReplyState.CaptureMouse(ViewportWidgetRef);
 
-		if (ViewportClient->LockDuringCapture())
+		if (ViewportClientRef.LockDuringCapture())
 		{
 			ReplyState.LockMouseToWidget(ViewportWidgetRef);
 		}
@@ -669,7 +713,7 @@ FReply FSceneViewport::AcquireFocusAndCapture(FIntPoint MousePosition, EFocusCau
 		APlayerController* PC = World->GetGameInstance()->GetFirstLocalPlayerController();
 		const bool bShouldShowMouseCursor = PC && PC->ShouldShowMouseCursor();
 
-		if ( ViewportClient->HideCursorDuringCapture() && bShouldShowMouseCursor )
+		if (ViewportClientRef.HideCursorDuringCapture() && bShouldShowMouseCursor)
 		{
 			bCursorHiddenDueToCapture = true;
 			MousePosBeforeHiddenDueToCapture = MousePosition;
@@ -709,7 +753,7 @@ FReply FSceneViewport::AcquireFocusAndCapture(FIntPoint MousePosition, EFocusCau
 bool FSceneViewport::IsCurrentlyGameViewport()
 {
 	// Either were game code only or were are currently play in editor.
-	return (FApp::IsGame() && !GIsEditor && ViewportClient == GEngine->GameViewport) || IsPlayInEditorViewport();
+	return (FApp::IsGame() && !GIsEditor && GetClient() == GEngine->GameViewport) || IsPlayInEditorViewport();
 }
 
 FReply FSceneViewport::OnMouseButtonUp( const FGeometry& InGeometry, const FPointerEvent& InMouseEvent )
@@ -725,30 +769,33 @@ FReply FSceneViewport::OnMouseButtonUp( const FGeometry& InGeometry, const FPoin
 	
 
 	// Switch to the viewport clients world before processing input
-	FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 	bool bCursorVisible = true;
 	bool bReleaseMouseCapture = true;
-	
-	if( ViewportClient && GetSizeXY() != FIntPoint::ZeroValue )
+
+	if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue )
 	{
-		if (!ViewportClient->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), InMouseEvent.GetEffectingButton(), IE_Released, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp())))
+		if (!ClientPtr->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), InMouseEvent.GetEffectingButton(), IE_Released, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp())))
 		{
-			CurrentReplyState = FReply::Unhandled(); 
+			CurrentReplyState = FReply::Unhandled();
 		}
 
-		bCursorVisible = ViewportClient->GetCursor(this, GetMouseX(), GetMouseY()) != EMouseCursor::None;
+		bCursorVisible = ClientPtr->GetCursor(this, GetMouseX(), GetMouseY()) != EMouseCursor::None;
 
 		if (bCursorVisible)
 		{
 			bReleaseMouseCapture = true;
 			UE_LOGF(LogViewport, Verbose, "Releasing Mouse Capture; Cursor is visible");
 		}
-		else if (ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown)
+		else if (ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown)
 		{
 			bReleaseMouseCapture = true;
 			UE_LOGF(LogViewport, Verbose, "Releasing Mouse Capture; EMouseCaptureMode::CaptureDuringMouseDown - Mouse Button Released");
 		}
-		else if (ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringRightMouseDown && InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+		else if (ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringRightMouseDown && InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
 			bReleaseMouseCapture = true;
 			UE_LOGF(LogViewport, Verbose, "Releasing Mouse Capture; EMouseCaptureMode::CaptureDuringRightMouseDown - Right Mouse Button Released");
@@ -774,7 +821,7 @@ FReply FSceneViewport::OnMouseButtonUp( const FGeometry& InGeometry, const FPoin
 
 			CurrentReplyState.ReleaseMouseCapture();
 
-			if ( bCursorVisible && !ViewportClient->ShouldAlwaysLockMouse() )
+			if (bCursorVisible && !ClientPtr->ShouldAlwaysLockMouse())
 			{
 				CurrentReplyState.ReleaseMouseLock();
 			}
@@ -787,15 +834,17 @@ FReply FSceneViewport::OnMouseButtonUp( const FGeometry& InGeometry, const FPoin
 void FSceneViewport::OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	UpdateCachedCursorPos( MyGeometry, MouseEvent );
-	ViewportClient->MouseEnter( this, GetMouseX(), GetMouseY() );
+	GetClientChecked().MouseEnter(this, GetMouseX(), GetMouseY());
 }
 
 void FSceneViewport::OnMouseLeave( const FPointerEvent& MouseEvent )
 {
-	if( ViewportClient )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		ViewportClient->MouseLeave( this );
-	
+		ClientPtr->MouseLeave(this);
+
 		if (IsCurrentlyGameViewport())
 		{
 			CachedCursorPos = FIntPoint(-1, -1);
@@ -814,18 +863,21 @@ FReply FSceneViewport::OnMouseMove( const FGeometry& InGeometry, const FPointerE
 	UpdateCachedCursorPos(InGeometry, InMouseEvent, bIsMoveEvent);
 
 	const bool bViewportHasCapture = ViewportWidget.IsValid() && ViewportWidget.Pin()->HasMouseCapture();
-	if ( ViewportClient && GetSizeXY() != FIntPoint::ZeroValue )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue)
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 		if ( bViewportHasCapture )
 		{
-			ViewportClient->CapturedMouseMove(this, GetMouseX(), GetMouseY());
+			ClientPtr->CapturedMouseMove(this, GetMouseX(), GetMouseY());
 		}
 		else
 		{
-			ViewportClient->MouseMove(this, GetMouseX(), GetMouseY());
+			ClientPtr->MouseMove(this, GetMouseX(), GetMouseY());
 		}
 
 		if ( bViewportHasCapture )
@@ -859,18 +911,21 @@ FReply FSceneViewport::OnMouseWheel( const FGeometry& InGeometry, const FPointer
 	UpdateCachedGeometry(InGeometry);
 	UpdateCachedCursorPos( InGeometry, InMouseEvent );
 
-	if( ViewportClient  && GetSizeXY() != FIntPoint::ZeroValue  )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (ClientPtr  && GetSizeXY() != FIntPoint::ZeroValue )
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		// The viewport client accepts two different keys depending on the direction of scroll.  
+		// The viewport client accepts two different keys depending on the direction of scroll.
 		FKey const ViewportClientKey = InMouseEvent.GetWheelDelta() < 0 ? EKeys::MouseScrollDown : EKeys::MouseScrollUp;
 
 		// Pressed and released should be sent
-		ViewportClient->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), ViewportClientKey, IE_Pressed, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp()));
-		ViewportClient->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), ViewportClientKey, IE_Released, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp()));
-		ViewportClient->InputAxis(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), EKeys::MouseWheelAxis, InMouseEvent.GetWheelDelta(), FApp::GetDeltaTime(), 1, InMouseEvent.GetEventTimestamp()));
+		ClientPtr->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), ViewportClientKey, IE_Pressed, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp()));
+		ClientPtr->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), ViewportClientKey, IE_Released, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp()));
+		ClientPtr->InputAxis(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), EKeys::MouseWheelAxis, InMouseEvent.GetWheelDelta(), FApp::GetDeltaTime(), 1, InMouseEvent.GetEventTimestamp()));
 	}
 	return CurrentReplyState;
 }
@@ -890,14 +945,17 @@ FReply FSceneViewport::OnMouseButtonDoubleClick( const FGeometry& InGeometry, co
 	UpdateCachedGeometry(InGeometry);
 	UpdateCachedCursorPos(InGeometry, InMouseEvent);
 
-	if( ViewportClient && GetSizeXY() != FIntPoint::ZeroValue  )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue)
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		if (!ViewportClient->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), InMouseEvent.GetEffectingButton(), IE_DoubleClick, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp())))
+		if (!ClientPtr->InputKey(FInputKeyEventArgs(this, InMouseEvent.GetInputDeviceId(), InMouseEvent.GetEffectingButton(), IE_DoubleClick, 1.0f, InMouseEvent.IsTouchEvent(), InMouseEvent.GetEventTimestamp())))
 		{
-			CurrentReplyState = FReply::Unhandled(); 
+			CurrentReplyState = FReply::Unhandled();
 		}
 	}
 	return CurrentReplyState;
@@ -911,21 +969,22 @@ FReply FSceneViewport::OnTouchStarted( const FGeometry& MyGeometry, const FPoint
 
 	UpdateCachedGeometry(MyGeometry);
 	UpdateCachedCursorPos(MyGeometry, TouchEvent);
-	
-	if( ViewportClient )
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 		const FVector2D TouchPosition = CachedCursorPos;
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this,
+		const bool bEventConsumed = ClientPtr->InputTouch(this,
 			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::Began, TouchPosition,
 			TouchEvent.GetTouchForce(), TouchEvent.GetEventTimestamp());
 		if (bEventConsumed)
 		{
-			const bool bTemporaryCapture = ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown;
-			if (bTemporaryCapture)
+			if (ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown)
 			{
 				CurrentReplyState = AcquireFocusAndCapture(FIntPoint(TouchEvent.GetScreenSpacePosition().X, TouchEvent.GetScreenSpacePosition().Y), EFocusCause::Mouse);
 			}
@@ -948,13 +1007,14 @@ FReply FSceneViewport::OnTouchMoved( const FGeometry& MyGeometry, const FPointer
 	
 	constexpr bool bIsMoveEvent = true;
 	UpdateCachedCursorPos(MyGeometry, TouchEvent, bIsMoveEvent);
-
-	if( ViewportClient )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this,
+		const bool bEventConsumed = ClientPtr->InputTouch(this,
 			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::Moved, CachedCursorPos,
 			TouchEvent.GetTouchForce(), TouchEvent.GetEventTimestamp());
 		if (!bEventConsumed)
@@ -986,21 +1046,22 @@ FReply FSceneViewport::OnTouchEnded( const FGeometry& MyGeometry, const FPointer
 		CachedCursorPos = FIntPoint(-1, -1);
 	}
 
-
-	if( ViewportClient )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this,
+		const bool bEventConsumed = ClientPtr->InputTouch(this,
 			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::Ended, CurCursorPos,
 			/* Force */ 0.0f, TouchEvent.GetEventTimestamp());
 		if (!bEventConsumed)
 		{
-			CurrentReplyState = FReply::Unhandled(); 
+			CurrentReplyState = FReply::Unhandled();
 		}
 
-		if (ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown)
+		if (ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown)
 		{
 			CurrentReplyState.ReleaseMouseCapture();
 		}
@@ -1017,14 +1078,16 @@ FReply FSceneViewport::OnTouchForceChanged(const FGeometry& MyGeometry, const FP
 	UpdateCachedCursorPos(MyGeometry, TouchEvent);
 	UpdateCachedGeometry(MyGeometry);
 
-	if (ViewportClient)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 		const FVector2D TouchPosition = MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition()) * MyGeometry.Scale;
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this,
+		const bool bEventConsumed = ClientPtr->InputTouch(this,
 			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::ForceChanged,
 			TouchPosition, TouchEvent.GetTouchForce(), TouchEvent.GetEventTimestamp());
 		if (!bEventConsumed)
@@ -1044,14 +1107,16 @@ FReply FSceneViewport::OnTouchFirstMove(const FGeometry& MyGeometry, const FPoin
 	UpdateCachedCursorPos(MyGeometry, TouchEvent);
 	UpdateCachedGeometry(MyGeometry);
 
-	if (ViewportClient)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 		const FVector2D TouchPosition = MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition()) * MyGeometry.Scale;
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this,
+		const bool bEventConsumed = ClientPtr->InputTouch(this,
 			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::FirstMove,
 			TouchPosition, TouchEvent.GetTouchForce(), TouchEvent.GetEventTimestamp());
 		if (!bEventConsumed)
@@ -1071,17 +1136,19 @@ FReply FSceneViewport::OnTouchGesture( const FGeometry& MyGeometry, const FPoint
 	UpdateCachedGeometry(MyGeometry);
 	UpdateCachedCursorPos( MyGeometry, GestureEvent );
 
-	if( ViewportClient )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 		if (GestureEvent.GetGestureType() != EGestureEvent::LongPress)
 		{
 			FSlateApplication::Get().SetKeyboardFocus(ViewportWidget.Pin());
 		}
 
-		if(!ViewportClient->InputGesture(this, GestureEvent.GetInputDeviceId(), GestureEvent.GetGestureType(), GestureEvent.GetGesturePhase(), GestureEvent.GetGestureDelta(), GestureEvent.IsDirectionInvertedFromDevice(), GestureEvent.GetEventTimestamp()))
+		if(!ClientPtr->InputGesture(this, GestureEvent.GetInputDeviceId(), GestureEvent.GetGestureType(), GestureEvent.GetGesturePhase(), GestureEvent.GetGestureDelta(), GestureEvent.IsDirectionInvertedFromDevice(), GestureEvent.GetEventTimestamp()))
 		{
 			CurrentReplyState = FReply::Unhandled();
 		}
@@ -1093,14 +1160,16 @@ FReply FSceneViewport::OnTouchGesture( const FGeometry& MyGeometry, const FPoint
 FReply FSceneViewport::OnMotionDetected( const FGeometry& MyGeometry, const FMotionEvent& MotionEvent )
 {
 	// Start a new reply state
-	CurrentReplyState = FReply::Handled(); 
+	CurrentReplyState = FReply::Handled();
 
-	if(ViewportClient) 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		if(!ViewportClient->InputMotion( this, MotionEvent.GetInputDeviceId(), MotionEvent.GetTilt(), MotionEvent.GetRotationRate(), MotionEvent.GetGravity(), MotionEvent.GetAcceleration(), MotionEvent.GetEventTimestamp()))
+		if (!ClientPtr->InputMotion( this, MotionEvent.GetInputDeviceId(), MotionEvent.GetTilt(), MotionEvent.GetRotationRate(), MotionEvent.GetGravity(), MotionEvent.GetAcceleration(), MotionEvent.GetEventTimestamp()))
 		{
 			CurrentReplyState = FReply::Unhandled(); 
 		}
@@ -1111,9 +1180,11 @@ FReply FSceneViewport::OnMotionDetected( const FGeometry& MyGeometry, const FMot
 
 FPopupMethodReply FSceneViewport::OnQueryPopupMethod() const
 {
-	if (ViewportClient != nullptr)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		return ViewportClient->OnQueryPopupMethod();
+		return ClientPtr->OnQueryPopupMethod();
 	}
 	else
 	{
@@ -1123,21 +1194,25 @@ FPopupMethodReply FSceneViewport::OnQueryPopupMethod() const
 
 bool FSceneViewport::HandleNavigation(const uint32 InUserIndex, TSharedPtr<SWidget> InDestination)
 {
-	if (ViewportClient != nullptr)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		return ViewportClient->HandleNavigation(InUserIndex, InDestination);
+		return ClientPtr->HandleNavigation(InUserIndex, InDestination);
 	}
 	return false;
 }
 
 TOptional<bool> FSceneViewport::OnQueryShowFocus(const EFocusCause InFocusCause) const
 {
-	if (ViewportClient)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		return ViewportClient->QueryShowFocus(InFocusCause);
+		return ClientPtr->QueryShowFocus(InFocusCause);
 	}
 
 	return TOptional<bool>();
@@ -1159,12 +1234,16 @@ FReply FSceneViewport::OnKeyDown( const FGeometry& InGeometry, const FKeyEvent& 
 		KeyStateMap.Add(Key, true);
 
 		//@todo Slate Viewports: FWindowsViewport checks for Alt+Enter or F11 and toggles fullscreen.  Unknown if fullscreen via this method will be needed for slate viewports. 
-		if (ViewportClient && GetSizeXY() != FIntPoint::ZeroValue)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue)
 		{
 			// Switch to the viewport clients world before processing input
-			FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+			FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-			if (!ViewportClient->InputKey(FInputKeyEventArgs(this, InKeyEvent.GetInputDeviceId(), Key, InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed, 1.0f, false, InKeyEvent.GetEventTimestamp())))
+			if (!ClientPtr->InputKey(FInputKeyEventArgs(
+				this, InKeyEvent.GetInputDeviceId(), Key, InKeyEvent.IsRepeat() ? IE_Repeat : IE_Pressed, 1.0f, false, InKeyEvent.GetEventTimestamp())))
 			{
 				CurrentReplyState = FReply::Unhandled();
 			}
@@ -1187,12 +1266,16 @@ FReply FSceneViewport::OnKeyUp( const FGeometry& InGeometry, const FKeyEvent& In
 	{
 		KeyStateMap.Add(Key, false);
 
-		if (ViewportClient && GetSizeXY() != FIntPoint::ZeroValue)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue)
 		{
 			// Switch to the viewport clients world before processing input
-			FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+			FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-			if (!ViewportClient->InputKey(FInputKeyEventArgs(this, InKeyEvent.GetInputDeviceId(), Key, IE_Released, 1.0f, false, InKeyEvent.GetEventTimestamp())))
+			if (!ClientPtr->InputKey(FInputKeyEventArgs(
+				this, InKeyEvent.GetInputDeviceId(), Key, IE_Released, 1.0f, false, InKeyEvent.GetEventTimestamp())))
 			{
 				CurrentReplyState = FReply::Unhandled();
 			}
@@ -1215,11 +1298,12 @@ FReply FSceneViewport::OnAnalogValueChanged(const FGeometry& MyGeometry, const F
 	if (Key.IsValid())
 	{
 		KeyStateMap.Add(Key, true);
-
-		if (ViewportClient)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// Switch to the viewport clients world before processing input
-			FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+			FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
 			FInputKeyEventArgs Args(
 				this,
@@ -1230,7 +1314,7 @@ FReply FSceneViewport::OnAnalogValueChanged(const FGeometry& MyGeometry, const F
 				1,
 				InAnalogInputEvent.GetEventTimestamp());
 
-			if (!ViewportClient->InputAxis(Args))
+			if (!ClientPtr->InputAxis(Args))
 			{
 				CurrentReplyState = FReply::Unhandled();
 			}
@@ -1249,12 +1333,15 @@ FReply FSceneViewport::OnKeyChar( const FGeometry& InGeometry, const FCharacterE
 	// Start a new reply state
 	CurrentReplyState = FReply::Handled(); 
 
-	if( ViewportClient && GetSizeXY() != FIntPoint::ZeroValue  )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (ClientPtr && GetSizeXY() != FIntPoint::ZeroValue)
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
 
-		if (!ViewportClient->InputChar(this, InCharacterEvent.GetUserIndex(), InCharacterEvent.GetCharacter()))
+		if (!ClientPtr->InputChar(this, InCharacterEvent.GetUserIndex(), InCharacterEvent.GetCharacter()))
 		{
 			CurrentReplyState = FReply::Unhandled();
 		}
@@ -1268,10 +1355,13 @@ FReply FSceneViewport::OnFocusReceived(const FFocusEvent& InFocusEvent)
 
 	if ( InFocusEvent.GetUser() == FSlateApplication::Get().GetUserIndexForKeyboard() )
 	{
-		if ( ViewportClient != nullptr )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (ClientPtr)
 		{
-			FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
-			ViewportClient->ReceivedFocus(this);
+			FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
+			ClientPtr->ReceivedFocus(this);
 		}
 
 		// Update key state mappings so that the the viewport modifier states are valid upon focus.
@@ -1290,14 +1380,13 @@ FReply FSceneViewport::OnFocusReceived(const FFocusEvent& InFocusEvent)
 		{
 			FSlateApplication& SlateApp = FSlateApplication::Get();
 
-			const bool bPermanentCapture = (!GIsEditor || InFocusEvent.GetCause() == EFocusCause::Mouse)	&&
-										   (ViewportClient != nullptr)										&&
-					(( ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently ) ||
-					 ( ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown )
-					);
+			const bool bPermanentCapture = (!GIsEditor || InFocusEvent.GetCause() == EFocusCause::Mouse)
+				&& ClientPtr != nullptr
+				&& (ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently
+					|| ClientPtr->GetMouseCaptureMode() == EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown);
 
 			// if bPermanentCapture is true, then ViewportClient != nullptr, so it's ok to dereference it.  But the permanent capture must be tested first.
-			if ( SlateApp.IsActive() && bPermanentCapture && !ViewportClient->IgnoreInput() )
+			if (SlateApp.IsActive() && bPermanentCapture && !ClientPtr->IgnoreInput())
 			{
 				TSharedRef<SViewport> ViewportWidgetRef = ViewportWidget.Pin().ToSharedRef();
 
@@ -1323,25 +1412,32 @@ void FSceneViewport::OnFocusLost( const FFocusEvent& InFocusEvent )
 	bShouldCaptureMouseOnActivate = false;
 	bCursorHiddenDueToCapture = false;
 	KeyStateMap.Empty();
-	if ( ViewportClient != nullptr )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
-		ViewportClient->LostFocus(this);
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
+		ClientPtr->LostFocus(this);
 	}
 }
 
 void FSceneViewport::OnViewportClosed()
 {
-	if( ViewportClient )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
-		ViewportClient->CloseRequested( this );
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
+		ClientPtr->CloseRequested(this);
 	}
 }
 
 FReply FSceneViewport::OnRequestWindowClose()
 {
-	return (ViewportClient && !ViewportClient->WindowCloseRequested()) ? FReply::Handled() : FReply::Unhandled();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return ClientPtr && !ClientPtr->WindowCloseRequested() ? FReply::Handled() : FReply::Unhandled();
 }
 
 TWeakPtr<SWidget> FSceneViewport::GetWidget()
@@ -1351,13 +1447,15 @@ TWeakPtr<SWidget> FSceneViewport::GetWidget()
 
 FReply FSceneViewport::OnViewportActivated(const FWindowActivateEvent& InActivateEvent)
 {
-	if (ViewportClient != nullptr)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
-		ViewportClient->Activated(this, InActivateEvent);
-		
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
+		ClientPtr->Activated(this, InActivateEvent);
+
 		// Determine if we're in permanent capture mode.  This cannot be cached as part of bShouldCaptureMouseOnActivate because it could change between window activate and deactivate
-		const bool bPermanentCapture = ViewportClient->IsInPermanentCapture();
+		const bool bPermanentCapture = ClientPtr->IsInPermanentCapture();
 
 		// If we are activating and had Mouse Capture on deactivate then we should get focus again
 		// It's important to note in the case of:
@@ -1437,10 +1535,12 @@ void FSceneViewport::OnViewportDeactivated(const FWindowActivateEvent& InActivat
 	bShouldCaptureMouseOnActivate = !GIsEditor  && (bShouldCaptureMouseOnActivate || HasMouseCapture());
 
 	KeyStateMap.Empty();
-	if (ViewportClient != nullptr)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
-		ViewportClient->Deactivated(this, InActivateEvent);
+		FScopedConditionalWorldSwitcher WorldSwitcher(ClientPtr);
+		ClientPtr->Deactivated(this, InActivateEvent);
 	}
 }
 
@@ -1840,13 +1940,15 @@ void FSceneViewport::ResizeViewport(uint32 NewSizeX, uint32 NewSizeY, EWindowMod
 		UpdateViewportRHI(false, NewSizeX, NewSizeY, NewWindowMode, PF_Unknown);
 		FCoreDelegates::OnSafeFrameChangedEvent.Broadcast();
 
-		if (ViewportClient)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// Invalidate, then redraw immediately so the user isn't left looking at an empty black viewport
 			// as they continue to resize the window.
 			Invalidate();
 
-			if ( ViewportClient->GetWorld() )
+			if (ClientPtr->GetWorld())
 			{
 				Draw();
 			}
@@ -1865,17 +1967,21 @@ void FSceneViewport::ResizeViewport(uint32 NewSizeX, uint32 NewSizeY, EWindowMod
 void FSceneViewport::InvalidateDisplay()
 {
 	// Dirty the viewport.  It will be redrawn next time the editor ticks.
-	if( ViewportClient != NULL )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		ViewportClient->RedrawRequested( this );
+		ClientPtr->RedrawRequested(this);
 	}
 }
 
 void FSceneViewport::DeferInvalidateHitProxy()
 {
-	if( ViewportClient != NULL )
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		ViewportClient->RequestInvalidateHitProxy( this );
+		ClientPtr->RequestInvalidateHitProxy(this);
 	}
 }
 
@@ -2111,7 +2217,8 @@ void FSceneViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
 		ViewportProvider = FSlateApplication::Get().GetRenderer()->GetViewportProvider(*Window);
 	}
 
-	DebugCanvasDrawer->InitDebugCanvas(GetClient(), GetClient()->GetWorld());
+	FViewportClient& ViewportClientRef = GetClientChecked();
+	DebugCanvasDrawer->InitDebugCanvas(&ViewportClientRef, ViewportClientRef.GetWorld());
 
 	// Set the render target visible to the render thread. Must come before any render thread frame handling.
 	ENQUEUE_RENDER_COMMAND(SetRenderThreadViewportTarget)([
@@ -2174,14 +2281,20 @@ void FSceneViewport::Tick( const FGeometry& AllottedGeometry, double InCurrentTi
 	// properly propagated through to any widgets that depend on that functionality. The SceneViewport and RetainerWidget are the 
 	// only locations where this information exists in Slate, so we push the current scene onto the current
 	// Slate application so that we can leverage it in later calls.
-	if (ViewportClient && ViewportClient->GetWorld() && ViewportClient->GetWorld()->Scene)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FViewportClient* ClientPtr = ViewportClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(ViewportClient->GetWorld()->Scene);
+		if (UWorld* const World = ClientPtr->GetWorld())
+		{
+			if (World->Scene)
+			{
+				FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(World->Scene);
+				return;
+			}
+		}
 	}
-	else
-	{
-		FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(nullptr);
-	}
+	FSlateApplication::Get().GetRenderer()->RegisterCurrentScene(nullptr);
 }
 
 void FSceneViewport::OnPlayWorldViewportSwapped( const FSceneViewport& OtherViewport )
@@ -2190,7 +2303,9 @@ void FSceneViewport::OnPlayWorldViewportSwapped( const FSceneViewport& OtherView
 	if( GetSizeXY() != OtherViewport.GetSizeXY() )
 	{
 		// Switch to the viewport clients world before processing input
-		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		UpdateViewportRHI( false, OtherViewport.GetSizeXY().X, OtherViewport.GetSizeXY().Y, EWindowMode::Windowed, PF_Unknown );
 
@@ -2206,8 +2321,10 @@ void FSceneViewport::OnPlayWorldViewportSwapped( const FSceneViewport& OtherView
 
 void FSceneViewport::SwapStatCommands( const FSceneViewport& OtherViewport )
 {
-	FViewportClient* ClientA = GetClient();
-	FViewportClient* ClientB = OtherViewport.GetClient();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* const ClientA = ViewportClient;
+	FViewportClient* const ClientB = OtherViewport.ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	check(ClientA && ClientB);
 	// Only swap if both viewports have stats
 	const TArray<FString>* StatsA = ClientA->GetEnabledStats();

@@ -18,6 +18,7 @@
 #include "GenericPlatform/GenericWindow.h"
 #include "DynamicRenderScaling.h"
 #include "RHITypes.h"
+#include "Templates/PointerVariants.h"
 
 class FCanvas;
 class FRDGBuilder;
@@ -424,6 +425,8 @@ struct FStatHitchesData
 	int32 DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY);
 };
 
+class UScriptViewportClient;
+
 /**
  * Encapsulates the I/O of a viewport.
  * The viewport display is implemented using the platform independent RHI.
@@ -437,7 +440,20 @@ public:
 	ENGINE_API static FOnViewportResized ViewportResizedEvent;
 
 	// Constructor.
-	ENGINE_API FViewport(FViewportClient* InViewportClient);
+	ENGINE_API FViewport(const TStrongPtrVariant<FViewportClient>& Client);
+
+	ENGINE_API FViewport(const TSharedPtr<FViewportClient>& Client);
+
+	UE_DEPRECATED(5.8, "Use FViewport(TStrongPtrVariant<FViewportClient>) instead")
+	ENGINE_API FViewport(FViewportClient* const Client);
+
+	// This constructor prevents ambiguity between FViewportClient* and TStrongPtrVariant<FViewportClient> when given a UScriptViewportClient 
+	ENGINE_API FViewport(UScriptViewportClient* const Client);
+
+protected:
+	ENGINE_API FViewport(const TStrongPtrVariant<FViewportClient>& Client, FViewportClient* RawClient);
+
+public:
 	// Destructor
 	ENGINE_API virtual ~FViewport();
 
@@ -663,13 +679,55 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *	Sets a viewport client if one wasn't provided at construction time.
 	 *	@param InViewportClient	- The viewport client to set.
 	 **/
-	ENGINE_API virtual void SetViewportClient( FViewportClient* InViewportClient );
+	ENGINE_API virtual void SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient);
+
+	UE_REWRITE void SetViewportClient(const TSharedPtr<FViewportClient>& InViewportClient)
+	{
+		SetViewportClient(TStrongPtrVariant<FViewportClient>(InViewportClient));
+	}
+
+	UE_REWRITE void SetViewportClient(TSharedPtr<FViewportClient>&& InViewportClient)
+	{
+		SetViewportClient(TStrongPtrVariant<FViewportClient>(MoveTemp(InViewportClient)));
+	}
+
+	UE_REWRITE void SetViewportClient(TYPE_OF_NULLPTR InViewportClient)
+	{
+		SetViewportClient(TStrongPtrVariant<FViewportClient>(nullptr));
+	}
+
+	template<typename ClientType>
+	requires UE::CConvertibleTo<ClientType*, FViewportClient*> && (!UE::CUObject<ClientType>)
+	UE_DEPRECATED(5.8, "Use SetViewportClient(const TStrongPtrVariant<FViewportClient>&) instead")
+	void SetViewportClient(ClientType* InViewportClient)
+	{
+		Client.Reset(); // No way to set this safely. If caller is using deprecated setter, safe to assume they're still only using raw pointer getter
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ViewportClient = InViewportClient;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	//~ Begin FRenderTarget Interface.
 	virtual FIntPoint GetSizeXY() const override { return FIntPoint(SizeX, SizeY); }
 	FIntPoint GetInitialPositionXY() const { return FIntPoint(InitialPositionX, InitialPositionY); }
-	// Accessors.
-	FViewportClient* GetClient() const { return ViewportClient; }
+
+	const TStrongPtrVariant<FViewportClient>& GetClientPtr() const
+	{
+		return Client;
+	}
+
+	ENGINE_API FViewportClient& GetClientChecked() const;
+
+	/** Returns a raw pointer to the client.
+	 * Use when you know the Viewport will stay alive throughout the scope in which you access the returned pointer copy.
+	 * Do not Viewport->GetClient()->... — either test the result, or use GetClientChecked() instead.
+	 */
+	FViewportClient* GetClient() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return ViewportClient;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Globally enables/disables rendering
@@ -755,6 +813,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 protected:
 
 	/** The viewport's client. */
+	TStrongPtrVariant<FViewportClient> Client;
+
+	UE_DEPRECATED(5.8, "Use Client instead")
 	FViewportClient* ViewportClient;
 
 	/**

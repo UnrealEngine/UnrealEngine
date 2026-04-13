@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CompositingViewportClient.h"
-#include "DummyViewport.h"
 #include "CompositingElement.h"
 #include "Editor/UnrealEdTypes.h"
 #include "EditorCompElementContainer.h"
@@ -24,38 +23,53 @@ DEFINE_LOG_CATEGORY_STATIC(LogComposureCompositingEditor, Log, All)
 /* FCompositingViewport
  *****************************************************************************/
 
-class FCompositingViewport : public FDummyViewport
+FCompositingViewport::FCompositingViewport(const TSharedRef<FCompositingViewportClient>& InViewportClient)
+	: FDummyViewport(InViewportClient)
 {
-public:
-	FCompositingViewport(FCompositingViewportClient* InViewportClient)
-		: FDummyViewport(InViewportClient)
-	{
-		// Need a non-zero size to call into FEditorViewportClient::Draw()
-		SizeX = 1920;
-		SizeY = 1080;
-	}
-};
+	// Need a non-zero size to call into FEditorViewportClient::Draw()
+	SizeX = 1920;
+	SizeY = 1080;
+}
+
+TSharedRef<FCompositingViewport> FCompositingViewport::Create(TWeakObjectPtr<UEditorCompElementContainer>&& CompElements)
+{
+	TSharedRef<FCompositingViewportClient> Client = MakeShared<FCompositingViewportClient>(MoveTemp(CompElements));
+	TSharedRef<FCompositingViewport> Result = MakeShareable(new FCompositingViewport(Client));
+	Client->Viewport = &Result.Get();
+	return Result;
+}
+
+FCompositingViewportClient& FCompositingViewport::GetCompositingClient() const
+{
+	return static_cast<FCompositingViewportClient&>(GetClientChecked());
+}
+
+bool FCompositingViewport::IsDrawing() const
+{
+	return GetCompositingClient().IsDrawing();
+}
+
+void FCompositingViewport::RequestRedraw()
+{
+	GetCompositingClient().RedrawRequested(this);
+}
 
 /* FCompositingViewportClient
  *****************************************************************************/
 
-FCompositingViewportClient::FCompositingViewportClient(TWeakObjectPtr<UEditorCompElementContainer> CompElements)
+FCompositingViewportClient::FCompositingViewportClient(TWeakObjectPtr<UEditorCompElementContainer>&& CompElements)
 	: FEditorViewportClient(nullptr)
-	, ElementsContainerPtr(CompElements)
+	, ElementsContainerPtr(MoveTemp(CompElements))
 {
 	SetViewModes(VMI_Unlit, VMI_Unlit);
 	SetViewportType(LVT_OrthoFreelook);
 
 	//SetRealtime(true);
 	VisibilityDelegate.BindRaw(this, &FCompositingViewportClient::InternalIsVisible);
-
-	CompositingViewport = MakeShareable(new FCompositingViewport(this));
-	Viewport = CompositingViewport.Get();
 }
 
 FCompositingViewportClient::~FCompositingViewportClient()
 {
-	CompositingViewport.Reset();
 	Viewport = nullptr;
 }
 

@@ -125,9 +125,10 @@ void FStreamingPauseRenderingModule::BeginStreamingPause( FViewport* GameViewpor
 
 		if(SizeXY.X > 0 && SizeXY.Y > 0 && bRenderLastFrame)
 		{
-			FViewportClient* ViewportClient = GameViewport->GetClient();
+			const TStrongPtrVariant<FViewportClient>& ViewportClientVariant = GameViewport->GetClientPtr();
+			FViewportClient* const ViewportClient = ViewportClientVariant.Get();
 
-			SceneViewport = MakeShareable(new FSceneViewport(ViewportClient, ViewportWidget));
+			SceneViewport = MakeShared<FSceneViewport>(ViewportClientVariant, ViewportWidget);
 
 			SceneViewport->UpdateViewportRHI(false, SizeXY.X, SizeXY.Y, EWindowMode::Fullscreen, PF_Unknown);
 

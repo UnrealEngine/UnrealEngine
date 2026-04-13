@@ -2,20 +2,20 @@
 
 #pragma once
 
+#include "DummyViewport.h"
 #include "EditorViewportClient.h"
 #include "TickableEditorObject.h"
 
 class FCanvas;
-class FCompositingViewport;
 class UEditorCompElementContainer;
 
-class FCompositingViewportClient : public FEditorViewportClient, public FTickableEditorObject
+class FCompositingViewportClient final : public FEditorViewportClient, public FTickableEditorObject
 {
 public:
-	 FCompositingViewportClient(TWeakObjectPtr<UEditorCompElementContainer> CompElements);
-	 virtual ~FCompositingViewportClient();
+	FCompositingViewportClient(TWeakObjectPtr<UEditorCompElementContainer>&& CompElements);
+	virtual ~FCompositingViewportClient();
 
-	 bool IsDrawing() const;
+	bool IsDrawing() const;
 
 	//~ Begin FViewportClient interface
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
@@ -37,7 +37,17 @@ public:
 private:
 	bool InternalIsVisible() const;
 
-	TSharedPtr<FCompositingViewport> CompositingViewport;
 	TWeakObjectPtr<UEditorCompElementContainer> ElementsContainerPtr;
 	bool bIsDrawing = false;
+};
+
+class FCompositingViewport final : public FDummyViewport
+{
+	FCompositingViewport(const TSharedRef<FCompositingViewportClient>& InViewportClient);
+public:
+	static TSharedRef<FCompositingViewport> Create(TWeakObjectPtr<UEditorCompElementContainer>&& CompElements);
+
+	FCompositingViewportClient& GetCompositingClient() const;
+	bool IsDrawing() const;
+	void RequestRedraw();
 };

@@ -4571,7 +4571,7 @@ void SLevelViewport::PreviewActors( const TArray< AActor* >& InActorsToPreview, 
 			{
 				TSharedPtr<SViewport> ActorPreviewViewportWidget = ActorPreviewWidget->GetViewportWidget();
 
-				ActorPreviewSceneViewport = MakeShareable( new FSceneViewport( ActorPreviewLevelViewportClient.Get(), ActorPreviewViewportWidget) );
+				ActorPreviewSceneViewport = MakeShared<FSceneViewport>(ActorPreviewLevelViewportClient, ActorPreviewViewportWidget);
 				{
 					ActorPreviewLevelViewportClient->Viewport = ActorPreviewSceneViewport.Get();
 					if (ensure(ActorPreviewViewportWidget.IsValid()))

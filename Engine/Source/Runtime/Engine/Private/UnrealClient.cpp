@@ -445,11 +445,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	float Max_RHITTime = 0.0f;
 	float Max_InputLatencyTime = 0.0f;
 
-	const bool bShowUnitCriticalPathTimes = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("UnitCriticalPath")) : false;
-	const bool bShowUnitMaxTimes = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("UnitMax")) : false;
-	const bool bShowTSRStatistics = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("TSR")) : false;
+	FViewportClient* Client = InViewport->GetClient();
+	const bool bShowUnitCriticalPathTimes = Client && Client->IsStatEnabled(TEXT("UnitCriticalPath"));
+	const bool bShowUnitMaxTimes = Client && Client->IsStatEnabled(TEXT("UnitMax"));
+	const bool bShowTSRStatistics = Client && Client->IsStatEnabled(TEXT("TSR"));
 #if !UE_BUILD_SHIPPING
-	const bool bShowRawUnitTimes = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("Raw")) : false;
+	const bool bShowRawUnitTimes = Client && Client->IsStatEnabled(TEXT("Raw"));
 	RenderThreadTimes[CurrentIndex] = bShowRawUnitTimes ? RawRenderThreadTime : RenderThreadTime;
 	GameThreadTimes[CurrentIndex] = bShowRawUnitTimes ? RawGameThreadTime : GameThreadTime;
 	for (uint32 GPUIndex : FRHIGPUMask::All())
@@ -516,7 +517,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	const bool bStereoRendering = GEngine->IsStereoscopic3D(InViewport);
 	UFont* Font = (!FPlatformProperties::SupportsWindowedMode() && GEngine->GetMediumFont()) ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
 
-	const bool bShowUnitTimeGraph = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("UnitGraph")) : false;
+	const bool bShowUnitTimeGraph = Client && Client->IsStatEnabled(TEXT("UnitGraph"));
 	bool bHaveGPUData[MAX_NUM_GPUS] = { false };
 	for (uint32 GPUIndex : FRHIGPUMask::All())
 	{
@@ -1216,7 +1217,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 
 		int32 AlertPrintY = GraphBottomYPos - AlertTimeMS * GraphVerticalPixelsPerMS - OutOfBudgetMarginHeight * AlertPrintHeight;
 
-		const bool bShowFrameTimeInUnitGraph = InViewport->GetClient() ? InViewport->GetClient()->IsStatEnabled(TEXT("UnitTime")) : false;
+		const bool bShowFrameTimeInUnitGraph = Client && Client->IsStatEnabled(TEXT("UnitTime"));
 		for (int32 StatIndex = 0; StatIndex < EGS_Count; ++StatIndex)
 		{
 			int32 LastPrintX = 0xFFFFFFFF;
@@ -1500,8 +1501,31 @@ int32 FStatHitchesData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32
 /** Send when a viewport is resized */
 FViewport::FOnViewportResized FViewport::ViewportResizedEvent;
 
-FViewport::FViewport(FViewportClient* InViewportClient)
-	: ViewportClient(InViewportClient)
+FViewport::FViewport(const TStrongPtrVariant<FViewportClient>& Client)
+	: FViewport(Client, Client.Get())
+{
+}
+
+FViewport::FViewport(const TSharedPtr<FViewportClient>& Client)
+	: FViewport(Client, Client.Get())
+{
+}
+
+FViewport::FViewport(FViewportClient* const Client)
+	: FViewport(nullptr, Client)
+{
+}
+
+FViewport::FViewport(UScriptViewportClient* const Client)
+	: FViewport(Client, Client)
+{
+}
+
+FViewport::FViewport(const TStrongPtrVariant<FViewportClient>& InClient, FViewportClient* RawClient)
+	: Client(InClient)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	, ViewportClient(RawClient)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, WindowMode(IsRunningGame() ? GSystemResolution.WindowMode : EWindowMode::Windowed)
 	, bHitProxiesCached(false)
 	, bHasRequestedToggleFreeze(false)
@@ -1518,7 +1542,10 @@ FViewport::FViewport(FViewportClient* InViewportClient)
 	}
 
 	// Cache the viewport client's hit proxy storage requirement.
-	bRequiresHitProxyStorage = ViewportClient && ViewportClient->RequiresHitProxyStorage();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	bRequiresHitProxyStorage = ClientPtr && ClientPtr->RequiresHitProxyStorage();
 #if !WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if ( bRequiresHitProxyStorage )
 	{
@@ -1598,7 +1625,16 @@ static void HighResScreenshotEndFrame(FDummyViewport* DummyViewport)
 
 void FViewport::HighResScreenshot()
 {
-	if (!ViewportClient->GetEngineShowFlags())
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* const ViewportClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!ViewportClientPtr)
+	{
+		return;
+	}
+
+	FEngineShowFlags* const EngineShowFlags = ViewportClientPtr->GetEngineShowFlags();
+	if (!EngineShowFlags)
 	{
 		return;
 	}
@@ -1607,7 +1643,9 @@ void FViewport::HighResScreenshot()
 	// cleared out before we use it below
 	const FString CachedScreenshotName = FScreenshotRequest::GetFilename();
 
-	FDummyViewport* DummyViewport = new FDummyViewport(ViewportClient);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FDummyViewport* DummyViewport = new FDummyViewport(ViewportClientPtr);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DummyViewport->SetInitialSize(FIntPoint(
 		(GScreenshotResolutionX > 0) ? GScreenshotResolutionX : SizeX,
 		(GScreenshotResolutionY > 0) ? GScreenshotResolutionY : SizeY
@@ -1617,11 +1655,11 @@ void FViewport::HighResScreenshot()
 
 	BeginInitResource(DummyViewport);
 
-	bool MaskShowFlagBackup = ViewportClient->GetEngineShowFlags()->HighResScreenshotMask;
-	const auto MotionBlurShowFlagBackup = ViewportClient->GetEngineShowFlags()->MotionBlur;
+	bool MaskShowFlagBackup = EngineShowFlags->HighResScreenshotMask;
+	const auto MotionBlurShowFlagBackup = EngineShowFlags->MotionBlur;
 
-	ViewportClient->GetEngineShowFlags()->SetHighResScreenshotMask(GetHighResScreenshotConfig().bMaskEnabled);
-	ViewportClient->GetEngineShowFlags()->SetMotionBlur(false);
+	EngineShowFlags->SetHighResScreenshotMask(GetHighResScreenshotConfig().bMaskEnabled);
+	EngineShowFlags->SetMotionBlur(false);
 
 	// Forcing 128-bit rendering pipeline
 	static IConsoleVariable* SceneColorFormatVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SceneColorFormat"));
@@ -1662,9 +1700,10 @@ void FViewport::HighResScreenshot()
 		{
 			GIsHighResScreenshot = true;
 		}
-		FCanvas Canvas(DummyViewport, NULL, ViewportClient->GetWorld(), ViewportClient->GetWorld()->GetFeatureLevel());
+		UWorld* const World = ViewportClientPtr->GetWorld();
+		FCanvas Canvas(DummyViewport, nullptr, World, World->GetFeatureLevel());
 		{
-			ViewportClient->Draw(DummyViewport, &Canvas);
+			ViewportClientPtr->Draw(DummyViewport, &Canvas);
 		}
 		Canvas.Flush_GameThread();
 
@@ -1679,9 +1718,9 @@ void FViewport::HighResScreenshot()
 		--FrameDelay;
 	}
 
-	ViewportClient->GetEngineShowFlags()->SetHighResScreenshotMask(MaskShowFlagBackup);
-	ViewportClient->GetEngineShowFlags()->MotionBlur = MotionBlurShowFlagBackup;
-	bool bIsScreenshotSaved = ViewportClient->ProcessScreenShots(DummyViewport);
+	EngineShowFlags->SetHighResScreenshotMask(MaskShowFlagBackup);
+	EngineShowFlags->MotionBlur = MotionBlurShowFlagBackup;
+	bool bIsScreenshotSaved = ViewportClientPtr->ProcessScreenShots(DummyViewport);
 
 	SceneColorFormatVar->Set(OldSceneColorFormat, ECVF_SetByCode);
 	PostColorFormatVar->Set(OldPostColorFormat, ECVF_SetByCode);
@@ -1734,7 +1773,8 @@ FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const
 void FViewport::Draw( bool bShouldPresent /*= true */)
 {
 	SCOPED_NAMED_EVENT(FViewport_Draw, FColor::Red);
-	UWorld* World = GetClient()->GetWorld();
+	FViewportClient& ViewportClientRef = GetClientChecked();
+	UWorld* World = ViewportClientRef.GetWorld();
 
 	// See what screenshot related features are required
 	static const auto CVarDumpFrames = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.BufferVisualizationDumpFrames"));
@@ -1814,17 +1854,16 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 				}
 			}
 
-			UWorld* ViewportWorld = ViewportClient->GetWorld();
-			FCanvas Canvas(this, nullptr, ViewportWorld, ViewportWorld ? ViewportWorld->GetFeatureLevel() : GMaxRHIFeatureLevel, FCanvas::CDM_DeferDrawing, ViewportClient->ShouldDPIScaleSceneCanvas() ? ViewportClient->GetDPIScale() : 1.0f);
+			FCanvas Canvas(this, nullptr, World, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel, FCanvas::CDM_DeferDrawing, ViewportClientRef.ShouldDPIScaleSceneCanvas() ? ViewportClientRef.GetDPIScale() : 1.0f);
 			Canvas.SetRenderTargetRect(FIntRect(0, 0, SizeX, SizeY));
 			{
-				ViewportClient->Draw(this, &Canvas);
+				ViewportClientRef.Draw(this, &Canvas);
 			}
 			Canvas.Flush_GameThread();
 				
 			UGameViewportClient::OnViewportRendered().Broadcast(this);
-				
-			ViewportClient->ProcessScreenShots(this);
+
+			ViewportClientRef.ProcessScreenShots(this);
 	
 			// Slate doesn't present immediately. Tag the viewport as requiring vsync so that it happens.
 			SetRequiresVsync(bLockToVsync);
@@ -1896,7 +1935,10 @@ void FViewport::DeferInvalidateHitProxy()
 
 const TArray<FColor>& FViewport::GetRawHitProxyData(FIntRect InRect)
 {
-	FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClient);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* ViewportClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FScopedConditionalWorldSwitcher WorldSwitcher(ViewportClientPtr);
 
 	const bool bIsRenderingStereo = GEngine->IsStereoscopic3D( this );
 
@@ -1932,9 +1974,10 @@ const TArray<FColor>& FViewport::GetRawHitProxyData(FIntRect InRect)
 			});
 
 		// Let the viewport client draw its hit proxies.
-		FCanvas Canvas(&HitProxyMap, &HitProxyMap, ViewportClient->GetWorld(), GetFeatureLevel(), FCanvas::CDM_DeferDrawing, ViewportClient->ShouldDPIScaleSceneCanvas() ? ViewportClient->GetDPIScale() : 1.0f);
+		FCanvas Canvas(&HitProxyMap, &HitProxyMap, ViewportClientPtr->GetWorld(), GetFeatureLevel(), FCanvas::CDM_DeferDrawing,
+			ViewportClientPtr->ShouldDPIScaleSceneCanvas() ? ViewportClientPtr->GetDPIScale() : 1.0f);
 		{
-			ViewportClient->Draw(this, &Canvas);
+			ViewportClientPtr->Draw(this, &Canvas);
 		}
 		Canvas.Flush_GameThread();
 
@@ -2049,7 +2092,7 @@ HHitProxy* FViewport::GetHitProxy(int32 X, int32 Y)
 		check(ProxyIndex<ProxyMap.Num());
 		HitProxy = ProxyMap[ProxyIndex];
 	
-		bool bIsOrtho = GetClient()->IsOrtho();
+		bool bIsOrtho = GetClientChecked().IsOrtho();
 
 		for(int32 TestY = 0;TestY < TestSizeY;TestY++)
 		{
@@ -2193,9 +2236,12 @@ FIntRect FViewport::CalculateViewExtents(float AspectRatio, const FIntRect& View
  *	Sets a viewport client if one wasn't provided at construction time.
  *	@param InViewportClient	- The viewport client to set.
  **/
-void FViewport::SetViewportClient( FViewportClient* InViewportClient )
+void FViewport::SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient)
 {
-	ViewportClient = InViewportClient;
+	Client = InViewportClient;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ViewportClient = InViewportClient.Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FViewport::ReleaseRHI()
@@ -2297,6 +2343,15 @@ void FViewport::FHitProxyMap::AddReferencedObjects( FReferenceCollector& Collect
 FString FViewport::FHitProxyMap::GetReferencerName() const
 {
 	return TEXT("FViewport::FHitProxyMap");
+}
+
+FViewportClient& FViewport::GetClientChecked() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* Result = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	check(Result);
+	return *Result;
 }
 
 /**
@@ -2528,12 +2583,36 @@ float FCommonViewportClient::GetDPIDerivedResolutionFraction() const
  * FDummyViewport
  */
 
-FDummyViewport::FDummyViewport(FViewportClient* InViewportClient)
-	: FViewport(InViewportClient)
+FDummyViewport::FDummyViewport(const TStrongPtrVariant<FViewportClient>& InClient)
+	: FDummyViewport(InClient, InClient.Get())
+{
+}
+
+FDummyViewport::FDummyViewport(const TSharedPtr<FViewportClient>& Client)
+	: FDummyViewport(Client, Client.Get())
+{
+}
+
+FDummyViewport::FDummyViewport(FViewportClient* const InClient)
+	: FDummyViewport(nullptr, InClient)
+{
+}
+
+FDummyViewport::FDummyViewport(UScriptViewportClient* const InClient)
+	: FDummyViewport(InClient, InClient)
+{
+}
+
+FDummyViewport::FDummyViewport(const TStrongPtrVariant<FViewportClient>& InClient, FViewportClient* RawClient)
+	: FViewport(InClient, RawClient)
 	, DebugCanvas(NULL)
 {
-	UWorld* CurWorld = (InViewportClient != NULL ? InViewportClient->GetWorld() : NULL);
-	DebugCanvas = new FCanvas(this, NULL, CurWorld, (CurWorld != NULL ? CurWorld->GetFeatureLevel() : GMaxRHIFeatureLevel));
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FViewportClient* const ClientPtr = ViewportClient;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	UWorld* World = ClientPtr ? ClientPtr->GetWorld() : nullptr;
+	DebugCanvas = new FCanvas(this, nullptr, World, World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel);
 
 	DebugCanvas->SetAllowedModes(0);
 }
