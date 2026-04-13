@@ -144,13 +144,15 @@ private:
 struct FIoHttpOptions
 {
 public:
-	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, FIoHttpMetadata Metadata);
+	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, const FIoHash& CacheKey, FIoHttpMetadata Metadata);
+	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, const FIoHash& CacheKey);
 	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange);
 	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags);
 	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount);
 	inline explicit				FIoHttpOptions(int32 InPriority);
 								FIoHttpOptions() = default;
 
+	const FIoHash				GetCacheKey()	const { return CacheKey; }
 	const FIoHttpRange&			GetRange()		const { return Range; }
 	int32						GetPriority()	const { return Priority; }
 	int32						GetRetryCount()	const { return RetryCount; }
@@ -158,6 +160,7 @@ public:
 	uint8						GetCategory()	const { return Category; }
 	const FIoHttpMetadata&		GetMetadata()	const { return Metadata; }
 
+	void						SetCacheKey(const FIoHash& InCacheKey)	{ CacheKey = InCacheKey; }
 	void						SetRange(const FIoHttpRange InRange)	{ Range = InRange; }
 	void						SetPriority(int32 InPriority)			{ Priority = InPriority; }
 	void						SetRetryCount(int32 InRetryCount)		{ RetryCount = InRetryCount; }
@@ -167,6 +170,7 @@ public:
 	UE_API static const FIoHttpOptions Default;
 
 private:
+	FIoHash			CacheKey = FIoHash::Zero;
 	FIoHttpRange	Range;
 	int32			Priority = 0;
 	int32			RetryCount = 0;
@@ -175,12 +179,22 @@ private:
 	FIoHttpMetadata	Metadata;
 };
 
-FIoHttpOptions::FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, FIoHttpMetadata InMetadata)
-	: Range(InRange)
+FIoHttpOptions::FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, const FIoHash& InCacheKey, FIoHttpMetadata InMetadata)
+	: CacheKey(InCacheKey)
+	, Range(InRange)
 	, Priority(InPriority)
 	, RetryCount(InRetryCount)
 	, Flags(InFlags)
 	, Metadata(InMetadata)
+{
+}
+
+FIoHttpOptions::FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, const FIoHash& InCacheKey)
+	: CacheKey(InCacheKey)
+	, Range(InRange)
+	, Priority(InPriority)
+	, RetryCount(InRetryCount)
+	, Flags(InFlags)
 {
 }
 
