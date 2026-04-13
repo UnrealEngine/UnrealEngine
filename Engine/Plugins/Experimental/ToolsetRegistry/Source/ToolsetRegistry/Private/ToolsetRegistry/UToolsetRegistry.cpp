@@ -13,6 +13,11 @@
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
+bool UToolsetRegistry::IsAvailable()
+{
+	return UToolsetRegistrySubsystem::Get(TEXT("IsAvailable")).HasValue();
+}
+
 void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
 	if (!InToolsetClass)
