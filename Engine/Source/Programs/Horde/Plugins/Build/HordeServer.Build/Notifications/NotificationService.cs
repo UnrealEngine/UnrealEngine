@@ -390,7 +390,7 @@ namespace HordeServer.Notifications
 				}
 				catch (Exception e)
 				{
-					_logger.LogError(e, "Exception while executing notification task");
+					_logger.LogError(e, "Exception while executing notification task: {Message}", e.Message);
 				}
 			});
 			
