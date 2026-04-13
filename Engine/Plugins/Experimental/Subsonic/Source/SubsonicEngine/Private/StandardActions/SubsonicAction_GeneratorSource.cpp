@@ -24,7 +24,7 @@ namespace UE::Subsonic
 		FSubsonicParameterStore MergedParams = Parameters;
 		MergedParams.MergeFrom(InExecutor.GetParameters());
 
-		const FActionScopeKey ScopeKey(InExecutor, InHandle);
+		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
 		{
 			switch (Scope)
@@ -33,16 +33,8 @@ namespace UE::Subsonic
 				GeneratorSourceSubscriber->PlaySound(Name, *Sound, MergedParams);
 				break;
 
-			case ESubsonicExecutionScope::Collection:
-				GeneratorSourceSubscriber->PlaySound(InHandle.Event.Collection, Name, *Sound, MergedParams);
-				break;
-
-			case ESubsonicExecutionScope::Event:
-				GeneratorSourceSubscriber->PlaySound(InHandle.Event, Name, *Sound, MergedParams);
-				break;
-
-			case ESubsonicExecutionScope::Action:
-				GeneratorSourceSubscriber->PlaySound(InHandle, Name, *Sound, MergedParams);
+			case ESubsonicExecutionScope::Executor:
+				GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Sound, MergedParams);
 				break;
 
 			default:
@@ -51,11 +43,23 @@ namespace UE::Subsonic
 		}
 	}
 
+#if WITH_EDITOR
+	FText FSubsonicEventAction_GeneratorSourcePlay::GetDisplayInfo() const
+	{
+		if (!Name.IsNone())
+		{
+			return FText::FromName(Name);
+		}
+
+		return Super::GetDisplayInfo();
+	}
+#endif // WITH_EDITOR
+
 	void FSubsonicEventAction_GeneratorSourceStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const
 	{
 		using namespace UE::Subsonic::Core;
 
-		const FActionScopeKey ScopeKey(InExecutor, InHandle);
+		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
 		{
 			switch (Scope)
@@ -64,16 +68,8 @@ namespace UE::Subsonic
 				GeneratorSourceSubscriber->StopSound(Name);
 				break;
 
-			case ESubsonicExecutionScope::Collection:
-				GeneratorSourceSubscriber->StopSound(InHandle.Event.Collection, Name);
-				break;
-
-			case ESubsonicExecutionScope::Event:
-				GeneratorSourceSubscriber->StopSound(InHandle.Event, Name);
-				break;
-
-			case ESubsonicExecutionScope::Action:
-				GeneratorSourceSubscriber->StopSound(InHandle, Name);
+			case ESubsonicExecutionScope::Executor:
+				GeneratorSourceSubscriber->StopSound(ScopeKey, Name);
 				break;
 
 			default:
@@ -81,4 +77,16 @@ namespace UE::Subsonic
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	FText FSubsonicEventAction_GeneratorSourceStop::GetDisplayInfo() const
+	{
+		if (!Name.IsNone())
+		{
+			return FText::FromName(Name);
+		}
+
+		return Super::GetDisplayInfo();
+	}
+#endif // WITH_EDITOR
 } // namespace UE::Subsonic

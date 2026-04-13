@@ -3,9 +3,10 @@
 
 #include "AudioDefines.h"
 #include "HAL/Platform.h"
-#include "Misc/CoreDefines.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/SharedPointerInternals.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -24,26 +25,30 @@ UENUM(BlueprintType)
 enum class ESubsonicExecutionScope : uint8
 {
 	Global,
-	Collection,
-	Event,
-	Action
+	Executor
 };
 
 
 namespace UE::Subsonic::Core
 {
-	struct FSubsonicExecutor final
+	// Execution object that tracks explicit execution context for any caller of events related to a given collection.
+	// RAII design that automatically registers and unregisters with the Subsonic Event Registry, and by extension,
+	// any implemented and active subscribers. This enables subscribers to track and manage data related to
+	// event requests from a given executor instance in a data-oriented fashion.
+	struct FSubsonicExecutor final : public TSharedFromThis<FSubsonicExecutor>
 	{
 	private:
+		template <typename ObjectType, ESPMode Mode>
+		friend class SharedPointerInternals::TIntrusiveReferenceController;
+
 		FSubsonicExecutor();
 		FSubsonicExecutor(const FSubsonicExecutor&) = delete;
+		FSubsonicExecutor(FSubsonicExecutor&&) = delete;
+		FSubsonicExecutor& operator=(const FSubsonicExecutor& InOther) = delete;
+		FSubsonicExecutor& operator=(FSubsonicExecutor&& InOther) = delete;
 
 	public:
-		FSubsonicExecutor(FSubsonicExecutor&&);
-		FSubsonicExecutor& operator=(const FSubsonicExecutor& InOther) = delete;
-		UE_API ~FSubsonicExecutor();
-
-		UE_API FSubsonicExecutor& operator=(FSubsonicExecutor&& InOther);
+		virtual ~FSubsonicExecutor();
 
 		struct ICollectionAccessor
 		{
@@ -54,13 +59,13 @@ namespace UE::Subsonic::Core
 		};
 		using FCollectionAccessorPtr = TUniquePtr<ICollectionAccessor>;
 
-		UE_API static FSubsonicExecutor Create(Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr);
+		UE_API static TSharedRef<FSubsonicExecutor> Create(Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr);
 
 		UE_API bool ExecuteEvent(FName EventName) const;
 
 		UE_API static uint32 GetInvalidId();
-		UE_API static FSubsonicExecutor GetInvalid();
 
+		UE_API const FSubsonicEventCollectionDefinition* GetCollection() const;
 		UE_API FCollectionHandle GetCollectionHandle() const;
 		UE_API Audio::FDeviceId GetDeviceId() const;
 		UE_API uint32 GetId() const;
@@ -91,41 +96,47 @@ namespace UE::Subsonic::Core
 		FSubsonicParameterStore Parameters;
 	};
 
-	template <typename ScopeHandleType>
-	struct TScopeKey
+	// Key consisting of executor ID and Audio DeviceId (holds CollectionHandle in builds with logging
+	// enabled for debugging). Provides easily readable, hashable key while not providing direct executor 
+	// ccess, enabling subscribers to organize data based in hashed executor scope related to execution context.
+	struct FExecutorScopeKey
 	{
 		uint32 ExecutorId = FSubsonicExecutor::GetInvalidId();
 		Audio::FDeviceId DeviceId = INDEX_NONE;
-		ScopeHandleType ScopeHandle;
 
-		TScopeKey() = default;
-		TScopeKey(const FSubsonicExecutor& InExecutor, ScopeHandleType InScopeHandle)
+#if !NO_LOGGING
+		FCollectionHandle CollectionHandle;
+#endif // !NO_LOGGING
+
+		FExecutorScopeKey() = default;
+		FExecutorScopeKey(const FSubsonicExecutor& InExecutor)
 			: ExecutorId(InExecutor.GetId())
 			, DeviceId(InExecutor.GetDeviceId())
-			, ScopeHandle(MoveTemp(InScopeHandle))
+#if !NO_LOGGING
+			, CollectionHandle(InExecutor.GetCollectionHandle())
+#endif // !NO_LOGGING
 		{
 		}
 
-		friend uint32 GetTypeHash(const TScopeKey<ScopeHandleType>& Key)
+		friend uint32 GetTypeHash(const FExecutorScopeKey& Key)
 		{
-			const uint32 Hash1 = HashCombineFast(Key.ExecutorId, GetTypeHash(Key.DeviceId));
-			return HashCombineFast(Hash1, GetTypeHash(Key.ScopeHandle));
+			return HashCombineFast(Key.ExecutorId, GetTypeHash(Key.DeviceId));
 		}
 
-		friend bool operator==(const TScopeKey<ScopeHandleType>& A, const TScopeKey<ScopeHandleType>& B)
+		friend bool operator==(const FExecutorScopeKey& A, const FExecutorScopeKey& B)
 		{
-			return A.ExecutorId == B.ExecutorId && A.ScopeHandle == B.ScopeHandle && A.DeviceId == B.DeviceId;
+			return A.ExecutorId == B.ExecutorId && A.DeviceId == B.DeviceId;
 		}
 
 		FString ToString() const
 		{
-			return FString::Printf(TEXT("%s [ExecId: %u, AudioDevice Id: %u]"), *ScopeHandle.ToString(), ExecutorId, DeviceId);
+#if NO_LOGGING
+			return FString::Printf(TEXT("ExecId: %u, AudioDevice Id: %u"), ExecutorId, DeviceId);
+#else // !NO_LOGGING
+			return FString::Printf(TEXT("%s [ExecId: %u, AudioDevice Id: %u]"), *CollectionHandle.ToString(), ExecutorId, DeviceId);
+#endif // !NO_LOGGING
 		}
 	};
-
-	using FCollectionScopeKey = TScopeKey<FCollectionHandle>;
-	using FEventScopeKey = TScopeKey<FEventHandle>;
-	using FActionScopeKey = TScopeKey<FActionHandle>;
 } // namespace UE::Subsonic::Core
 
 #undef UE_API // SUBSONICCORE_API

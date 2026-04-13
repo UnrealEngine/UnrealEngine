@@ -54,34 +54,29 @@ namespace UE::Subsonic
 		private:
 			void IterateSubscribersMatchingDevice(Audio::FDeviceId DeviceId, TFunctionRef<void(TScriptInterface<Core::ISubsonicEventSubscriberInterface>&)> Func)
 			{
-				auto GetSubscriberDeviceId = [](TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber) -> TOptional<Audio::FDeviceId>
+				for (TScriptInterface<Core::ISubsonicEventSubscriberInterface>& Subscriber : EventSubscribers)
 				{
-					UObject* SubscriberObject = Subscriber.GetObject();
-					if (!SubscriberObject)
+					TOptional<Audio::FDeviceId> SubscriberDeviceId;
+					if (UObject* SubscriberObject = Subscriber.GetObject())
 					{
-						return { };
-					}
-
-					if (const UAudioEngineSubsystem* Subsystem = Cast<UAudioEngineSubsystem>(Subscriber.GetObject()))
-					{
-						return Subsystem->GetAudioDeviceId();
-					}
-
-					Audio::FDeviceId DeviceId = INDEX_NONE;
-					if (TryGetDeviceIdFromWorldObject(Subscriber.GetObject(), DeviceId))
-					{
-						return DeviceId;
-					}
-
-					return { };
-				};
-
-				for (TScriptInterface<Core::ISubsonicEventSubscriberInterface>& EventSubscriber : EventSubscribers)
-				{
-					const TOptional<Audio::FDeviceId> SubscriberDeviceId = GetSubscriberDeviceId(EventSubscriber);
-					if (SubscriberDeviceId == DeviceId && EventSubscriber.GetObject() != nullptr)
-					{
-						Func(EventSubscriber);
+						if (const UAudioEngineSubsystem* Subsystem = Cast<UAudioEngineSubsystem>(SubscriberObject))
+						{
+							if (DeviceId == Subsystem->GetAudioDeviceId())
+							{
+								Func(Subscriber);
+							}
+						}
+						else
+						{
+							Audio::FDeviceId WorldDeviceId = INDEX_NONE;
+							if (TryGetDeviceIdFromWorldObject(Subscriber.GetObject(), WorldDeviceId))
+							{
+								if (WorldDeviceId == DeviceId)
+								{
+									Func(Subscriber);
+								}
+							}
+						}
 					}
 				}
 			}
@@ -175,6 +170,7 @@ namespace UE::Subsonic
 	void USubsonicSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		Super::Initialize(Collection);
+
 		Core::ISubsonicEventRegistry::Initialize(TUniquePtr<Core::ISubsonicEventRegistry>(new SubsystemPrivate::FSubsonicEventRegistry()));
 	}
 
