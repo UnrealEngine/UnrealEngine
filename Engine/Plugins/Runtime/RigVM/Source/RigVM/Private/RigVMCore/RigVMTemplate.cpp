@@ -1124,10 +1124,17 @@ FRigVMTemplate::FTypeMap FRigVMTemplate::GetArgumentTypesFromString_NoLock(const
 					if (TypeIndex == INDEX_NONE && RigVMTypeUtils::RequiresCPPTypeObject(TypeName))
 					{
 						UObject* CPPTypeObject = RigVMTypeUtils::ObjectFromCPPType(TypeName, true, InTypeResolver);
-						if (ensure(CPPTypeObject != nullptr))
+						if (CPPTypeObject != nullptr)
 						{
 							FRigVMTemplateArgumentType ArgType(TypeFName, CPPTypeObject);
 							TypeIndex = InRegistry->FindOrAddType_NoLock(ArgType, false);
+						}
+						else
+						{
+							UE_LOG(LogRigVM, Display, TEXT("RigVMTemplate '%s' cannot resolve type '%s' when solving permutation for '%s'."),
+									*GetNotation().ToString(),
+									*TypeName,
+									*InTypeString);
 						}
 					}
 					
