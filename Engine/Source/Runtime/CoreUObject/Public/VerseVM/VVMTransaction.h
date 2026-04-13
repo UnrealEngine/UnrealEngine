@@ -15,6 +15,10 @@
 #include "VVMVerse.h"
 #include "VVMWriteBarrier.h"
 
+#ifndef ENABLE_VVM_TRANSACTION_ID_VALIDATION
+#define ENABLE_VVM_TRANSACTION_ID_VALIDATION ((UE_BUILD_SHIPPING == 0) && (UE_BUILD_TEST == 0))
+#endif
+
 namespace Verse
 {
 template <typename T>
@@ -408,8 +412,10 @@ struct AUTORTFM_DISABLE FTransaction
 	// The current VM transaction state.
 	EState State = EState::Constructed;
 
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
 	// The identifier of the AutoRTFM transaction created with Start()
 	AutoRTFM::TransactionID AutoRTFMTransactionID{0};
+#endif
 
 	// Begins the transaction.
 	// Creates and pushes a new AutoRTFM transaction, and sets this FTransaction
@@ -418,11 +424,11 @@ struct AUTORTFM_DISABLE FTransaction
 	void Start(FRunningContext Context)
 	{
 		V_DIE_UNLESS(State == EState::Constructed);
-		V_DIE_UNLESS(AutoRTFMTransactionID == 0);
+		DieUnlessTransactionIDIsZero();
 		AutoRTFM::StartTransaction();
 		Parent = Context.CurrentTransaction();
 		Context.SetCurrentTransaction(this);
-		AutoRTFMTransactionID = AutoRTFM::CurrentTransactionID();
+		SnapshotTransactionID();
 		State = EState::Active;
 	}
 
@@ -436,7 +442,7 @@ struct AUTORTFM_DISABLE FTransaction
 	void Commit(FRunningContext Context)
 	{
 		V_DIE_UNLESS(State == EState::Active);
-		V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
+		DieUnlessTransactionIDsMatch();
 		AutoRTFM::CommitTransaction();
 		Context.SetCurrentTransaction(Parent);
 		State = EState::Committed;
@@ -467,15 +473,60 @@ struct AUTORTFM_DISABLE FTransaction
 		Context.SetCurrentTransaction(Parent);
 		if constexpr (AbortMode == EAbortMode::Default)
 		{
-			V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
+			DieUnlessTransactionIDsMatch();
 			AutoRTFM::AbortTransaction();
 		}
 		else
 		{
 			// Identifier should not match, as the transaction should be aborted.
-			V_DIE_IF(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
+			DieIfTransactionIDsMatch();
 		}
+		ClearTransactionID();
+	}
+
+	// Stores the current AutoRTFM transaction ID to AutoRTFMTransactionID
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void SnapshotTransactionID()
+	{
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+		AutoRTFMTransactionID = AutoRTFM::CurrentTransactionID();
+#endif
+	}
+
+	// Resets the current AutoRTFM transaction ID to 0
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void ClearTransactionID()
+	{
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
 		AutoRTFMTransactionID = 0;
+#endif
+	}
+
+	// Dies if AutoRTFMTransactionID is not 0
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void DieUnlessTransactionIDIsZero() const
+	{
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+		V_DIE_UNLESS(AutoRTFMTransactionID == 0)
+#endif
+	}
+
+	// Dies if AutoRTFMTransactionID is not equal to the current AutoRTFM transaction ID
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void DieUnlessTransactionIDsMatch() const
+	{
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+		V_DIE_UNLESS(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID())
+#endif
+	}
+
+	// Dies if AutoRTFMTransactionID is equal to the current AutoRTFM transaction ID
+	// No-op if !ENABLE_VVM_TRANSACTION_ID_VALIDATION
+	inline void DieIfTransactionIDsMatch() const
+	{
+#if ENABLE_VVM_TRANSACTION_ID_VALIDATION
+		V_DIE_IF(AutoRTFMTransactionID == AutoRTFM::CurrentTransactionID());
+#endif
 	}
 };
 
