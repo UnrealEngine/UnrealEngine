@@ -822,6 +822,13 @@ struct FMaterialIRModuleBuilderImpl
 				MIR::FValue* SelectionColor = Emitter.NamedPrimitiveUniform(NAME_SelectionColor, Emitter.ConstantFloat4(UE::Math::TVector4<float>{ 0.f, 0.f, 0.f, 0.f }));
 				PropertyValue = Emitter.Lerp(PropertyValue, Emitter.Swizzle(SelectionColor, MIR::FSwizzleMask::XYZ()), Emitter.Subscript(SelectionColor, 3));
 			}
+			// Append refraction depth bias to refraction for translucent and single layer water materials
+			else if (Property == MP_Refraction && (IsTranslucentBlendMode(Builder->BlendMode) || Builder->MaterialInterface->GetShadingModels().HasShadingModel(MSM_SingleLayerWater)))
+			{
+				MIR::FValueRef UserRefraction = Emitter.Swizzle(PropertyValue, MIR::FSwizzleMask::XY());
+				MIR::FValueRef RefractionDepthBias = Emitter.CastToFloat(Emitter.NamedPrimitiveUniform(FName(TEXT("RefractionDepthBias")), Emitter.ConstantFloat(Emitter.BaseMaterial->RefractionDepthBias)), 1);
+				PropertyValue = Emitter.Vector3(UserRefraction, RefractionDepthBias);
+			}
 			// Pack SubsurfaceColor (float3) with SubsurfaceProfile ID (float1) into float4,
 			// matching the old translator's behavior (HLSLMaterialTranslator.cpp:1623-1636).
 			else if (Property == MP_SubsurfaceColor)
