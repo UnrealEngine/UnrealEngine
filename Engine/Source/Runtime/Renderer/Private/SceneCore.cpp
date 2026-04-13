@@ -438,5 +438,10 @@ FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(uint64 InId, cons
 	VolumetricFogStartDistance = State.VolumetricFogStartDistance;
 	VolumetricFogNearFadeInDistance = State.VolumetricFogNearFadeInDistance;
 
+	bEnableFSSS = State.bEnableFSSS;
+	FSSSSceneColorScatteringAmountScale = State.FSSSSceneColorScatteringAmountScale;
+	FSSSSpreadScale = State.FSSSSpreadScale;
+	FSSSBlurControl = State.FSSSBlurControl;
+
 	SkyAtmosphereAmbientContributionColorScale = State.SkyAtmosphereAmbientContributionColorScale;
 }

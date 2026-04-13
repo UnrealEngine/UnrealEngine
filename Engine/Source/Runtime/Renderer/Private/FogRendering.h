@@ -32,6 +32,10 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FFogUniformParameters,)
 	SHADER_PARAMETER(float, VolumetricFogNearFadeInDistanceInv)
 	SHADER_PARAMETER(FVector3f, VolumetricFogAlbedo)
 	SHADER_PARAMETER(float, VolumetricFogPhaseG)
+	SHADER_PARAMETER(float, EnableFSSS)
+	SHADER_PARAMETER(float, FSSSSceneColorScatteringAmountScale)
+	SHADER_PARAMETER(float, FSSSSpreadScale)
+	SHADER_PARAMETER(float, FSSSBlurControl)
 	SHADER_PARAMETER_TEXTURE(TextureCube, FogInscatteringColorCubemap)
 	SHADER_PARAMETER_SAMPLER(SamplerState, FogInscatteringColorSampler)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, IntegratedLightScattering)
@@ -42,6 +46,7 @@ extern void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 TRDGUniformBufferRef<FFogUniformParameters> CreateFogUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View);
 
 extern bool ShouldRenderFog(const FSceneViewFamily& Family);
+extern bool ShouldRenderDeferredFog(const FScene* Scene);
 
 extern float GetViewFogCommonStartDistance(const FViewInfo& View, bool bShouldRenderVolumetricFog, bool bShouldRenderLocalFogVolumes);
 extern float GetFogDefaultStartDistance();

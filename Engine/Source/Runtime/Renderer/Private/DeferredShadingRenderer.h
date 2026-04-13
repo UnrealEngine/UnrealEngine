@@ -71,6 +71,7 @@ class FRenderLightParameters;
 class FRayTracingScene;
 class FNaniteVisibility;
 class FDecalVisibilityTaskData;
+class FFogSeparateCompositionViewResources;
 class FSSDSignalTextures;
 
 struct FNaniteShadingCommands;
@@ -592,6 +593,14 @@ private:
 		const FMinimalSceneTextures& SceneTextures,
 		FRDGTextureRef LightShaftOcclusionTexture,
 		bool bFogComposeLocalFogVolumes);
+
+	void RenderFogSeparateCompositionTextures(
+		FRDGBuilder& GraphBuilder,
+		FSceneTextures& SceneTextures,
+		TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources,
+		FRDGTextureRef LightShaftOcclusionTexture,
+		bool bFogComposeLocalFogVolumes,
+		const bool bRenderSkyAtmosphereInLayer);
 
 	void RenderUnderWaterFog(
 		FRDGBuilder& GraphBuilder,

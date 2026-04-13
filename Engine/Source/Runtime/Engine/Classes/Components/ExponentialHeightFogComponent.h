@@ -191,6 +191,36 @@ class UExponentialHeightFogComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = VolumetricFog, AdvancedDisplay)
 	bool bOverrideLightColorsWithFogInscatteringColors;
 
+	/**
+	 * Enable FSSS (Fog Screen Space Scattering) to approximate multiple scattering.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Enable Fog Screen Space Scattering"))
+	bool bEnableFSSS;
+
+	/**
+	 * The amount of scene color injected into the fog screen space scattering technique.
+	 * When 0, only the fog luminance will be scattered.
+	 * When 1, fog and scene luminance will be scattered.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Scene Color Scattering Amount Scale", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float FSSSSceneColorScatteringAmountScale;
+
+	/**
+	 * The scale of the spread for the fog multiple scattering. This basically scales mip level sampled from the blurred screen space FSSS texture.
+	 * Increasing will make scene and thicker fog look fuzzier.
+	 * But too high values can cause artifacts such as halos around depth discontinuities.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Spread Scale", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float FSSSSpreadScale;
+
+	/**
+	 * When generating the the blurred screen space FSSS texture, this controls how much of the blurred lower mip levels is injected back into the sharper higher mip levels.
+	 * A higher value will result in a blurrier result. But when = 1, multiple scattering will be a single average color of the FSSS texture.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Blur Control", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float FSSSBlurControl;
+
+
 	/** If this is True, this primitive will render black with an alpha of 0, but all secondary effects (shadows, reflections, indirect lighting) remain. This feature requires activating the project setting(s) "Alpha Output", and "Support Primitive Alpha Holdout" if using the deferred renderer. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Rendering, Interp)
 	uint8 bHoldout : 1;
