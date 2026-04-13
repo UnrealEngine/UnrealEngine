@@ -719,7 +719,8 @@ public:
 	FDirectoryVisitor& Visitor;
 	FSandboxPlatformFile& SandboxFile;
 	TSet<FString> VisitedSandboxFiles;
-	bool bIsRecursive;
+	bool bIsRecursive = false;
+	bool bKeepIterating = true;
 
 	FSandboxVisitor(FDirectoryVisitor& InVisitor, FSandboxPlatformFile& InSandboxFile, bool bInIsRecursive)
 		: Visitor(InVisitor)
@@ -745,12 +746,20 @@ public:
 			if (NormalizedFilename == SandboxFile.InjectedSourceDirectoryParent)
 			{
 				// "fake" the injected directory so everything falls into place
-				Visitor.CallShouldVisitAndVisit(*SandboxFile.InjectedSourceDirectory, true);
+				bKeepIterating = bKeepIterating && Visitor.CallShouldVisitAndVisit(*SandboxFile.InjectedSourceDirectory, true);
+				if (!bKeepIterating)
+				{
+					return false;
+				}
 
 				// for recursive visiting, we need to recurse into the forced directory
 				if (bIsRecursive)
 				{
 					SandboxFile.LowerLevel->IterateDirectoryRecursively(*SandboxFile.InjectedTargetDirectory, *this);
+					if (!bKeepIterating)
+					{
+						return false;
+					}
 				}
 			}
 
@@ -792,14 +801,14 @@ public:
 
 		if (CanVisit)
 		{
-			bool Result = Visitor.CallShouldVisitAndVisit(*LocalFilename, bIsDirectory);
-			return Result;
+			bKeepIterating = bKeepIterating && Visitor.CallShouldVisitAndVisit(*LocalFilename, bIsDirectory);
+			if (!bKeepIterating)
+			{
+				return false;
+			}
 		}
-		else
-		{
-			// Continue iterating.
-			return true;
-		}
+		// Continue iterating.
+		return true;
 	}
 };
 
@@ -809,11 +818,11 @@ bool FSandboxPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatformFil
 	FString SandboxDir = ConvertToSandboxPath(Directory);
 	bool Result = LowerLevel->IterateDirectory(*SandboxDir, SandboxVisitor);
 	// don't iterate the same directory twice if the Convert didn't change the path, or if we were asked to stop iterating
-	if (Result && (SandboxDir != Directory))
+	if (SandboxVisitor.bKeepIterating && (SandboxDir != Directory))
 	{
-		Result = LowerLevel->IterateDirectory(Directory, SandboxVisitor);
+		Result = LowerLevel->IterateDirectory(Directory, SandboxVisitor) || Result;
 	}
-	return Result;
+	return Result && SandboxVisitor.bKeepIterating;
 }
 
 bool FSandboxPlatformFile::IterateDirectoryRecursively(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
@@ -822,11 +831,11 @@ bool FSandboxPlatformFile::IterateDirectoryRecursively(const TCHAR* Directory, I
 	FString SandboxDir = ConvertToSandboxPath(Directory);
 	bool Result = LowerLevel->IterateDirectoryRecursively(*SandboxDir, SandboxVisitor);
 	// don't iterate the same directory twice if the Convert didn't change the path, or if we were asked to stop iterating
-	if (Result && (SandboxDir != Directory))
+	if (SandboxVisitor.bKeepIterating && (SandboxDir != Directory))
 	{
-		Result = LowerLevel->IterateDirectoryRecursively(Directory, SandboxVisitor);
+		Result = LowerLevel->IterateDirectoryRecursively(Directory, SandboxVisitor) || Result;
 	}
-	return Result;
+	return Result && SandboxVisitor.bKeepIterating;
 }
 
 class FSandboxStatVisitor : public IPlatformFile::FDirectoryStatVisitor
@@ -835,7 +844,8 @@ public:
 	FDirectoryStatVisitor& Visitor;
 	FSandboxPlatformFile& SandboxFile;
 	TSet<FString> VisitedSandboxFiles;
-	bool bIsRecursive;
+	bool bIsRecursive = false;
+	bool bKeepIterating = true;
 
 	FSandboxStatVisitor(FDirectoryStatVisitor& InVisitor, FSandboxPlatformFile& InSandboxFile, bool bInIsRecursive)
 		: Visitor(InVisitor)
@@ -862,12 +872,20 @@ public:
 			{
 				// "fake" the injected directory so everything falls into place
 				FFileStatData InjectedStat = SandboxFile.LowerLevel->GetStatData(*SandboxFile.InjectedSourceDirectory);
-				Visitor.CallShouldVisitAndVisit(*SandboxFile.InjectedSourceDirectory, InjectedStat);
+				bKeepIterating = bKeepIterating && Visitor.CallShouldVisitAndVisit(*SandboxFile.InjectedSourceDirectory, InjectedStat);
+				if (!bKeepIterating)
+				{
+					return false;
+				}
 
 				// for recursive visiting, we need to recurse into the forced directory
 				if (bIsRecursive)
 				{
 					SandboxFile.LowerLevel->IterateDirectoryStatRecursively(*SandboxFile.InjectedTargetDirectory, *this);
+					if (!bKeepIterating)
+					{
+						return false;
+					}
 				}
 			}
 
@@ -907,14 +925,14 @@ public:
 
 		if (CanVisit)
 		{
-			bool Result = Visitor.CallShouldVisitAndVisit(*LocalFilename, StatData);
-			return Result;
+			bKeepIterating = bKeepIterating && Visitor.CallShouldVisitAndVisit(*LocalFilename, StatData);
+			if (!bKeepIterating)
+			{
+				return false;
+			}
 		}
-		else
-		{
-			// Continue iterating.
-			return true;
-		}
+		// Continue iterating.
+		return true;
 	}
 };
 
@@ -924,11 +942,11 @@ bool		FSandboxPlatformFile::IterateDirectoryStat(const TCHAR* Directory, IPlatfo
 	FString SandboxDir = ConvertToSandboxPath(Directory);
 	bool Result = LowerLevel->IterateDirectoryStat(*SandboxDir, SandboxVisitor);
 	// don't iterate the same directory twice if the Convert didn't change the path, or if we were asked to stop iterating (which can happen with injection type)
-	if (Result && (SandboxDir != Directory))
+	if (SandboxVisitor.bKeepIterating && (SandboxDir != Directory))
 	{
-		Result = LowerLevel->IterateDirectoryStat(Directory, SandboxVisitor);
+		Result = LowerLevel->IterateDirectoryStat(Directory, SandboxVisitor) || Result;
 	}
-	return Result;
+	return Result && SandboxVisitor.bKeepIterating;
 }
 
 bool		FSandboxPlatformFile::IterateDirectoryStatRecursively(const TCHAR* Directory, IPlatformFile::FDirectoryStatVisitor& Visitor)
@@ -937,11 +955,11 @@ bool		FSandboxPlatformFile::IterateDirectoryStatRecursively(const TCHAR* Directo
 	FString SandboxDir = ConvertToSandboxPath(Directory);
 	bool Result = LowerLevel->IterateDirectoryStatRecursively(*ConvertToSandboxPath(Directory), SandboxVisitor);
 	// don't iterate the same directory twice if the Convert didn't change the path, or if we were asked to stop iterating (which can happen with injection type)
-	if (Result && (SandboxDir != Directory))
+	if (SandboxVisitor.bKeepIterating && (SandboxDir != Directory))
 	{
-		Result = LowerLevel->IterateDirectoryStatRecursively(Directory, SandboxVisitor);
+		Result = LowerLevel->IterateDirectoryStatRecursively(Directory, SandboxVisitor) || Result;
 	}
-	return Result;
+	return Result && SandboxVisitor.bKeepIterating;
 }
 
 bool		FSandboxPlatformFile::DeleteDirectoryRecursively(const TCHAR* Directory)
