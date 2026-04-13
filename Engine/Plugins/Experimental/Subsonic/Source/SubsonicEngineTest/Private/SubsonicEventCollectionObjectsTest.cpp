@@ -57,8 +57,12 @@ namespace UE::Subsonic::Test
 				if (Executor)
 				{
 					ASSERT_THAT(IsTrue(Executor->IsValid()));
-					const bool bExecuted = Executor->GetExecutor().ExecuteEvent(Core::TAG_SubsonicCore_Event_Play.GetTag().GetTagName());
-					ASSERT_THAT(IsTrue(bExecuted));
+
+					if (Executor->IsValid())
+					{
+						const bool bExecuted = Executor->GetExecutor().ExecuteEvent(Core::TAG_SubsonicCore_Event_Play.GetTag().GetTagName());
+						ASSERT_THAT(IsTrue(bExecuted));
+					}		
 				}
 			}
 		}

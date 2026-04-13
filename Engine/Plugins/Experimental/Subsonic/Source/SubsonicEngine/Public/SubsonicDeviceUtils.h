@@ -7,10 +7,10 @@
 
 namespace UE::Subsonic
 {
-	// Utility to find an audio device subsystem from a scope key.
-	// Extracted from TScopeKey to keep SubsonicCore free of AudioDevice dependencies.
-	template <typename SubsystemType, typename ScopeHandleType>
-	SubsystemType* FindDeviceSubsystem(const Core::TScopeKey<ScopeHandleType>& InKey)
+	// Utility to find an audio device subsystem from an executor scope key. Free function here
+	// in SubsonicEngine to keep SubsonicCore free of AudioDevice dependencies.
+	template <typename SubsystemType>
+	SubsystemType* FindDeviceSubsystem(const Core::FExecutorScopeKey& InKey)
 	{
 		const FAudioDevice* AudioDevice = nullptr;
 		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())

@@ -77,19 +77,14 @@ namespace UE::Subsonic
 			return MakeShared<FSubsonicGenerator>(WaveGen, SampleRate);
 		}
 
-		template <typename HandleType>
-		Audio::IAudioMixerGeneratorSource* PlaySound(
+		void PlaySoundOnInstance(
 			USubsonicGeneratorSourceSubscriber& Subscriber,
 			USoundWave& Sound,
-			const HandleType& InHandle,
-			TMap<HandleType, FGeneratorSourceCache>& OutSourceCache,
-			FName Name,
-			const FSubsonicParameterStore& Params,
+			FInstanceSources& InstanceSources,
 			FSubsonicRelay& Relay,
+			const FSubsonicParameterStore& Params,
 			bool bReleaseExisting)
 		{
-			Audio::IAudioMixerGeneratorSource* ReturnSource = nullptr;
-
 			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 			{
 				if (Audio::FMixerDevice* AudioDevice = Subscriber.GetMutableMixerDevice())
@@ -97,16 +92,12 @@ namespace UE::Subsonic
 					TSharedPtr<FSubsonicGenerator> Generator = CreateGenerator(Sound, *AudioDevice);
 					if (!Generator.IsValid())
 					{
-						return nullptr;
+						return;
 					}
-
-					FGeneratorSourceCache& Cache = OutSourceCache.FindOrAdd(InHandle);
-					FInstanceSources& InstanceSources = Cache.FindOrAdd(Name);
 
 					TUniquePtr<Audio::IAudioMixerGeneratorSource> NewSource = AudioDevice->CreateGeneratorSource(Generator.ToSharedRef());
 					if (NewSource.IsValid())
 					{
-						ReturnSource = NewSource.Get();
 						if (InstanceSources.ActiveSource != nullptr)
 						{
 							FReleasedSource Released;
@@ -121,121 +112,72 @@ namespace UE::Subsonic
 						InstanceSources.ApplyParameters(Relay);
 
 						Generator->SetSource(NewSource.Get());
-						Relay.EnqueueCommand(FRelayCommand{ FRelayCommand::EType::Play, nullptr, Generator });
+						Relay.EnqueueCommand(FRelayCommand { FRelayCommand::EType::Play, nullptr, Generator });
 						InstanceSources.ActiveSource = MoveTemp(NewSource);
 					}
 				}
 			}
-
-			return ReturnSource;
 		}
 
-		template <typename HandleType>
-		void ClearStaleSounds(TMap<HandleType, FGeneratorSourceCache>& SourceCache)
+		void StopSoundOnInstance(FInstanceSources& Instances, FSubsonicRelay& Relay)
 		{
-			TArray<HandleType> HandlesToClear;
-
-			for (TPair<HandleType, FGeneratorSourceCache>& CacheItem : SourceCache)
+			if (Instances.ActiveSource != nullptr)
 			{
-				TArray<FName> NamesToClear;
-				for (TPair<FName, FInstanceSources>& SourcesItem : CacheItem.Value)
-				{
-					FInstanceSources& Instances = SourcesItem.Value;
+				FReleasedSource Released;
+				Released.Source = MoveTemp(Instances.ActiveSource);
+				Released.Generator = Instances.Generator;
+				Instances.ReleasedSources.Add(MoveTemp(Released));
 
-					Instances.ReleasedSources.RemoveAll([](const FReleasedSource& Released)
-						{
-							return !Released.Generator || Released.Generator->GetSource() == nullptr;
-						});
-					if (Instances.ActiveSource != nullptr && Instances.Generator && Instances.Generator->GetSource() == nullptr)
+				Relay.EnqueueCommand(FRelayCommand
+				{
+					FRelayCommand::EType::Stop, nullptr, Instances.Generator
+				});
+
+				Instances.Generator.Reset();
+			}
+		}
+
+		void StopAllOnInstance(FInstanceSources& Instances, FSubsonicRelay& Relay)
+		{
+			if (Instances.Generator)
+			{
+				Relay.EnqueueCommand(FRelayCommand
+				{
+					FRelayCommand::EType::Stop, nullptr, Instances.Generator
+				});
+			}
+
+			for (FReleasedSource& Released : Instances.ReleasedSources)
+			{
+				if (Released.Generator)
+				{
+					Relay.EnqueueCommand(FRelayCommand
 					{
-						Instances.ActiveSource.Reset();
-						Instances.Generator.Reset();
-					}
-					if (Instances.ActiveSource == nullptr && Instances.ReleasedSources.IsEmpty())
-					{
-						NamesToClear.Add(SourcesItem.Key);
-					}
-				}
-
-				for (FName Name : NamesToClear)
-				{
-					CacheItem.Value.Remove(Name);
-				}
-				if (CacheItem.Value.IsEmpty())
-				{
-					HandlesToClear.Add(CacheItem.Key);
+						FRelayCommand::EType::Stop, nullptr, Released.Generator
+					});
 				}
 			}
 
-			for (HandleType Handle : HandlesToClear)
-			{
-				SourceCache.Remove(Handle);
-			}
+			Instances.ActiveSource.Reset();
+			Instances.Generator.Reset();
+			Instances.ReleasedSources.Empty();
 		}
 
-		template <typename HandleType>
-		void StopSound(
-			FSubsonicRelay& Relay,
-			const HandleType& InHandle,
-			TMap<HandleType, FGeneratorSourceCache>& OutSourceCache,
-			FName Name)
+		// Returns true if the instance is fully empty and can be removed from the store.
+		bool ClearStaleSoundsOnInstance(FInstanceSources& Instances)
 		{
-			FGeneratorSourceCache* Cache = OutSourceCache.Find(InHandle);
-			if (Cache != nullptr)
+			Instances.ReleasedSources.RemoveAll([](const FReleasedSource& Released)
 			{
-				if (FInstanceSources* Instances = Cache->Find(Name))
-				{
-					if (Instances->ActiveSource != nullptr)
-					{
-						FReleasedSource Released;
-						Released.Source = MoveTemp(Instances->ActiveSource);
-						Released.Generator = Instances->Generator;
-						Instances->ReleasedSources.Add(MoveTemp(Released));
+				return !Released.Generator || Released.Generator->GetSource() == nullptr;
+			});
 
-						Relay.EnqueueCommand(FRelayCommand{
-							FRelayCommand::EType::Stop, nullptr, Instances->Generator
-						});
-
-						Instances->Generator.Reset();
-					}
-				}
-			}
-		}
-
-		template <typename HandleType>
-		void SetParameters(
-			FSubsonicRelay& Relay,
-			const HandleType& InHandle,
-			TMap<HandleType, FGeneratorSourceCache>& SourceCache,
-			FName SourceName,
-			const FSubsonicParameterStore& Params)
-		{
-			if (FGeneratorSourceCache* Cache = SourceCache.Find(InHandle))
+			if (Instances.ActiveSource != nullptr && Instances.Generator && Instances.Generator->GetSource() == nullptr)
 			{
-				if (FInstanceSources* Instances = Cache->Find(SourceName))
-				{
-					Instances->RuntimeParams.MergeFrom(Params);
-					Instances->ApplyParameters(Relay);
-				}
+				Instances.ActiveSource.Reset();
+				Instances.Generator.Reset();
 			}
-		}
 
-		template <typename HandleType>
-		void SetAuthoredParameters(
-			FSubsonicRelay& Relay,
-			const HandleType& InHandle,
-			TMap<HandleType, FGeneratorSourceCache>& SourceCache,
-			FName SourceName,
-			const FSubsonicParameterStore& Params)
-		{
-			if (FGeneratorSourceCache* Cache = SourceCache.Find(InHandle))
-			{
-				if (FInstanceSources* Instances = Cache->Find(SourceName))
-				{
-					Instances->AuthoredParams = Params;
-					Instances->ApplyParameters(Relay);
-				}
-			}
+			return Instances.ActiveSource == nullptr && Instances.ReleasedSources.IsEmpty();
 		}
 	} // namespace SubscriberPrivate
 
@@ -255,10 +197,11 @@ namespace UE::Subsonic
 	{
 		SetTickableTickType(ETickableTickType::Never);
 
-		GlobalSources.Reset();
-		CollectionSources.Reset();
-		EventSources.Reset();
-		ActionSources.Reset();
+		auto StopAll = [this](FName, FInstanceSources& Instances)
+		{
+			SubscriberPrivate::StopAllOnInstance(Instances, *Relay);
+		};
+		SourcesDataStore.Empty(StopAll);
 
 		Super::Deinitialize();
 	}
@@ -269,91 +212,84 @@ namespace UE::Subsonic
 
 	void USubsonicGeneratorSourceSubscriber::OnCollectionUnregistered(const FCollectionHandle& InHandle)
 	{
-		CollectionSources.Remove(InHandle);
+	}
+
+	void USubsonicGeneratorSourceSubscriber::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
+	{
+	}
+
+	void USubsonicGeneratorSourceSubscriber::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
+	{
+		const FExecutorScopeKey Key(InExecutor);
+		SourcesDataStore.ForEach(Key, [this](FName, FInstanceSources& Instances)
+		{
+			SubscriberPrivate::StopAllOnInstance(Instances, *Relay);
+		});
+		SourcesDataStore.Remove(Key);
 	}
 
 	void USubsonicGeneratorSourceSubscriber::PlaySound(FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting)
 	{
-		const int32 FakeHandle = 0;
-		SubscriberPrivate::PlaySound(*this, Sound, FakeHandle, GlobalSources, Name, Params, *Relay, bReleaseExisting);
+		FInstanceSources& Instances = SourcesDataStore.FindOrAdd(Name);
+		SubscriberPrivate::PlaySoundOnInstance(*this, Sound, Instances, *Relay, Params, bReleaseExisting);
 	}
 
-	void USubsonicGeneratorSourceSubscriber::PlaySound(const FCollectionHandle& InHandle, FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting)
+	void USubsonicGeneratorSourceSubscriber::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting)
 	{
-		SubscriberPrivate::PlaySound(*this, Sound, InHandle, CollectionSources, Name, Params, *Relay, bReleaseExisting);
-	}
-
-	void USubsonicGeneratorSourceSubscriber::PlaySound(const FEventHandle& InHandle, FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting)
-	{
-		SubscriberPrivate::PlaySound(*this, Sound, InHandle, EventSources, Name, Params, *Relay, bReleaseExisting);
-	}
-
-	void USubsonicGeneratorSourceSubscriber::PlaySound(const FActionHandle& InHandle, FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting)
-	{
-		SubscriberPrivate::PlaySound(*this, Sound, InHandle, ActionSources, Name, Params, *Relay, bReleaseExisting);
+		FInstanceSources& Instances = SourcesDataStore.FindOrAdd(InKey, Name);
+		SubscriberPrivate::PlaySoundOnInstance(*this, Sound, Instances, *Relay, Params, bReleaseExisting);
 	}
 
 	void USubsonicGeneratorSourceSubscriber::StopSound(FName Name)
 	{
-		const int32 FakeHandle = 0;
-		SubscriberPrivate::StopSound(*Relay, FakeHandle, GlobalSources, Name);
+		if (FInstanceSources* Instances = SourcesDataStore.Find(Name))
+		{
+			SubscriberPrivate::StopSoundOnInstance(*Instances, *Relay);
+		}
 	}
 
-	void USubsonicGeneratorSourceSubscriber::StopSound(const FCollectionHandle& InHandle, FName Name)
+	void USubsonicGeneratorSourceSubscriber::StopSound(const FExecutorScopeKey& InKey, FName Name)
 	{
-		SubscriberPrivate::StopSound(*Relay, InHandle, CollectionSources, Name);
-	}
-
-	void USubsonicGeneratorSourceSubscriber::StopSound(const FEventHandle& InHandle, FName Name)
-	{
-		SubscriberPrivate::StopSound(*Relay, InHandle, EventSources, Name);
-	}
-
-	void USubsonicGeneratorSourceSubscriber::StopSound(const FActionHandle& InHandle, FName Name)
-	{
-		SubscriberPrivate::StopSound(*Relay, InHandle, ActionSources, Name);
+		if (FInstanceSources* Instances = SourcesDataStore.Find(InKey, Name))
+		{
+			SubscriberPrivate::StopSoundOnInstance(*Instances, *Relay);
+		}
 	}
 
 	void USubsonicGeneratorSourceSubscriber::SetParameters(FName SourceName, const FSubsonicParameterStore& Params)
 	{
-		const int32 FakeHandle = 0;
-		SubscriberPrivate::SetParameters(*Relay, FakeHandle, GlobalSources, SourceName, Params);
+		if (FInstanceSources* Instances = SourcesDataStore.Find(SourceName))
+		{
+			Instances->RuntimeParams.MergeFrom(Params);
+			Instances->ApplyParameters(*Relay);
+		}
 	}
 
-	void USubsonicGeneratorSourceSubscriber::SetParameters(const FCollectionHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params)
+	void USubsonicGeneratorSourceSubscriber::SetParameters(const FExecutorScopeKey& InKey, FName SourceName, const FSubsonicParameterStore& Params)
 	{
-		SubscriberPrivate::SetParameters(*Relay, InHandle, CollectionSources, SourceName, Params);
+		if (FInstanceSources* Instances = SourcesDataStore.Find(InKey, SourceName))
+		{
+			Instances->RuntimeParams.MergeFrom(Params);
+			Instances->ApplyParameters(*Relay);
+		}
 	}
 
-	void USubsonicGeneratorSourceSubscriber::SetParameters(const FEventHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params)
+	void USubsonicGeneratorSourceSubscriber::SetAuthoredParameters(FName SourceName, FSubsonicParameterStore Params)
 	{
-		SubscriberPrivate::SetParameters(*Relay, InHandle, EventSources, SourceName, Params);
+		if (FInstanceSources* Instances = SourcesDataStore.Find(SourceName))
+		{
+			Instances->AuthoredParams = MoveTemp(Params);
+			Instances->ApplyParameters(*Relay);
+		}
 	}
 
-	void USubsonicGeneratorSourceSubscriber::SetParameters(const FActionHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params)
+	void USubsonicGeneratorSourceSubscriber::SetAuthoredParameters(const FExecutorScopeKey& InKey, FName SourceName, FSubsonicParameterStore Params)
 	{
-		SubscriberPrivate::SetParameters(*Relay, InHandle, ActionSources, SourceName, Params);
-	}
-
-	void USubsonicGeneratorSourceSubscriber::SetAuthoredParameters(FName SourceName, const FSubsonicParameterStore& Params)
-	{
-		const int32 FakeHandle = 0;
-		SubscriberPrivate::SetAuthoredParameters(*Relay, FakeHandle, GlobalSources, SourceName, Params);
-	}
-
-	void USubsonicGeneratorSourceSubscriber::SetAuthoredParameters(const FCollectionHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params)
-	{
-		SubscriberPrivate::SetAuthoredParameters(*Relay, InHandle, CollectionSources, SourceName, Params);
-	}
-
-	void USubsonicGeneratorSourceSubscriber::SetAuthoredParameters(const FEventHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params)
-	{
-		SubscriberPrivate::SetAuthoredParameters(*Relay, InHandle, EventSources, SourceName, Params);
-	}
-
-	void USubsonicGeneratorSourceSubscriber::SetAuthoredParameters(const FActionHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params)
-	{
-		SubscriberPrivate::SetAuthoredParameters(*Relay, InHandle, ActionSources, SourceName, Params);
+		if (FInstanceSources* Instances = SourcesDataStore.Find(InKey, SourceName))
+		{
+			Instances->AuthoredParams = MoveTemp(Params);
+			Instances->ApplyParameters(*Relay);
+		}
 	}
 
 	void USubsonicGeneratorSourceSubscriber::Tick(float DeltaTime)
@@ -363,10 +299,34 @@ namespace UE::Subsonic
 			Relay->Tick(*MixerDevice);
 		}
 
-		SubscriberPrivate::ClearStaleSounds(GlobalSources);
-		SubscriberPrivate::ClearStaleSounds(CollectionSources);
-		SubscriberPrivate::ClearStaleSounds(EventSources);
-		SubscriberPrivate::ClearStaleSounds(ActionSources);
+		// Clear stale sounds at global scope.
+		TArray<FName> GlobalNamesToClear;
+		SourcesDataStore.ForEach([&GlobalNamesToClear](FName Name, FInstanceSources& Instances)
+		{
+			if (SubscriberPrivate::ClearStaleSoundsOnInstance(Instances))
+			{
+				GlobalNamesToClear.Add(Name);
+			}
+		});
+		for (FName Name : GlobalNamesToClear)
+		{
+			SourcesDataStore.Remove(Name);
+		}
+
+		// Clear stale sounds at executor scope.
+		TArray<TPair<FExecutorScopeKey, FName>> ToRemove;
+		SourcesDataStore.ForEach([&ToRemove](const FExecutorScopeKey& Key, const FName& Name, FInstanceSources& Instances)
+		{
+			if (SubscriberPrivate::ClearStaleSoundsOnInstance(Instances))
+			{
+				ToRemove.Emplace(Key, Name);
+			}
+		});
+
+		for (const TPair<FExecutorScopeKey, FName>& Entry : ToRemove)
+		{
+			SourcesDataStore.Remove(Entry.Key, Entry.Value);
+		}
 	}
 
 	TStatId USubsonicGeneratorSourceSubscriber::GetStatId() const

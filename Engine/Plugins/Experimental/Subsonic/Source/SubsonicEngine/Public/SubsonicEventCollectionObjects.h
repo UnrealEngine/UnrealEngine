@@ -92,7 +92,7 @@ namespace UE::Subsonic
 		UPROPERTY(Transient, BlueprintReadOnly, Category = "Subsonic", meta = (AllowPrivateAccess))
 		TObjectPtr<const USubsonicEventCollection> Collection;
 
-		Core::FSubsonicExecutor Executor = Core::FSubsonicExecutor::GetInvalid();
+		TSharedPtr<Core::FSubsonicExecutor> Executor;
 	};
 } // namespace UE::Subsonic
 

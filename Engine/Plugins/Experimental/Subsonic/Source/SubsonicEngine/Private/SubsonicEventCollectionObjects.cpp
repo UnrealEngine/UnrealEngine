@@ -118,7 +118,7 @@ namespace UE::Subsonic
 
 	void USubsonicEventCollectionExecutor::BeginDestroy()
 	{
-		Executor.Unregister();
+		Executor.Reset();
 		Super::BeginDestroy();
 	}
 
@@ -171,7 +171,7 @@ namespace UE::Subsonic
 
 	void USubsonicEventCollectionExecutor::ExecuteEvent(FGameplayTag EventTag, ESubsonicExecutionResult& OutResult)
 	{
-		const bool bExecuted = Executor.ExecuteEvent(EventTag.GetTagName());
+		const bool bExecuted = Executor.IsValid() && Executor->ExecuteEvent(EventTag.GetTagName());
 		OutResult = bExecuted ? ESubsonicExecutionResult::Succeeded : ESubsonicExecutionResult::Failed;
 	}
 
@@ -188,17 +188,23 @@ namespace UE::Subsonic
 
 	const Core::FSubsonicExecutor& USubsonicEventCollectionExecutor::GetExecutor() const
 	{
-		return Executor;
+		check(IsValid());
+		return *Executor.Get();
 	}
 
 	bool USubsonicEventCollectionExecutor::IsValid() const
 	{
-		return Executor.IsValid() && GetCollection() != nullptr;
+		return Executor.IsValid() && Executor->IsValid() && GetCollection() != nullptr;
 	}
 
 	void USubsonicEventCollectionExecutor::Unregister()
 	{
-		Executor.Unregister();
+		if (Executor.IsValid())
+		{
+			Executor->Unregister();
+			Executor.Reset();
+		}
+
 		Collection = nullptr;
 	}
 } // namespace UE::Subsonic

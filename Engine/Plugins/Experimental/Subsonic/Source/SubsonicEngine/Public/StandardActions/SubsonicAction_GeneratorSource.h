@@ -11,7 +11,7 @@
 
 namespace UE::Subsonic
 {
-	USTRUCT(MinimalAPI, BlueprintType, DisplayName = "Play Sound (GeneratorSource)")
+	USTRUCT(MinimalAPI, DisplayName = "Play Sound (GeneratorSource)")
 		struct FSubsonicEventAction_GeneratorSourcePlay : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -20,27 +20,32 @@ namespace UE::Subsonic
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const override;
 
+#if WITH_EDITOR
+		virtual FText GetDisplayInfo() const override;
+#endif // WITH_EDITOR
+
 	public:
 		// Addressable name of Generator source instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		FName Name = "Sound01";
+		FName Name;
 
 		// Sound to play.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TObjectPtr<USoundWave> Sound;
 
-		// Scope of source accessor.  If set to event, provided name is used
-		// to address the same source within the event, collection the same source
-		// within the collection, etc.
+		// Scope of source accessor.  If set to executor, named source is
+		// accessible only by pool of sibling event actions for a given
+		// executor instance. If set to global, accesses any named source
+		// in the global pool.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Collection;
+		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		// Authored parameters applied to the generator at play time (lowest priority layer).
 		UPROPERTY(EditAnywhere, Category = "Parameters")
 		FSubsonicParameterStore Parameters;
 	};
 
-	USTRUCT(MinimalAPI, BlueprintType, DisplayName = "Stop Sound (GeneratorSource)")
+	USTRUCT(MinimalAPI, DisplayName = "Stop Sound (GeneratorSource)")
 	struct FSubsonicEventAction_GeneratorSourceStop : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -49,15 +54,20 @@ namespace UE::Subsonic
 
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle) const override;
 
+#if WITH_EDITOR
+		virtual FText GetDisplayInfo() const override;
+#endif // WITH_EDITOR
+
 	public:
 		// Addressable name of source instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		FName Name = "Sound01";
+		FName Name;
 
-		// Scope of source accessor.  If set to event, provided name is used
-		// to address the same source within the event, collection the same source
-		// within the collection, etc.
+		// Scope of source accessor.  If set to executor, named source is
+		// accessible only by pool of sibling event actions for a given
+		// executor instance. If set to global, accesses any named source
+		// in the global pool.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Collection;
+		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 	};
 } // namespace UE::Subsonic
