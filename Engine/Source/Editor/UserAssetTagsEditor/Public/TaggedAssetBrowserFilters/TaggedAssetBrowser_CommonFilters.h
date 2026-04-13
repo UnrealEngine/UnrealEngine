@@ -52,6 +52,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Section", meta=(ShowOnlyInnerProperties))
 	FTaggedAssetBrowserSectionIconData IconData;
 
+	/** True implies this section should support merging  */
+	UPROPERTY(EditAnywhere, Category = "Section")
+	bool bAllowSectionMerge = true;
+
 	/** A list of filters that can be specified optionally. This way, a section can display its associated elements, OR additionally filter assets by itself. */
 	UPROPERTY(EditAnywhere, Category = "Section", Instanced)
 	TArray<TObjectPtr<UTaggedAssetBrowserFilterBase>> Filters;
