@@ -80,6 +80,14 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 	Solver->Settings.RootBehavior = EPBIKRootBehavior::Free;
 	// removing pull chain alpha on all goals "calms" the motion down, especially when retargeting arms
 	Solver->Settings.GlobalPullChainAlpha = 0.0f;
+	// sub-iterations for chain-level sub-solves before each main iteration
+	Solver->Settings.SubIterations = 10;
+
+	// set chain depth on all goals
+	for (FIKRigFBIKGoalSettings& GoalSettings : Solver->AllGoalSettings)
+	{
+		GoalSettings.ChainDepth = 2;
+	}
 
 	// assign bone settings from template
 	const FAutoCharacterizer& Characterizer = IKRigController.GetAutoCharacterizer();
@@ -124,7 +132,14 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 			FIKRigFBIKBoneSettings* Settings = GetOrAddBoneSettings();
 			Settings->RotationStiffness = FMath::Clamp(BoneSettings.RotationStiffness, 0.f, 1.0f);
 		}
-		
+
+		// apply position stiffness
+		if (BoneSettings.PositionStiffness > 0.f)
+		{
+			FIKRigFBIKBoneSettings* Settings = GetOrAddBoneSettings();
+			Settings->PositionStiffness = FMath::Clamp(BoneSettings.PositionStiffness, 0.f, 1.0f);
+		}
+
 		// apply preferred angles
 		if (BoneSettings.PreferredAxis != EPreferredAxis::None)
 		{
