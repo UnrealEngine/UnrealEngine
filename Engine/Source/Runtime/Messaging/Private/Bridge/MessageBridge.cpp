@@ -221,6 +221,7 @@ void FMessageBridge::ForgetTransportNode(const FGuid& NodeId)
 
 void FMessageBridge::ReceiveTransportMessage(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context, const FGuid& NodeId)
 {
+#if !NO_LOGGING
 	if (UE_GET_LOG_VERBOSITY(LogMessaging) >= ELogVerbosity::Verbose)
 	{
 		FString RecipientStr = FString::JoinBy(Context->GetRecipients(), TEXT("+"), &FMessageAddress::ToString);
@@ -229,6 +230,7 @@ void FMessageBridge::ReceiveTransportMessage(const TSharedRef<IMessageContext, E
 			*Context->GetSender().ToString(),
 			*RecipientStr);
 	}
+#endif
 
 	if (!Enabled || !Bus.IsValid())
 	{
