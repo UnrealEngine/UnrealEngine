@@ -269,7 +269,6 @@ ZenServerState::ZenServerState(bool ReadOnly)
 	{
 		return;
 	}
-	fcntl(Fd, F_SETFD, FD_CLOEXEC);
 	void* hMap = (void*)intptr_t(Fd);
 
 	int Prot = ReadOnly ? PROT_READ : (PROT_WRITE | PROT_READ);
