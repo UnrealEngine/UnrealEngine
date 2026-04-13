@@ -975,14 +975,6 @@ void SDetailsView::PreSetObject(int32 InNewNumObjects)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsView::PreSetObject);
 
-	TSharedPtr<SColorPicker> ExistingColorPicker = GetColorPicker();
-	if (ExistingColorPicker.IsValid()
-		&& ExistingColorPicker->GetOptionalOwningDetailsView().IsValid()
-		&& ExistingColorPicker->GetOptionalOwningDetailsView().Get() != this)
-	{
-		DestroyColorPicker();
-	}
-
 	// Save existing expanded items first
 	for(TSharedPtr<FComplexPropertyNode>& RootNode : RootPropertyNodes)
 	{
@@ -1025,14 +1017,6 @@ void SDetailsView::PreSetObject(int32 InNewNumObjects)
 void SDetailsView::PostSetObject(const TArray<FDetailsViewObjectRoot>& Roots)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsView::PostSetObject);
-
-	TSharedPtr<SColorPicker> ExistingColorPicker = GetColorPicker();
-	if (ExistingColorPicker.IsValid()
-		&& (!ExistingColorPicker->GetOptionalOwningDetailsView().IsValid()
-			|| ExistingColorPicker->GetOptionalOwningDetailsView().Get() == this))
-	{
-		DestroyColorPicker();
-	}
 
 	ColorPropertyNode = nullptr;
 
