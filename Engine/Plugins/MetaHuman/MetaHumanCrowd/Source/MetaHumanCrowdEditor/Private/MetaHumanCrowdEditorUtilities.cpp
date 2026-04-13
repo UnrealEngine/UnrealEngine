@@ -3,6 +3,7 @@
 #include "MetaHumanCrowdEditorUtilities.h"
 
 #include "MetaHumanCrowdEditorLog.h"
+
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimSequence.h"
@@ -12,18 +13,55 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "PreviewScene.h"
 #include "BoneWeights.h"
+#include "Logging/StructuredLog.h"
 #include "MaterialShared.h"
 #include "MeshBoneReduction.h"
 #include "MeshDescription.h"
 #include "Modules/ModuleManager.h"
 #include "NaniteSceneProxy.h"
 #include "ReferenceSkeleton.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshOperations.h"
 #include "SkeletalMeshTypes.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::MetaHuman::CrowdEditorUtilities
 {
+
+FIoHash HashUObject(TNotNull<const UObject*> Object)
+{
+	TArray<uint8> Bytes;
+	FMemoryWriter MemWriter(Bytes);
+
+	FObjectAndNameAsStringProxyArchive ProxyAr(MemWriter, /*bInLoadIfFindFails=*/ false);
+	ProxyAr.SetIsSaving(true);
+	// Full property state, not delta from archetype
+	ProxyAr.ArNoDelta = true;
+
+	// Serialize takes a non-const object. Object won't be modified.
+	const_cast<UObject*>(static_cast<const UObject*>(Object))->Serialize(ProxyAr);
+	return FIoHash::HashBuffer(Bytes.GetData(), Bytes.Num());
+}
+
+FIoHash HashUStruct(TNotNull<const UScriptStruct*> Struct, TNotNull<const void*> StructData)
+{
+	TArray<uint8> Bytes;
+	FMemoryWriter MemWriter(Bytes);
+
+	FObjectAndNameAsStringProxyArchive ProxyAr(MemWriter, /*bInLoadIfFindFails=*/ false);
+	ProxyAr.SetIsSaving(true);
+	ProxyAr.ArNoDelta = true;
+
+	// SerializeItem takes a non-const data pointer. The data won't be modified.
+	UScriptStruct* MutableStruct = const_cast<UScriptStruct*>(static_cast<const UScriptStruct*>(Struct));
+	void* MutableStructData = const_cast<void*>(static_cast<const void*>(StructData));
+	MutableStruct->SerializeItem(ProxyAr, MutableStructData, /*Defaults=*/ nullptr);
+
+	return FIoHash::HashBuffer(Bytes.GetData(), Bytes.Num());
+}
 
 void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 {
@@ -91,10 +129,28 @@ void SetOptimizeForInstancing(TNotNull<USkeletalMesh*> Mesh)
 	}
 }
 
-void RebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> NewSkeleton)
+bool TryRebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> NewSkeleton)
 {
 	const FReferenceSkeleton& MeshRefSkel = Mesh->GetRefSkeleton();
 	const FReferenceSkeleton& TargetRefSkel = NewSkeleton->GetReferenceSkeleton();
+
+	// Validate that the target skeleton shares at least one bone with the mesh.
+	bool bHasCommonBone = false;
+	for (int32 BoneIndex = 0; BoneIndex < MeshRefSkel.GetRawBoneNum(); ++BoneIndex)
+	{
+		if (TargetRefSkel.FindRawBoneIndex(MeshRefSkel.GetBoneName(BoneIndex)) != INDEX_NONE)
+		{
+			bHasCommonBone = true;
+			break;
+		}
+	}
+
+	if (!bHasCommonBone)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "TryRebindToSkeleton: Skeleton '{Skeleton}' has no bones in common with mesh '{Mesh}'",
+			("Skeleton", *NewSkeleton->GetPathName()), ("Mesh", *Mesh->GetPathName()));
+		return false;
+	}
 
 	// Build the list of bone names to remove: bones present in the mesh but absent from the target skeleton.
 	TArray<FName> BoneNamesToRemove;
@@ -104,6 +160,37 @@ void RebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> NewSke
 		if (TargetRefSkel.FindRawBoneIndex(BoneName) == INDEX_NONE)
 		{
 			BoneNamesToRemove.Add(BoneName);
+		}
+	}
+
+	// If MeshDescriptions are not present, reconstruct them from the ImportedModel
+	// so that the bone cleanup below has data to work with.
+	FSkeletalMeshModel* ImportedModel = Mesh->GetImportedModel();
+	if (ImportedModel)
+	{
+		const int32 NumImportedLODs = ImportedModel->LODModels.Num();
+
+		if (NumImportedLODs > 0 && ImportedModel->LODModels[0].NumVertices == 0)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "TryRebindToSkeleton: LOD 0 of mesh '{Mesh}' has no vertices",
+				("Mesh", *Mesh->GetPathName()));
+			return false;
+		}
+
+		if (Mesh->GetNumSourceModels() < NumImportedLODs)
+		{
+			Mesh->SetNumSourceModels(NumImportedLODs);
+		}
+
+		for (int32 LODIndex = 0; LODIndex < NumImportedLODs; ++LODIndex)
+		{
+			if (!Mesh->HasMeshDescription(LODIndex))
+			{
+				FMeshDescription MeshDescription;
+				ImportedModel->LODModels[LODIndex].GetMeshDescription(Mesh, LODIndex, MeshDescription);
+				Mesh->CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
+				Mesh->CommitMeshDescription(LODIndex);
+			}
 		}
 	}
 
@@ -193,6 +280,8 @@ void RebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> NewSke
 		Mesh->SetRefSkeleton(NewRefSkel);
 		Mesh->CalculateInvRefMatrices();
 	}
+
+	return true;
 }
 
 UAnimSequence* BakeAnimation(

@@ -14,10 +14,193 @@
 #include "Engine/SkeletalMesh.h"
 #include "SkeletalMeshTypes.h"
 
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+#include "DerivedDataRequestTypes.h"
+#include "DerivedDataValueId.h"
+#include "Serialization/MemoryReader.h"
+#include "IO/IoHash.h"
+#include "MeshDescription.h"
+#include "StaticToSkeletalMeshConverter.h"
+
 namespace UE::MetaHuman::Private
 {
 	static const FName OutfitResize_TargetBodyPropertyName("TargetBody");
 	static const FName OutfitResize_ResizableOutfitPropertyName("ResizableOutfit");
+
+	// Bump this GUID whenever the outfit fitting logic changes in a way that invalidates cached results.
+	static const FGuid OutfitFittingDDCVersion(0x8A3F7B12, 0x4C5E9D01, 0x6B2A8F34, 0x1D7E0C56);
+
+	static UE::DerivedData::FCacheKey MakeOutfitFittingCacheKey(
+		const FString& TargetMeshDerivedDataKey,
+		const UObject* OutfitAsset,
+		const UObject* DataflowAsset,
+		const FGuid& BuildCacheGuid)
+	{
+		using namespace UE::DerivedData;
+
+		FIoHashBuilder KeyHashBuilder;
+		KeyHashBuilder.Update(&OutfitFittingDDCVersion, sizeof(OutfitFittingDDCVersion));
+		KeyHashBuilder.Update(TargetMeshDerivedDataKey.GetCharArray().GetData(), TargetMeshDerivedDataKey.GetCharArray().Num() * sizeof(TCHAR));
+
+		const FIoHash OutfitHash = CrowdEditorUtilities::HashUObject(OutfitAsset);
+		KeyHashBuilder.Update(&OutfitHash, sizeof(OutfitHash));
+
+		const FIoHash DataflowHash = CrowdEditorUtilities::HashUObject(DataflowAsset);
+		KeyHashBuilder.Update(&DataflowHash, sizeof(DataflowHash));
+
+		KeyHashBuilder.Update(&BuildCacheGuid, sizeof(BuildCacheGuid));
+
+		FCacheKey CacheKey;
+		CacheKey.Bucket = FCacheBucket(TEXT("MetaHumanOutfitFitting"));
+		CacheKey.Hash = KeyHashBuilder.Finalize();
+		return CacheKey;
+	}
+
+	static const UE::DerivedData::FValueId OutfitMeshDescriptionsValueId = UE::DerivedData::FValueId::FromName("OutfitMeshDescriptions");
+
+	static FString MakeOutfitFittingCacheRecordName(const USkeletalMesh* TargetBodyMesh)
+	{
+		return FString::Format(TEXT("MetaHumanCrowdOutfitFitting_{0}"), { TargetBodyMesh->GetPathName() });
+	}
+
+	static void SerializeOutfitMeshDescriptions(
+		FArchive& Ar,
+		TArray<FMeshDescription>& MeshDescriptions)
+	{
+		int32 NumLODs = MeshDescriptions.Num();
+		Ar << NumLODs;
+
+		if (Ar.IsLoading())
+		{
+			MeshDescriptions.SetNum(NumLODs);
+		}
+
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			Ar << MeshDescriptions[LODIndex];
+		}
+	}
+
+	// Serializes the MeshDescriptions from a fitted outfit skeletal mesh into the DDC.
+	// MeshDescriptions are the source-level geometry representation; the FSkeletalMeshModel
+	// (ImportedModel) can be rebuilt from them via InitializeSkeletalMeshFromMeshDescriptions.
+	static void StoreOutfitMeshDescriptionsInDDC(
+		const UE::DerivedData::FCacheKey& CacheKey,
+		const USkeletalMesh* OutfitMesh,
+		const USkeletalMesh* TargetBodyMesh)
+	{
+		using namespace UE::DerivedData;
+
+		ICache* Cache = TryGetCache();
+		if (!Cache)
+		{
+			return;
+		}
+
+		TArray<uint8> SerializedData;
+		FMemoryWriter Ar(SerializedData, /*bIsPersistent=*/ true);
+
+		int32 NumLODs = OutfitMesh->GetNumSourceModels();
+		TArray<FMeshDescription> MeshDescriptions;
+		MeshDescriptions.Reserve(NumLODs);
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			const FMeshDescription* MeshDesc = OutfitMesh->GetMeshDescription(LODIndex);
+			if (ensure(MeshDesc))
+			{
+				MeshDescriptions.Emplace(*MeshDesc);
+			}
+		}
+
+		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions);
+
+		FCacheRecordBuilder RecordBuilder(CacheKey);
+		FValue Value = FValue::Compress(FSharedBuffer::MakeView(SerializedData.GetData(), SerializedData.Num()));
+		RecordBuilder.AddValue(OutfitMeshDescriptionsValueId, MoveTemp(Value));
+
+		FRequestOwner RequestOwner(EPriority::Normal);
+		FCachePutRequest PutRequest = {
+			FSharedString(MakeOutfitFittingCacheRecordName(TargetBodyMesh)),
+			RecordBuilder.Build(),
+			ECachePolicy::Default
+		};
+		Cache->Put(MakeArrayView(&PutRequest, 1), RequestOwner, [](FCachePutResponse&&) {});
+		RequestOwner.Wait();
+	}
+
+	// Attempts to load cached MeshDescriptions from the DDC and rebuild a full USkeletalMesh
+	// from them via InitializeSkeletalMeshFromMeshDescriptions. Non-geometry properties
+	// (skeleton) are taken from the source assets rather than being cached.
+	static bool TryLoadOutfitMeshFromDDC(
+		const UE::DerivedData::FCacheKey& CacheKey,
+		USkeletalMesh* OutfitMesh,
+		const UChaosOutfitAsset* OutfitAsset,
+		const USkeletalMesh* TargetBodyMesh)
+	{
+		using namespace UE::DerivedData;
+
+		ICache* Cache = TryGetCache();
+		if (!Cache)
+		{
+			return false;
+		}
+
+		FSharedBuffer CachedData;
+		FCacheGetRequest Request;
+		Request.Name = MakeOutfitFittingCacheRecordName(TargetBodyMesh);
+		Request.Key = CacheKey;
+		Request.Policy = ECachePolicy::Default;
+
+		FRequestOwner RequestOwner(EPriority::Blocking);
+		Cache->Get(MakeArrayView(&Request, 1), RequestOwner,
+			[&CachedData](FCacheGetResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok)
+				{
+					const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(OutfitMeshDescriptionsValueId).GetData();
+					CachedData = CompressedBuffer.Decompress();
+				}
+			});
+		RequestOwner.Wait();
+
+		if (CachedData.IsNull())
+		{
+			return false;
+		}
+
+		FMemoryReaderView Ar(CachedData.GetView(), /*bIsPersistent=*/ true);
+
+		TArray<FMeshDescription> MeshDescriptions;
+		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions);
+
+		const int32 NumLODs = MeshDescriptions.Num();
+
+		// Build the skeletal mesh from the cached MeshDescriptions, using the same path
+		// as the cache-miss flow (ExportToSkeletalMesh -> InitializeSkeletalMeshFromMeshDescriptions).
+		TArray<const FMeshDescription*> MeshDescriptionPtrs;
+		MeshDescriptionPtrs.Reserve(NumLODs);
+		for (const FMeshDescription& Desc : MeshDescriptions)
+		{
+			MeshDescriptionPtrs.Add(&Desc);
+		}
+
+		FStaticToSkeletalMeshConverter::FInitializationParams Params;
+		Params.Materials = OutfitAsset->GetMaterials();
+		Params.bRecomputeNormals = false;
+		Params.bRecomputeTangents = false;
+
+		if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
+			OutfitMesh, MeshDescriptionPtrs, OutfitAsset->GetRefSkeleton(), Params))
+		{
+			return false;
+		}
+
+		OutfitMesh->SetSkeleton(const_cast<USkeleton*>(TargetBodyMesh->GetSkeleton()));
+
+		return true;
+	}
 }
 
 UMetaHumanCrowdOutfitEditorPipeline::UMetaHumanCrowdOutfitEditorPipeline()
@@ -71,53 +254,73 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 			continue;
 		}
 
-		// Generate fitted Outfit Asset
-		{
-			FDataflowVariableOverrides& FittedOutfitVariableOverrides = FittedOutfit->GetDataflowInstance().GetVariableOverrides();
+		// Build DDC key from: target mesh derived data key, outfit asset, dataflow graph, and version GUID
+		const FString TargetMeshDerivedDataKey = Pair.Value.MergedHeadAndBodyMesh->GetDerivedDataKey();
+		const UE::DerivedData::FCacheKey CacheKey = UE::MetaHuman::Private::MakeOutfitFittingCacheKey(
+			TargetMeshDerivedDataKey, OutfitAsset, OutfitResizeDataflowAsset, Params.BuildCacheGuid);
 
-			FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_TargetBodyPropertyName, Pair.Value.MergedHeadAndBodyMesh);
-			FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_ResizableOutfitPropertyName, OutfitAsset);
-
-			FittedOutfitVariableOverrides.OverrideVariableBool("TransferSkinWeights", true);
-			FittedOutfitVariableOverrides.OverrideVariableBool("GenerateLOD0Only", false);
-			FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", true);
-
-			FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
-		}
-
-		// Convert fitted Outfit to skeletal mesh
-		//
-		// This step could be skipped for Preview and the fitted Outfit could be used directly. 
-		// It's required for Production, as Outfits can't be cooked.
 		USkeletalMesh* OutfitMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects);
 
-		if (FittedOutfit->ExportToSkeletalMesh(*OutfitMesh))
+		if (!UE::MetaHuman::Private::TryLoadOutfitMeshFromDDC(CacheKey, OutfitMesh, OutfitAsset, Pair.Value.MergedHeadAndBodyMesh))
 		{
-			OutfitMesh->SetSkeleton(Pair.Value.MergedHeadAndBodyMesh->GetSkeleton());
+			// DDC miss: generate the fitted outfit mesh from scratch
 
+			// Generate fitted Outfit Asset
 			{
-				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(OutfitMesh);
+				FDataflowVariableOverrides& FittedOutfitVariableOverrides = FittedOutfit->GetDataflowInstance().GetVariableOverrides();
 
-				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(OutfitMesh, OutfitBuildInput.LODsToKeep);
+				FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_TargetBodyPropertyName, Pair.Value.MergedHeadAndBodyMesh);
+				FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_ResizableOutfitPropertyName, OutfitAsset);
 
-				if (OutfitBuildInput.TargetSkeleton)
-				{
-					UE::MetaHuman::CrowdEditorUtilities::RebindToSkeleton(OutfitMesh, OutfitBuildInput.TargetSkeleton);
-				}
+				FittedOutfitVariableOverrides.OverrideVariableBool("TransferSkinWeights", true);
+				FittedOutfitVariableOverrides.OverrideVariableBool("GenerateLOD0Only", false);
+				FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", true);
 
-				if (OutfitBuildInput.bGenerateNaniteMeshes)
-				{
-					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(OutfitMesh);
-				}
-
-				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(OutfitMesh);
+				FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
 			}
 
-			OutfitBuildOutput.BodyToOutfitMeshMap.Add(Pair.Key, OutfitMesh);
-			// Try to keep the asset name short by leaving the outfit name out of it, since the 
-			// outfit name is already part of the folder path.
-			OutfitBuiltData.Metadata.Emplace(OutfitMesh, OutfitBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Outfit_{0}"), { Pair.Key.ToAssetNameString() }));
+			// Convert fitted Outfit to skeletal mesh
+			//
+			// This step could be skipped for Preview and the fitted Outfit could be used directly. 
+			// It's required for Production, as Outfits can't be cooked.
+			if (!FittedOutfit->ExportToSkeletalMesh(*OutfitMesh))
+			{
+				continue;
+			}
+
+			OutfitMesh->SetSkeleton(Pair.Value.MergedHeadAndBodyMesh->GetSkeleton());
+
+			// Cache the fitted model geometry before any post-processing (LOD stripping,
+			// bone removal, Nanite, etc.) so those settings can change without invalidating the cache.
+			UE::MetaHuman::Private::StoreOutfitMeshDescriptionsInDDC(CacheKey, OutfitMesh, Pair.Value.MergedHeadAndBodyMesh);
 		}
+
+		// Post-process the mesh on both cache hit and miss paths.
+		{
+			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(OutfitMesh);
+
+			FMetaHumanCharacterEditorBuild::StripLODsFromMesh(OutfitMesh, OutfitBuildInput.LODsToKeep);
+
+			if (OutfitBuildInput.TargetSkeleton)
+			{
+				if (!UE::MetaHuman::CrowdEditorUtilities::TryRebindToSkeleton(OutfitMesh, OutfitBuildInput.TargetSkeleton))
+				{
+					return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
+				}
+			}
+
+			if (OutfitBuildInput.bGenerateNaniteMeshes)
+			{
+				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(OutfitMesh);
+			}
+
+			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(OutfitMesh);
+		}
+
+		OutfitBuildOutput.BodyToOutfitMeshMap.Add(Pair.Key, OutfitMesh);
+		// Try to keep the asset name short by leaving the outfit name out of it, since the 
+		// outfit name is already part of the folder path.
+		OutfitBuiltData.Metadata.Emplace(OutfitMesh, OutfitBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Outfit_{0}"), { Pair.Key.ToAssetNameString() }));
 	}
 
 	// Generate Assembly Parameters

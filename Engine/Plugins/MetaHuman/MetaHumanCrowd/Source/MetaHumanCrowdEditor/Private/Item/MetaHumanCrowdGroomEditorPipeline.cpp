@@ -6,6 +6,7 @@
 #include "MetaHumanCrowdEditorLog.h"
 #include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 
 #include "Logging/StructuredLog.h"
 #include "GroomBindingAsset.h"
@@ -27,21 +28,217 @@
 #include "SkeletalMeshAttributes.h"
 #include "Math/NumericLimits.h"
 #include "Async/ParallelFor.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+#include "DerivedDataRequestTypes.h"
+#include "DerivedDataValueId.h"
+#include "IO/IoHash.h"
+#include "Serialization/MemoryReader.h"
 
 namespace UE::MetaHuman::Private
 {
-	/**
-	 * Parameters for converting groom hair cards to skinned skeletal meshes.
-	 * Controls how skin weights are transferred from a source skeletal mesh (e.g., face)
-	 * to the converted card geometry.
-	 */
-	struct FGroomCardConversionParams
+	// Bump this GUID whenever the groom fitting logic changes in a way that invalidates cached results.
+	static const FGuid GroomFittingDDCVersion(0x1F4A6C82, 0x7D3B9E05, 0x4A8C2F61, 0x9E5D3B17);
+
+	static UE::DerivedData::FCacheKey MakeGroomFittingCacheKey(
+		const FString& TargetMeshDerivedDataKey,
+		TNotNull<const UGroomBindingAsset*> GroomBinding,
+		TNotNull<const UGroomAsset*> GroomAsset,
+		const FGroomCardConversionParams& ConversionParams,
+		TNotNull<const UMaterialInterface*> CardsMaterial,
+		const FGuid& BuildCacheGuid)
 	{
-		EMetaHumanCrowdGroomSkinWeightCopyMethod SkinWeightMethod = EMetaHumanCrowdGroomSkinWeightCopyMethod::StrandBased;
-		float BlendWeightsThreshold = 0.002f;
-		TArray<FName> ExcludedMaterialSlotNames;
-		FName TargetBoneName = NAME_None;
-	};
+		using namespace UE::DerivedData;
+
+		FIoHashBuilder KeyHashBuilder;
+		KeyHashBuilder.Update(&GroomFittingDDCVersion, sizeof(GroomFittingDDCVersion));
+		KeyHashBuilder.Update(TargetMeshDerivedDataKey.GetCharArray().GetData(), TargetMeshDerivedDataKey.GetCharArray().Num() * sizeof(TCHAR));
+
+		const FIoHash BindingHash = CrowdEditorUtilities::HashUObject(GroomBinding);
+		KeyHashBuilder.Update(&BindingHash, sizeof(BindingHash));
+
+		const FIoHash GroomHash = CrowdEditorUtilities::HashUObject(GroomAsset);
+		KeyHashBuilder.Update(&GroomHash, sizeof(GroomHash));
+
+		const FIoHash ParamsHash = CrowdEditorUtilities::HashUStruct(FGroomCardConversionParams::StaticStruct(), &ConversionParams);
+		KeyHashBuilder.Update(&ParamsHash, sizeof(ParamsHash));
+
+		const FIoHash MaterialHash = CrowdEditorUtilities::HashUObject(CardsMaterial);
+		KeyHashBuilder.Update(&MaterialHash, sizeof(MaterialHash));
+
+		KeyHashBuilder.Update(&BuildCacheGuid, sizeof(BuildCacheGuid));
+
+		FCacheKey CacheKey;
+		CacheKey.Bucket = FCacheBucket(TEXT("MetaHumanGroomFitting"));
+		CacheKey.Hash = KeyHashBuilder.Finalize();
+		return CacheKey;
+	}
+
+	static const UE::DerivedData::FValueId GroomMeshDescriptionsValueId = UE::DerivedData::FValueId::FromName("GroomMeshDescriptions");
+
+	static FString MakeGroomFittingCacheRecordName(const USkeletalMesh* TargetBodyMesh)
+	{
+		return FString::Format(TEXT("MetaHumanCrowdGroomFitting_{0}"), { TargetBodyMesh->GetPathName() });
+	}
+
+	static void SerializeGroomMeshDescriptions(
+		FArchive& Ar,
+		TArray<FMeshDescription>& MeshDescriptions)
+	{
+		int32 NumLODs = MeshDescriptions.Num();
+		Ar << NumLODs;
+
+		if (Ar.IsLoading())
+		{
+			MeshDescriptions.SetNum(NumLODs);
+		}
+
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			Ar << MeshDescriptions[LODIndex];
+		}
+	}
+
+	// Serializes the MeshDescriptions from a fitted groom skeletal mesh into the DDC.
+	static void StoreGroomMeshDescriptionsInDDC(
+		const UE::DerivedData::FCacheKey& CacheKey,
+		const USkeletalMesh* GroomMesh,
+		const USkeletalMesh* TargetBodyMesh)
+	{
+		using namespace UE::DerivedData;
+
+		ICache* Cache = TryGetCache();
+		if (!Cache)
+		{
+			return;
+		}
+
+		TArray<uint8> SerializedData;
+		FMemoryWriter Ar(SerializedData, /*bIsPersistent=*/ true);
+
+		int32 NumLODs = GroomMesh->GetNumSourceModels();
+		TArray<FMeshDescription> MeshDescriptions;
+		MeshDescriptions.Reserve(NumLODs);
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			const FMeshDescription* MeshDesc = GroomMesh->GetMeshDescription(LODIndex);
+			check(MeshDesc);
+			MeshDescriptions.Emplace(*MeshDesc);
+		}
+
+		SerializeGroomMeshDescriptions(Ar, MeshDescriptions);
+
+		FCacheRecordBuilder RecordBuilder(CacheKey);
+		FValue Value = FValue::Compress(FSharedBuffer::MakeView(SerializedData.GetData(), SerializedData.Num()));
+		RecordBuilder.AddValue(GroomMeshDescriptionsValueId, MoveTemp(Value));
+
+		FRequestOwner RequestOwner(EPriority::Normal);
+		FCachePutRequest PutRequest = {
+			FSharedString(MakeGroomFittingCacheRecordName(TargetBodyMesh)),
+			RecordBuilder.Build(),
+			ECachePolicy::Default
+		};
+		Cache->Put(MakeArrayView(&PutRequest, 1), RequestOwner, [](FCachePutResponse&&) {});
+		RequestOwner.Wait();
+	}
+
+	// Attempts to load cached MeshDescriptions from the DDC and rebuild a full USkeletalMesh
+	// from them. Materials are not cached; the caller is responsible for setting them after a
+	// successful load.
+	static bool TryLoadGroomMeshFromDDC(
+		const UE::DerivedData::FCacheKey& CacheKey,
+		USkeletalMesh* GroomMesh,
+		const USkeletalMesh* TargetBodyMesh)
+	{
+		using namespace UE::DerivedData;
+
+		ICache* Cache = TryGetCache();
+		if (!Cache)
+		{
+			return false;
+		}
+
+		FSharedBuffer CachedData;
+		FCacheGetRequest Request;
+		Request.Name = MakeGroomFittingCacheRecordName(TargetBodyMesh);
+		Request.Key = CacheKey;
+		Request.Policy = ECachePolicy::Default;
+
+		FRequestOwner RequestOwner(EPriority::Blocking);
+		Cache->Get(MakeArrayView(&Request, 1), RequestOwner,
+			[&CachedData](FCacheGetResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok)
+				{
+					const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(GroomMeshDescriptionsValueId).GetData();
+					CachedData = CompressedBuffer.Decompress();
+				}
+			});
+		RequestOwner.Wait();
+
+		if (CachedData.IsNull())
+		{
+			return false;
+		}
+
+		FMemoryReaderView Ar(CachedData.GetView(), /*bIsPersistent=*/ true);
+
+		TArray<FMeshDescription> MeshDescriptions;
+		SerializeGroomMeshDescriptions(Ar, MeshDescriptions);
+
+		const int32 NumLODs = MeshDescriptions.Num();
+
+		// Build the skeletal mesh from the cached MeshDescriptions, using the same path
+		// as the cache-miss flow (ConvertMeshDescriptionsToSkeletalMesh -> InitializeSkeletalMeshFromMeshDescriptions).
+		TArray<const FMeshDescription*> MeshDescriptionPtrs;
+		MeshDescriptionPtrs.Reserve(NumLODs);
+		for (const FMeshDescription& Desc : MeshDescriptions)
+		{
+			MeshDescriptionPtrs.Add(&Desc);
+		}
+
+		FStaticToSkeletalMeshConverter::FInitializationParams Params;
+		Params.bRecomputeNormals = false;
+		Params.bRecomputeTangents = false;
+
+		if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
+			GroomMesh, MeshDescriptionPtrs, TargetBodyMesh->GetRefSkeleton(), Params))
+		{
+			return false;
+		}
+
+		GroomMesh->SetSkeleton(const_cast<USkeleton*>(TargetBodyMesh->GetSkeleton()));
+
+		return true;
+	}
+
+	bool TryPostProcessCardSkeletalMesh(const FMetaHumanCrowdGroomBuildInput& GroomBuildInput, TNotNull<USkeletalMesh*> Mesh)
+	{
+		FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(Mesh);
+
+		// Post-process the mesh on the cache hit path (same operations as cache miss).
+		FMetaHumanCharacterEditorBuild::StripLODsFromMesh(Mesh, GroomBuildInput.GroomLODsToUse);
+
+		if (GroomBuildInput.TargetSkeleton)
+		{
+			// This is unrecoverable and needs to fail the whole pipeline, because it could cause
+			// asserts later.
+			if (!UE::MetaHuman::CrowdEditorUtilities::TryRebindToSkeleton(Mesh, GroomBuildInput.TargetSkeleton))
+			{
+				return false;
+			}
+		}
+
+		if (GroomBuildInput.bGenerateNaniteMeshes)
+		{
+			UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(Mesh);
+		}
+
+		UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(Mesh);
+
+		return true;
+	}
 
 	/**
 	 * Assigns all vertices to a single bone with full weight.
@@ -811,8 +1008,8 @@ UMetaHumanCrowdGroomEditorPipeline::UMetaHumanCrowdGroomEditorPipeline()
 	Specification->BuildInputStruct = FMetaHumanCrowdGroomBuildInput::StaticStruct();
 
 	CardsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/MetaHumanCrowd/Materials/MI_Hair_Instanced.MI_Hair_Instanced")));
-	TargetBoneName = FName("head");
-	ExcludedMaterialSlotNames = { FName("eyelashes_shader_shader") };
+	CardConversionParams.TargetBoneName = FName("head");
+	CardConversionParams.ExcludedMaterialSlotNames = { FName("eyelashes_shader_shader") };
 }
 
 UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Params) const
@@ -836,6 +1033,14 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 	if (!GroomBinding->GetGroom())
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd Groom pipeline failed to load Groom {Groom} during build, missing groom asset", Params.WardrobeItem->PrincipalAsset.ToString());
+
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
+	}
+
+	UMaterialInterface* LoadedCardsMaterial = CardsMaterial.LoadSynchronous();
+	if (!LoadedCardsMaterial)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd Groom pipeline failed to load material {CardsMaterial} during build", CardsMaterial.ToString());
 
 		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
@@ -868,6 +1073,59 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 		{
 			continue;
 		}
+
+		const FString TargetMeshDerivedDataKey = FitPair.Value.TargetMesh->GetDerivedDataKey();
+		const UE::DerivedData::FCacheKey CacheKey = UE::MetaHuman::Private::MakeGroomFittingCacheKey(
+			TargetMeshDerivedDataKey, GroomBinding, GroomBinding->GetGroom(), CardConversionParams, LoadedCardsMaterial, Params.BuildCacheGuid);
+
+		USkeletalMesh* CardSkelMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects);
+
+		if (UE::MetaHuman::Private::TryLoadGroomMeshFromDDC(CacheKey, CardSkelMesh, FitPair.Value.TargetMesh))
+		{
+			// Reconstitute materials from the source groom's card textures, since this setup 
+			// isn't stored in the DDC.
+			{
+				const TArray<FHairGroupsCardsSourceDescription>& SourceCardsArray = GroomBinding->GetGroom()->GetHairGroupsCards();
+
+				TArray<FSkeletalMaterial> ReconstitutedMaterials(CardSkelMesh->GetMaterials());
+				for (const FHairGroupsCardsSourceDescription& CardDesc : SourceCardsArray)
+				{
+					if (CardDesc.GetMesh())
+					{
+						UE::MetaHuman::Private::CreateCardMaterialInstances(CardDesc, LoadedCardsMaterial, Params.OuterForGeneratedObjects, ReconstitutedMaterials);
+						break;
+					}
+				}
+
+				CardSkelMesh->SetMaterials(ReconstitutedMaterials);
+			}
+
+			if (!UE::MetaHuman::Private::TryPostProcessCardSkeletalMesh(GroomBuildInput, CardSkelMesh))
+			{
+				return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
+			}
+
+			// Store materials in metadata
+			int32 MaterialIndex = 0;
+			for (const FSkeletalMaterial& Material : CardSkelMesh->GetMaterials())
+			{
+				if (Material.MaterialInterface)
+				{
+					GroomBuiltData.Metadata.Emplace(
+						Material.MaterialInterface, 
+						GroomBuiltData.DefaultUnpackSubfolder, 
+						FString::Format(TEXT("MI_Groom_{0}_{1}"), { FitPair.Value.TargetMesh->GetName(), MaterialIndex }));
+				
+					MaterialIndex++;
+				}
+			}
+
+			GroomBuildOutput.ItemToGroomData.Emplace(FitPair.Key, CardSkelMesh);
+			GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { FitPair.Value.TargetMesh->GetName() }));
+			continue;
+		}
+
+		// DDC miss: set up for RBF fitting
 
 		UGroomBindingAsset* NewGroomBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, GetTransientPackage());
 		NewGroomBinding->ClearFlags(RF_Public | RF_Standalone);
@@ -967,11 +1225,6 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 	{
 		using namespace UE::MetaHuman::Private;
 
-		FGroomCardConversionParams ConversionParams;
-		ConversionParams.SkinWeightMethod = SkinCopyMethod;
-		ConversionParams.TargetBoneName = TargetBoneName;
-		ConversionParams.ExcludedMaterialSlotNames = ExcludedMaterialSlotNames;
-
 		const TArray<FHairGroupsCardsSourceDescription>& CardsArray = Job.NewGroom->GetHairGroupsCards();
 
 		// Group cards by LODIndex - cards from different groom groups but same LOD get merged
@@ -984,22 +1237,23 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			}
 		}
 
+		// Build all available card LODs into the skeletal mesh. LOD stripping to
+		// GroomLODsToUse happens after the DDC store, so the cache contains all LODs
+		// and changing GroomLODsToUse doesn't invalidate the fitting cache.
+		TArray<int32> SortedLODIndices;
+		LODToCardIndices.GetKeys(SortedLODIndices);
+		SortedLODIndices.Sort();
+
 		TArray<FMeshDescription> MergedMeshLODs;
 		TArray<FSkeletalMaterial> MergedMaterials;
-		MergedMeshLODs.AddDefaulted(GroomBuildInput.GroomLODsToUse.Num());
+		MergedMeshLODs.AddDefaulted(SortedLODIndices.Num());
 
 		// Process each LOD level
 		for (int32 MeshLODIndex = 0; MeshLODIndex < MergedMeshLODs.Num(); MeshLODIndex++)
 		{
-			const int32 GroomLODIndex = GroomBuildInput.GroomLODsToUse[MeshLODIndex];
+			const int32 GroomLODIndex = SortedLODIndices[MeshLODIndex];
 
-			const TArray<int32>* CardsArrayIndicesPtr = LODToCardIndices.Find(GroomLODIndex);
-			if (!CardsArrayIndicesPtr)
-			{
-				continue;
-			}
-
-			const TArray<int32>& CardIndices = *CardsArrayIndicesPtr;
+			const TArray<int32>& CardIndices = LODToCardIndices[GroomLODIndex];
 
 			// Collect static meshes for this LOD
 			TArray<UStaticMesh*> LODCardMeshes;
@@ -1022,15 +1276,12 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 		const FString SkelMeshName = FString::Format(TEXT("SKM_{0}"), { Job.NewGroom->GetName() });
 
 		// Create material instances from the first available card description's textures
-		if (UMaterialInterface* ParentMaterial = CardsMaterial.LoadSynchronous())
+		for (const TPair<int32, TArray<int32>>& LODPair : LODToCardIndices)
 		{
-			for (const TPair<int32, TArray<int32>>& LODPair : LODToCardIndices)
+			if (!LODPair.Value.IsEmpty())
 			{
-				if (!LODPair.Value.IsEmpty())
-				{
-					CreateCardMaterialInstances(CardsArray[LODPair.Value[0]], ParentMaterial, Params.OuterForGeneratedObjects, MergedMaterials);
-					break;
-				}
+				CreateCardMaterialInstances(CardsArray[LODPair.Value[0]], LoadedCardsMaterial, Params.OuterForGeneratedObjects, MergedMaterials);
+				break;
 			}
 		}
 
@@ -1038,19 +1289,21 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			MoveTemp(MergedMeshLODs), 
 			MergedMaterials, 
 			Job.TargetMesh, 
-			ConversionParams, 
+			CardConversionParams, 
 			Params.OuterForGeneratedObjects, 
 			SkelMeshName))
 		{
+			// Cache the fitted model geometry before post-processing so that changes to which 
+			// LODs are selected etc on future runs don't cause a cache miss.
+			// SetOptimizeForInstancing can change without invalidating the cache.
+			const FString TargetMeshDerivedDataKey = Job.TargetMesh->GetDerivedDataKey();
+			const UE::DerivedData::FCacheKey CacheKey = MakeGroomFittingCacheKey(
+				TargetMeshDerivedDataKey, GroomBinding, GroomBinding->GetGroom(), CardConversionParams, LoadedCardsMaterial, Params.BuildCacheGuid);
+			StoreGroomMeshDescriptionsInDDC(CacheKey, CardSkelMesh, Job.TargetMesh);
+	
+			if (!UE::MetaHuman::Private::TryPostProcessCardSkeletalMesh(GroomBuildInput, CardSkelMesh))
 			{
-				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(CardSkelMesh);
-
-				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(CardSkelMesh);
-
-				if (GroomBuildInput.TargetSkeleton)
-				{
-					UE::MetaHuman::CrowdEditorUtilities::RebindToSkeleton(CardSkelMesh, GroomBuildInput.TargetSkeleton);
-				}
+				return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 			}
 
 			// Store materials in metadata
