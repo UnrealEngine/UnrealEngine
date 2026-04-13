@@ -44,9 +44,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<UPhysicalMaterial> DefaultPhysicalMaterial;
 
-	// Experimental collision simplification settings, only applied to the separate collision components. Only for testing/evaluation purposes.
+	// Collision simplification settings, only applied to the separate collision components.
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Simplification", meta=(EditCondition = "bEnableSeparateCollisionComponents"))
-	MeshPartition::Collision::FExperimentalCollisionSimplificationSettings ExperimentalCollisionSimplificationSettings;
+	MeshPartition::Collision::FCollisionSimplificationSettings CollisionSimplificationSettings;
 
 	UPROPERTY(EditAnywhere, Category = "Collision")
 	FCollisionProfileName CollisionProfile = UCollisionProfile::BlockAll_ProfileName;
