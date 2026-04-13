@@ -2008,11 +2008,11 @@ extern double GCStartTime;
 	switch(Orientation)
 	{
 		default:
-		case UIInterfaceOrientationUnknown : return EDeviceScreenOrientation::Unknown; break;
-		case UIInterfaceOrientationPortrait : return EDeviceScreenOrientation::Portrait; break;
-		case UIInterfaceOrientationPortraitUpsideDown : return EDeviceScreenOrientation::PortraitUpsideDown; break;
-		case UIInterfaceOrientationLandscapeLeft : return EDeviceScreenOrientation::LandscapeLeft; break;
-		case UIInterfaceOrientationLandscapeRight : return EDeviceScreenOrientation::LandscapeRight; break;
+		case UIInterfaceOrientationUnknown : return EDeviceScreenOrientation::Unknown;
+		case UIInterfaceOrientationPortrait : return EDeviceScreenOrientation::Portrait;
+		case UIInterfaceOrientationPortraitUpsideDown : return EDeviceScreenOrientation::PortraitUpsideDown;
+		case UIInterfaceOrientationLandscapeLeft : return EDeviceScreenOrientation::LandscapeLeft;
+		case UIInterfaceOrientationLandscapeRight : return EDeviceScreenOrientation::LandscapeRight;
 	}
 }
 
@@ -2021,13 +2021,13 @@ extern double GCStartTime;
 	switch(Orientation)
 	{
 		default:
-		case UIDeviceOrientationUnknown : return UIInterfaceOrientationUnknown; break;
-		case UIDeviceOrientationPortrait : return UIInterfaceOrientationPortrait; break;
-		case UIDeviceOrientationPortraitUpsideDown : return UIInterfaceOrientationPortraitUpsideDown; break;
+		case UIDeviceOrientationUnknown : return UIInterfaceOrientationUnknown;
+		case UIDeviceOrientationPortrait : return UIInterfaceOrientationPortrait;
+		case UIDeviceOrientationPortraitUpsideDown : return UIInterfaceOrientationPortraitUpsideDown;
 		// Note UIDeviceOrientation and UIInterfaceOrientation have have lansdcape left and right switched
 		// https://developer.apple.com/documentation/uikit/uiinterfaceorientation
-		case UIDeviceOrientationLandscapeLeft : return UIInterfaceOrientationLandscapeRight; break;
-		case UIDeviceOrientationLandscapeRight : return UIInterfaceOrientationLandscapeLeft; break;
+		case UIDeviceOrientationLandscapeLeft : return UIInterfaceOrientationLandscapeRight;
+		case UIDeviceOrientationLandscapeRight : return UIInterfaceOrientationLandscapeLeft;
 	}
 }
 
@@ -2036,11 +2036,11 @@ extern double GCStartTime;
 	switch(Orientation)
 	{
 		default:
-		case UIInterfaceOrientationUnknown : return UIInterfaceOrientationMaskAll; break;
-		case UIInterfaceOrientationPortrait : return UIInterfaceOrientationMaskPortrait; break;
-		case UIInterfaceOrientationPortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown; break;
-		case UIInterfaceOrientationLandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft; break;
-		case UIInterfaceOrientationLandscapeRight : return UIInterfaceOrientationMaskLandscapeRight; break;
+		case UIInterfaceOrientationUnknown : return UIInterfaceOrientationMaskAll;
+		case UIInterfaceOrientationPortrait : return UIInterfaceOrientationMaskPortrait;
+		case UIInterfaceOrientationPortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown;
+		case UIInterfaceOrientationLandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft;
+		case UIInterfaceOrientationLandscapeRight : return UIInterfaceOrientationMaskLandscapeRight;
 	}
 }
 
@@ -2049,11 +2049,11 @@ extern double GCStartTime;
 	switch(Orientation)
 	{
 		default:
-		case EDeviceScreenOrientation::Unknown : return UIInterfaceOrientationMaskAll; break;
-		case EDeviceScreenOrientation::Portrait : return UIInterfaceOrientationMaskPortrait; break;
-		case EDeviceScreenOrientation::PortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown; break;
-		case EDeviceScreenOrientation::LandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft; break;
-		case EDeviceScreenOrientation::LandscapeRight : return UIInterfaceOrientationMaskLandscapeRight; break;
+		case EDeviceScreenOrientation::Unknown : return UIInterfaceOrientationMaskAll;
+		case EDeviceScreenOrientation::Portrait : return UIInterfaceOrientationMaskPortrait;
+		case EDeviceScreenOrientation::PortraitUpsideDown : return UIInterfaceOrientationMaskPortraitUpsideDown;
+		case EDeviceScreenOrientation::LandscapeLeft : return UIInterfaceOrientationMaskLandscapeLeft;
+		case EDeviceScreenOrientation::LandscapeRight : return UIInterfaceOrientationMaskLandscapeRight;
 	}
 }
 

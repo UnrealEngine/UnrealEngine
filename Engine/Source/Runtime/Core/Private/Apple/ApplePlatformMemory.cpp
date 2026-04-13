@@ -539,7 +539,6 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 	{
 		FPlatformMemory::OnOutOfMemory(ActualSizeMapped, ExpectedAlignment);
 		// unreachable
-		return nullptr;
 	}
 
 	SIZE_T Offset = (reinterpret_cast<SIZE_T>(Pointer) % ExpectedAlignment);
@@ -556,7 +555,6 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 		{
 			FPlatformMemory::OnOutOfMemory(SizeToNextAlignedPointer, ExpectedAlignment);
 			// unreachable
-			return nullptr;
 		}
 
 		// account for reduced mmaped size
@@ -580,7 +578,6 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 		{
 			FPlatformMemory::OnOutOfMemory(TailSize, ExpectedAlignment);
 			// unreachable
-			return nullptr;
 		}
 	}
 
@@ -904,8 +901,9 @@ bool FApplePlatformMemory::CanOverallocateVirtualMemory()
 #if PLATFORM_IOS || PLATFORM_TVOS
 	static bool bHasExtendedVirtualAddressingEntitlement = FIOSPlatformMisc::IsEntitlementEnabled("com.apple.developer.kernel.extended-virtual-addressing");
 	return bHasExtendedVirtualAddressingEntitlement;
-#endif
+#else
 	return true;	// 64 bit Mac process can allocate ~18 exabytes of addressable space
+#endif
 }
 
 NS_ASSUME_NONNULL_END

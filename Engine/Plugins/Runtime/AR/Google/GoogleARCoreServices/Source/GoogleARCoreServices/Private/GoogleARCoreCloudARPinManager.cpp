@@ -451,9 +451,9 @@ UCloudARPin* FGoogleARCoreCloudARPinManager::CreateAndHostCloudARPin(UARPin* Pin
 	}
 
 	return NewCloudARPin;
-#endif
-
+#else
 	return nullptr;
+#endif
 }
 
 UCloudARPin* FGoogleARCoreCloudARPinManager::ResolveAndCreateCloudARPin(FString CloudID, EARPinCloudTaskResult& OutTaskResult)
@@ -484,9 +484,9 @@ UCloudARPin* FGoogleARCoreCloudARPinManager::ResolveAndCreateCloudARPin(FString 
 	ArPose_destroy(PoseHandle);
 
 	return NewCloudARPin;
-#endif
-
+#else
 	return nullptr;
+#endif
 }
 
 #else // ARCORE_USE_OLD_CLOUD_ANCHOR_ASYNC

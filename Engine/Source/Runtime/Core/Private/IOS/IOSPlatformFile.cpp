@@ -1084,8 +1084,6 @@ FString FIOSPlatformFile::ConvertToPlatformPath(const FString& Filename, bool bF
             return ReadPathBase + Result.ToLower();
 		}
 	}
-
-	return Result;
 }
 
 int32 FIOSPlatformFile::OpenFileForMemMap(const FString& NormalizedFilename, EOpenMappedFlags OpenOptions, FString& OutFinalPath)

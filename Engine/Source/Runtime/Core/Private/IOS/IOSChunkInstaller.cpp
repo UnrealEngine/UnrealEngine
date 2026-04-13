@@ -178,7 +178,6 @@ bool FIOSChunkInstall::DebugStartNextChunk()
     
     //cannot call this function in a submission build.  Will fail cert.
     // create a request and ask for the bundle
-    return true;
 #endif
     return true;
 }

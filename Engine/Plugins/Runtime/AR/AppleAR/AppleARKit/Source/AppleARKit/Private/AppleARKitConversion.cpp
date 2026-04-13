@@ -310,11 +310,9 @@ NSArray<ARVideoFormat*>* FAppleARKitConversion::GetSupportedVideoFormats(EARSess
 		{
 			case EARSessionType::Orientation:
 				return AROrientationTrackingConfiguration.supportedVideoFormats;
-				break;
 				
 			case EARSessionType::World:
 				return ARWorldTrackingConfiguration.supportedVideoFormats;
-				break;
 				
 			case EARSessionType::Face:
 				if (auto Implementation = GetFaceARSupport())
