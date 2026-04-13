@@ -124,7 +124,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Textures")
 	TObjectPtr<UInterchangeGenericTexturePipeline> TexturePipeline;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Textures")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Volumes")
 	TObjectPtr<UInterchangeSparseVolumeTexturePipeline> SparseVolumeTexturePipeline;
 
 	/**

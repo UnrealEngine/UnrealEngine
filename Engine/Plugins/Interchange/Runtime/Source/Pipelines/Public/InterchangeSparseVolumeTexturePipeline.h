@@ -26,24 +26,24 @@ public:
 	UPROPERTY(
 		EditAnywhere,
 		BlueprintReadWrite,
-		Category = "Textures",
+		Category = "Volumes",
 		meta = (StandAlonePipelineProperty = "True", PipelineInternalEditionData = "True")
 	)
 	FString PipelineDisplayName;
 
 	/** If enabled, imports all sparse volume texture assets found in the source. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volumes")
 	bool bImportSparseVolumeTextures = true;
 
 	/**
 	 * If enabled, will attempt to import volume nodes corresponding to numbered files in the same folder as individual frames
 	 * of an animated SparseVolumeTextures.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volumes")
 	bool bImportAnimatedSparseVolumeTextures = true;
 
 	/** If set, and there is only one asset and one source, the imported asset will be given this name. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures", meta = (StandAlonePipelineProperty = "True"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Volumes", meta = (StandAlonePipelineProperty = "True"))
 	FString AssetName;
 
 public:
