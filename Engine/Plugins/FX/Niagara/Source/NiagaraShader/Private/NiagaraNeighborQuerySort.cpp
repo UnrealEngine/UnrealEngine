@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraParticleNeighborQuerySort.h"
+#include "NiagaraNeighborQuerySort.h"
 
 #include "GlobalShader.h"
 #include "RenderGraphBuilder.h"
@@ -10,17 +10,17 @@
 //////////////////////////////////////////////////////////////////////////
 // Pass 2: Histogram
 
-class FNiagaraParticleNeighborQueryHistogramCS : public FGlobalShader
+class FNiagaraNeighborQueryHistogramCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FNiagaraParticleNeighborQueryHistogramCS);
-	SHADER_USE_PARAMETER_STRUCT(FNiagaraParticleNeighborQueryHistogramCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FNiagaraNeighborQueryHistogramCS);
+	SHADER_USE_PARAMETER_STRUCT(FNiagaraNeighborQueryHistogramCS, FGlobalShader);
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("PARTICLE_NEIGHBOR_QUERY_HISTOGRAM_CS"), 1);
+		OutEnvironment.SetDefine(TEXT("NEIGHBOR_QUERY_HISTOGRAM_CS"), 1);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 	}
 
@@ -32,7 +32,7 @@ class FNiagaraParticleNeighborQueryHistogramCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-IMPLEMENT_GLOBAL_SHADER(FNiagaraParticleNeighborQueryHistogramCS, "/Plugin/FX/Niagara/Private/NiagaraParticleNeighborQuerySort.usf", "HistogramCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FNiagaraNeighborQueryHistogramCS, "/Plugin/FX/Niagara/Private/NiagaraNeighborQuerySort.usf", "HistogramCS", SF_Compute);
 
 //////////////////////////////////////////////////////////////////////////
 // Pass 3: Parallel Prefix Sum (recursive reduce-then-scan)
@@ -50,15 +50,15 @@ namespace PrefixSumConstants
 	static constexpr uint32 ElementsPerGroup = ThreadGroupSize * ElementsPerThread; // 512
 }
 
-class FNiagaraParticleNeighborQueryPrefixSumLocalScanCS : public FGlobalShader
+class FNiagaraNeighborQueryPrefixSumLocalScanCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FNiagaraParticleNeighborQueryPrefixSumLocalScanCS);
-	SHADER_USE_PARAMETER_STRUCT(FNiagaraParticleNeighborQueryPrefixSumLocalScanCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FNiagaraNeighborQueryPrefixSumLocalScanCS);
+	SHADER_USE_PARAMETER_STRUCT(FNiagaraNeighborQueryPrefixSumLocalScanCS, FGlobalShader);
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("PARTICLE_NEIGHBOR_QUERY_PREFIX_SUM_LOCAL_SCAN_CS"), 1);
+		OutEnvironment.SetDefine(TEXT("NEIGHBOR_QUERY_PREFIX_SUM_LOCAL_SCAN_CS"), 1);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), PrefixSumConstants::ThreadGroupSize);
 		OutEnvironment.SetDefine(TEXT("ELEMENTS_PER_THREAD"), PrefixSumConstants::ElementsPerThread);
 		OutEnvironment.SetDefine(TEXT("ELEMENTS_PER_GROUP"), PrefixSumConstants::ElementsPerGroup);
@@ -70,20 +70,21 @@ class FNiagaraParticleNeighborQueryPrefixSumLocalScanCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	BlockSumsBuffer)
 		SHADER_PARAMETER(uint32,						NumElements)
 		SHADER_PARAMETER(uint32,						GroupsX)
+		SHADER_PARAMETER(uint32,						NumGroups)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-IMPLEMENT_GLOBAL_SHADER(FNiagaraParticleNeighborQueryPrefixSumLocalScanCS, "/Plugin/FX/Niagara/Private/NiagaraParticleNeighborQuerySort.usf", "PrefixSumLocalScanCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FNiagaraNeighborQueryPrefixSumLocalScanCS, "/Plugin/FX/Niagara/Private/NiagaraNeighborQuerySort.usf", "PrefixSumLocalScanCS", SF_Compute);
 
-class FNiagaraParticleNeighborQueryPrefixSumPropagateCS : public FGlobalShader
+class FNiagaraNeighborQueryPrefixSumPropagateCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FNiagaraParticleNeighborQueryPrefixSumPropagateCS);
-	SHADER_USE_PARAMETER_STRUCT(FNiagaraParticleNeighborQueryPrefixSumPropagateCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FNiagaraNeighborQueryPrefixSumPropagateCS);
+	SHADER_USE_PARAMETER_STRUCT(FNiagaraNeighborQueryPrefixSumPropagateCS, FGlobalShader);
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("PARTICLE_NEIGHBOR_QUERY_PREFIX_SUM_PROPAGATE_CS"), 1);
+		OutEnvironment.SetDefine(TEXT("NEIGHBOR_QUERY_PREFIX_SUM_PROPAGATE_CS"), 1);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), PrefixSumConstants::ThreadGroupSize);
 		OutEnvironment.SetDefine(TEXT("ELEMENTS_PER_THREAD"), PrefixSumConstants::ElementsPerThread);
 		OutEnvironment.SetDefine(TEXT("ELEMENTS_PER_GROUP"), PrefixSumConstants::ElementsPerGroup);
@@ -94,30 +95,32 @@ class FNiagaraParticleNeighborQueryPrefixSumPropagateCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	OutputBuffer)
 		SHADER_PARAMETER(uint32,						NumElements)
 		SHADER_PARAMETER(uint32,						GroupsX)
+		SHADER_PARAMETER(uint32,						NumGroups)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-IMPLEMENT_GLOBAL_SHADER(FNiagaraParticleNeighborQueryPrefixSumPropagateCS, "/Plugin/FX/Niagara/Private/NiagaraParticleNeighborQuerySort.usf", "PrefixSumPropagateCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FNiagaraNeighborQueryPrefixSumPropagateCS, "/Plugin/FX/Niagara/Private/NiagaraNeighborQuerySort.usf", "PrefixSumPropagateCS", SF_Compute);
 
 //////////////////////////////////////////////////////////////////////////
 // Pass 4: Scatter
 
-class FNiagaraParticleNeighborQueryScatterCS : public FGlobalShader
+class FNiagaraNeighborQueryScatterCS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FNiagaraParticleNeighborQueryScatterCS);
-	SHADER_USE_PARAMETER_STRUCT(FNiagaraParticleNeighborQueryScatterCS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FNiagaraNeighborQueryScatterCS);
+	SHADER_USE_PARAMETER_STRUCT(FNiagaraNeighborQueryScatterCS, FGlobalShader);
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("PARTICLE_NEIGHBOR_QUERY_SCATTER_CS"), 1);
+		OutEnvironment.SetDefine(TEXT("NEIGHBOR_QUERY_SCATTER_CS"), 1);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>,	CellIdBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>,	ParticleIdIndexBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	CellOffsetBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	ParticleListBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>,	AcquireTagBuffer)
@@ -125,11 +128,11 @@ class FNiagaraParticleNeighborQueryScatterCS : public FGlobalShader
 		SHADER_PARAMETER(uint32,						NumSlots)
 		SHADER_PARAMETER(uint32,						MaxCellsPerParticle)
 		SHADER_PARAMETER(uint32,						GroupsX)
-		SHADER_PARAMETER(uint32,						bCarryAcquireTag)
+		SHADER_PARAMETER(uint32,						bHasPersistentIDBuffers)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-IMPLEMENT_GLOBAL_SHADER(FNiagaraParticleNeighborQueryScatterCS, "/Plugin/FX/Niagara/Private/NiagaraParticleNeighborQuerySort.usf", "ScatterCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FNiagaraNeighborQueryScatterCS, "/Plugin/FX/Niagara/Private/NiagaraNeighborQuerySort.usf", "ScatterCS", SF_Compute);
 
 //////////////////////////////////////////////////////////////////////////
 // Dispatch functions
@@ -146,18 +149,18 @@ static FIntVector GetDispatchSize(uint32 NumGroups)
 	return FIntVector(GroupsX, GroupsY, 1);
 }
 
-void NiagaraParticleNeighborQuerySort::Histogram(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef CellIdSRV, FRDGBufferUAVRef CellCountUAV, uint32 NumSlots)
+void NiagaraNeighborQuerySort::Histogram(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef CellIdSRV, FRDGBufferUAVRef CellCountUAV, uint32 NumSlots)
 {
 	if (NumSlots == 0)
 	{
 		return;
 	}
 
-	TShaderMapRef<FNiagaraParticleNeighborQueryHistogramCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NumSlots, FNiagaraParticleNeighborQueryHistogramCS::ThreadGroupSize);
+	TShaderMapRef<FNiagaraNeighborQueryHistogramCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NumSlots, FNiagaraNeighborQueryHistogramCS::ThreadGroupSize);
 	const FIntVector DispatchSize = GetDispatchSize(NumThreadGroups);
 
-	FNiagaraParticleNeighborQueryHistogramCS::FParameters* Parameters = GraphBuilder.AllocParameters<FNiagaraParticleNeighborQueryHistogramCS::FParameters>();
+	FNiagaraNeighborQueryHistogramCS::FParameters* Parameters = GraphBuilder.AllocParameters<FNiagaraNeighborQueryHistogramCS::FParameters>();
 	Parameters->CellIdBuffer = CellIdSRV;
 	Parameters->CellCountBuffer = CellCountUAV;
 	Parameters->NumSlots = NumSlots;
@@ -165,7 +168,7 @@ void NiagaraParticleNeighborQuerySort::Histogram(FRDGBuilder& GraphBuilder, FRDG
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("NiagaraNeighborSort::Histogram NumSlots(%u) DispatchCount(%ux%ux1) NumThreads(%ux1x1)", NumSlots, DispatchSize.X, DispatchSize.Y, FNiagaraParticleNeighborQueryHistogramCS::ThreadGroupSize),
+		RDG_EVENT_NAME("NiagaraNeighborQuerySort::Histogram NumSlots(%u) DispatchCount(%ux%ux1) NumThreads(%ux1x1)", NumSlots, DispatchSize.X, DispatchSize.Y, FNiagaraNeighborQueryHistogramCS::ThreadGroupSize),
 		ERDGPassFlags::Compute,
 		ComputeShader,
 		Parameters,
@@ -190,21 +193,22 @@ static void PrefixSumRecursive(FRDGBuilder& GraphBuilder, FRDGBufferRef InputBuf
 	// Single tile — scan directly, no block sums needed
 	if (NumGroups == 1)
 	{
-		TShaderMapRef<FNiagaraParticleNeighborQueryPrefixSumLocalScanCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FNiagaraNeighborQueryPrefixSumLocalScanCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
 		// Create a dummy 1-element block sums buffer (required by shader signature)
-		FRDGBufferRef DummyBlockSums = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), 1), TEXT("NiagaraNeighborSort::DummyBlockSums"));
+		FRDGBufferRef DummyBlockSums = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), 1), TEXT("NiagaraNeighborQuerySort::DummyBlockSums"));
 
-		auto* Parameters = GraphBuilder.AllocParameters<FNiagaraParticleNeighborQueryPrefixSumLocalScanCS::FParameters>();
+		auto* Parameters = GraphBuilder.AllocParameters<FNiagaraNeighborQueryPrefixSumLocalScanCS::FParameters>();
 		Parameters->InputBuffer = GraphBuilder.CreateSRV(InputBuffer, PF_R32_SINT);
 		Parameters->OutputBuffer = OutputUAV;
 		Parameters->BlockSumsBuffer = GraphBuilder.CreateUAV(DummyBlockSums, PF_R32_SINT);
 		Parameters->NumElements = NumElements;
 		Parameters->GroupsX = 1;
+		Parameters->NumGroups = 1;
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("NiagaraNeighborSort::PrefixSum NumElements(%u) DispatchCount(1x1x1) NumThreads(%ux1x1)", NumElements, ThreadGroupSize),
+			RDG_EVENT_NAME("NiagaraNeighborQuerySort::PrefixSum NumElements(%u) DispatchCount(1x1x1) NumThreads(%ux1x1)", NumElements, ThreadGroupSize),
 			ERDGPassFlags::Compute,
 			ComputeShader,
 			Parameters,
@@ -216,22 +220,23 @@ static void PrefixSumRecursive(FRDGBuilder& GraphBuilder, FRDGBufferRef InputBuf
 	// Multi-tile: reduce-then-scan with recursive block sum scanning
 	const FIntVector LocalScanDispatch = GetDispatchSize(NumGroups);
 
-	FRDGBufferRef BlockSumsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumGroups), TEXT("NiagaraNeighborSort::BlockSums"));
+	FRDGBufferRef BlockSumsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumGroups), TEXT("NiagaraNeighborQuerySort::BlockSums"));
 
 	// LocalScan — each group scans its tile, writes tile total to BlockSumsBuffer
 	{
-		TShaderMapRef<FNiagaraParticleNeighborQueryPrefixSumLocalScanCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FNiagaraNeighborQueryPrefixSumLocalScanCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 
-		auto* Parameters = GraphBuilder.AllocParameters<FNiagaraParticleNeighborQueryPrefixSumLocalScanCS::FParameters>();
+		auto* Parameters = GraphBuilder.AllocParameters<FNiagaraNeighborQueryPrefixSumLocalScanCS::FParameters>();
 		Parameters->InputBuffer = GraphBuilder.CreateSRV(InputBuffer, PF_R32_SINT);
 		Parameters->OutputBuffer = OutputUAV;
 		Parameters->BlockSumsBuffer = GraphBuilder.CreateUAV(BlockSumsBuffer, PF_R32_SINT);
 		Parameters->NumElements = NumElements;
 		Parameters->GroupsX = LocalScanDispatch.X;
+		Parameters->NumGroups = NumGroups;
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("NiagaraNeighborSort::PrefixSum::LocalScan NumElements(%u) DispatchCount(%ux%ux1) NumThreads(%ux1x1)", NumElements, LocalScanDispatch.X, LocalScanDispatch.Y, ThreadGroupSize),
+			RDG_EVENT_NAME("NiagaraNeighborQuerySort::PrefixSum::LocalScan NumElements(%u) DispatchCount(%ux%ux1) NumThreads(%ux1x1)", NumElements, LocalScanDispatch.X, LocalScanDispatch.Y, ThreadGroupSize),
 			ERDGPassFlags::Compute,
 			ComputeShader,
 			Parameters,
@@ -240,24 +245,25 @@ static void PrefixSumRecursive(FRDGBuilder& GraphBuilder, FRDGBufferRef InputBuf
 	}
 
 	// Recursively scan the block sums
-	FRDGBufferRef ScannedBlockSums = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumGroups), TEXT("NiagaraNeighborSort::ScannedBlockSums"));
+	FRDGBufferRef ScannedBlockSums = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumGroups), TEXT("NiagaraNeighborQuerySort::ScannedBlockSums"));
 	FRDGBufferUAVRef ScannedBlockSumsUAV = GraphBuilder.CreateUAV(ScannedBlockSums, PF_R32_SINT);
 	PrefixSumRecursive(GraphBuilder, BlockSumsBuffer, ScannedBlockSumsUAV, NumGroups);
 
 	// Propagate — each group adds its scanned block prefix to local results
 	{
-		TShaderMapRef<FNiagaraParticleNeighborQueryPrefixSumPropagateCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TShaderMapRef<FNiagaraNeighborQueryPrefixSumPropagateCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 		const FIntVector PropagateDispatch = GetDispatchSize(NumGroups);
 
-		auto* Parameters = GraphBuilder.AllocParameters<FNiagaraParticleNeighborQueryPrefixSumPropagateCS::FParameters>();
+		auto* Parameters = GraphBuilder.AllocParameters<FNiagaraNeighborQueryPrefixSumPropagateCS::FParameters>();
 		Parameters->BlockSumsBuffer = GraphBuilder.CreateSRV(ScannedBlockSums, PF_R32_SINT);
 		Parameters->OutputBuffer = OutputUAV;
 		Parameters->NumElements = NumElements;
 		Parameters->GroupsX = PropagateDispatch.X;
+		Parameters->NumGroups = NumGroups;
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("NiagaraNeighborSort::PrefixSum::Propagate NumElements(%u) DispatchCount(%ux%ux1) NumThreads(%ux1x1)", NumElements, PropagateDispatch.X, PropagateDispatch.Y, ThreadGroupSize),
+			RDG_EVENT_NAME("NiagaraNeighborQuerySort::PrefixSum::Propagate NumElements(%u) DispatchCount(%ux%ux1) NumThreads(%ux1x1)", NumElements, PropagateDispatch.X, PropagateDispatch.Y, ThreadGroupSize),
 			ERDGPassFlags::Compute,
 			ComputeShader,
 			Parameters,
@@ -266,24 +272,25 @@ static void PrefixSumRecursive(FRDGBuilder& GraphBuilder, FRDGBufferRef InputBuf
 	}
 }
 
-void NiagaraParticleNeighborQuerySort::PrefixSum(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef CellCountUAV, FRDGBufferUAVRef CellOffsetUAV, uint32 NumCells)
+void NiagaraNeighborQuerySort::PrefixSum(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef CellCountUAV, FRDGBufferUAVRef CellOffsetUAV, uint32 NumCells)
 {
 	PrefixSumRecursive(GraphBuilder, CellCountUAV->GetParent(), CellOffsetUAV, NumCells);
 }
 
-void NiagaraParticleNeighborQuerySort::Scatter(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef CellIdSRV, FRDGBufferUAVRef CellOffsetUAV, FRDGBufferUAVRef ParticleListUAV, FRDGBufferSRVRef AcquireTagSRV, FRDGBufferUAVRef AcquireTagListUAV, uint32 NumSlots, uint32 MaxCellsPerParticle, bool bCarryAcquireTag)
+void NiagaraNeighborQuerySort::Scatter(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef CellIdSRV, FRDGBufferSRVRef ParticleIdIndexSRV, FRDGBufferUAVRef CellOffsetUAV, FRDGBufferUAVRef ParticleListUAV, FRDGBufferSRVRef AcquireTagSRV, FRDGBufferUAVRef AcquireTagListUAV, uint32 NumSlots, uint32 MaxCellsPerParticle, bool bHasPersistentIDBuffers)
 {
 	if (NumSlots == 0)
 	{
 		return;
 	}
 
-	TShaderMapRef<FNiagaraParticleNeighborQueryScatterCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NumSlots, FNiagaraParticleNeighborQueryScatterCS::ThreadGroupSize);
+	TShaderMapRef<FNiagaraNeighborQueryScatterCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	const uint32 NumThreadGroups = FMath::DivideAndRoundUp(NumSlots, FNiagaraNeighborQueryScatterCS::ThreadGroupSize);
 	const FIntVector DispatchSize = GetDispatchSize(NumThreadGroups);
 
-	FNiagaraParticleNeighborQueryScatterCS::FParameters* Parameters = GraphBuilder.AllocParameters<FNiagaraParticleNeighborQueryScatterCS::FParameters>();
+	FNiagaraNeighborQueryScatterCS::FParameters* Parameters = GraphBuilder.AllocParameters<FNiagaraNeighborQueryScatterCS::FParameters>();
 	Parameters->CellIdBuffer = CellIdSRV;
+	Parameters->ParticleIdIndexBuffer = ParticleIdIndexSRV;
 	Parameters->CellOffsetBuffer = CellOffsetUAV;
 	Parameters->ParticleListBuffer = ParticleListUAV;
 	Parameters->AcquireTagBuffer = AcquireTagSRV;
@@ -291,11 +298,11 @@ void NiagaraParticleNeighborQuerySort::Scatter(FRDGBuilder& GraphBuilder, FRDGBu
 	Parameters->NumSlots = NumSlots;
 	Parameters->MaxCellsPerParticle = MaxCellsPerParticle;
 	Parameters->GroupsX = DispatchSize.X;
-	Parameters->bCarryAcquireTag = bCarryAcquireTag ? 1u : 0u;
+	Parameters->bHasPersistentIDBuffers = bHasPersistentIDBuffers ? 1u : 0u;
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("NiagaraNeighborSort::Scatter NumSlots(%u) MaxCellsPerParticle(%u) DispatchCount(%ux%ux1) NumThreads(%ux1x1)", NumSlots, MaxCellsPerParticle, DispatchSize.X, DispatchSize.Y, FNiagaraParticleNeighborQueryScatterCS::ThreadGroupSize),
+		RDG_EVENT_NAME("NiagaraNeighborQuerySort::Scatter NumSlots(%u) DispatchCount(%ux%ux1) NumThreads(%ux1x1)", NumSlots, DispatchSize.X, DispatchSize.Y, FNiagaraNeighborQueryScatterCS::ThreadGroupSize),
 		ERDGPassFlags::Compute,
 		ComputeShader,
 		Parameters,

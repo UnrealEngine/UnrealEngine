@@ -6,11 +6,11 @@
 #include "NiagaraDataInterfaceRW.h"
 #include "NiagaraRenderGraphUtils.h"
 
-#include "NiagaraDataInterfaceParticleNeighborQuery.generated.h"
+#include "NiagaraDataInterfaceNeighborQuery.generated.h"
 
 class FNiagaraSystemInstance;
 
-struct FNDIParticleNeighborQueryInstanceData_GT
+struct FNDINeighborQueryInstanceData_GT
 {
 	FIntVector	NumCells = FIntVector::ZeroValue;
 	uint32		MaxCellsPerParticle = 1;
@@ -19,7 +19,7 @@ struct FNDIParticleNeighborQueryInstanceData_GT
 	bool		bNeedsRealloc = false;
 };
 
-struct FNDIParticleNeighborQueryInstanceData_RT
+struct FNDINeighborQueryInstanceData_RT
 {
 	void ResizeBuffers(FRDGBuilder& GraphBuilder);
 
@@ -28,7 +28,7 @@ struct FNDIParticleNeighborQueryInstanceData_RT
 	FIntVector	NumCells = FIntVector::ZeroValue;
 	uint32		MaxCellsPerParticle = 1;
 	uint32		NumParticles = 0;
-	uint64		AllocatedNumSlots = 0;
+	uint32		AllocatedNumSlots = 0;
 	uint32		AllocatedNumCells = 0;
 	bool		bCountOnly = false;
 	bool		bUsePersistentIDs = true;
@@ -36,14 +36,15 @@ struct FNDIParticleNeighborQueryInstanceData_RT
 
 	// Counting sort buffers
 	FNiagaraPooledRWBuffer CellIdBuffer;			// numSlots (numParticles * MaxCellsPerParticle) - cell assignment per slot
+	FNiagaraPooledRWBuffer ParticleIdIndexBuffer;	// numSlots - ID.Index per slot, written by AddParticle, read by Scatter
 	FNiagaraPooledRWBuffer CellCountBuffer;			// numCells - particles per cell (histogram output)
 	FNiagaraPooledRWBuffer CellOffsetBuffer;		// numCells - prefix sum write offset per cell
-	FNiagaraPooledRWBuffer ParticleListBuffer;		// numSlots - final sorted particle indices
+	FNiagaraPooledRWBuffer ParticleListBuffer;		// numSlots - final sorted particle indices (ID.Index values)
 	FNiagaraPooledRWBuffer AcquireTagBuffer;		// numSlots - AcquireTag per slot, written by AddParticle
 	FNiagaraPooledRWBuffer AcquireTagListBuffer;	// numSlots - sorted AcquireTag, written by Scatter, read by GetParticleNeighbor
 };
 
-struct FNiagaraDataInterfaceProxyParticleNeighborQuery : public FNiagaraDataInterfaceProxyRW
+struct FNiagaraDataInterfaceProxyNeighborQuery : public FNiagaraDataInterfaceProxyRW
 {
 	virtual void ResetData(const FNDIGpuComputeResetContext& Context) override;
 	virtual void PreStage(const FNDIGpuComputePreStageContext& Context) override;
@@ -55,17 +56,19 @@ struct FNiagaraDataInterfaceProxyParticleNeighborQuery : public FNiagaraDataInte
 
 	virtual void GetDispatchArgs(const FNDIGpuComputeDispatchArgsGenContext& Context) override;
 
-	TMap<FNiagaraSystemInstanceID, FNDIParticleNeighborQueryInstanceData_RT> SystemInstancesToProxyData_RT;
+	TMap<FNiagaraSystemInstanceID, FNDINeighborQueryInstanceData_RT> SystemInstancesToProxyData_RT;
 };
 
-UCLASS(EditInlineNew, Category = "Grid", CollapseCategories, meta = (DisplayName = "Particle Neighbor Query"), MinimalAPI)
-class UNiagaraDataInterfaceParticleNeighborQuery : public UNiagaraDataInterfaceGrid3D
+UCLASS(EditInlineNew, Category = "Grid", CollapseCategories, meta = (DisplayName = "Neighbor Query"), MinimalAPI)
+class UNiagaraDataInterfaceNeighborQuery : public UNiagaraDataInterfaceGrid3D
 {
 	GENERATED_UCLASS_BODY()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
 		SHADER_PARAMETER(FIntVector,		NumCells)
 		SHADER_PARAMETER(FVector3f,			UnitToUV)
+		SHADER_PARAMETER(FVector3f,			CellSize)
+		SHADER_PARAMETER(FVector3f,			WorldBBoxSize)
 		SHADER_PARAMETER(int32,				MaxCellsPerParticleValue)
 
 		// Read path
@@ -75,6 +78,7 @@ class UNiagaraDataInterfaceParticleNeighborQuery : public UNiagaraDataInterfaceG
 
 		// Write path AddParticle calls write to this
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	OutputCellId)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	OutputParticleIdIndex)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>,	OutputAcquireTag)
 
 		// Read path for sorted AcquireTag (alongside ParticleList)
@@ -95,7 +99,7 @@ public:
 	  * neighbor lookups via GetPositionByID. The emitter must have Persistent IDs enabled.
 	  * When disabled, AcquireTag buffers are not allocated and GetParticleNeighbor returns 0 for
 	  * AcquireTag. Only disable if you know compaction will not reorder particles. */
-	UPROPERTY(EditAnywhere, Category = "Grid")
+	UPROPERTY(EditAnywhere, Category = "Grid", AdvancedDisplay)
 	bool bUsePersistentIDs = true;
 
 	virtual void PostInitProperties() override
@@ -132,9 +136,11 @@ public:
 	NIAGARA_API virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
 	NIAGARA_API virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
 	virtual bool PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override { return false; }
-	virtual int32 PerInstanceDataSize() const override { return sizeof(FNDIParticleNeighborQueryInstanceData_GT); }
+	virtual int32 PerInstanceDataSize() const override { return sizeof(FNDINeighborQueryInstanceData_GT); }
 	NIAGARA_API virtual bool PerInstanceTickPostSimulate(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
-	virtual bool HasPostSimulateTick() const override { return true; }	
+	virtual bool HasPostSimulateTick() const override { return true; }
+	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target) const override { return Target == ENiagaraSimTarget::GPUComputeSim; }
+	
 	//~ UNiagaraDataInterface interface END
 
 	NIAGARA_API void GetNumCells(FVectorVMExternalFunctionContext& Context);
