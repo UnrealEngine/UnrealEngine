@@ -67,6 +67,15 @@ private:
 	TWeakPtr<FChaosVDScene> SceneWeakPtr = nullptr;
 
 	TWeakPtr<SChaosVDMainTab> MainTabWeakPtr = nullptr;
+
+	/** Cached builder pointer used to trigger a ForceRefreshDetails if an extra data subscriber
+	 *  reports a layout mismatch during an in-place refresh. Nulled before the call to avoid
+	 *  dangling use if the rebuild is synchronous. */
+	IDetailLayoutBuilder* CachedDetailBuilder = nullptr;
+
+	/** Guard that prevents HandleSceneUpdated from issuing a ForceRefreshDetails while
+	 *  CustomizeDetails is already on the call stack, avoiding an infinite rebuild loop. */
+	bool bIsInsideCustomizeDetails = false;
 };
 
 template <typename TStruct>
