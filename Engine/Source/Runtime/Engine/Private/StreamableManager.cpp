@@ -1675,15 +1675,28 @@ void FStreamableManager::OnPreGarbageCollect()
 
 void FStreamableManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	TSet<FSoftObjectPath, DefaultKeyFuncs<FSoftObjectPath>, TInlineSetAllocator<256>> StaleRedirects;
 	// If there are active streamable handles in the editor, this will cause the user to Force Delete, which is irritating but necessary because weak pointers cannot be used here
-	for (auto& Pair : StreamableItems)
+	for (const TTuple<FSoftObjectPath, FStreamable*>& Pair : StreamableItems)
 	{
-		Collector.AddStableReference(&Pair.Value->Target);
+		// It's possible that last handle got released, but PreGarbageCollect was not called yet.
+		// Skip adding stale references, it's guaranteed that they will be dropped on next GC.
+		if (!Pair.Value->ActiveHandles.IsEmpty() || Pair.Value->bAsyncLoadRequestOutstanding)
+		{
+			Collector.AddStableReference(&Pair.Value->Target);
+		}
+		else 
+		{
+			StaleRedirects.Add(Pair.Key);
+		}
 	}
-	
+
 	for (TPair<FSoftObjectPath, FRedirectedPath>& Pair : StreamableRedirects)
 	{
-		Collector.AddStableReference(&Pair.Value.LoadedRedirector);
+		if (!StaleRedirects.Contains(Pair.Value.NewPath))
+		{
+			Collector.AddStableReference(&Pair.Value.LoadedRedirector);
+		}
 	}
 }
 
