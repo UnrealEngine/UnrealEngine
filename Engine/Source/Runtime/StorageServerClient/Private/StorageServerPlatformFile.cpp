@@ -1643,6 +1643,7 @@ private:
 	ParentVisitorClass& RealVisitor;
 	IPlatformFile* LowerLevel;
 	FStorageServerPlatformFile& ServerPlatformFile;
+	bool bKeepIterating = true;
 
 public:
 	FUniqueDirectoryStatVisitor(FStorageServerPlatformFile* InPlatformFile, ParentVisitorClass& InVisitor)
@@ -1652,12 +1653,12 @@ public:
 	{
 	}
 
-	virtual bool ShouldVisitLeafPathname(FStringView LeafPathname)
+	virtual bool ShouldVisitLeafPathname(FStringView LeafPathname) override
 	{
 		return RealVisitor.ShouldVisitLeafPathname(LeafPathname);
 	}
 
-	bool Visit(const TCHAR* FilenameOrDirectory, DataType StatData)
+	virtual bool Visit(const TCHAR* FilenameOrDirectory, DataType StatData) override
 	{
 		// for speed reasons, we only do the double location checks when we enable the new
 		// PreferLocal behavior - if we ever have duped results without it, we can remove 
@@ -1672,9 +1673,9 @@ public:
 			}
 			AlreadyVisited.Add(FileStr);
 		}
-		return RealVisitor.Visit(FilenameOrDirectory, StatData);
+		bKeepIterating = bKeepIterating && RealVisitor.Visit(FilenameOrDirectory, StatData);
+		return bKeepIterating;
 	}
-
 
 	bool PerformMergedIteration(const TCHAR* Directory,
 		TFunctionRef<bool(const TCHAR* Directory, ParentVisitorClass& Visitor)> LowLevelOperation,
@@ -1682,12 +1683,16 @@ public:
 	{
 		// first, if we prefer local assets, iterate on local first (in case the data doesn't match remote for whatever reason,
 		// local data will be used)
+		bool bLocalDirectoryExists = false;
+		bool bRemoteDirectoryExists = false;
 		if (GPreferLocalForNonAssets)
 		{
-			if (LowLevelOperation(Directory, *this) == false)
+			bool bExistsAndKeepIterating = LowLevelOperation(Directory, *this);
+			if (!bKeepIterating)
 			{
 				return false;
 			}
+			bLocalDirectoryExists = bExistsAndKeepIterating;
 		}
 
 		// then look remote
@@ -1696,26 +1701,29 @@ public:
 		bool bIterateOnServer = ServerPlatformFile.MakeStorageServerPath(Directory, StorageServerDirectory) && ServerPlatformFile.ServerToc.DirectoryExists(*StorageServerDirectory);
 		if (bIterateOnServer)
 		{
-			if (RemoteOperation(*StorageServerDirectory, *this) == false)
+			bool bExistsAndKeepIterating = RemoteOperation(*StorageServerDirectory, *this);
+			if (!bKeepIterating)
 			{
 				return false;
 			}
+			bRemoteDirectoryExists = bExistsAndKeepIterating;
 		}
 
 		// finall look locally if we are preferring remote over local
 		if (!GPreferLocalForNonAssets)
 		{
-			if (LowLevelOperation(Directory, *this) == false)
+			bool bExistsAndKeepIterating = LowLevelOperation(Directory, *this);
+			if (!bKeepIterating)
 			{
 				return false;
 			}
+			bLocalDirectoryExists = bExistsAndKeepIterating;
 		}
 
-		return true;
+		return bKeepIterating && (bLocalDirectoryExists || bRemoteDirectoryExists);
 	}
 
 };
-
 
 
 bool FStorageServerPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
@@ -1723,19 +1731,20 @@ bool FStorageServerPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatf
 	FUniqueDirectoryStatVisitor<FDirectoryVisitor, bool> MergedVisitor(this, Visitor);
 
 	return MergedVisitor.PerformMergedIteration(Directory,
-		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryVisitor& InMergedVisitor)
 		{
-			return LowerLevel ? LowerLevel->IterateDirectory(Directory, Visitor) : true;
+			return LowerLevel ? LowerLevel->IterateDirectory(Directory, InMergedVisitor) : false;
 		},
-		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryVisitor& InMergedVisitor)
 		{
-			return ServerToc.IterateDirectory(Directory, [this, &Visitor](const FIoChunkId& FileChunkId, const TCHAR* FilenameOrDirectory, int64 RawSize)
+			return ServerToc.IterateDirectory(Directory, [this, &InMergedVisitor]
+				(const FIoChunkId& FileChunkId, const TCHAR* FilenameOrDirectory, int64 RawSize)
 				{
 					TStringBuilder<1024> LocalPath;
 					bool bConverted = MakeLocalPath(FilenameOrDirectory, LocalPath);
 					check(bConverted);
 					const bool bDirectory = !FileChunkId.IsValid();
-					return Visitor.CallShouldVisitAndVisit(*LocalPath, bDirectory);
+					return InMergedVisitor.CallShouldVisitAndVisit(*LocalPath, bDirectory);
 				});
 		}
 	);
@@ -1746,37 +1755,38 @@ bool FStorageServerPlatformFile::IterateDirectoryRecursively(const TCHAR* Direct
 	FUniqueDirectoryStatVisitor<FDirectoryVisitor, bool> MergedVisitor(this, Visitor);
 
 	return MergedVisitor.PerformMergedIteration(Directory,
-		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryVisitor& InMergedVisitor)
 		{
-			return LowerLevel ? LowerLevel->IterateDirectoryRecursively(Directory, Visitor) : true;
+			return LowerLevel ? LowerLevel->IterateDirectoryRecursively(Directory, InMergedVisitor) : false;
 		},
-		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryVisitor& InMergedVisitor)
 		{
-			return ServerToc.IterateDirectoryRecursively(Directory, [this, &Visitor](const FIoChunkId& FileChunkId, const TCHAR* FilenameOrDirectory, int64 RawSize)
+			return ServerToc.IterateDirectoryRecursively(Directory, [this, &InMergedVisitor]
+				(const FIoChunkId& FileChunkId, const TCHAR* FilenameOrDirectory, int64 RawSize)
 				{
 					TStringBuilder<1024> LocalPath;
 					bool bConverted = MakeLocalPath(FilenameOrDirectory, LocalPath);
 					check(bConverted);
 					const bool bDirectory = !FileChunkId.IsValid();
-					return Visitor.CallShouldVisitAndVisit(*LocalPath, bDirectory);
+					return InMergedVisitor.CallShouldVisitAndVisit(*LocalPath, bDirectory);
 				});
 		}
 	);
 }
-
 
 bool FStorageServerPlatformFile::IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor)
 {
 	FUniqueDirectoryStatVisitor<FDirectoryStatVisitor, const FFileStatData&> MergedVisitor(this, Visitor);
 
 	return MergedVisitor.PerformMergedIteration(Directory,
-		[this](const TCHAR* Directory, FDirectoryStatVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryStatVisitor& InMergedVisitor)
 		{
-			return LowerLevel ? LowerLevel->IterateDirectoryStat(Directory, Visitor) : true;
+			return LowerLevel ? LowerLevel->IterateDirectoryStat(Directory, InMergedVisitor) : false;
 		},
-		[this](const TCHAR* Directory, FDirectoryStatVisitor& Visitor)
+		[this](const TCHAR* Directory, FDirectoryStatVisitor& InMergedVisitor)
 		{
-			return ServerToc.IterateDirectory(Directory, [this, &Visitor](const FIoChunkId& FileChunkId, const TCHAR* ServerFilenameOrDirectory, int64 RawSize)
+			return ServerToc.IterateDirectory(Directory, [this, &InMergedVisitor]
+				(const FIoChunkId& FileChunkId, const TCHAR* ServerFilenameOrDirectory, int64 RawSize)
 				{
 					TStringBuilder<1024> LocalPath;
 					bool bConverted = MakeLocalPath(ServerFilenameOrDirectory, LocalPath);
@@ -1803,7 +1813,7 @@ bool FStorageServerPlatformFile::IterateDirectoryStat(const TCHAR* Directory, FD
 							true,
 							true);
 					}
-					return Visitor.CallShouldVisitAndVisit(*LocalPath, FileStatData); 
+					return InMergedVisitor.CallShouldVisitAndVisit(*LocalPath, FileStatData);
 				});
 		}
 	);
