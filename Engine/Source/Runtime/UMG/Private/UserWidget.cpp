@@ -1061,7 +1061,7 @@ bool UUserWidget::IsAnimationPlayingForward(const UWidgetAnimation* InAnimation)
 		}
 	}
 
-	return true;
+	return false;
 }
 
 void UUserWidget::BroadcastAnimationFinishedPlaying(FWidgetAnimationState& State)
