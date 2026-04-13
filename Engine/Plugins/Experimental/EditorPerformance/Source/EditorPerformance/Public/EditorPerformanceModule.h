@@ -8,7 +8,6 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/UniquePtr.h"
 #include "KPIValue.h"
 
 #define UE_API EDITORPERFORMANCE_API
@@ -46,13 +45,13 @@ public:
 	 */
 	UE_API virtual void ShutdownModule() override;
 
-	UE_API TSharedRef<SWidget>	CreateStatusBarWidget();
+	UE_API TSharedRef<SWidget> CreateStatusBarWidget();
 	UE_API void ShowPerformanceReportTab();
 
 	UE_API const FKPIRegistry& GetKPIRegistry() const;
 	UE_API const FString& GetKPIProfileName() const;
 
-	UE_API bool RecordInsightsSnaphshot(const FKPIValue& Value);
+	UE_API bool RecordInsightsSnapshot(const FKPIValue& Value);
 	UE_API bool RecordTelemetryEvent(const FKPIValue& Value);
 	UE_API bool IsHotLocalCacheCase() const;
 	UE_API FEditorPerformanceModule::EEditorState GetEditorState() const;

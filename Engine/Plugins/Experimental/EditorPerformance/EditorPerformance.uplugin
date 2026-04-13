@@ -24,6 +24,17 @@
 			"Name": "StallLogSubsystem",
 			"Type": "Editor",
 			"LoadingPhase": "PostConfigInit"
+		},
+		{
+			"Name": "CrashDiagnostics",
+			"Type": "Editor",
+			"LoadingPhase": "PostConfigInit"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "EditorDataStorageFeatures",
+			"Enabled": true
 		}
 	]
 }

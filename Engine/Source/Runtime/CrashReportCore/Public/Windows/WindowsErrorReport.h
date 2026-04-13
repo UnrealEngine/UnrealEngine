@@ -31,18 +31,18 @@ public:
 	 * Discover all files in the crash report directory
 	 * @param Directory Full path to directory containing the report
 	 */
-	explicit FWindowsErrorReport(const FString& Directory);
+	CRASHREPORTCORE_API explicit FWindowsErrorReport(const FString& Directory);
 
 	/**
 	 * Provide the exception and a call-stack as plain text if possible
 	 * @note This can take quite a long time
 	 */
-	FText DiagnoseReport() const;
+	CRASHREPORTCORE_API FText DiagnoseReport() const;
 
 	/**
 	 * Get the full path of the crashed app from the report
 	 */
-	FString FindCrashedAppPath() const;
+	CRASHREPORTCORE_API FString FindCrashedAppPath() const;
 
 	/**
 	 * Look for the most recent Windows Error Reports

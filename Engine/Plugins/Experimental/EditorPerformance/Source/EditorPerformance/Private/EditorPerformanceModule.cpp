@@ -119,7 +119,7 @@ const FText UserDirFreeSpaceKPIText = LOCTEXT("UserDirFreeSpace", "User Dir Free
 
 // Thresholds
 TOptional<float> NoSetLimit;
-float LocalDDCEffciencyKPILimit = 85.f;
+float LocalDDCEfficiencyKPILimit = 85.f;
 float VirtualAssetEfficiencyKPILimit = 95.f;
 float MemoryPressureKPILimit = (float)FGenericPlatformMemoryStats::EMemoryPressureStatus::Warning;
 float DynamicInvalidationKPILimit = 1.0f;
@@ -265,7 +265,7 @@ void FEditorPerformanceModule::InitializeKPIs()
 	}
 	
 	{
-		LocalDDCEfficiencyKPI		= KPIRegistry.DeclareKPIValue(CacheCategoryName, CacheCategoryText, LocalDDCEfficiencyKPIName, LocalDDCEfficiencyKPIText, 100.0, LocalDDCEffciencyKPILimit, FKPIValue::GreaterThan, FKPIValue::Percent);
+		LocalDDCEfficiencyKPI		= KPIRegistry.DeclareKPIValue(CacheCategoryName, CacheCategoryText, LocalDDCEfficiencyKPIName, LocalDDCEfficiencyKPIText, 100.0, LocalDDCEfficiencyKPILimit, FKPIValue::GreaterThan, FKPIValue::Percent);
 		VirtualAssetEfficiencyKPI	= KPIRegistry.DeclareKPIValue(CacheCategoryName, CacheCategoryText, VirtualAssetEfficiencyKPIName, VirtualAssetEfficiencyKPIText, 100.0, VirtualAssetEfficiencyKPILimit, FKPIValue::GreaterThan, FKPIValue::Percent);
 	}
 	
@@ -726,7 +726,7 @@ void FEditorPerformanceModule::UpdateKPIsHighFrequency()
 					if (EditorPerformanceSettings->bEnableSnapshots)
 					{
 						// Create an Insights Snapshot
-						RecordInsightsSnaphshot(KPIValue);
+						RecordInsightsSnapshot(KPIValue);
 					}
 
 					if (EditorPerformanceSettings->bEnableTelemetry)
@@ -860,7 +860,7 @@ bool FEditorPerformanceModule::IsHotLocalCacheCase() const
 	return false;
 }
 
-bool FEditorPerformanceModule::RecordInsightsSnaphshot(const FKPIValue& KPIValue)
+bool FEditorPerformanceModule::RecordInsightsSnapshot(const FKPIValue& KPIValue)
 {
 	const uint32 MaxKPITraceCount = 10;
 

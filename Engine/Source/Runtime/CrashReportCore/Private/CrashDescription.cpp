@@ -235,7 +235,10 @@ void FPrimaryCrashProperties::ReadXML( const FString& CrashContextFilepath, cons
 	{
 		XmlFile->LoadFile(XmlFilepath);
 	}
+}
 
+void FPrimaryCrashProperties::UpdateDefaults()
+{
 	if (XmlFile->IsValid())
 	{
 		TimeOfCrash = FDateTime::UtcNow().GetTicks();
@@ -422,7 +425,7 @@ namespace CrashDescriptionInternal
 	};
 }
 
-void FPrimaryCrashProperties::MakeCrashEventAttributes(TArray<FAnalyticsEventAttribute>& OutCrashAttributes)
+void FPrimaryCrashProperties::MakeCrashEventAttributes(TArray<FAnalyticsEventAttribute>& OutCrashAttributes) const
 {
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("bHasPrimaryData"), bHasPrimaryData));
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("CrashVersion"), (int32)CrashVersion));
@@ -529,19 +532,17 @@ void FPrimaryCrashProperties::Save()
 	FCrashContextReader
 -----------------------------------------------------------------------------*/
 
-FCrashContext::FCrashContext(const FString& CrashContextFilePath, const TCHAR* Buffer)
+FCrashContext::FCrashContext(const FString& CrashContextFilepath, const TCHAR* Buffer, bool bIsReadOnly)
 {
-	ReadXML(CrashContextFilePath, Buffer);
+	ReadXML(CrashContextFilepath, Buffer);
+	if (!bIsReadOnly)
+	{
+		UpdateDefaults();
+	}
 	SetupPrimaryCrashProperties();
 }
 
-FCrashContext::FCrashContext(const FString& CrashContextFilepath)
-{
-	ReadXML(CrashContextFilepath);
-	SetupPrimaryCrashProperties();
-}
-
-void FCrashContext::SetupPrimaryCrashProperties() 
+void FCrashContext::SetupPrimaryCrashProperties()
 {
 	const bool bIsValid = XmlFile->IsValid();
 	if (bIsValid)
@@ -616,10 +617,14 @@ void FCrashContext::SetupPrimaryCrashProperties()
 	FCrashDescription
 -----------------------------------------------------------------------------*/
 
-FCrashWERContext::FCrashWERContext( const FString& WERXMLFilepath )
+FCrashWERContext::FCrashWERContext( const FString& WERXMLFilepath, bool bIsReadOnly )
 	: FPrimaryCrashProperties()
 {
 	ReadXML( WERXMLFilepath );
+	if (!bIsReadOnly)
+	{
+		UpdateDefaults();
+	}
 	CrashGUID = FPaths::GetCleanFilename( FPaths::GetPath( WERXMLFilepath ) );
 
 	const bool bIsValid = XmlFile->IsValid();
