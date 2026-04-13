@@ -1,0 +1,268 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	FogSeparateComposition.usf: code related to rendering of fog in separate textures.
+	The composition can happen at full or half resolution.
+	It also contains code for FSSS (Fog Screen Space Scattering) which is a technique
+	used to blur the fog in screen space to approximate multiple scattering.
+=============================================================================*/
+
+#include "Common.ush"
+
+#include "FogScreenSpaceScattering.ush"
+
+
+
+
+
+#ifdef DOWNSAMPLECOLORCS
+
+int SrcMipLevel;
+int2 SrcMipResolution;
+int2 DstMipResolution;
+float BlurMaxExposedLuminance;
+SamplerState SourceSampler;
+Texture2D<float4> SourceTexture;
+RWTexture2D<float4> OutTextureMipColor;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void DownsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	if (any(ThreadId.xy >= uint2(DstMipResolution)))
+	{
+		return;
+	}
+
+	float4 Accumulator = 0.0f;
+	float2 InvSrcMipResolution = 1.0f / float2(SrcMipResolution);
+	int2 SourceCoord = int2(ThreadId.xy) * 2;
+
+	// 4x4 box filter with destination texel at the center with only 4 filtered taps.
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (float2(SourceCoord) + float2(0, 0)) * InvSrcMipResolution, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (float2(SourceCoord) + float2(0, 2)) * InvSrcMipResolution, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (float2(SourceCoord) + float2(2, 2)) * InvSrcMipResolution, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (float2(SourceCoord) + float2(2, 0)) * InvSrcMipResolution, 0);
+	Accumulator  = Accumulator * 0.25f;
+
+	OutTextureMipColor[uint2(ThreadId.xy)] = Accumulator;
+}
+
+#endif // DOWNSAMPLECOLORCS
+
+
+
+
+
+
+
+#ifdef UPSAMPLECOLORCS
+
+int SrcMipLevel;
+float UpsampleBlurFactor;
+int2 SrcMipResolution;
+int2 DstMipResolution;
+float BlurMaxExposedLuminance;
+SamplerState SourceSampler;
+Texture2D<float4> SourceTexture;
+RWTexture2D<float4> OutTextureMipColor;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void UpsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	if (any(ThreadId.xy >= uint2(DstMipResolution)))
+	{
+		return;
+	}
+
+	float4 Accumulator = 0.0f;
+	float2 InvSrcMipResolution = 1.0f / float2(SrcMipResolution);
+	float2 SourceCoord = float2(ThreadId.xy) / 2;
+
+	// 2x2 box filter
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2(-0.5,-0.5)) * InvSrcMipResolution, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2( 0.5,-0.5)) * InvSrcMipResolution, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2( 0.5, 0.5)) * InvSrcMipResolution, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2(-0.5, 0.5)) * InvSrcMipResolution, 0);
+	Accumulator *= 0.25;
+
+	// This is a UAV typed load on OutTextureMipColor. See DoesPlatformSupportFSSS for details.
+	const float4 InTextureMipColor = OutTextureMipColor[uint2(ThreadId.xy)];
+	// Do not pollute alpha=W when upsampling so that pixel wihtout fog do not receive any, Otherwise it will look like a bloom filter.
+	OutTextureMipColor[uint2(ThreadId.xy)] = float4(lerp(InTextureMipColor.rgb, Accumulator.rgb, UpsampleBlurFactor.xxx).rgb, InTextureMipColor.a);
+}
+
+#endif // UPSAMPLECOLORCS
+
+
+
+#ifdef HALFRESOLUTIONUPSAMPLERPS
+
+int4 HalfResDepthMinMaxCoord;			// min and max of depth inside the hald res buffer were many views lives.
+float4 HalfResSourceResolutionAndInv;	// Resolution of buffer to upsample, isolated containing a single view
+
+float FSSSSpreadScale;
+float FullResToFogResScale; // either 1 for full or 0.5 for half resolution
+
+Texture2D<float4> HalfResolutionSourceTexture;
+SamplerState HalfResolutionSourceSampler;
+
+Texture2D<float> HalfResolutionSource2Texture;
+SamplerState HalfResolutionSource2Sampler;
+
+
+Texture2D<float> HalfResDepthTexture;
+SamplerState HalfResDepthSampler;
+
+Texture2D<float> FullResDepthTexture;
+SamplerState FullResDepthSampler;
+
+float4 CombineSourceTextures(float4 SourceTextureColor, float SourceTextureColor2)
+{
+	return float4(SourceTextureColor.rgb, SourceTextureColor2);
+}
+
+void HalfResolutionUpsamplerPS(
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float4 SourceTextureColor = 0;
+	float SourceTextureColor2 = 0;
+
+#if PERMUTATION_UPSAMPLE_FULL_RESOLUTION
+
+	float2 FullResLocalCoord = SvPosition.xy - View.ViewRectMinAndSize.xy;
+	SourceTextureColor = HalfResolutionSourceTexture[FullResLocalCoord];
+
+	const float W = SourceTextureColor.a;
+	if (W <= 0.0f)
+	{
+		// Such value will lead to no difference when upsampling
+		OutColor = 0.0;
+		clip(-1);
+		return;
+	}
+
+	SourceTextureColor2 = HalfResolutionSource2Texture[FullResLocalCoord].r;
+
+	if (false)
+	{
+		OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+	}
+	else
+	{
+		const float Mip = max(0.0, FSSSSpreadScale * log2(W / 2));
+
+		// This is a custom fade based on W for the clip above to note cause discontinuity.
+		const float FadeBasedOnW = saturate(W);
+
+		SourceTextureColor = HalfResolutionSourceTexture.SampleLevel(HalfResolutionSourceSampler, FullResLocalCoord * HalfResSourceResolutionAndInv.zw, Mip).rgba * FadeBasedOnW;
+		OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+	}
+
+#else // PERMUTATION_UPSAMPLE_FULL_RESOLUTION
+
+	const float FullResDepth = ConvertFromDeviceZ(FullResDepthTexture[SvPosition.xy]);
+
+	float2 FullResLocalCoord = SvPosition.xy - View.ViewRectMinAndSize.xy;
+
+	float2 HalfResLocalCoord = FullResLocalCoord * FullResToFogResScale;
+
+	// Debug raw buffer
+#if 0
+	SourceTextureColor = HalfResolutionSourceTexture[HalfResLocalCoord].rgba;
+	SourceTextureColor2 = HalfResolutionSource2Texture[HalfResLocalCoord].r;
+	OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+	return;
+#endif
+
+	int2 HalfResLocalCoordI = int2(HalfResLocalCoord);
+	const int OffsetX = (frac(HalfResLocalCoord.x) > 0.5f ? 1 : -1);
+	const int OffsetY = (frac(HalfResLocalCoord.y) > 0.5f ? 1 : -1);
+
+
+
+
+
+	// TODO try GatherRed, but need to make sure UV fetch the 4 valid texel
+	float4 HalfResDepths;
+	HalfResDepths.x = ConvertFromDeviceZ(HalfResDepthTexture[clamp(HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI							, HalfResDepthMinMaxCoord.xy, HalfResDepthMinMaxCoord.zw)]);
+	HalfResDepths.y = ConvertFromDeviceZ(HalfResDepthTexture[clamp(HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI + int2(OffsetX,	0)		, HalfResDepthMinMaxCoord.xy, HalfResDepthMinMaxCoord.zw)]);
+	HalfResDepths.z = ConvertFromDeviceZ(HalfResDepthTexture[clamp(HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI + int2(OffsetX,	OffsetY), HalfResDepthMinMaxCoord.xy, HalfResDepthMinMaxCoord.zw)]);
+	HalfResDepths.w = ConvertFromDeviceZ(HalfResDepthTexture[clamp(HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI + int2(0,		OffsetY), HalfResDepthMinMaxCoord.xy, HalfResDepthMinMaxCoord.zw)]);
+
+	float4 DeltaDepths = abs(HalfResDepths - FullResDepth.xxxx);
+
+	float LargestDepthDiff = max(max(DeltaDepths.x, DeltaDepths.y), max(DeltaDepths.z, DeltaDepths.w)) - min(min(DeltaDepths.x, DeltaDepths.y), min(DeltaDepths.z, DeltaDepths.w));
+	const float DeltaToUpsamplingAtDepth1 = 0.2;
+//	if (LargestDepthDiff > DeltaToUpsamplingAtDepth1 * FullResDepth)
+	if (LargestDepthDiff > 100.0f)
+	{
+		// Nearest upsampling
+
+		float MinDepthDelta = 0;
+		int2 UpsamplingCoord = 0;
+
+		//if (DeltaDepths.x < MinDepthDelta) // always initialise with first input
+		{
+			MinDepthDelta = DeltaDepths.x;
+			UpsamplingCoord = HalfResLocalCoordI + int2(0,			0);
+		}
+
+		if (DeltaDepths.y < MinDepthDelta)
+		{
+			MinDepthDelta = DeltaDepths.y;
+			UpsamplingCoord = HalfResLocalCoordI + int2(OffsetX,	0);
+		}
+
+		if (DeltaDepths.z < MinDepthDelta)
+		{
+			MinDepthDelta = DeltaDepths.z;
+			UpsamplingCoord = HalfResLocalCoordI + int2(OffsetX,	OffsetY);
+		}
+
+		if (DeltaDepths.w < MinDepthDelta)
+		{
+			MinDepthDelta = DeltaDepths.w;
+			UpsamplingCoord = HalfResLocalCoordI + int2(0,			OffsetY);
+		}
+
+		SourceTextureColor = HalfResolutionSourceTexture[UpsamplingCoord].rgba;
+		SourceTextureColor2 = HalfResolutionSource2Texture[UpsamplingCoord].r;
+		OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+		return;
+		//HalfResLocalCoord = UpsamplingCoord;
+	}
+
+
+
+	SourceTextureColor = HalfResolutionSourceTexture.SampleLevel(HalfResolutionSourceSampler, HalfResLocalCoord * HalfResSourceResolutionAndInv.zw, 0).rgba;
+	SourceTextureColor2 = HalfResolutionSource2Texture.SampleLevel(HalfResolutionSource2Sampler, HalfResLocalCoord * HalfResSourceResolutionAndInv.zw, 0).r;
+	OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+
+
+
+	// DEBUG
+
+//	OutColor = frac(View.GameTime)>0.5 ? float4( saturate(FullResDepth.xxx*0.001), 0) : float4(0, 0, 0, 1);
+
+//	float Test = frac(View.GameTime*0.5);
+//	OutColor = float4(0, 0, 0, 1);
+//	if (Test < 0.5)
+//	{
+//		Test *= 2;
+//		if (Test < 1.0 / 4.0)
+//			OutColor = float4(saturate(HalfResDepths.xxx * 0.001), 0);
+//		else if (Test < 2.0 / 4.0)
+//			OutColor = float4(saturate(HalfResDepths.yyy * 0.001), 0);
+//		else if (Test < 3.0 / 4.0)
+//			OutColor = float4(saturate(HalfResDepths.zzz * 0.001), 0);
+//		else //if (Test * 0.5 < 0.5 * 2.0 / 4.0)
+//			OutColor = float4(saturate(HalfResDepths.www * 0.001), 0);
+//	}
+
+#endif // PERMUTATION_UPSAMPLE_FULL_RESOLUTION
+
+}
+
+
+#endif // HALFRESOLUTIONUPSAMPLERPS

@@ -14,6 +14,23 @@
 #include "LocalFogVolumes/LocalFogVolumeCommon.ush"
 #endif
 
+#if PERMUTATION_SAMPLE_SKYATMOSPHERE_ON_OPAQUE && PROJECT_SUPPORT_SKY_ATMOSPHERE
+#include "SkyAtmosphereCommon.ush"
+#endif
+
+#include "FogScreenSpaceScattering.ush"
+
+#ifdef RenderSeparateCompositionTexturesCS
+#define RENDER_FOG_COMP_TEXTURE_CS 1
+#else
+#define RENDER_FOG_COMP_TEXTURE_CS 0
+#endif
+
+// This is not defined for RenderSeparateCompositionTexturesCS
+#ifndef PERMUTATION_SAMPLE_FOG_ON_CLOUDS
+#define PERMUTATION_SAMPLE_FOG_ON_CLOUDS 0
+#endif
+
 float UpsampleJitterMultiplier;
 
 float bOnlyOnRenderedOpaque;
@@ -29,6 +46,15 @@ SamplerState OcclusionSampler;
 Texture2D WaterDepthTexture;
 SamplerState WaterDepthSampler;
 
+
+
+
+
+
+
+
+
+
 #if PERMUTATION_SAMPLE_FOG_ON_CLOUDS
 Texture2D<float> SrcCloudDepthTexture;
 SamplerState SrcCloudDepthSampler;
@@ -36,6 +62,28 @@ Texture2D<float4> SrcCloudViewTexture;
 SamplerState SrcCloudViewSampler;
 #endif
 
+#if RENDER_FOG_COMP_TEXTURE_CS
+Texture2D<float> HalfResDitheredDepth;
+RWTexture2D<float4> FogTexture0UAV;
+RWTexture2D<float>  FogTexture1UAV;
+float2 ViewHalfResolution;
+float2 ViewHalfResolutionRectMin;
+float FogSeparateCompositionResolutionDivider;
+SamplerState SceneColorTextureSampler;
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void RenderSeparateCompositionTexturesCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	if (any(ThreadId.xy > ViewHalfResolution))
+	{
+		return;
+	}
+	float4 SVPos			= float4((float2(ThreadId.xy) + 0.5f) * FogSeparateCompositionResolutionDivider + View.ViewRectMinAndSize.xy, 0.0f, 1.0f) + float4(0.5f, 0.5f, 0.0, 0.0);
+	float2 TexCoord			= (float2(ThreadId.xy) + 0.5f) * View.BufferSizeAndInvSize.zw;
+	float2 TexCoordSceneTex	= (float2(ViewHalfResolutionRectMin + ThreadId.xy) * FogSeparateCompositionResolutionDivider + 0.5f) * View.BufferSizeAndInvSize.zw;
+	float4 ScreenPosition	= SvPositionToScreenPosition(float4(SVPos.xy, 0.5, 1));
+	float3 ScreenVector		= ScreenVectorFromScreenRect(float4(ScreenPosition.xy, 1, 0));
+	float4 OutColor			= float4(0.0f, 0.0f, 0.0f, 1.0f);
+#else // RENDER_FOG_COMP_TEXTURE_CS
 void ExponentialPixelMain(
 	float2 TexCoord : TEXCOORD0,
 	float3 ScreenVector : TEXCOORD1,
@@ -43,8 +91,17 @@ void ExponentialPixelMain(
 	out float4 OutColor : SV_Target0
 	)
 {
+	float2 TexCoordSceneTex = TexCoord;
+#endif // RENDER_FOG_COMP_TEXTURE_CS
+
 	float SceneDepth;
 	float DeviceZ;
+#if RENDER_FOG_COMP_TEXTURE_CS
+
+	DeviceZ = HalfResDitheredDepth[ThreadId.xy + ViewHalfResolutionRectMin];
+	SceneDepth = ConvertFromDeviceZ(DeviceZ);
+
+#else // RENDER_FOG_COMP_TEXTURE_CS
 #if PERMUTATION_SAMPLE_FOG_ON_CLOUDS
 
 	float2 PixPos = SVPos.xy;
@@ -78,6 +135,7 @@ void ExponentialPixelMain(
 	#endif
 	}
 #endif
+#endif // RENDER_FOG_COMP_TEXTURE_CS
 
 	bool bIsRendered = (DeviceZ != 0.0);
 
@@ -85,7 +143,7 @@ void ExponentialPixelMain(
 
 	float ZSlice = log2(SceneDepth * View.VolumetricFogGridZParams.x + View.VolumetricFogGridZParams.y) * View.VolumetricFogGridZParams.z * View.VolumetricFogInvGridSize.z;
 	
-	uint3 Rand16Bits = Rand3DPCG16(int3(SVPos.xy, View.StateFrameIndexMod8));	
+	uint3 Rand16Bits = Rand3DPCG16(int3(SVPos.xy, View.StateFrameIndexMod8));
 	float3 Rand3D = (float3(Rand16Bits) / float(uint(0xffff))) * 2.0f - 1.0f;
 	float3 CellOffset = UpsampleJitterMultiplier * Rand3D;
 
@@ -94,6 +152,28 @@ void ExponentialPixelMain(
 
 	float4 HeightFogInscatteringAndOpacity = CalculateHeightFog(WorldPositionRelativeToCamera);
 
+#if PERMUTATION_SAMPLE_SKYATMOSPHERE_ON_OPAQUE && PROJECT_SUPPORT_SKY_ATMOSPHERE
+	// Sky pixels are rendererd with a sky dome, when tracing per pixel, we do not go that CS path used to render half resolution fog.
+	if (DeviceZ != FarDepthValue && PrimaryView.SkyAtmosphereApplyCameraAerialPerspectiveVolume > 0.0f)
+	{
+		const float3 TranslatedWorldPosition = WorldPositionRelativeToCamera + PrimaryView.TranslatedWorldCameraOrigin;
+		const float3 WorldPosition = DFHackToFloat(DFFastSubtract(DFPromote(TranslatedWorldPosition), PrimaryView.PreViewTranslation));
+		const float4 NDCPosition = mul(float4(WorldPosition.xyz, 1), DFHackToFloat(PrimaryView.WorldToClip));
+
+		// Sample the aerial perspective
+		HeightFogInscatteringAndOpacity = GetAerialPerspectiveLuminanceTransmittanceWithFogOver(
+			PrimaryView.RealTimeReflectionCapture, PrimaryView.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize,
+			NDCPosition, WorldPositionRelativeToCamera * CM_TO_SKY_UNIT,
+			View.CameraAerialPerspectiveVolume, View.CameraAerialPerspectiveVolumeSampler,
+			PrimaryView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolutionInv,
+			PrimaryView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolution,
+			PrimaryView.SkyAtmosphereAerialPerspectiveStartDepthKm,
+			PrimaryView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm,
+			PrimaryView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
+			PrimaryView.OneOverPreExposure, HeightFogInscatteringAndOpacity);
+	}
+#endif // PERMUTATION_SAMPLE_SKYATMOSPHERE_ON_OPAQUE
+
 #if PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME
 	uint2 TilePos = uint2(SVPos.xy - View.ViewRectMin.xy) / LFVTilePixelSize.xx;
 	float4 LFVContribution = GetLFVContribution(PrimaryView, TilePos, WorldPositionRelativeToCamera);
@@ -101,14 +181,14 @@ void ExponentialPixelMain(
 #endif
 
 	float4 FogInscatteringAndOpacity = CombineVolumetricFog(HeightFogInscatteringAndOpacity, VolumeUV, 0, SceneDepth);
-	float2 OcclusionTexCoord = clamp(TexCoord, OcclusionTextureMinMaxUV.xy, OcclusionTextureMinMaxUV.zw);
+	float2 OcclusionTexCoord = clamp(TexCoordSceneTex, OcclusionTextureMinMaxUV.xy, OcclusionTextureMinMaxUV.zw);
 	float LightShaftMask = Texture2DSample(OcclusionTexture, OcclusionSampler, OcclusionTexCoord).x;
 	FogInscatteringAndOpacity.rgb *= LightShaftMask;
 
 	FogInscatteringAndOpacity.rgb *= View.PreExposure;
 
 
-#if PERMUTATION_SAMPLE_FOG_ON_CLOUDS
+#if PERMUTATION_SAMPLE_FOG_ON_CLOUDS && !RENDER_FOG_COMP_TEXTURE_CS
 
 	// Reduce cloud luminance according to the fog transmittance and add the fog in scattering luminance according to the cloud coverage.
 	OutColor.rgb = CloudLuminanceTransmittance.rgb* FogInscatteringAndOpacity.a + FogInscatteringAndOpacity.rgb * CloudCoverage;
@@ -124,7 +204,7 @@ void ExponentialPixelMain(
 	}
 	
 	FLATTEN
-	if (bPropagateAlpha)
+	if (bPropagateAlpha && !defined(RENDER_FOG_COMP_TEXTURE_CS))
 	{
 		// We need to output coverage so that we can potentially apply alpha hold out blending. See RenderViewFog.
 		OutColor = RETURN_COLOR(float4(FogInscatteringAndOpacity.rgb, 1.0 - FogInscatteringAndOpacity.w));
@@ -135,4 +215,22 @@ void ExponentialPixelMain(
 	}
 	
 #endif // PERMUTATION_SAMPLE_FOG_ON_CLOUDS
+
+#if RENDER_FOG_COMP_TEXTURE_CS
+
+	const float FogTransmittanceToScene = OutColor.a;
+	const float SceneDepthCentimeters   = SceneDepth;
+	FFogSSSParameters FSSSParams = EvaluateFSSSParameter(FogTransmittanceToScene, SceneDepthCentimeters);
+
+	const float SceneColorToScatterAmount = FSSSParams.Coverage * FSSSParams.Albedo * FogStruct.FSSSSceneColorScatteringAmountScale; // *(1.0f / (4.0f * PI));		// Approximation, should use eq. 4 from paper?
+
+	// This is point sampling scene color when using full resolution. At hald resolution this is average of 2x2 texels.
+	const float3 SceneColorToScatter = FogTransmittanceToScene * SceneColorToScatterAmount * Texture2DSampleLevel(SceneTexturesStruct.SceneColorTexture, SceneColorTextureSampler, TexCoordSceneTex, 0).rgb;
+	// Otherwise point sampling SceneTexturesStruct.SceneColorTexture[FogSeparateCompositionResolutionDivider * ThreadId.xy + ViewHalfResolutionRectMin].rgb;
+
+	const float FinalFogTransmittanceToScene = FogTransmittanceToScene * saturate(1.0f - SceneColorToScatterAmount);
+
+	FogTexture0UAV[ThreadId.xy] = float4(OutColor.rgb + SceneColorToScatter, FSSS_W(FSSSParams.Absorption, FSSSParams.Scattering, FSSSParams.SceneDepthMeter));
+	FogTexture1UAV[ThreadId.xy] = FinalFogTransmittanceToScene;
+#endif
 }
