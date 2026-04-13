@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditorPerformanceModule.h"
 #include "Framework/Commands/Commands.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -21,6 +22,7 @@ public:
 public:
 	TSharedPtr<FUICommandInfo> SetShowActivityMonitor;
 	TSharedPtr<FUICommandInfo> SetShowStalls;
+	TSharedPtr<FUICommandInfo> SetShowCrashes;
 };
 
 class SEditorDiagnosticsTab : public SDockTab
@@ -33,9 +35,11 @@ protected:
 
 	TSharedRef<SWidget> CreateActivityMonitorPanel();
 	TSharedRef<SWidget> CreateStallLogPanel();
+	TSharedRef<SWidget> CreateCrashesLogPanel();
 
 	void SetShowActivityMonitor();
 	void SetShowStalls();
+	void SetShowCrashes();
 
 private:
 	TWeakPtr<SBorder> ContentBorder;
