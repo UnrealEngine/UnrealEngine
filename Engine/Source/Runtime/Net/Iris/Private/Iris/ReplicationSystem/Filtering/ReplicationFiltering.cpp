@@ -18,6 +18,7 @@
 #include "Iris/ReplicationSystem/ReplicationConnections.h"
 #include "Iris/ReplicationSystem/ReplicationProtocol.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ReplicationSystemDelegates.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectGroups.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
@@ -253,6 +254,10 @@ void FReplicationFiltering::SetNetObjectListsSize(FInternalNetRefIndex MaxIntern
 		ObjectsWithDirtyOwner.SetNumBits(MaxInternalIndex);
 		ObjectsWithOwnerFilter.SetNumBits(MaxInternalIndex);
 		ObjectsWithPerObjectInfo.SetNumBits(MaxInternalIndex);
+
+		ScopeDeltaPrevObjects.SetNumBits(MaxInternalIndex);
+		ScopeDeltaNewlyInObjects.SetNumBits(MaxInternalIndex);
+		ScopeDeltaNewlyOutObjects.SetNumBits(MaxInternalIndex);
 
 		DynamicFilterEnabledObjects.SetNumBits(MaxInternalIndex);
 		
@@ -1563,6 +1568,15 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 	{
 		FPerConnectionInfo& ConnectionInfo = this->ConnectionInfos[ConnId];
 
+		const bool bTrackScopeDeltas = ReplicationSystem->GetDelegates().ConnectionObjectScopeChangedDelegate.IsBound();
+		if (bTrackScopeDeltas)
+		{
+			FMemory::Memcpy(
+				ScopeDeltaPrevObjects.GetDataChecked(WordCountForObjectBitArrays),
+				ConnectionInfo.ObjectsInScope.GetDataChecked(WordCountForObjectBitArrays),
+				WordCountForObjectBitArrays * sizeof(uint32));
+		}
+
 		ConnectionInfo.InProgressDynamicFilteredOutObjects.ClearAllBits();
 		uint32* InProgressDynamicFilteredOutObjectsData = HasDynamicFilters() ? ConnectionInfo.InProgressDynamicFilteredOutObjects.GetDataChecked(WordCountForObjectBitArrays) : nullptr;
 
@@ -1971,6 +1985,34 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 					const bool bIsInScope = ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetBit(SubObjectIndex);
 					ConnectionInfo.ObjectsInScope.SetBitValue(SubObjectIndex, bIsInScope && bAllowReplication);
 				}
+			}
+		}
+
+		if (bTrackScopeDeltas)
+		{
+			const uint32* PrevData = ScopeDeltaPrevObjects.GetDataChecked(WordCountForObjectBitArrays);
+			const uint32* CurrData = ConnectionInfo.ObjectsInScope.GetDataChecked(WordCountForObjectBitArrays);
+			uint32* InData = ScopeDeltaNewlyInObjects.GetDataChecked(WordCountForObjectBitArrays);
+			uint32* OutData = ScopeDeltaNewlyOutObjects.GetDataChecked(WordCountForObjectBitArrays);
+			uint32 AnyDiff = 0;
+			for (uint32 WordIt = 0; WordIt < WordCountForObjectBitArrays; ++WordIt)
+			{
+				const uint32 Diff = PrevData[WordIt] ^ CurrData[WordIt];
+				InData[WordIt] = Diff & CurrData[WordIt];
+				OutData[WordIt] = Diff & PrevData[WordIt];
+				AnyDiff |= Diff;
+			}
+
+			if (AnyDiff != 0)
+			{
+				ReplicationSystem->GetDelegates().ConnectionObjectScopeChangedDelegate.Broadcast(
+					FConnectionHandle(ConnId),
+					MakeNetBitArrayView(ScopeDeltaNewlyInObjects),
+					MakeNetBitArrayView(ScopeDeltaNewlyOutObjects),
+					[this](FInternalNetRefIndex Index) -> UObject*
+					{
+						return NetRefHandleManager->GetReplicatedObjectInstance(Index);
+					});
 			}
 		}
 	}

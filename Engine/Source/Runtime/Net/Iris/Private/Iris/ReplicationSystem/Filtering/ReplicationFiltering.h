@@ -383,6 +383,11 @@ private:
 	FInternalNetRefIndex MaxInternalNetRefIndex = 0;
 	uint32 WordCountForObjectBitArrays = 0;
 
+	// Scratch buffers for scope delta tracking (shared across connections, reused each iteration)
+	FNetBitArray ScopeDeltaPrevObjects;
+	FNetBitArray ScopeDeltaNewlyInObjects;
+	FNetBitArray ScopeDeltaNewlyOutObjects;
+
 	// Filter specifics
 	FNetBitArray ObjectsWithDirtyOwnerFilter;
 	FNetBitArray ObjectsWithDirtyOwner;
