@@ -80,5 +80,6 @@ private:
 	/** Package hashes loaded from saved index, used for staleness checks during startup. */
 	TMap<int64, FIoHash> LoadedPackageHashes;
 	TMap<FName, FTimerHandle> PendingPackageSavedTimers;
+	bool bFilesLoaded = false;
 };
 }
