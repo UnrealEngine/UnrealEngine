@@ -516,6 +516,7 @@ namespace HordeServer.Compute
 			}
 			catch (AgentRelayException are)
 			{
+				_logger.LogError(are, "Agent relay error while allocating compute resource for cluster {ClusterId}: {Message}", arp.ClusterId, are.Message);
 				span.SetStatus(Status.Error);
 				span.RecordException(are);
 				throw new ComputeServiceException(are.Message, are) { ShowToUser = true };
