@@ -2,18 +2,13 @@
 
 #include "StandardEventSubscribers/AudioComponentEventSubscriber.h"
 
-#include "Algo/Transform.h"
-#include "AudioDevice.h"
-#include "AudioDeviceManager.h"
-#include "Engine/Engine.h"
+#include "Sound/SoundBase.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicExecutor.h"
-#include "SubsonicHandles.h"
-#include "SubsonicSubsystem.h"
+#include "SubsonicSubscriberDataStore.h"
 #include "UObject/GCObject.h"
 #include "UObject/UObjectGlobals.h"
 
-#define SUBSONIC_ASSERT_ON_STALE_COLLECTION_EXECUTORS (1 && DO_CHECK)
 
 namespace UE::Subsonic
 {
@@ -21,12 +16,32 @@ namespace UE::Subsonic
 	{
 		struct FInstanceAudioComponents : public FGCObject
 		{
+		private:
 			// Currently addressable component via handle
 			TObjectPtr<UAudioComponent> ActiveComponent;
+			FDelegateHandle OnFinishHandle;
 
 			// Components no longer addressable from actions but actively
 			// playing. Continually tracked here to avoid GC while finishing.
 			TArray<TObjectPtr<UAudioComponent>> ReleasedComponents;
+			TArray<FDelegateHandle> OnReleaseOnFinishHandles;
+
+		public:
+			const TObjectPtr<UAudioComponent> GetActiveComponent() const
+			{
+				return ActiveComponent;
+			}
+
+			const TArray<TObjectPtr<UAudioComponent>> GetReleasedComponents() const
+			{
+				return ReleasedComponents;
+			}
+
+			void SetActiveComponent(TObjectPtr<UAudioComponent> Component, FDelegateHandle&& InOnFinishHandle)
+			{
+				ActiveComponent = Component;
+				OnFinishHandle = MoveTemp(InOnFinishHandle);
+			}
 
 			virtual void AddReferencedObjects(FReferenceCollector& Collector) override
 			{
@@ -39,6 +54,27 @@ namespace UE::Subsonic
 				return "UE::Subsonic::InstanceAudioComponents";
 			}
 
+			void OnComponentFinished(UAudioComponent* FinishingComponent)
+			{
+				if (ActiveComponent.Get() == FinishingComponent)
+				{
+					ActiveComponent.Get()->OnAudioFinishedNative.Remove(OnFinishHandle);
+					ActiveComponent = nullptr;
+					OnFinishHandle.Reset();
+				}
+
+				for (int32 Index = ReleasedComponents.Num() - 1; Index >= 0; --Index)
+				{
+					if (ReleasedComponents[Index].Get() == FinishingComponent)
+					{
+						ReleasedComponents[Index]->OnAudioFinishedNative.Remove(OnReleaseOnFinishHandles[Index]);
+						ReleasedComponents.RemoveAtSwap(Index);
+						OnReleaseOnFinishHandles.RemoveAtSwap(Index);
+					}
+				}
+
+			}
+
 			bool IsEmpty() const
 			{
 				return !ActiveComponent.Get() && ReleasedComponents.IsEmpty();
@@ -49,24 +85,35 @@ namespace UE::Subsonic
 				if (ActiveComponent.Get() && ActiveComponent->IsPlaying())
 				{
 					ReleasedComponents.Add(ActiveComponent);
+					OnReleaseOnFinishHandles.Add(OnFinishHandle);
 				}
+				OnFinishHandle.Reset();
 				ActiveComponent = nullptr;
 			}
 
-			void StopAll() const
+			void StopAll()
 			{
 				if (UAudioComponent* Component = ActiveComponent.Get())
 				{
 					Component->Stop();
+					Component->OnAudioFinishedNative.Remove(OnFinishHandle);
 				}
 
-				for (const TObjectPtr<UAudioComponent>& ReleasedComponent : ReleasedComponents)
+				for (int32 Index = 0; Index < ReleasedComponents.Num(); ++Index)
 				{
-					if (UAudioComponent* Component = ReleasedComponent.Get())
+					if (UAudioComponent* Component = ReleasedComponents[Index].Get())
 					{
 						Component->Stop();
+						Component->OnAudioFinishedNative.Remove(OnReleaseOnFinishHandles[Index]);
 					}
 				}
+
+				ActiveComponent = nullptr;
+				OnFinishHandle.Reset();
+
+				ReleasedComponents.Reset();
+				OnReleaseOnFinishHandles.Reset();
+
 			}
 		};
 
@@ -75,13 +122,8 @@ namespace UE::Subsonic
 
 		class FSubscriberImpl : public TSharedFromThis<FSubscriberImpl>
 		{
-			FAudioComponentsCache GlobalComponents;
-
-			TMap<Core::FCollectionHandle, FAudioComponentsCache> CollectionComponents;
-			TMap<Core::FEventHandle, FAudioComponentsCache> EventComponents;
-			TMap<Core::FActionHandle, FAudioComponentsCache> ActionComponents;
-
-			TMap<uint32, Core::FCollectionHandle> CollectionExecutors;
+		public:
+			Core::TSubscriberDataStore<FInstanceAudioComponentsPtr> ComponentsStore;
 
 			static UAudioComponent* CreateComponent(UObject& Parent, Audio::FDeviceId DeviceId, FName Name)
 			{
@@ -99,117 +141,10 @@ namespace UE::Subsonic
 				return NewComponent;
 			}
 
-			static UAudioComponent* AddCachedComponent(
-				UObject& Parent,
-				Audio::FDeviceId DeviceId,
-				const FInstanceAudioComponentsPtr& InstanceComponents,
-				FName Name,
-				bool bReleaseExisting,
-				bool& bOutStoppedComponent)
+			template <typename KeyType>
+			bool ContainsCacheComponent(const TMap<KeyType, FAudioComponentsCache>& ScopeComponentMap, const KeyType& InKey, FName Name) const
 			{
-				bOutStoppedComponent = false;
-
-				if (bReleaseExisting)
-				{
-					if (UAudioComponent* Component = InstanceComponents->ActiveComponent.Get(); Component && Component->IsPlaying())
-					{
-						if (USoundBase* Sound = Component->GetSound(); Sound && !Sound->IsOneShot())
-						{
-							bOutStoppedComponent = true;
-							Component->Stop();
-						}
-					}
-
-					InstanceComponents->ReleaseComponent();
-				}
-
-				TObjectPtr<UAudioComponent>& ComponentRef = InstanceComponents->ActiveComponent;
-				if (!ComponentRef)
-				{
-					ComponentRef = CreateComponent(Parent, DeviceId, Name);
-				}
-
-				return ComponentRef.Get();
-			}
-
-			template <typename HandleType>
-			UAudioComponent* AddCachedComponent(
-				UObject& Parent,
-				Audio::FDeviceId DeviceId,
-				const HandleType& InHandle,
-				TMap<HandleType, FAudioComponentsCache>& OutScopeComponentMap,
-				FName Name,
-				bool bReleaseExisting)
-			{
-				UAudioComponent* CacheComponent = nullptr;
-
-				FAudioComponentsCache& Cache = OutScopeComponentMap.FindOrAdd(InHandle);
-				FInstanceAudioComponentsPtr& InstanceComponents = Cache.FindOrAdd(Name);
-				if (!InstanceComponents.IsValid())
-				{
-					InstanceComponents = MakeUnique<FInstanceAudioComponents>();
-				}
-
-				bool bStoppedComponent = false;
-				CacheComponent = AddCachedComponent(Parent, DeviceId, InstanceComponents, Name, bReleaseExisting, bStoppedComponent);
-				if (bStoppedComponent)
-				{
-					UE_LOG(LogSubsonic, Warning,
-						TEXT("Stopping released sound with handle '%s': "
-							"Sound is not one shot and continued play would result in leaked playback."),
-						*InHandle.ToString())
-				}
-				auto RemoveComponentLambda = [FinishHandle = InHandle, &OutScopeComponentMap, Name](UAudioComponent* FinishingComponent)
-				{
-					if (FAudioComponentsCache* Cache = OutScopeComponentMap.Find(FinishHandle))
-					{
-						if (FInstanceAudioComponentsPtr* CacheComponentsPtr = Cache->Find(Name); CacheComponentsPtr && CacheComponentsPtr->IsValid())
-						{
-							FInstanceAudioComponentsPtr& CacheComponents = *CacheComponentsPtr;
-							if (CacheComponents->ActiveComponent.Get() == FinishingComponent)
-							{
-								CacheComponents->ActiveComponent = nullptr;
-							}
-
-							CacheComponents->ReleasedComponents.RemoveAllSwap([&FinishingComponent](const TObjectPtr<UAudioComponent>& Released)
-							{
-								return Released.Get() == FinishingComponent;
-							});
-
-							if (CacheComponents->IsEmpty())
-							{
-								Cache->Remove(Name);
-							}
-						}
-						if (Cache->IsEmpty())
-						{
-							OutScopeComponentMap.Remove(FinishHandle);
-						}
-					}
-				};
-
-				CacheComponent->OnAudioFinishedNative.AddSPLambda(this, RemoveComponentLambda);
-				return CacheComponent;
-			}
-
-			template <typename HandleType>
-			UAudioComponent* FindCacheComponent(const TMap<HandleType, FAudioComponentsCache>& ScopeComponentMap, const HandleType& InHandle, FName Name) const
-			{
-				if (const FAudioComponentsCache* Cache = ScopeComponentMap.Find(InHandle))
-				{
-					if (const FInstanceAudioComponentsPtr* CacheComponentsPtr = Cache->Find(Name); CacheComponentsPtr && CacheComponentsPtr->IsValid())
-					{
-						return (*CacheComponentsPtr)->ActiveComponent.Get();
-					}
-				}
-
-				return nullptr;
-			}
-
-			template <typename HandleType>
-			bool ContainsCacheComponent(const TMap<HandleType, FAudioComponentsCache>& ScopeComponentMap, const HandleType& InHandle, FName Name) const
-			{
-				if (const FAudioComponentsCache* Cache = ScopeComponentMap.Find(InHandle))
+				if (const FAudioComponentsCache* Cache = ScopeComponentMap.Find(InKey))
 				{
 					if (const FInstanceAudioComponentsPtr* CacheComponentsPtr = Cache->Find(Name))
 					{
@@ -220,244 +155,179 @@ namespace UE::Subsonic
 				return false;
 			}
 
-			template <typename HandleType>
-			void RemoveCacheComponent(TMap<HandleType, FAudioComponentsCache>& ScopeComponentMap, const HandleType& InHandle, FName Name)
-			{
-				if (FAudioComponentsCache* Cache = ScopeComponentMap.Find(InHandle))
-				{
-					FInstanceAudioComponentsPtr* InstanceComponents = Cache->Find(Name);
-					if (InstanceComponents && InstanceComponents->IsValid())
-					{
-						(*InstanceComponents)->StopAll();
-					}
-
-					Cache->Remove(Name);
-					if (Cache->IsEmpty())
-					{
-						ScopeComponentMap.Remove(InHandle);
-					}
-				}
-			}
-
-			template <typename THandleType>
-			void ResetScopeComponents(TMap<THandleType, FAudioComponentsCache>& ScopeComponentMap)
-			{
-				for (const TPair<THandleType, FAudioComponentsCache>& HandleCachePair : ScopeComponentMap)
-				{
-					for (const TPair<FName, FInstanceAudioComponentsPtr>& Pair : HandleCachePair.Value)
-					{
-						const FInstanceAudioComponentsPtr& InstanceComponents = Pair.Value;
-						check(InstanceComponents.IsValid());
-						InstanceComponents->StopAll();
-					}
-				}
-				ScopeComponentMap.Reset();
-			};
-
 		public:
 			void Deinitialize()
 			{
-				for (const TPair<FName, FInstanceAudioComponentsPtr>& Pair : GlobalComponents)
+				auto StopAll = [](FName, FInstanceAudioComponentsPtr& InstanceComponents)
 				{
-					const FInstanceAudioComponentsPtr& InstanceComponents = Pair.Value;
-					check(InstanceComponents.IsValid());
-					InstanceComponents->StopAll();
-				}
-				GlobalComponents.Empty();
-
-				ResetScopeComponents(CollectionComponents);
-				ResetScopeComponents(EventComponents);
-				ResetScopeComponents(ActionComponents);
+					if (InstanceComponents.IsValid())
+					{
+						InstanceComponents->StopAll();
+					}
+				};
+				ComponentsStore.Empty(StopAll);
 			}
 
 			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, FName Name, bool bReleaseExisting)
 			{
-				FInstanceAudioComponentsPtr& InstanceComponents = GlobalComponents.FindOrAdd(Name);
+				FInstanceAudioComponentsPtr& InstanceComponents = ComponentsStore.FindOrAdd(Name);
 				if (!InstanceComponents.IsValid())
 				{
 					InstanceComponents = MakeUnique<FInstanceAudioComponents>();
 				}
 
-				bool bStoppedComponent = false;
-				if (UAudioComponent* CacheComponent = AddCachedComponent(Parent, DeviceId, InstanceComponents, Name, bReleaseExisting, bStoppedComponent))
+				if (bReleaseExisting)
 				{
-					if (bStoppedComponent)
+					UAudioComponent* Component = InstanceComponents->GetActiveComponent();
+					if (Component && Component->IsPlaying())
 					{
-						UE_LOG(LogSubsonic, Warning,
-							TEXT("Stopping released global sound '%s': "
-								"Sound is not one shot and continued play would result in leaked playback."),
-							*Name.ToString())
+						if (USoundBase* Sound = Component->GetSound(); Sound && !Sound->IsOneShot())
+						{
+							UE_LOG(LogSubsonic, Warning,
+								TEXT("Stopping released global sound with name '%s': "
+									"Sound is not one shot and continued play would result in leaked playback."),
+								*Name.ToString())
+							Component->Stop();
+						}
 					}
 
-					auto RemoveComponentLambda = [this, Name](UAudioComponent* FinishingComponent)
-					{
-						if (FInstanceAudioComponentsPtr* Components = GlobalComponents.Find(Name); Components && Components->IsValid())
-						{
-							FInstanceAudioComponents& ComponentsRef = (*Components->Get());
-							if (ComponentsRef.ActiveComponent.Get() == FinishingComponent)
-							{
-								ComponentsRef.ActiveComponent = nullptr;
-							}
-
-							ComponentsRef.ReleasedComponents.RemoveAllSwap([&FinishingComponent](const TObjectPtr<UAudioComponent>& Released)
-							{
-								return Released.Get() == FinishingComponent;
-							});
-
-							if (ComponentsRef.IsEmpty())
-							{
-								GlobalComponents.Remove(Name);
-							}
-						}
-					};
-					CacheComponent->OnAudioFinishedNative.AddSPLambda(this, RemoveComponentLambda);
-					return CacheComponent;
+					InstanceComponents->ReleaseComponent();
 				}
 
-				return nullptr;
+				TObjectPtr<UAudioComponent> ActiveComponent = InstanceComponents->GetActiveComponent();
+				if (!ActiveComponent)
+				{
+					ActiveComponent = CreateComponent(Parent, DeviceId, Name);
+					FDelegateHandle OnFinishedHandle = ActiveComponent->OnAudioFinishedNative.AddLambda([WeakImpl = AsWeak(), Name](UAudioComponent* FinishingComponent)
+					{
+						if (TSharedPtr<FSubscriberImpl> Impl = WeakImpl.Pin())
+						{
+							if (FInstanceAudioComponentsPtr* ComponentsPtr = Impl->ComponentsStore.Find(Name))
+							{
+								(*ComponentsPtr)->OnComponentFinished(FinishingComponent);
+								if ((*ComponentsPtr)->IsEmpty())
+								{
+									Impl->ComponentsStore.Remove(Name);
+								}
+							}
+						}
+					});
+					InstanceComponents->SetActiveComponent(ActiveComponent, MoveTemp(OnFinishedHandle));
+				}
+
+				return ActiveComponent;
 			}
 
-			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, const Core::FCollectionHandle& InHandle, FName Name, bool bReleaseExisting)
+			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
 			{
-				return AddCachedComponent(Parent, DeviceId, InHandle, CollectionComponents, Name, bReleaseExisting);
-			}
+				FInstanceAudioComponentsPtr& InstanceComponents = ComponentsStore.FindOrAdd(InKey, Name);
+				if (InstanceComponents.IsValid())
+				{
+					if (bReleaseExisting)
+					{
+						UAudioComponent* Component = InstanceComponents->GetActiveComponent();
+						if (Component && Component->IsPlaying())
+						{
+							if (USoundBase* Sound = Component->GetSound(); Sound && !Sound->IsOneShot())
+							{
+								UE_LOG(LogSubsonic, Warning,
+									TEXT("Stopping released sound with handle '%s': "
+										"Sound is not one shot and continued play would result in leaked playback."),
+									*InKey.ToString())
+								Component->Stop();
+							}
+						}
 
-			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, const Core::FEventHandle& InHandle, FName Name, bool bReleaseExisting)
-			{
-				return AddCachedComponent(Parent, DeviceId, InHandle, EventComponents, Name, bReleaseExisting);
-			}
+						InstanceComponents->ReleaseComponent();
+					}
+					else
+					{
 
-			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, const Core::FActionHandle& InHandle, FName Name, bool bReleaseExisting)
-			{
-				return AddCachedComponent(Parent, DeviceId, InHandle, ActionComponents, Name, bReleaseExisting);
-			}
+					}
+				}
+				else
+				{
+					InstanceComponents = MakeUnique<FInstanceAudioComponents>();
+				}
 
-			bool ContainsComponent(FName Name) const
-			{
-				return GlobalComponents.Contains(Name);
-			}
+				TObjectPtr<UAudioComponent> ActiveComponent = InstanceComponents->GetActiveComponent();
+				if (!ActiveComponent)
+				{
+					ActiveComponent = CreateComponent(Parent, DeviceId, Name);
+					FDelegateHandle OnFinishedHandle = ActiveComponent->OnAudioFinishedNative.AddLambda([WeakImpl = AsWeak(), FinishKey = InKey, Name](UAudioComponent* FinishingComponent)
+					{
+						if (TSharedPtr<FSubscriberImpl> Impl = WeakImpl.Pin())
+						{
+							if (FInstanceAudioComponentsPtr* ComponentsPtr = Impl->ComponentsStore.Find(FinishKey, Name))
+							{
+								(*ComponentsPtr)->OnComponentFinished(FinishingComponent);
+								if ((*ComponentsPtr)->IsEmpty())
+								{
+									Impl->ComponentsStore.Remove(FinishKey, Name);
+								}
+							}
+						}
+					});
+					InstanceComponents->SetActiveComponent(ActiveComponent, MoveTemp(OnFinishedHandle));
+				}
 
-			bool ContainsComponent(const Core::FCollectionHandle& InHandle, FName Name) const
-			{
-				return ContainsCacheComponent(CollectionComponents, InHandle, Name);
-			}
-
-			bool ContainsComponent(const Core::FEventHandle& InHandle, FName Name) const
-			{
-				return ContainsCacheComponent(EventComponents, InHandle, Name);
-			}
-
-			bool ContainsComponent(const Core::FActionHandle& InHandle, FName Name) const
-			{
-				return ContainsCacheComponent(ActionComponents, InHandle, Name);
+				return ActiveComponent;
 			}
 
 			UAudioComponent* FindComponent(FName Name) const
 			{
-				const FInstanceAudioComponentsPtr* InstanceComponents = GlobalComponents.Find(Name);
+				const FInstanceAudioComponentsPtr* InstanceComponents = ComponentsStore.Find(Name);
 				if (InstanceComponents && InstanceComponents->IsValid())
 				{
-					return (*InstanceComponents)->ActiveComponent.Get();
+					return (*InstanceComponents)->GetActiveComponent();
 				}
 
 				return nullptr;
 			}
 
-			UAudioComponent* FindComponent(const Core::FCollectionHandle& InHandle, FName Name) const
+			UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name) const
 			{
-				return FindCacheComponent(CollectionComponents, InHandle, Name);
-			}
-
-			UAudioComponent* FindComponent(const Core::FEventHandle& InHandle, FName Name) const
-			{
-				return FindCacheComponent(EventComponents, InHandle, Name);
-			}
-
-			UAudioComponent* FindComponent(const Core::FActionHandle& InHandle, FName Name) const
-			{
-				return FindCacheComponent(ActionComponents, InHandle, Name);
-			}
-
-			void OnCollectionUnregistered(const Core::FCollectionHandle& InHandle)
-			{
-				if (FAudioComponentsCache* Cache = CollectionComponents.Find(InHandle))
+				if (const FInstanceAudioComponentsPtr* ComponentsPtr = ComponentsStore.Find(InKey, Name))
 				{
-					for (TPair<FName, FInstanceAudioComponentsPtr>& Pair : *Cache)
-					{
-						FInstanceAudioComponentsPtr& InstanceComponents = Pair.Value;
-						check(InstanceComponents.IsValid());
-						if (UAudioComponent* Component = InstanceComponents->ActiveComponent.Get())
-						{
-							Component->Stop();
-						}
-
-						for (const TObjectPtr<UAudioComponent>& ReleasedComponent : InstanceComponents->ReleasedComponents)
-						{
-							if (UAudioComponent* Component = ReleasedComponent.Get())
-							{
-								Component->Stop();
-							}
-						}
-					}
-
-					CollectionComponents.Remove(InHandle);
-
-	#if SUBSONIC_ASSERT_ON_STALE_COLLECTION_EXECUTORS
-					for (TPair<uint32, Core::FCollectionHandle>& Pair : CollectionExecutors)
-					{
-						checkf(Pair.Value.CollectionId != InHandle.CollectionId, TEXT("Executor for Collection '%s' still exists beyond lifetime of collection."), *InHandle.ToString());
-					}
-	#endif // SUBSONIC_ASSERT_ON_STALE_COLLECTION_EXECUTORS
+					return (*ComponentsPtr)->GetActiveComponent();
 				}
+
+				return nullptr;
 			}
 
 			void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
 			{
-				CollectionExecutors.Add(InExecutor.GetId(), InExecutor.GetCollectionHandle());
 			}
 
 			void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 			{
-				if (const Core::FCollectionHandle* CollectionHandle = CollectionExecutors.Find(InExecutor.GetId()))
+				const Core::FExecutorScopeKey Key(InExecutor);
+				ComponentsStore.ForEach(Key, [this](FName, FInstanceAudioComponentsPtr& ComponentsPtr)
 				{
-					if (const FAudioComponentsCache* ScopeComponentMap = CollectionComponents.Find(*CollectionHandle))
-					{
-						for (const TPair<FName, FInstanceAudioComponentsPtr>& Pair : *ScopeComponentMap)
-						{
-							if (FInstanceAudioComponents* Components = Pair.Value.Get())
-							{
-								Components->StopAll();
-							}
-						}
-					}
-					CollectionExecutors.Remove(InExecutor.GetId());
-					CollectionComponents.Remove(*CollectionHandle);
-				}
+					check(ComponentsPtr.IsValid());
+					ComponentsPtr->StopAll();
+				});
+				ComponentsStore.Remove(Key);
 			}
 
 			void RemoveComponent(FName Name)
 			{
-				FInstanceAudioComponentsPtr* InstanceComponents = GlobalComponents.Find(Name);
-				if (InstanceComponents && InstanceComponents->IsValid())
+				if (FInstanceAudioComponentsPtr* ComponentsPtr = ComponentsStore.Find(Name))
 				{
-					(*InstanceComponents)->StopAll();
-					GlobalComponents.Remove(Name);
+					check(ComponentsPtr->IsValid());
+					(*ComponentsPtr)->StopAll();
+					ComponentsStore.Remove(Name);
 				}
 			}
 
-			void RemoveComponent(const Core::FCollectionHandle& InHandle, FName Name)
+			void RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 			{
-				return RemoveCacheComponent(CollectionComponents, InHandle, Name);
-			}
-
-			void RemoveComponent(const Core::FEventHandle& InHandle, FName Name)
-			{
-				return RemoveCacheComponent(EventComponents, InHandle, Name);
-			}
-
-			void RemoveComponent(const Core::FActionHandle& InHandle, FName Name)
-			{
-				return RemoveCacheComponent(ActionComponents, InHandle, Name);
+				if (FInstanceAudioComponentsPtr* ComponentsPtr = ComponentsStore.Find(InKey, Name))
+				{
+					check(ComponentsPtr->IsValid());
+					(*ComponentsPtr)->StopAll();
+					ComponentsStore.Remove(InKey, Name);
+				}
 			}
 		};
 	} // namespace AudioComponentEventSubscriberPrivate
@@ -479,39 +349,9 @@ namespace UE::Subsonic
 		return Impl->AddComponent(*this, GetAudioDeviceId(), Name, bReleaseExisting);
 	}
 
-	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(const Core::FCollectionHandle& InHandle, FName Name, bool bReleaseExisting)
+	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
 	{
-		return Impl->AddComponent(*this, GetAudioDeviceId(), InHandle, Name, bReleaseExisting);
-	}
-
-	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(const Core::FEventHandle& InHandle, FName Name, bool bReleaseExisting)
-	{
-		return Impl->AddComponent(*this, GetAudioDeviceId(), InHandle, Name, bReleaseExisting);
-	}
-
-	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(const Core::FActionHandle& InHandle, FName Name, bool bReleaseExisting)
-	{
-		return Impl->AddComponent(*this, GetAudioDeviceId(), InHandle, Name, bReleaseExisting);
-	}
-
-	bool USubsonicAudioComponentSubscriber::ContainsComponent(FName Name) const
-	{
-		return Impl->ContainsComponent(Name);
-	}
-
-	bool USubsonicAudioComponentSubscriber::ContainsComponent(const Core::FCollectionHandle& InHandle, FName Name) const
-	{
-		return Impl->ContainsComponent(InHandle, Name);
-	}
-
-	bool USubsonicAudioComponentSubscriber::ContainsComponent(const Core::FEventHandle& InHandle, FName Name) const
-	{
-		return Impl->ContainsComponent(InHandle, Name);
-	}
-
-	bool USubsonicAudioComponentSubscriber::ContainsComponent(const Core::FActionHandle& InHandle, FName Name) const
-	{
-		return Impl->ContainsComponent(InHandle, Name);
+		return Impl->AddComponent(*this, GetAudioDeviceId(), InKey, Name, bReleaseExisting);
 	}
 
 	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(FName Name)
@@ -519,19 +359,9 @@ namespace UE::Subsonic
 		return Impl->FindComponent(Name);
 	}
 
-	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(const Core::FCollectionHandle& InHandle, FName Name)
+	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
-		return Impl->FindComponent(InHandle, Name);
-	}
-
-	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(const Core::FEventHandle& InHandle, FName Name)
-	{
-		return Impl->FindComponent(InHandle, Name);
-	}
-
-	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(const Core::FActionHandle& InHandle, FName Name)
-	{
-		return Impl->FindComponent(InHandle, Name);
+		return Impl->FindComponent(InKey, Name);
 	}
 
 	void USubsonicAudioComponentSubscriber::RemoveComponent(FName Name)
@@ -539,19 +369,9 @@ namespace UE::Subsonic
 		return Impl->RemoveComponent(Name);
 	}
 
-	void USubsonicAudioComponentSubscriber::RemoveComponent(const Core::FCollectionHandle& InHandle, FName Name)
+	void USubsonicAudioComponentSubscriber::RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
-		return Impl->RemoveComponent(InHandle, Name);
-	}
-
-	void USubsonicAudioComponentSubscriber::RemoveComponent(const Core::FEventHandle& InHandle, FName Name)
-	{
-		return Impl->RemoveComponent(InHandle, Name);
-	}
-
-	void USubsonicAudioComponentSubscriber::OnCollectionUnregistered(const Core::FCollectionHandle& InHandle)
-	{
-		Impl->OnCollectionUnregistered(InHandle);
+		return Impl->RemoveComponent(InKey, Name);
 	}
 
 	void USubsonicAudioComponentSubscriber::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
@@ -564,4 +384,3 @@ namespace UE::Subsonic
 		Impl->OnExecutorUnregistered(InExecutor);
 	}
 } // namespace UE::Subsonic
-#undef SUBSONIC_ASSERT_ON_STALE_COLLECTION_EXECUTORS

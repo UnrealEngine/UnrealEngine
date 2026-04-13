@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "GameplayTagContainer.h"
+#include "Sound/SoundBase.h"
 #include "Sound/SoundModulationDestination.h"
-#include "StandardEventSubscribers/AudioComponentEventSubscriber.h"
 #include "StructUtils/InstancedStruct.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
@@ -13,7 +14,6 @@
 // Forward Declarations
 class UAudioComponent;
 class USoundConcurrency;
-class USoundModulatorBase;
 
 struct FSubsonicEventAction_AudioComponentModifierBase;
 
@@ -50,13 +50,14 @@ namespace UE::Subsonic
 
 		// Addressable name of audio component instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		FName Name = "Component01";
+		FName Name;
 
-		// Scope of component accessor.  If set to event, provided name is used
-		// to address the same component within the event, collection the same component
-		// within the collection, etc.
+		// Scope of component accessor.  If set to executor, named AudioComponent is
+		// accessible only by pool of sibling event actions for a given
+		// executor instance. If set to global, accesses any named AudioComponent
+		// in the global pool.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Collection;
+		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;
@@ -81,17 +82,18 @@ namespace UE::Subsonic
 	public:
 		// Addressable name of audio component instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		FName Name = "Component01";
+		FName Name;
 
 		// Sound to play.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TObjectPtr<USoundBase> Sound;
 
-		// Scope of component accessor.  If set to event, provided name is used
-		// to address the same component within the event, collection the same component
-		// within the collection, etc.
+		// Scope of component accessor.  If set to executor, named AudioComponent is
+		// accessible only by pool of sibling event actions for a given
+		// executor instance. If set to global, accesses any named AudioComponent
+		// in the global pool.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Collection;
+		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		ESubsonicAudioComponentAccess Access = ESubsonicAudioComponentAccess::FindOrAdd;
@@ -112,13 +114,14 @@ namespace UE::Subsonic
 
 		// Addressable name of component/sound instance.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		FName Name = "Component01";
+		FName Name;
 
-		// Scope of component to play.  If set to event, provided name is used
-		// to address the existing component within the event, collection the existing component
-		// within the collection, etc.
+		// Scope of component accessor.  If set to executor, named AudioComponent is
+		// accessible only by pool of sibling event actions for a given
+		// executor instance. If set to global, accesses any named AudioComponent
+		// in the global pool.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
-		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Collection;
+		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 	};
 
 	USTRUCT(MinimalAPI, meta = (Abstract, Hidden))
@@ -129,7 +132,27 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_AudioComponentModifierBase() = default;
 
-		virtual void Execute(UAudioComponent& AudioComponent) const { }
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent) const { }
+	};
+
+	// Executes event with the given name within the parent collection on completion
+	USTRUCT(MinimalAPI, DisplayName = "Execute On Finished")
+	struct FSubsonicEventAction_AudioComponentModifier_ExecuteOnFinished : public FSubsonicEventAction_AudioComponentModifierBase
+	{
+		GENERATED_BODY()
+
+	public:
+		virtual ~FSubsonicEventAction_AudioComponentModifier_ExecuteOnFinished() = default;
+
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent) const override;
+
+		// Event in parent collection to execute.
+		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		FGameplayTag Event;
+
+	private:
+		// Should really be tracked by subscriber to support cancelation, replacement, data-oriented execution ordering, const correctness, etc.
+		mutable FDelegateHandle ActiveDelegate;
 	};
 
 	USTRUCT(MinimalAPI, DisplayName = "Play")
@@ -140,7 +163,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_AudioComponentModifier_Play() = default;
 
-		virtual void Execute(UAudioComponent& AudioComponent) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent) const override;
 
 		// Play StartTime Offset (plays immediately if 0.0)
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
@@ -155,7 +178,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_AudioComponentModifier_SetAttenuation() = default;
 
-		virtual void Execute(UAudioComponent& AudioComponent) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent) const override;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TObjectPtr<USoundAttenuation> Attenuation;
@@ -169,7 +192,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_AudioComponentModifier_SetConcurrency() = default;
 
-		virtual void Execute(UAudioComponent& AudioComponent) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent) const override;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TSet<TObjectPtr<USoundConcurrency>> Concurrency;
@@ -183,14 +206,14 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_AudioComponentModifier_SetModulationRouting() = default;
 
-		virtual void Execute(UAudioComponent& AudioComponent) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent) const override;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TSet<TObjectPtr<USoundModulatorBase>> Modulators;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		EModulationDestination Destination = EModulationDestination::Volume;
-	
+
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		EModulationRouting RoutingMethod = EModulationRouting::Inherit;
 	};
@@ -203,7 +226,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_AudioComponentModifier_SetSound() = default;
 
-		virtual void Execute(UAudioComponent& AudioComponent) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent) const override;
 
 		// Sound to play.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
@@ -218,6 +241,6 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_AudioComponentModifier_Stop() = default;
 
-		virtual void Execute(UAudioComponent& AudioComponent) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent) const override;
 	};
 } // namespace UE::Subsonic

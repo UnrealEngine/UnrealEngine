@@ -46,9 +46,21 @@ namespace UE::Subsonic::Core
 		UE_INTERNAL UE_API const TMap<FName, FSubsonicEventActionBoundProperties>& GetBindings() const;
 		UE_INTERNAL UE_API static FName GetBindingsParameterName();
 
+		// Computes a reasonable default base identifiable name from the provided owning event handle.
+		UE_API static FName GenerateDefaultBaseIdentifier(const FEventHandle& OwnerHandle);
+
 		// Returns display info that is custom to the given action instance to be shown
 		// adjacent to the action, for example, in the Subsonic Event Editor action tree.
 		UE_API virtual FText GetDisplayInfo() const;
+
+		// Initializes default property names on a newly created action config.
+		// Computes a base name from context, then delegates to the virtual InitializeDefaultName.
+		UE_API static void InitializeDefaultActionName(TInstancedStruct<FSubsonicEventActionBase>& ActionConfig, const FEventHandle& OwnerHandle);
+
+		// Virtual hook for per-action-type customization of default property names.
+		// Called by InitializeDefaultActionName with the computed base name.
+		// Base implementation sets the first FNameProperty named "Name" to BaseName via reflection.
+		UE_API virtual void InitializeDefaultName(const UScriptStruct* ActionStruct, FName BaseName);
 #endif // WITH_EDITOR
 
 	public:

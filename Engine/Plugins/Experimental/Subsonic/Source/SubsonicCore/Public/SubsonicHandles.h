@@ -18,7 +18,7 @@ namespace UE::Subsonic::Core
 	struct FCollectionHandle
 	{
 #if WITH_EDITORONLY_DATA
-		// Owning Collection definition's name (for logging/debugging)
+		// Owning Collection definition's name (for action initialization and logging/debugging)
 		FName CollectionName;
 #endif // WITH_EDITORONLY_DATA
 

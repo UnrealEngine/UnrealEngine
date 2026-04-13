@@ -4,8 +4,9 @@
 #include "IAudioMixerGeneratorSource.h"
 #include "StandardEventSubscribers/SubsonicEventSubscriberBase.h"
 #include "StandardEventSubscribers/SubsonicRelay.h"
-#include "SubsonicHandles.h"
+#include "SubsonicExecutor.h"
 #include "SubsonicParameterStore.h"
+#include "SubsonicSubscriberDataStore.h"
 #include "Tickable.h"
 
 #include "SubsonicGeneratorSourceSubscriber.generated.h"
@@ -45,8 +46,6 @@ namespace UE::Subsonic
 		void ApplyParameters(FSubsonicRelay& Relay);
 	};
 
-	using FGeneratorSourceCache = TMap<FName, FInstanceSources>;
-
 	/**
 	 * Interface to GeneratorSource playback Subsonic implementation.
 	 */
@@ -56,8 +55,7 @@ namespace UE::Subsonic
 		GENERATED_BODY()
 
 	public:
-		using FActionHandle = Core::FActionHandle;
-		using FEventHandle = Core::FEventHandle;
+		using FExecutorScopeKey = Core::FExecutorScopeKey;
 		using FCollectionHandle = Core::FCollectionHandle;
 
 		USubsonicGeneratorSourceSubscriber();
@@ -70,25 +68,20 @@ namespace UE::Subsonic
 		virtual void OnCollectionRegistered(const FCollectionHandle& InEvent) override;
 		virtual void OnCollectionUnregistered(const FCollectionHandle& InEvent) override;
 
+		virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override;
+		virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
+
 		void PlaySound(FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting = true);
-		void PlaySound(const FCollectionHandle& InHandle, FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting = true);
-		void PlaySound(const FEventHandle& InHandle, FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting = true);
-		void PlaySound(const FActionHandle& InHandle, FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting = true);
+		void PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FSubsonicParameterStore& Params, bool bReleaseExisting = true);
 
 		void StopSound(FName Name);
-		void StopSound(const FCollectionHandle& InHandle, FName Name);
-		void StopSound(const FEventHandle& InHandle, FName Name);
-		void StopSound(const FActionHandle& InHandle, FName Name);
+		void StopSound(const FExecutorScopeKey& InKey, FName Name);
 
 		void SetParameters(FName SourceName, const FSubsonicParameterStore& Params);
-		void SetParameters(const FCollectionHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params);
-		void SetParameters(const FEventHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params);
-		void SetParameters(const FActionHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params);
+		void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, const FSubsonicParameterStore& Params);
 
-		SUBSONICENGINE_API void SetAuthoredParameters(FName SourceName, const FSubsonicParameterStore& Params);
-		SUBSONICENGINE_API void SetAuthoredParameters(const FCollectionHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params);
-		SUBSONICENGINE_API void SetAuthoredParameters(const FEventHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params);
-		SUBSONICENGINE_API void SetAuthoredParameters(const FActionHandle& InHandle, FName SourceName, const FSubsonicParameterStore& Params);
+		SUBSONICENGINE_API void SetAuthoredParameters(FName SourceName, FSubsonicParameterStore Params);
+		SUBSONICENGINE_API void SetAuthoredParameters(const FExecutorScopeKey& InKey, FName SourceName, FSubsonicParameterStore Params);
 
 		// FTickableGameObject interface
 		virtual void Tick(float DeltaTime) override;
@@ -98,9 +91,6 @@ namespace UE::Subsonic
 	private:
 		TSharedRef<FSubsonicRelay> Relay;
 
-		TMap<int32, FGeneratorSourceCache> GlobalSources;
-		TMap<FCollectionHandle, FGeneratorSourceCache> CollectionSources;
-		TMap<FEventHandle, FGeneratorSourceCache> EventSources;
-		TMap<FActionHandle, FGeneratorSourceCache> ActionSources;
+		Core::TSubscriberDataStore<FInstanceSources> SourcesDataStore;
 	};
 } // namespace UE::Subsonic

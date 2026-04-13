@@ -324,12 +324,13 @@ namespace UE::Subsonic::Editor
 							const FName NewSelectionName = FName(*NewSelection);
 							if (USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>())
 							{
-								EditorSubsystem->ForEachActionStruct([this, &Action, NewSelectionName](const UScriptStruct& ActionStruct)
+								EditorSubsystem->ForEachActionStruct([this, &Action, NewSelectionName, &HandleRef](const UScriptStruct& ActionStruct)
 								{
 									if (ActionStruct.GetFName() == NewSelectionName)
 									{
 										TInstancedStruct<FSubsonicEventActionBase> NewConfig;
 										NewConfig.InitializeAsScriptStruct(&ActionStruct);
+										FSubsonicEventActionBase::InitializeDefaultActionName(NewConfig, HandleRef->GetEvent());
 										Action->SetAction(MoveTemp(NewConfig));
 										RebuildEventTree(true /* bRebuildListView */);
 									}
@@ -1548,8 +1549,7 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const FSubsonicExecutor& Executor = PreviewExecutor->GetExecutor();
-		const FActionScopeKey ScopeKey(Executor, ActionHandle);
+		const FExecutorScopeKey ScopeKey(PreviewExecutor->GetExecutor());
 		USubsonicGeneratorSourceSubscriber* Subscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey);
 		if (!Subscriber)
 		{
@@ -1562,16 +1562,8 @@ namespace UE::Subsonic::Editor
 			Subscriber->SetAuthoredParameters(PlayAction->Name, PlayAction->Parameters);
 			break;
 
-		case ESubsonicExecutionScope::Collection:
-			Subscriber->SetAuthoredParameters(ActionHandle.Event.Collection, PlayAction->Name, PlayAction->Parameters);
-			break;
-
-		case ESubsonicExecutionScope::Event:
-			Subscriber->SetAuthoredParameters(ActionHandle.Event, PlayAction->Name, PlayAction->Parameters);
-			break;
-
-		case ESubsonicExecutionScope::Action:
-			Subscriber->SetAuthoredParameters(ActionHandle, PlayAction->Name, PlayAction->Parameters);
+		case ESubsonicExecutionScope::Executor:
+			Subscriber->SetAuthoredParameters(ScopeKey, PlayAction->Name, PlayAction->Parameters);
 			break;
 
 		default:

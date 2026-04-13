@@ -42,6 +42,61 @@ namespace UE::Subsonic::Core
 		return GET_MEMBER_NAME_CHECKED(FSubsonicEventActionBase, Bindings);
 	}
 
+	FName FSubsonicEventActionBase::GenerateDefaultBaseIdentifier(const FEventHandle& OwnerHandle)
+	{
+		const bool bIsPlayEvent = OwnerHandle.EventName == TAG_SubsonicCore_Event_Play.GetTag().GetTagName();
+		const bool bIsStopEvent = OwnerHandle.EventName == TAG_SubsonicCore_Event_Stop.GetTag().GetTagName();
+		FName DefaultName = bIsPlayEvent || bIsStopEvent || OwnerHandle.EventName.IsNone()
+			? OwnerHandle.Collection.CollectionName
+			: OwnerHandle.EventName;
+		TArray<FString> Tokens;
+		DefaultName.ToString().ParseIntoArray(Tokens, TEXT("/"));
+		if (!Tokens.IsEmpty())
+		{
+			const FString Last = MoveTemp(Tokens.Last());
+			Last.ParseIntoArray(Tokens, TEXT("."));
+			DefaultName = Tokens.IsEmpty()
+				? *Last
+				: *Tokens.Last();
+		}
+		return DefaultName;
+	}
+
+	void FSubsonicEventActionBase::InitializeDefaultActionName(TInstancedStruct<FSubsonicEventActionBase>& ActionConfig, const FEventHandle& OwnerHandle)
+	{
+		if (FSubsonicEventActionBase* Action = ActionConfig.GetMutablePtr())
+		{
+			const FName BaseName = GenerateDefaultBaseIdentifier(OwnerHandle);
+			Action->InitializeDefaultName(ActionConfig.GetScriptStruct(), BaseName);
+		}
+	}
+
+	void FSubsonicEventActionBase::InitializeDefaultName(const UScriptStruct* ActionStruct, FName BaseName)
+	{
+		if (!ActionStruct)
+		{
+			return;
+		}
+
+		static const FLazyName Name("Name");
+		for (TFieldIterator<FProperty> PropIt(ActionStruct); PropIt; ++PropIt)
+		{
+			if (PropIt->GetOwnerStruct() != ActionStruct)
+			{
+				break;
+			}
+
+			if (PropIt->GetFName() == Name)
+			{
+				if (FNameProperty* NameProp = CastField<FNameProperty>(*PropIt))
+				{
+					NameProp->SetPropertyValue_InContainer(this, BaseName);
+				}
+				break;
+			}
+		}
+	}
+
 	FText FSubsonicEventActionBase::GetDisplayInfo() const
 	{
 		return FText();
@@ -211,8 +266,8 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEvent::Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) const
 	{
-		checkf(InExecutor.GetCollectionHandle().CollectionId == InHandle.Collection.CollectionId,
-			TEXT("Invalid execution context: executor CollectionId must match that of the given event handle"));
+		checkf(InExecutor.GetCollection() && InExecutor.GetCollection()->GetCollectionId() == InHandle.Collection.CollectionId,
+			TEXT("Invalid execution context: executor Collection must be valid and Id must match that of the given event handle"));
 
 		FActionHandle ActionHandle { .Event = InHandle };
 		for (int32 Index = 0; Index < ActionCollection.Num(); ++Index)

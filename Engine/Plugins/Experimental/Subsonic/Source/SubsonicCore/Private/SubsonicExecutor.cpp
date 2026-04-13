@@ -21,53 +21,30 @@ namespace UE::Subsonic::Core
 	{
 	}
 
-	FSubsonicExecutor::FSubsonicExecutor(FSubsonicExecutor&& InOther)
-	{
-		Unregister();
-
-		CollectionAccessor = MoveTemp(InOther.CollectionAccessor);
-		Parameters = MoveTemp(InOther.Parameters);
-
-		DeviceId = InOther.DeviceId;
-		InOther.DeviceId = ExecutorPrivate::InvalidDeviceId;
-
-		ExecutorId = InOther.ExecutorId;
-		InOther.ExecutorId = ExecutorPrivate::InvalidId;
-	}
-
 	FSubsonicExecutor::~FSubsonicExecutor()
 	{
 		Unregister();
 	}
 
-	FSubsonicExecutor& FSubsonicExecutor::operator=(FSubsonicExecutor&& InOther)
-	{
-		if (&InOther != this)
-		{
-			Unregister();
-
-			CollectionAccessor = MoveTemp(InOther.CollectionAccessor);
-			Parameters = MoveTemp(InOther.Parameters);
-
-			DeviceId = InOther.DeviceId;
-			InOther.DeviceId = ExecutorPrivate::InvalidDeviceId;
-
-			ExecutorId = InOther.ExecutorId;
-			InOther.ExecutorId = ExecutorPrivate::InvalidId;
-		}
-
-		return *this;
-	}
-
-	FSubsonicExecutor FSubsonicExecutor::Create(Audio::FDeviceId InDeviceId, FSubsonicExecutor::FCollectionAccessorPtr&& CollectionPtr)
+	TSharedRef<FSubsonicExecutor> FSubsonicExecutor::Create(Audio::FDeviceId InDeviceId, FSubsonicExecutor::FCollectionAccessorPtr&& CollectionPtr)
 	{
 		static uint32 MaxExecutorId = ExecutorPrivate::InvalidId;
-		FSubsonicExecutor NewHandle;
-		NewHandle.CollectionAccessor = MoveTemp(CollectionPtr);
-		NewHandle.ExecutorId = ++MaxExecutorId;
-		NewHandle.DeviceId = InDeviceId;
-		NewHandle.Register();
-		return NewHandle;
+		TSharedRef<FSubsonicExecutor> NewExecutor = MakeShared<FSubsonicExecutor>();
+		NewExecutor->CollectionAccessor = MoveTemp(CollectionPtr);
+		NewExecutor->ExecutorId = ++MaxExecutorId;
+		NewExecutor->DeviceId = InDeviceId;
+		NewExecutor->Register();
+		return NewExecutor;
+	}
+
+	const FSubsonicEventCollectionDefinition* FSubsonicExecutor::GetCollection() const
+	{
+		if (CollectionAccessor.IsValid())
+		{
+			return CollectionAccessor->GetDefinition();
+		}
+
+		return nullptr;
 	}
 
 	FCollectionHandle FSubsonicExecutor::GetCollectionHandle() const
@@ -130,11 +107,6 @@ namespace UE::Subsonic::Core
 	uint32 FSubsonicExecutor::GetInvalidId()
 	{
 		return ExecutorPrivate::InvalidId;
-	}
-
-	FSubsonicExecutor FSubsonicExecutor::GetInvalid()
-	{
-		return { };
 	}
 
 	bool FSubsonicExecutor::IsValid() const
