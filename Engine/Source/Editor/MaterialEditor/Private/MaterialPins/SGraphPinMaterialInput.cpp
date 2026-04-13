@@ -7,6 +7,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
+#include "MaterialGraph/MaterialShaderValueTypeObject.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Casts.h"
 #include "MaterialEditor/SGraphSubstrateMaterial.h"
@@ -38,7 +39,11 @@ FSlateColor SGraphPinMaterialInput::GetPinColor() const
 			if (UMaterialGraphSchema::GetMaterialIOValueType(GraphPinObj) == MCT_Substrate)
 			{
 				return FSlateColor(FSubstrateWidget::GetConnectionColor());
-			}			
+			}
+		}
+		if (const UMaterialShaderValueTypeObject* ValueTypeObj = Cast<UMaterialShaderValueTypeObject>(GraphPinObj->PinType.PinSubCategoryObject.Get()))
+		{
+			return FSlateColor(UMaterialGraphSchema::GetColorForConnectionType(ValueTypeObj->ValueType));
 		}
 		return Schema->ActivePinColor;
 	}

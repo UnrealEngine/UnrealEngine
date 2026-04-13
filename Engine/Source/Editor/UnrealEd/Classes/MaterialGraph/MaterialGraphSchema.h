@@ -13,6 +13,11 @@ class UEdGraph;
 class UMaterialExpression;
 struct FToolMenuContext;
 
+namespace UE::Shader
+{
+	enum class EValueType : uint8;
+}
+
 /** Action to add an expression node to the graph */
 USTRUCT()
 struct FMaterialGraphSchemaAction_NewNode : public FEdGraphSchemaAction
@@ -197,8 +202,6 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	UNREALED_API static const FName PC_Optional;
 	UNREALED_API static const FName PC_MaterialInput;
 	UNREALED_API static const FName PC_Exec;
-	UNREALED_API static const FName PC_Void;
-	UNREALED_API static const FName PC_ValueType;
 
 	// Common PinType.PinSubCategory values
 	UNREALED_API static const FName PSC_Red;
@@ -270,6 +273,10 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	virtual const FPinConnectionResponse CanCreateConnection(const UEdGraphPin* A, const UEdGraphPin* B) const override;
 	virtual bool TryCreateConnection(UEdGraphPin* A, UEdGraphPin* B) const override;
 	virtual FLinearColor GetPinTypeColor(const FEdGraphPinType& PinType) const override;
+	virtual FLinearColor GetPinColor(const UEdGraphPin* InPin) const override;
+
+	/** Get the color for a connection based on its resolved shader value type (from material insights) */
+	UNREALED_API static FLinearColor GetColorForConnectionType(UE::Shader::EValueType ConnectionType);
 	virtual void BreakNodeLinks(UEdGraphNode& TargetNode) const override;
 	virtual void BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNotifcation) const override;
 	virtual void BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const override;
