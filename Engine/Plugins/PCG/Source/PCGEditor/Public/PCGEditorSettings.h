@@ -345,6 +345,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	bool bAutoFocusViewport = true;
 
+	/** Font size used in the HLSL Code Editor. */
+	UPROPERTY(EditAnywhere, config, Category = "Code Editor", meta = (ClampMin = 6, ClampMax = 32))
+	int32 CodeEditorFontSize = 9;
+
 	// Begin deprecated properties
 	UE_DEPRECATED(5.6, "bEnableNavigateToNativeNodes has been replaced by NodeDoubleClickAction.")
 	UPROPERTY()
