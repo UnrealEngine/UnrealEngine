@@ -5,8 +5,12 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
-#include "Chaos/TriangleMeshImplicitObject.h"
 #include "RigidPhysics/RigidMaterialIndex.h"
+
+namespace Chaos
+{
+	class FTriangleMeshImplicitObject;
+} // namespace Chaos
 
 UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
@@ -31,12 +35,15 @@ namespace UE::Physics
 
 	class FTriangleMeshGeometry
 	{
-		using FTriangleMeshImplicitObjectPtr = Chaos::FTriangleMeshImplicitObjectPtr;
-
 	public:
 		using EPerFaceBoundsRepresentation = FTriangleMeshGeometrySetup::EPerFaceBoundsRepresentation;
 
-		UE_INTERNAL RIGIDPHYSICS_API FTriangleMeshGeometry(FTriangleMeshImplicitObjectPtr InImplicit);
+		RIGIDPHYSICS_API ~FTriangleMeshGeometry();
+		RIGIDPHYSICS_API FTriangleMeshGeometry(const FTriangleMeshGeometry&);
+		RIGIDPHYSICS_API FTriangleMeshGeometry(FTriangleMeshGeometry&&);
+		RIGIDPHYSICS_API FTriangleMeshGeometry& operator=(const FTriangleMeshGeometry&);
+		RIGIDPHYSICS_API FTriangleMeshGeometry& operator=(FTriangleMeshGeometry&&);
+		UE_INTERNAL RIGIDPHYSICS_API FTriangleMeshGeometry(TRefCountPtr<Chaos::FTriangleMeshImplicitObject> InImplicit);
 		RIGIDPHYSICS_API FTriangleMeshGeometry(FTriangleMeshGeometrySetup&& InSetup);
 
 		bool operator==(const FTriangleMeshGeometry&) const = default;
@@ -62,13 +69,13 @@ namespace UE::Physics
 
 		RIGIDPHYSICS_API FString ToString() const;
 
-		UE_INTERNAL RIGIDPHYSICS_API FTriangleMeshImplicitObjectPtr GetImplicit() const;
+		UE_INTERNAL RIGIDPHYSICS_API TRefCountPtr<Chaos::FTriangleMeshImplicitObject> GetImplicit() const;
 
 	private:
 		template <typename IndexType>
 		void BuildInternal(FTriangleMeshGeometrySetup&& InSetup);
 
-		Chaos::FTriangleMeshImplicitObjectPtr Implicit;
+		TRefCountPtr<Chaos::FTriangleMeshImplicitObject> Implicit;
 	};
 } // namespace UE::Physics
 
