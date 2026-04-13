@@ -33,9 +33,6 @@ public:
 
 public:
 
-	TSharedPtr<FUICommandInfo> ExportFaceSkelMesh;
-	TSharedPtr<FUICommandInfo> ExportBodySkelMesh;
-	TSharedPtr<FUICommandInfo> ExportCombinedSkelMesh;
 	TSharedPtr<FUICommandInfo> SaveFaceState;
 	TSharedPtr<FUICommandInfo> SaveFaceStateToDNA;
 	TSharedPtr<FUICommandInfo> DumpFaceStateDataForAR;

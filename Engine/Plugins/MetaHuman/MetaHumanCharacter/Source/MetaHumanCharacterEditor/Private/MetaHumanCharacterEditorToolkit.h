@@ -74,12 +74,6 @@ private:
 	/** Function which triggers removal of the face rig */
 	void RemoveFaceRig();
 
-	/** Check if editor can create combined skel mesh for the given character */
-	bool CanExportCombinedSkelMesh() const;
-	
-	/** Entry point for creating combined skel mesh */
-	void ExportCombinedSkelMesh();
-
 	/** Generic function for loading a level as streaming, optionally at a specific transform */
 	class ULevelStreaming* LoadLevelInWorld(const FSoftObjectPath& LevelPath, const FTransform& LevelTransform = FTransform::Identity);
 
@@ -135,15 +129,12 @@ private:
 private:
 	// Functions to assist debugging
 
-	bool CanExportPreviewSkelMeshes() const;	// Returns true if the character can export a skeletal mesh asset of the face or body
 	bool CanSaveStates() const;					// Returns true if the character has body or face state
 	bool CanSaveFaceDNA() const;				// Returns true if the character has face DNA
 	bool CanSaveBodyDNA() const;				// Returns true if the character has body DNA
 	bool CanSaveTextures() const;				// Returns true if the character has synthesized textures
 	bool CanSaveEyePreset() const;
 
-	void ExportFaceSkelMesh();		// Exports a skeletal mesh of the edited face in the user project
-	void ExportBodySkelMesh();		// Exports a skeletal mesh of the edited body in the user project
 	void SaveFaceState();			// Save the identity state of the face to a file
 	void SaveFaceStateToDNA();		// Save the face state as part of a DNA, uses either the MH asset DNA or the preview one
 	void DumpFaceStateDataForAR();	// Save the face state debug data to a folder
