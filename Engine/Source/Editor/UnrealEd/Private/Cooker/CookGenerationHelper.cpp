@@ -992,6 +992,8 @@ bool FGenerationHelper::TryReportGenerationManifest()
 			FName()
 #endif
 		);
+		TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+
 		Manifest = GetCookPackageSplitterInstance()->ReportGenerationManifest(LocalOwnerPackage, OwnerObject);
 		if (Manifest.GeneratedPackages.IsEmpty())
 		{
@@ -1273,6 +1275,7 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 			FName()
 #endif
 		);
+		TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
 
 		// Get the list of Objects in the package. Read them from the PackageData if it already has them,
 		// otherwise calculate them into a temporary buffer.
@@ -1462,6 +1465,8 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 		FName()
 #endif
 	);
+	TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+
 	UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
 	ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
 	PopulateData.OwnerPackage = GetOwnerPackage();
@@ -2081,6 +2086,7 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 				FName()
 #endif
 			);
+			TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
 
 			UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
 			ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
