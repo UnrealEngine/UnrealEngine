@@ -290,6 +290,11 @@ public:
 	static NIAGARA_API const FName GetPreviousFloatValueFunctionName;
 	static NIAGARA_API const FName SamplePreviousGridFloatFunctionName;
 	static NIAGARA_API const FName CubicSamplePreviousGridFloatFunctionName;
+
+	static NIAGARA_API const FName GetOutputGridFloatValueFunctionName;
+	static NIAGARA_API const FName GetOutputGridVector2ValueFunctionName;
+	static NIAGARA_API const FName GetOutputGridVectorValueFunctionName;
+	static NIAGARA_API const FName GetOutputGridVector4ValueFunctionName;
 	static NIAGARA_API const FString AttributeIndicesBaseName;
 	static NIAGARA_API const FString PerAttributeDataName;
 	static NIAGARA_API const TCHAR* VectorComponentNames[];
@@ -326,6 +331,7 @@ protected:
 	NIAGARA_API void WriteSetHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString& OutHLSL);
 	NIAGARA_API void WriteSetAtIndexHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int32 InNumChannels, FString& OutHLSL);
 	NIAGARA_API void WriteGetHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString& OutHLSL);
+	NIAGARA_API void WriteGetOutputGridHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString& OutHLSL);
 	NIAGARA_API void WriteGetAtIndexHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int32 InNumChannels, FString& OutHLSL);
 	NIAGARA_API void WriteSampleHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, int32 InNumChannels, FString SampleFunction, FString& OutHLSL);
 	NIAGARA_API void WriteSampleAtIndexHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int32 InNumChannels, FString SampleFunction, FString& OutHLSL);
