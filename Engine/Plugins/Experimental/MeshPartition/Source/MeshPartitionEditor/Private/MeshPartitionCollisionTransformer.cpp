@@ -72,7 +72,7 @@ bool FCollisionTransformer::Execute(MeshPartition::FTransformerContext& InTransf
 
 void FCollisionTransformer::GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const
 {
-	ExperimentalCollisionSimplificationSettings.GatherDependencies(InDependencies);
+	CollisionSimplificationSettings.GatherDependencies(InDependencies);
 	InDependencies += CollisionProfile.Name;
 	InDependencies += bCanEverAffectNavigation;
 	InDependencies += bFastCook;
@@ -97,7 +97,7 @@ void FCollisionTransformer::BuildCollisionData(const MeshPartition::FTransformer
 	    		
 	Collision::FMeshToCollisionSettings Settings;
 			
-	Settings.SimplificationSettings = ExperimentalCollisionSimplificationSettings;
+	Settings.SimplificationSettings = CollisionSimplificationSettings;
 	Settings.bFastCook = bFastCook; //todo(luc.eygasier): should we take into account preview vs compiled sections? (true also for disable active edge precompute)
 	Settings.bDisableActiveEdgePrecompute = bDisableActiveEdgePrecompute;
 	Settings.PhysicalMaterialChannels = PhysicalMaterialChannels;

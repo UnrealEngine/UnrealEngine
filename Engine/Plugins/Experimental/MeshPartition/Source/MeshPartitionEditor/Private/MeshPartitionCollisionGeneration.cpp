@@ -31,7 +31,7 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 	};
 
 	template<typename SimplificationType>
-	void SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const UE::MeshPartition::Collision::FExperimentalCollisionSimplificationSettings& SimplifySettings)
+	void SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const UE::MeshPartition::Collision::FCollisionSimplificationSettings& SimplifySettings)
 	{
 		using namespace UE::Geometry;
 
@@ -111,15 +111,23 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 
 		// Scale error measure w/ the normal Z-alignment
 		auto CosDegrees = [](float AngleDeg) -> double { return (double)FMath::Cos(FMath::DegreesToRadians(AngleDeg)); };
-		TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomScaleF = 
-			[&SimplifySettings, 
-			ScaleRange = FVector2d(CosDegrees(SimplifySettings.ScaleFromMaxNormalAngle), CosDegrees(SimplifySettings.ScaleToMinNormalAngle))]
+		TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomScaleF = nullptr;
+		if (SimplifySettings.bScaleAccuracyViaNormal)
+		{
+			FVector3f AlignNormal = (FVector3f)SimplifySettings.ScaleAccuracyNormalDirection;
+			if (!Normalize(AlignNormal))
+			{
+				AlignNormal = FVector3f::UnitZ();
+			}
+			CustomScaleF = [&SimplifySettings, AlignNormal,
+				ScaleRange = FVector2d(CosDegrees(SimplifySettings.ScaleFromMaxNormalAngle), CosDegrees(SimplifySettings.ScaleToMinNormalAngle))]
 			(const FDynamicMesh3& Mesh, int32 VA, int32 VB) -> double
 			{
-				float ZA = Mesh.GetVertexNormal(VA).Z;
-				float ZB = Mesh.GetVertexNormal(VB).Z;
+				float ZA = Mesh.GetVertexNormal(VA) | AlignNormal;
+				float ZB = Mesh.GetVertexNormal(VB) | AlignNormal;
 				return FMath::GetMappedRangeValueClamped<double>(ScaleRange, { 1., (double)SimplifySettings.LocalAccuracyScale }, FMath::Max(ZA, ZB));
 			};
+		}
 
 		if (bUsingGeometricTolerance)
 		{
@@ -542,7 +550,7 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 
 namespace UE::MeshPartition::Collision
 {
-	void FExperimentalCollisionSimplificationSettings::GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const
+	void FCollisionSimplificationSettings::GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const
 	{
 		Dependencies += bSimplifyCollision;
 		Dependencies += bCutMeshAlongMaterialBoundaries;
@@ -553,12 +561,14 @@ namespace UE::MeshPartition::Collision
 			Dependencies += SimplifyMethod;
 			Dependencies += EdgeLength;
 			Dependencies += ErrorTolerance;
+			Dependencies += bScaleAccuracyViaNormal;
 			Dependencies += LocalAccuracyScale;
 			Dependencies += ScaleToMinNormalAngle;
 			Dependencies += ScaleFromMaxNormalAngle;
+			Dependencies += ScaleAccuracyNormalDirection;
 			// Version key to allow experimentation w/ the underlying methods, to be bumped with algorithm changes
-			static FGuid ExperimentalSimplificationVersionKey(TEXT("a11b02bb-493b-4607-9cc3-6922fb8a80ad"));
-			Dependencies += ExperimentalSimplificationVersionKey;
+			static FGuid SimplificationVersionKey(TEXT("8db69a3d-d5b7-4beb-a3e1-c0c69cd630f4"));
+			Dependencies += SimplificationVersionKey;
 		}
 	}
 
@@ -570,11 +580,11 @@ namespace UE::MeshPartition::Collision
 		CollisionData.Mesh.Emplace();
 		FTriMeshCollisionData& MeshCollisionData = *CollisionData.Mesh;
 
-		const FExperimentalCollisionSimplificationSettings& SimplifySettings = Settings.SimplificationSettings;
+		const FCollisionSimplificationSettings& SimplifySettings = Settings.SimplificationSettings;
 		const bool bApplyQEMSimplify = SimplifySettings.bSimplifyCollision &&
-			SimplifySettings.SimplifyMethod == UE::MeshPartition::Collision::EExperimentalCollisionSimplificationMethod::QEM;
+			SimplifySettings.SimplifyMethod == UE::MeshPartition::Collision::ECollisionSimplificationMethod::QEM;
 		const bool bApplyClusterSimplify = SimplifySettings.bSimplifyCollision &&
-			SimplifySettings.SimplifyMethod == UE::MeshPartition::Collision::EExperimentalCollisionSimplificationMethod::Cluster &&
+			SimplifySettings.SimplifyMethod == UE::MeshPartition::Collision::ECollisionSimplificationMethod::Cluster &&
 			SimplifySettings.EdgeLength > 0;
 
 		TArray<UPhysicalMaterial*> ReferencePhysicalMaterials = GetReferencePhysicalMaterials(Settings.DefaultPhysicalMaterial, Settings.PhysicalMaterialChannels);
