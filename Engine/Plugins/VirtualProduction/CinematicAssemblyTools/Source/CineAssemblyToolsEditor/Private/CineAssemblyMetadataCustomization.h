@@ -26,6 +26,9 @@ private:
 	*/
 	TSharedRef<SWidget> MakeStringDefaultValueWidget(FAssemblyMetadataDesc& MetadataDesc, TSharedRef<IPropertyHandle> PropertyHandle);
 
+	/** Clears the metadata link if the linked asset's class is no longer compatible with the metadata field's AssetClass filter */
+	void ClearIncompatibleMetadataLink();
+
 	/** Customizes the metadata desc Key property */
 	void CustomizeKeyProperty(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, FAssemblyMetadataDesc& MetadataDesc);
 

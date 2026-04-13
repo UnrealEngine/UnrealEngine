@@ -764,6 +764,21 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 			CineAssemblyNamingTokens->AddMetadataToken(MetadataDesc.Key);
 		}
 	}
+	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, AssemblyMetadata)	&& PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
+	{
+		// Clean up MetadataLinks entries that reference metadata keys no longer in the schema
+		if (SchemaToConfigure->TemplateSequence)
+		{
+			SchemaToConfigure->TemplateSequence->Modify();
+			for (auto It = SchemaToConfigure->TemplateSequence->MetadataLinks.CreateIterator(); It; ++It)
+			{
+				if (!Algo::ContainsBy(SchemaToConfigure->AssemblyMetadata, It->Key, &FAssemblyMetadataDesc::Key))
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, ThumbnailImage))
 	{
 		// Update the schema's thumbnail brush in the style set to use the new thumbnail image

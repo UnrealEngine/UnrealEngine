@@ -2,6 +2,7 @@
 
 #include "CineAssemblyFactory.h"
 
+#include "Algo/Find.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
 #include "AssetToolsModule.h"
@@ -36,6 +37,27 @@ namespace UE::CineAssemblyTools::Private
 			}
 		}
 		return nullptr;
+	}
+
+	/** Updates metadata fields on the assembly that are linked to associated assets */
+	void PopulateLinkedMetadata(UCineAssembly* Assembly)
+	{
+		for (const TPair<FString, FGuid>& MetadataLink : Assembly->MetadataLinks)
+		{
+			if (!MetadataLink.Value.IsValid())
+			{
+				continue;
+			}
+
+			// Find the associated asset that matches the linked GUID
+			if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, MetadataLink.Value, &FAssemblyAssociatedAssetDesc::AssetID))
+			{
+				if (!AssetDesc->CreatedAsset.IsNull())
+				{
+					Assembly->SetMetadataAsString(MetadataLink.Key, AssetDesc->CreatedAsset.ToSoftObjectPath().ToString());
+				}
+			}
+		}
 	}
 
 	/** Returns the desired asset name and path for a duplicate of SequenceToDuplicate, placed relative to ParentSequence */
@@ -379,6 +401,9 @@ void UCineAssemblyFactory::CreateAssociatedAssets(UCineAssembly* ConfiguredAssem
 			AssetDesc.CreatedAsset = NewAsset;
 		}
 	}
+
+	// Auto-populate metadata fields that are linked to associated assets
+	UE::CineAssemblyTools::Private::PopulateLinkedMetadata(ConfiguredAssembly);
 }
 
 void UCineAssemblyFactory::DuplicateAssociatedAsset(UCineAssembly* DuplicatedAssembly, FAssemblyAssociatedAssetDesc& AssetDesc)
@@ -433,10 +458,14 @@ void UCineAssemblyFactory::DuplicateAssociatedAssets(UCineAssembly* DuplicatedAs
 		}
 	}
 
+	// Auto-populate metadata fields that are linked to associated assets
+	UE::CineAssemblyTools::Private::PopulateLinkedMetadata(DuplicatedAssembly);
+
 	// Recurse into managed SubAssemblies
 	for (UMovieSceneSubSection* SubSection : DuplicatedAssembly->SubAssemblies)
 	{
-		if (UCineAssembly* SubAssembly = SubSection ? Cast<UCineAssembly>(SubSection->GetSequence()) : nullptr)
+		UCineAssembly* SubAssembly = SubSection ? Cast<UCineAssembly>(SubSection->GetSequence()) : nullptr;
+		if (SubAssembly)
 		{
 			DuplicateAssociatedAssets(SubAssembly);
 		}
