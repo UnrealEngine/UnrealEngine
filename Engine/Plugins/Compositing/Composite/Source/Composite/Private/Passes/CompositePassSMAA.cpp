@@ -33,8 +33,9 @@ namespace UE
 				FScreenPassTexture Input = Inputs[0].Texture;
 				FResourceMetadata Metadata = Inputs[0].Metadata;
 				const bool bLinearSourceColors = (Metadata.Encoding == EEncoding::Linear);
+				const bool bApplyDisplayTransform = bLinearSourceColors && bDisplayTransform;
 
-				if (bLinearSourceColors)
+				if (bApplyDisplayTransform)
 				{
 					// We tonemap & encode the result so that SMAA can operate on perceptual colors
 					constexpr bool bIsForward = true;
@@ -50,14 +51,14 @@ namespace UE
 				SMAAInputs.SceneColor = Input;
 				SMAAInputs.SceneColorBeforeTonemap = Inputs[0].Texture;
 				SMAAInputs.Quality = static_cast<ESMAAQuality>(FMath::Clamp(Quality, 0, static_cast<int32>(ESMAAQuality::MAX) - 1));
-				if (!bLinearSourceColors)
+				if (!bApplyDisplayTransform)
 				{
 					SMAAInputs.OverrideOutput = Inputs.OverrideOutput;
 				}
 
 				FScreenPassTexture Output = AddSMAAPasses(GraphBuilder, InView, SMAAInputs);
 
-				if (bLinearSourceColors)
+				if (bApplyDisplayTransform)
 				{
 					// We decode and invert the tonemapping to obtain linear colors again.
 					constexpr bool bIsForward = false;
@@ -69,6 +70,9 @@ namespace UE
 
 			/** Optional r.SMAA.Quality setting override.  */
 			TOptional<int32> QualityOverride = {};
+
+			/** When true, applies a display transform (tonemap + gamma) before AA and inverts it after. */
+			bool bDisplayTransform = true;
 		};
 	}
 }
@@ -94,6 +98,7 @@ FCompositeCorePassProxy* UCompositePassSMAA::GetProxy(const UE::CompositeCore::F
 
 	FSMAAPassProxy* Proxy = InFrameAllocator.Create<FSMAAPassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->QualityOverride = Quality;
+	Proxy->bDisplayTransform = bDisplayTransform;
 
 	return Proxy;
 }

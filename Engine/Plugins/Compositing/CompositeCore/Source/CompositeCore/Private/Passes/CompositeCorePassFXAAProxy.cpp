@@ -63,7 +63,6 @@ namespace UE
 				Parameters->bIsForward = bIsForward;
 				Parameters->Gamma = InGamma;
 				Parameters->InvGamma = FMath::SafeDivide(1.0f, InGamma);
-				Parameters->bIsForward = bIsForward;
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 				TShaderMapRef<FCompositeCoreDisplayTransformShader> PixelShader(GlobalShaderMap);
@@ -89,8 +88,9 @@ namespace UE
 			FScreenPassTexture Input = Inputs[0].Texture;
 			FResourceMetadata Metadata = Inputs[0].Metadata;
 			const bool bLinearSourceColors = (Metadata.Encoding == EEncoding::Linear);
+			const bool bApplyDisplayTransform = bLinearSourceColors && bDisplayTransform;
 
-			if (bLinearSourceColors)
+			if (bApplyDisplayTransform)
 			{
 				// We tonemap & encode the result so that FXAA can operate on perceptual colors
 				constexpr bool bIsForward = true;
@@ -104,14 +104,14 @@ namespace UE
 			FFXAAInputs FXAAInputs{};
 			FXAAInputs.SceneColor = Input;
 			FXAAInputs.Quality = static_cast<EFXAAQuality>(FMath::Clamp(Quality, 0, static_cast<int32>(EFXAAQuality::MAX) - 1));
-			if (!bLinearSourceColors)
+			if (!bApplyDisplayTransform)
 			{
 				FXAAInputs.OverrideOutput = Inputs.OverrideOutput;
 			}
 
 			FScreenPassTexture Output = AddFXAAPass(GraphBuilder, InView, FXAAInputs);
 
-			if (bLinearSourceColors)
+			if (bApplyDisplayTransform)
 			{
 				// We decode and invert the tonemapping to obtain linear colors again.
 				constexpr bool bIsForward = false;
@@ -122,4 +122,3 @@ namespace UE
 		}
 	}
 }
-
