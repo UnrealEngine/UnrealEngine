@@ -179,8 +179,8 @@ void FElectraProtronPlayer::CheckForStateChanges()
 			CurrentInternalState = EInternalState::Ready;
 			CurrentState = EMediaState::Stopped;
 			CurrentStatus = EMediaStatus::None;
-			EventSink.ReceiveMediaEvent(EMediaEvent::TracksChanged);
 			EventSink.ReceiveMediaEvent(EMediaEvent::MediaOpened);
+			EventSink.ReceiveMediaEvent(EMediaEvent::TracksChanged);
 		}
 		else
 		{
