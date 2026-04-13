@@ -8,13 +8,13 @@
 
 /** Controls how FChaosVDParticleExtraDataProcessor handles particle extra data at load time.
  *
- *  SerializeBin entries use property-tagged serialization: properties are matched by name at load
- *  time against the *current* struct layout, so adds/removes/renames are handled gracefully
+ *  Reflection-based entries use property-tagged serialization: properties are matched by name at
+ *  load time against the *current* struct layout, so adds/removes/renames are handled gracefully
  *  (missing props show defaults; added props are lost). No crash risk.
  *
- *  NativeSerialization entries invoke the struct's native Serialize function, which reads bytes
+ *  Natively-serialized entries invoke the struct's native Serialize function, which reads bytes
  *  at fixed offsets. When the struct layout matches, values are exact. When it does not match,
- *  the result is a crash or silently corrupt values — there is no graceful degradation.
+ *  the result is a crash or silently corrupt values -- there is no graceful degradation.
  */
 UENUM()
 enum class EChaosVDParticleExtraDataLoadingMode : uint8
@@ -24,13 +24,13 @@ enum class EChaosVDParticleExtraDataLoadingMode : uint8
 	 *  have changed since recording. */
 	SkipAll          UMETA(DisplayName = "Skip All (Safe)"),
 
-	/** Load only SerializeBin entries; NativeSerialization entries are stripped in the processor
+	/** Load only reflection-based entries; natively-serialized entries are stripped in the processor
 	 *  before reaching memory. No crash risk, but displayed values may be inaccurate if struct
 	 *  definitions changed since recording. */
-	SerializeBinOnly UMETA(DisplayName = "SerializeBin Only"),
+	SerializeBinOnly UMETA(DisplayName = "Reflection-Based Only"),
 
-	/** Load all entries including NativeSerialization. Displays exact recorded values when the
-	 *  struct layout matches the recording. If the layout has changed, NativeSerialization entries
+	/** Load all entries including natively-serialized ones. Displays exact recorded values when the
+	 *  struct layout matches the recording. If the layout has changed, natively-serialized entries
 	 *  may crash or display corrupt values. Only use when the recording and viewer binaries are
 	 *  known to match. */
 	LoadAll          UMETA(DisplayName = "Load All (Unsafe)"),
@@ -125,14 +125,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 *   that guarantees neither crashes nor silently incorrect values, regardless of how much struct
 	 *   definitions have changed since recording.
 	 *
-	 * SerializeBinOnly (default): only property-tagged (SerializeBin) entries are loaded;
-	 *   NativeSerialization entries are filtered out in the processor and never stored in memory.
+	 * Reflection-Based Only (default): only reflection-based (property-tagged) entries are loaded;
+	 *   natively-serialized entries are filtered out in the processor and never stored in memory.
 	 *   No crash risk, but values may be inaccurate if struct properties were added, removed, or
 	 *   renamed since recording.
 	 *
-	 * LoadAll: all entries including NativeSerialization are loaded. Displays exact recorded values
-	 *   when the viewer binary matches the recording binary. If struct layouts have changed,
-	 *   NativeSerialization entries may crash or show corrupt values. Only use when recording and
+	 * LoadAll: all entries including natively-serialized ones are loaded. Displays exact recorded
+	 *   values when the viewer binary matches the recording binary. If struct layouts have changed,
+	 *   natively-serialized entries may crash or show corrupt values. Only use when recording and
 	 *   viewer are known to match.
 	 *
 	 * Note: bSafeLoadingMode applies to any other non-backwards-compatible processors; this enum
