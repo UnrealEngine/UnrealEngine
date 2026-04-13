@@ -39,7 +39,7 @@ Texture2D<float4> MegaLightsNormalAndShading;
 Texture2D<half3> DiffuseLightingHistoryTexture;
 Texture2D<half3> SpecularLightingHistoryTexture;
 Texture2D<half4> LightingMomentsHistoryTexture;
-Texture2D<UNORM float> NumFramesAccumulatedHistoryTexture;
+Texture2D<uint> NumFramesAccumulatedHistoryTexture;
 Texture2D<uint2> EncodedHistoryScreenCoordTexture;
 Texture2D<uint> PackedPixelDataTexture;
 
@@ -60,7 +60,7 @@ uint DebugModeEnabled;
 RWTexture2D<float3> RWDiffuseLighting;
 RWTexture2D<float3> RWSpecularLighting;
 RWTexture2D<float4> RWLightingMoments;
-RWTexture2D<UNORM float> RWNumFramesAccumulated;
+RWTexture2D<uint> RWNumFramesAccumulated;
 #if DEBUG_MODE
 	RWTexture2D<UNORM float4> RWVisualizeTemporalFilterTexture;
 #endif
@@ -311,8 +311,8 @@ void DenoiserTemporalCS(
 					bool bAnyHistoryNeighborValid = true;
 					if (bAnyHistoryNeighborValid)
 					{
-						half3 DiffuseLightingHistory = 0.0f;
-						half3 SpecularLightingHistory = 0.0f;
+						half3 DiffuseLightingHistory = 0.0;
+						half3 SpecularLightingHistory = 0.0;
 
 						if (PackedPixelData.IsBicubicFootprintValid())
 						{
@@ -324,14 +324,14 @@ void DenoiserTemporalCS(
 							{
 								DiffuseLightingHistory += DiffuseLightingHistoryTexture.SampleLevel(GlobalBilinearClampedSampler, Samples.UV[SampleIndex], 0) * Samples.Weight[SampleIndex];
 							}
-							DiffuseLightingHistory *= Samples.FinalMultiplier;
+							DiffuseLightingHistory *= half(Samples.FinalMultiplier);
 
 							SpecularLightingHistory = 0.0;
 							for (uint SampleIndex = 0; SampleIndex < Samples.Count; ++SampleIndex)
 							{
 								SpecularLightingHistory += SpecularLightingHistoryTexture.SampleLevel(GlobalBilinearClampedSampler, Samples.UV[SampleIndex], 0) * Samples.Weight[SampleIndex];
 							}
-							SpecularLightingHistory *= Samples.FinalMultiplier;
+							SpecularLightingHistory *= half(Samples.FinalMultiplier);
 						}	
 						else
 						{
@@ -371,7 +371,7 @@ void DenoiserTemporalCS(
 						half SpecularConfidence = 1.0;
 
 						half ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-						half MaxConfidenceFrames = ShadingConfidenceToMaxFramesAccumulated(ShadingConfidence, TemporalMaxFramesAccumulated);
+						half MaxConfidenceFrames = ShadingConfidenceToMaxFramesAccumulated(ShadingConfidence, half(TemporalMaxFramesAccumulated));
 
 						// Relax neighborhood clamp for high confidence. It will improve image quality and can't ghost much
 						half NeighborhoodClampScale = (half)TemporalNeighborhoodClampScale * (1.0 + 3.0 * LinearStep(4.0, 2.0, MaxConfidenceFrames));
@@ -576,7 +576,7 @@ uint TileDataStride;
 
 RWTexture2D<float3> RWDiffuseLighting;
 RWTexture2D<float3> RWSpecularLighting;
-RWTexture2D<UNORM float> RWNumFramesAccumulated;
+RWTexture2D<uint> RWNumFramesAccumulated;
 
 /**
  * Clear some data for empty tiles, which won't be processed by DenoiserTemporalCS
@@ -597,7 +597,7 @@ void ClearTemporalAccumulationCS(
 		{
 			RWDiffuseLighting[ScreenCoord] = INVALID_LIGHTING;
 			RWSpecularLighting[ScreenCoord] = INVALID_LIGHTING;
-			RWNumFramesAccumulated[ScreenCoord] = PackNumFramesAccumulated(/*NumFramesAccumulated*/ 0.0);
+			RWNumFramesAccumulated[ScreenCoord] = PackNumFramesAccumulated(0.0);
 		}
 	}
 }

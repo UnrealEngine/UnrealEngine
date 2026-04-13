@@ -216,14 +216,3 @@ half3 LumenYCoCgToRGB(half3 YCoCg)
 	half3 RGB = half3(R, G, B);
 	return RGB;
 }
-
-// Packing into an UNorm float
-half PackNumFramesAccumulated(half X)
-{
-	return X / 32.0;
-}
-
-half UnpackNumFramesAccumulated(half X)
-{
-	return X * 32.0;
-}
