@@ -60,6 +60,7 @@ namespace HordeServer.LicenseePromotionCandidate.PerformanceTrends
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.HitchTimePercent},
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.GameThreadtimeAvg},
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.RenderThreadtimeAvg},
+									{EpicGames_Analytics_KeyStatTelemetryRecordGen.FrametimeAvg},
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.SummaryName},
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.DynamicResolutionPercentageAvg},
 									{EpicGames_Analytics_KeyStatTelemetryRecordGen.EngineVersion},
