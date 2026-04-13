@@ -4,6 +4,7 @@
 #include "EngineGlobals.h"
 #include "Engine/SkeletalMesh.h"
 #include "AI/NavigationSystemBase.h"
+#include "Components/MeshComponent.h"
 #include "Engine/Engine.h"
 #include "EngineModule.h"
 #include "Misc/MessageDialog.h"
@@ -1730,7 +1731,7 @@ void FMaterialEditor::CreateInternalWidgets()
 
 	Generator->OnFinishedChangingProperties().AddSP(this, &FMaterialEditor::OnFinishedChangingParametersFromOverview);
 	Generator->OnRowsRefreshed().AddSP(this, &FMaterialEditor::GeneratorRowsRefreshed);
-	MaterialCustomPrimitiveDataWidget = SNew(SMaterialCustomPrimitiveDataPanel, MaterialEditorInstance);
+	MaterialCustomPrimitiveDataWidget = SNew(SMaterialCustomPrimitiveDataPanel, this, MaterialEditorInstance);
 
 	MaterialExpressionsOverviewWidget = SNew(SMaterialExpressionsOverviewPanel)
 		.InMaterialEditorInstance(MaterialEditorInstance)
@@ -2562,8 +2563,23 @@ void FMaterialEditor::RefreshPreviewViewport()
 {
 	if (PreviewViewport.IsValid())
 	{
+		UpdatePreviewCustomPrimitiveData();
 		PreviewViewport->RefreshViewport();
 	}
+}
+
+void FMaterialEditor::UpdatePreviewCustomPrimitiveData()
+{
+	if (!PreviewViewport.IsValid() || !PreviewViewport->PreviewMeshComponent || !Material)
+	{
+		return;
+	}
+
+	UPrimitiveComponent* PreviewComponent = PreviewViewport->PreviewMeshComponent;
+
+	PreviewComponent->ResetCustomPrimitiveData();
+	PreviewComponent->SetCustomPrimitiveDataFloatArray(0, CustomPrimitiveDataFloats);
+	PreviewComponent->MarkRenderStateDirty();
 }
 
 void FMaterialEditor::LoadEditorSettings()
@@ -4704,6 +4720,12 @@ void FMaterialEditor::PreviewNode(UMaterialGraphNode* InGraphNode)
 		FocusedGraphEd->NotifyGraphChanged();
 	}
 	SetPreviewExpression(InGraphNode ? InGraphNode->MaterialExpression : nullptr);
+}
+
+void FMaterialEditor::SetCustomPrimitiveData(TConstArrayView<float> CustomFloats)
+{
+	CustomPrimitiveDataFloats = CustomFloats;
+	UpdatePreviewCustomPrimitiveData();
 }
 
 void FMaterialEditor::OnToggleRealtimePreview()

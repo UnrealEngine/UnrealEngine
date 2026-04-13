@@ -295,7 +295,10 @@ public:
 	 * Refreshes the viewport containing the preview mesh.
 	 */
 	void RefreshPreviewViewport();
-	
+
+	/** Pushes the currently set custom primitive data to the preview mesh component. */
+	void UpdatePreviewCustomPrimitiveData();
+
 	/** Regenerates the code view widget with new text */
 	void RegenerateCodeView(bool bForce=false);
 	
@@ -841,6 +844,9 @@ private:
 	 */
 	virtual void PreviewNode(UMaterialGraphNode* InGraphNode) override;
 
+	/** Set the custom primitive data to use in the preview display area */
+	virtual void SetCustomPrimitiveData(TConstArrayView<float> CustomFloats) override;
+
 	/** Command for toggling real time preview of selected node */
 	void OnToggleRealtimePreview();
 	/** Command to select nodes downstream of selected node */
@@ -1169,4 +1175,7 @@ private:
 
 	/** The text for the number of shaders in the material. */
 	TSharedPtr<STextBlock> NumShadersText;
+
+	/** Current custom primitive data set */
+	TArray<float> CustomPrimitiveDataFloats;
 };
