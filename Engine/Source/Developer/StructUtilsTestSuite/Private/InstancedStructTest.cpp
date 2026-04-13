@@ -3,6 +3,9 @@
 #include "AITestsCommon.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtilsTestTypes.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/MemoryReader.h"
 
 #define LOCTEXT_NAMESPACE "StructUtilsTests"
 
@@ -155,6 +158,188 @@ namespace FInstancedStructTest
 		}
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FTest_InstancedStructCustomScriptStruct, "System.StructUtils.InstancedStruct.CustomScriptStruct");
+
+	// Test that serialization with explicit Defaults correctly preserves values across four cases,
+	// and that passing nullptr/nullptr falls back to C++ defaults with the same correctness.
+	// The Defaults FInstancedStruct drives both what gets skipped during save (delta) and what
+	// gets used as the base values during load (InitializeAs is called with the default memory
+	// before the stored delta is applied).
+	//   Cases 1-4: explicit Defaults.
+	//   Cases 5-8: nullptr DefaultsStruct / nullptr Defaults (falls back to C++ struct defaults).
+	//   Case 1/5: FTestStructSimpleNonZeroDefault, Float == default (100.0f) — not written.
+	//   Case 2/6: FTestStructSimpleNonZeroDefault, Float != default (0.0f vs 100.0f) — written.
+	//   Case 3/7: FTestStructSimple, Float == default (0.0f) — not written.
+	//   Case 4/8: FTestStructSimple, Float != default (50.0f vs 0.0f) — written.
+	struct FTest_InstancedStructSerializeWithDefaults : FAITestBase
+	{
+		virtual bool InstantTest() override
+		{
+			// Case 1: FTestStructSimpleNonZeroDefault, Float at the provided default (100.0f).
+			// Not written; load must restore it from the default.
+			{
+				const FInstancedStruct DefaultStruct = FInstancedStruct::Make<FTestStructSimpleNonZeroDefault>(); // Float=100.0f
+
+				FInstancedStruct InstancedStruct = FInstancedStruct::Make<FTestStructSimpleNonZeroDefault>(); // Float=100.0f
+
+				TArray<uint8> Memory;
+				FMemoryWriter Writer(Memory);
+				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+				AITEST_TRUE(TEXT("Case1: saving should succeed"), InstancedStruct.Serialize(WriterProxy, FInstancedStruct::StaticStruct(), &DefaultStruct));
+
+				InstancedStruct.GetMutable<FTestStructSimpleNonZeroDefault>().Float = 0.0f;
+
+				FMemoryReader Reader(Memory);
+				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+				AITEST_TRUE(TEXT("Case1: loading should succeed"), InstancedStruct.Serialize(ReaderProxy, FInstancedStruct::StaticStruct(), &DefaultStruct));
+
+				AITEST_EQUAL(TEXT("Case1: Float should be restored to default 100.0f"), 100.0f, InstancedStruct.Get<FTestStructSimpleNonZeroDefault>().Float);
+			}
+
+			// Case 2: FTestStructSimpleNonZeroDefault, Float differs from the provided default (0.0f vs 100.0f).
+			// Written; load must restore the saved zero value.
+			{
+				const FInstancedStruct DefaultStruct = FInstancedStruct::Make<FTestStructSimpleNonZeroDefault>(); // Float=100.0f
+
+				FInstancedStruct InstancedStruct = FInstancedStruct::Make<FTestStructSimpleNonZeroDefault>();
+				InstancedStruct.GetMutable<FTestStructSimpleNonZeroDefault>().Float = 0.0f;
+
+				TArray<uint8> Memory;
+				FMemoryWriter Writer(Memory);
+				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+				AITEST_TRUE(TEXT("Case2: saving should succeed"), InstancedStruct.Serialize(WriterProxy, FInstancedStruct::StaticStruct(), &DefaultStruct));
+
+				InstancedStruct.GetMutable<FTestStructSimpleNonZeroDefault>().Float = 100.0f;
+
+				FMemoryReader Reader(Memory);
+				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+				AITEST_TRUE(TEXT("Case2: loading should succeed"), InstancedStruct.Serialize(ReaderProxy, FInstancedStruct::StaticStruct(), &DefaultStruct));
+
+				AITEST_EQUAL(TEXT("Case2: Float should be restored to saved zero 0.0f"), 0.0f, InstancedStruct.Get<FTestStructSimpleNonZeroDefault>().Float);
+			}
+
+			// Case 3: FTestStructSimple, Float at the provided default (0.0f).
+			// Not written; load must restore it from the default.
+			{
+				const FInstancedStruct DefaultStruct = FInstancedStruct::Make<FTestStructSimple>(); // Float=0.0f
+
+				FInstancedStruct InstancedStruct = FInstancedStruct::Make<FTestStructSimple>(); // Float=0.0f
+
+				TArray<uint8> Memory;
+				FMemoryWriter Writer(Memory);
+				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+				AITEST_TRUE(TEXT("Case3: saving should succeed"), InstancedStruct.Serialize(WriterProxy, FInstancedStruct::StaticStruct(), &DefaultStruct));
+
+				InstancedStruct.GetMutable<FTestStructSimple>().Float = 50.0f;
+
+				FMemoryReader Reader(Memory);
+				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+				AITEST_TRUE(TEXT("Case3: loading should succeed"), InstancedStruct.Serialize(ReaderProxy, FInstancedStruct::StaticStruct(), &DefaultStruct));
+
+				AITEST_EQUAL(TEXT("Case3: Float should be restored to default 0.0f"), 0.0f, InstancedStruct.Get<FTestStructSimple>().Float);
+			}
+
+			// Case 4: FTestStructSimple, Float differs from the provided default (50.0f vs 0.0f).
+			// Written; load must restore the saved non-zero value.
+			{
+				const FInstancedStruct DefaultStruct = FInstancedStruct::Make<FTestStructSimple>(); // Float=0.0f
+
+				FInstancedStruct InstancedStruct = FInstancedStruct::Make<FTestStructSimple>(50.0f);
+
+				TArray<uint8> Memory;
+				FMemoryWriter Writer(Memory);
+				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+				AITEST_TRUE(TEXT("Case4: saving should succeed"), InstancedStruct.Serialize(WriterProxy, FInstancedStruct::StaticStruct(), &DefaultStruct));
+
+				InstancedStruct.GetMutable<FTestStructSimple>().Float = 0.0f;
+
+				FMemoryReader Reader(Memory);
+				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+				AITEST_TRUE(TEXT("Case4: loading should succeed"), InstancedStruct.Serialize(ReaderProxy, FInstancedStruct::StaticStruct(), &DefaultStruct));
+
+				AITEST_EQUAL(TEXT("Case4: Float should be restored to saved value 50.0f"), 50.0f, InstancedStruct.Get<FTestStructSimple>().Float);
+			}
+
+			// Cases 5-8: same four scenarios with nullptr DefaultsStruct and nullptr Defaults.
+			// The serializer falls back to a temporary C++ default instance, so the behaviour is
+			// identical to the explicit-defaults cases above (whose defaults match the C++ defaults).
+
+			// Case 5: FTestStructSimpleNonZeroDefault, Float at C++ default (100.0f). Not written.
+			{
+				FInstancedStruct InstancedStruct = FInstancedStruct::Make<FTestStructSimpleNonZeroDefault>(); // Float=100.0f
+
+				TArray<uint8> Memory;
+				FMemoryWriter Writer(Memory);
+				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+				AITEST_TRUE(TEXT("Case5: saving should succeed"), InstancedStruct.Serialize(WriterProxy, nullptr, nullptr));
+
+				InstancedStruct.GetMutable<FTestStructSimpleNonZeroDefault>().Float = 0.0f;
+
+				FMemoryReader Reader(Memory);
+				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+				AITEST_TRUE(TEXT("Case5: loading should succeed"), InstancedStruct.Serialize(ReaderProxy, nullptr, nullptr));
+
+				AITEST_EQUAL(TEXT("Case5: Float should be restored to C++ default 100.0f"), 100.0f, InstancedStruct.Get<FTestStructSimpleNonZeroDefault>().Float);
+			}
+
+			// Case 6: FTestStructSimpleNonZeroDefault, Float differs from C++ default (0.0f vs 100.0f). Written.
+			{
+				FInstancedStruct InstancedStruct = FInstancedStruct::Make<FTestStructSimpleNonZeroDefault>();
+				InstancedStruct.GetMutable<FTestStructSimpleNonZeroDefault>().Float = 0.0f;
+
+				TArray<uint8> Memory;
+				FMemoryWriter Writer(Memory);
+				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+				AITEST_TRUE(TEXT("Case6: saving should succeed"), InstancedStruct.Serialize(WriterProxy, nullptr, nullptr));
+
+				InstancedStruct.GetMutable<FTestStructSimpleNonZeroDefault>().Float = 100.0f;
+
+				FMemoryReader Reader(Memory);
+				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+				AITEST_TRUE(TEXT("Case6: loading should succeed"), InstancedStruct.Serialize(ReaderProxy, nullptr, nullptr));
+
+				AITEST_EQUAL(TEXT("Case6: Float should be restored to saved zero 0.0f"), 0.0f, InstancedStruct.Get<FTestStructSimpleNonZeroDefault>().Float);
+			}
+
+			// Case 7: FTestStructSimple, Float at C++ default (0.0f). Not written.
+			{
+				FInstancedStruct InstancedStruct = FInstancedStruct::Make<FTestStructSimple>(); // Float=0.0f
+
+				TArray<uint8> Memory;
+				FMemoryWriter Writer(Memory);
+				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+				AITEST_TRUE(TEXT("Case7: saving should succeed"), InstancedStruct.Serialize(WriterProxy, nullptr, nullptr));
+
+				InstancedStruct.GetMutable<FTestStructSimple>().Float = 50.0f;
+
+				FMemoryReader Reader(Memory);
+				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+				AITEST_TRUE(TEXT("Case7: loading should succeed"), InstancedStruct.Serialize(ReaderProxy, nullptr, nullptr));
+
+				AITEST_EQUAL(TEXT("Case7: Float should be restored to C++ default 0.0f"), 0.0f, InstancedStruct.Get<FTestStructSimple>().Float);
+			}
+
+			// Case 8: FTestStructSimple, Float differs from C++ default (50.0f vs 0.0f). Written.
+			{
+				FInstancedStruct InstancedStruct = FInstancedStruct::Make<FTestStructSimple>(50.0f);
+
+				TArray<uint8> Memory;
+				FMemoryWriter Writer(Memory);
+				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/false);
+				AITEST_TRUE(TEXT("Case8: saving should succeed"), InstancedStruct.Serialize(WriterProxy, nullptr, nullptr));
+
+				InstancedStruct.GetMutable<FTestStructSimple>().Float = 0.0f;
+
+				FMemoryReader Reader(Memory);
+				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
+				AITEST_TRUE(TEXT("Case8: loading should succeed"), InstancedStruct.Serialize(ReaderProxy, nullptr, nullptr));
+
+				AITEST_EQUAL(TEXT("Case8: Float should be restored to saved value 50.0f"), 50.0f, InstancedStruct.Get<FTestStructSimple>().Float);
+			}
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FTest_InstancedStructSerializeWithDefaults, "System.StructUtils.InstancedStruct.SerializeWithDefaults");
 
 }
 
