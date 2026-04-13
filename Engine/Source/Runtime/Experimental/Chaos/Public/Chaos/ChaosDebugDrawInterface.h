@@ -7,7 +7,7 @@
 
 namespace Chaos
 {
-	class IDebugDrawInterface
+	class UE_INTERNAL IDebugDrawInterface
 	{
 	public:
 		// Define an interface for rendering a mesh
