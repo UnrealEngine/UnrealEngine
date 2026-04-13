@@ -501,20 +501,46 @@ namespace Chaos::Rigids::Async
 		return false;
 	}
 
-	void FRigidSceneAsyncGT::Tick(float Dt)
+	void FRigidSceneAsyncGT::StartTick(const float InDt)
 	{
 		CheckGameWriteLocked();
 
-		OnPreSimulate(Dt);
+		OnPreSimulate(InDt);
 
 		if (FPBDRigidsSolver* Solver = GetSolver())
 		{
-			Solver->AdvanceAndDispatch_External(Dt);
+			Solver->AdvanceAndDispatch_External(InDt);
+		}
+	}
+
+	void FRigidSceneAsyncGT::WaitOnTick()
+	{
+		CheckGameWriteLocked();
+		
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
 			Solver->WaitOnPendingTasks_External();
+		}
+	}
+
+	void FRigidSceneAsyncGT::EndTick()
+	{
+		CheckGameWriteLocked();
+
+		WaitOnTick();
+		
+		// TODO: CopySolverAccelerationStructure
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
 			Solver->UpdateGameThreadStructures();
+			// TODO:
+			// - FlipEventManagerBuffer
+			// - SyncEvents_GameThread
+			// - Concrete.SyncQueryMaterials_External();
 		}
 
-		OnPostSimulate(Dt);
+		OnPostSimulate();
+		// TODO: broadcast old OnPhysScenePostTick?
 	}
 
 	void FRigidSceneAsyncGT::OnRigidBodyTransformUpdated(FRigidBodyAsyncGT* Body)
@@ -570,7 +596,7 @@ namespace Chaos::Rigids::Async
 		}
 	}
 
-	void FRigidSceneAsyncGT::OnPostSimulate(FReal Dt)
+	void FRigidSceneAsyncGT::OnPostSimulate()
 	{
 		using namespace UE::Physics;
 
@@ -640,11 +666,6 @@ namespace Chaos::Rigids::Async
 		// TODO: Runs the query on the PT
 
 		return false;
-	}
-
-	void FRigidSceneAsyncPT::Tick(float Dt)
-	{
-		UE_RIGIDPHYSICS_CHECKF(false, TEXT("Not supported from physics thread"));
 	}
 
 	UE::Physics::FRigidSceneHandle FRigidSceneAsyncPT::GetSceneHandle() const

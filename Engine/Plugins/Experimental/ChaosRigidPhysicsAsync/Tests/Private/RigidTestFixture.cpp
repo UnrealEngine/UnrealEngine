@@ -110,12 +110,13 @@ namespace Chaos::LowLevelTest
 		FTestRigidSceneModifier SceneModifier;
 		SceneModifier.PreTickFunc = Callback;
 
-		if (FRigidContextGameRW Context = SceneHandle.LockRW())
+		if (FRigidContextGameRW Context = LockRWChecked())
 		{
 			Context->RegisterModifier(&SceneModifier);
 			for (int32 I = 0; I < Iterations; ++I)
 			{
-				Context->Tick(Dt);
+				Context->StartTick(Dt);
+				Context->EndTick();
 			}
 			Context->UnregisterModifier(&SceneModifier);
 		}

@@ -308,7 +308,8 @@ namespace Chaos::LowLevelTest
 
 			for (int32 TickIndex = 0; TickIndex < 100; ++TickIndex)
 			{
-				Context->Tick(0.01);
+				Context->StartTick(0.01);
+				Context->EndTick();
 			}
 
 			CHECK_THAT(Body2Ptr->GetTransform().GetLocation(), Catch::ApproxEq(FVec3(0.0, 0.0, 50.0)));
