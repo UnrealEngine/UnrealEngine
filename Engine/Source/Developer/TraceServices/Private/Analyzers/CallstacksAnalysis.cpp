@@ -34,8 +34,7 @@ void FCallstacksAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 	Builder.RouteEvent(RouteId_Callstack, "Memory", "CallstackSpec");
 	Builder.RouteEvent(RouteId_CallstackXORAndRLE, "Memory", "CallstackSpecXORAndRLE");
-	// NOTE: Update Event Tag to 'CallstackSpecDelta7bit' before UE 5.8 
-	Builder.RouteEvent(RouteId_CallstackDelta7bit, "Memory", "CallstackSpecZigZagAndVLE");
+	Builder.RouteEvent(RouteId_CallstackDelta7bit, "Memory", "CallstackSpecDelta7bit");
 	Builder.RouteEvent(RouteId_CallstackDeltaVarInt, "Memory", "CallstackSpecDeltaVarInt");
 }
 
