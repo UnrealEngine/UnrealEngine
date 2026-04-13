@@ -74,7 +74,13 @@ namespace EpicGames.Analytics
 		public float RenderThreadtimeAvg { get; init; }
 
 		/// <summary>
-		/// Dynamic reoslution percentage average.
+		/// Frame time average.
+		/// </summary>
+		[Column("frametime_avg")]
+		public float FrametimeAvg { get; init; }
+
+		/// <summary>
+		/// Dynamic resolution percentage average.
 		/// </summary>
 		[Column("dynamic_resolution_percentage_avg")]
 		public float DynamicResolutionPercentageAvg { get; init; }
