@@ -58,7 +58,7 @@ public:
 	void Destroy();
 
 	void ApplyChanges();
-
+	bool IsApplyingChanges() const;
 	void DiscardChanges();
 
 	void Tick();
