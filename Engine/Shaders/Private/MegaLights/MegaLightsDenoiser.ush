@@ -14,3 +14,14 @@ half ShadingConfidenceToMaxFramesAccumulated(half ShadingConfidence, half Tempor
 	half MaxConfidenceFrames = ShadingConfidence > 0.0 ? 1.0 / (ShadingConfidence * 0.5) : TemporalMaxFramesAccumulated;
 	return MaxConfidenceFrames;
 }
+
+// Packing into an R8_UInt
+uint PackNumFramesAccumulated(half X)
+{
+	return X * 8.0 + 0.5;
+}
+
+half UnpackNumFramesAccumulated(uint X)
+{
+	return X / 8.0;
+}
