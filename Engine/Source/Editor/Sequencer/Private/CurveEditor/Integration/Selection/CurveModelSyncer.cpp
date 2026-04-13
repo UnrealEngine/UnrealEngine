@@ -140,96 +140,15 @@ FCurveEditorTreeItemID FCurveModelSyncer::FindIdByViewModel(const TWeakPtr<FView
 void FCurveModelSyncer::UpdateCurveEditor()
 {
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer || SelectionSyncSuspension.IsSuspended())
+	FCurveEditorTree* CurveEditorTree = CurveEditor->GetTree();
+	if (!Sequencer || !CurveEditorTree || SelectionSyncSuspension.IsSuspended())
 	{
 		return;
 	}
 	
-	// TODO UE-364008: In the future, we can remove the paths with bUseFilteredOut.
-	const bool bUseFilteredOut = Sequencer->GetSequencerSettings()->GetLinkFiltersWithCurveEditor();
-	const auto IsFilteredOut = [this, bUseFilteredOut](const TViewModelPtr<IOutlinerExtension>& InItem)
-	{
-		return UseLinkedFilteringUI()
-			? LinkedFilterViewModel->IsFilteredOut(InItem)
-			: bUseFilteredOut && InItem && InItem->IsFilteredOut();
-	};
-
-	FCurveEditorTree* CurveEditorTree = CurveEditor->GetTree();
-
-	// Guard against multiple broadcasts here and defer them until the end of this function
-	FScopedCurveEditorTreeEventGuard ScopedEventGuard = CurveEditorTree->ScopedEventGuard();
-
-	// Remove any stale tree items
-	for (auto It = ViewModelToTreeItemIDMap.CreateIterator(); It; ++It)
-	{
-		bool bIsRelevant = false;
-		const FCurveEditorTreeItemID ItemID(It.Value());
-		TViewModelPtr<ICurveEditorTreeItemExtension> ViewModel = CastViewModel<ICurveEditorTreeItemExtension>(It.Key().Pin());
-		if (ViewModel)
-		{
-			TViewModelPtr<IOutlinerExtension> OutlinerModel = ViewModel.ImplicitCast();
-			const bool bIsVisible = !IsFilteredOut(OutlinerModel);
-			
-			const FCurveEditorTreeItem* TreeItem = CurveEditorTree->FindItem(ItemID);
-
-			FCurveEditorTreeItemID ParentID;
-			if (auto Parent = ViewModel.AsModel()->FindAncestorOfType<ICurveEditorTreeItemExtension>())
-			{
-				ParentID = ViewModelToTreeItemIDMap.FindRef(Parent.AsModel());
-			}
-			
-			bIsRelevant = bIsVisible && TreeItem && TreeItem->GetParentID() == ParentID;
-		}
-		
-		if (!bIsRelevant)
-		{
-			if (ViewModel)
-			{
-				ViewModel->OnRemovedFromCurveEditor(CurveEditor);
-			}
-			CurveEditor->RemoveTreeItem(ItemID);
-			It.RemoveCurrent();
-		}
-	}
-
-	// Do a second pass to remove any items that were removed recursively above
-	for (auto It = ViewModelToTreeItemIDMap.CreateIterator(); It; ++It)
-	{
-		if (CurveEditorTree->FindItem(It->Value) == nullptr)
-		{
-			TreeItemIDToViewModelMap.Remove(It->Value);
-			It.RemoveCurrent();
-		}
-	}
-
-	// Iterate all non-filtered out outliners and check for curve editor tree extensions
-	const bool bIncludeRootNode = false;
-	bool bItemsAdded = false;
-	const TSharedPtr<FSequenceModel> OwnerModel = Sequencer->GetViewModel()->GetRootSequenceModel();
-	for (TParentFirstChildIterator<IOutlinerExtension> It(OwnerModel, bIncludeRootNode); It; ++It)
-	{
-		if (IsFilteredOut(*It))
-		{
-			It.IgnoreCurrentChildren();
-			continue;
-		}
-
-		if (TViewModelPtr<ICurveEditorTreeItemExtension> ChildViewModel = (*It).ImplicitCast())
-		{
-			const FCurveEditorTreeItemID ItemID = ViewModelToTreeItemIDMap.FindRef(ChildViewModel.AsModel());
-			if (!ItemID.IsValid())
-			{
-				bItemsAdded = true;
-				AddToCurveEditor(ChildViewModel, CurveEditor);
-			}
-		}
-	}
-
-	// If new items have been added, synchronize selection after the view models have been added to the curve editor. Synchronization depends on curve model tree item IDs
-	if (bItemsAdded)
-	{
-		RequestSyncSelection();
-	}
+	OnStartUpdateCurveEditorDelegate.Broadcast();
+	SyncSequencerToCurveEditor(*Sequencer, *CurveEditorTree);
+	OnStopUpdateCurveEditorDelegate.Broadcast();
 }
 
 FCurveEditorTreeItemID FCurveModelSyncer::AddToCurveEditor(
@@ -288,6 +207,92 @@ void FCurveModelSyncer::OnOutlinerSelectionChanged()
 		// after all filters have been applied, because the items we want to select in the curve editor
 		// might be currently filtered out, but will be visible when filters are re-evaluated. This is
 		// why curve editor integration runs in FSequencerNodeTree after filtering.
+		RequestSyncSelection();
+	}
+}
+
+void FCurveModelSyncer::SyncSequencerToCurveEditor(FSequencer& InSequencer, FCurveEditorTree& InTree)
+{
+	// Guard against multiple broadcasts here and defer them until the end of this function
+	const FScopedCurveEditorTreeEventGuard ScopedEventGuard = InTree.ScopedEventGuard();
+	
+	// TODO UE-364008: In the future, we can remove the paths with bUseFilteredOut.
+	const bool bUseFilteredOut = InSequencer.GetSequencerSettings()->GetLinkFiltersWithCurveEditor();
+	const auto IsFilteredOut = [this, bUseFilteredOut](const TViewModelPtr<IOutlinerExtension>& InItem)
+		{
+			return UseLinkedFilteringUI()
+				? LinkedFilterViewModel->IsFilteredOut(InItem)
+				: bUseFilteredOut && InItem && InItem->IsFilteredOut();
+		};
+	
+	for (auto It = ViewModelToTreeItemIDMap.CreateIterator(); It; ++It)
+	{
+		bool bIsRelevant = false;
+		const FCurveEditorTreeItemID ItemID(It.Value());
+		TViewModelPtr<ICurveEditorTreeItemExtension> ViewModel = CastViewModel<ICurveEditorTreeItemExtension>(It.Key().Pin());
+		if (ViewModel)
+		{
+			TViewModelPtr<IOutlinerExtension> OutlinerModel = ViewModel.ImplicitCast();
+			const bool bIsVisible = !IsFilteredOut(OutlinerModel);
+			
+			const FCurveEditorTreeItem* TreeItem = InTree.FindItem(ItemID);
+
+			FCurveEditorTreeItemID ParentID;
+			if (auto Parent = ViewModel.AsModel()->FindAncestorOfType<ICurveEditorTreeItemExtension>())
+			{
+				ParentID = ViewModelToTreeItemIDMap.FindRef(Parent.AsModel());
+			}
+			
+			bIsRelevant = bIsVisible && TreeItem && TreeItem->GetParentID() == ParentID;
+		}
+		
+		if (!bIsRelevant)
+		{
+			if (ViewModel)
+			{
+				ViewModel->OnRemovedFromCurveEditor(CurveEditor);
+			}
+			CurveEditor->RemoveTreeItem(ItemID);
+			It.RemoveCurrent();
+		}
+	}
+
+	// Do a second pass to remove any items that were removed recursively above
+	for (auto It = ViewModelToTreeItemIDMap.CreateIterator(); It; ++It)
+	{
+		if (InTree.FindItem(It->Value) == nullptr)
+		{
+			TreeItemIDToViewModelMap.Remove(It->Value);
+			It.RemoveCurrent();
+		}
+	}
+
+	// Iterate all non-filtered out outliners and check for curve editor tree extensions
+	const bool bIncludeRootNode = false;
+	bool bItemsAdded = false;
+	const TSharedPtr<FSequenceModel> OwnerModel = InSequencer.GetViewModel()->GetRootSequenceModel();
+	for (TParentFirstChildIterator<IOutlinerExtension> It(OwnerModel, bIncludeRootNode); It; ++It)
+	{
+		if (IsFilteredOut(*It))
+		{
+			It.IgnoreCurrentChildren();
+			continue;
+		}
+
+		if (TViewModelPtr<ICurveEditorTreeItemExtension> ChildViewModel = (*It).ImplicitCast())
+		{
+			const FCurveEditorTreeItemID ItemID = ViewModelToTreeItemIDMap.FindRef(ChildViewModel.AsModel());
+			if (!ItemID.IsValid())
+			{
+				bItemsAdded = true;
+				AddToCurveEditor(ChildViewModel, CurveEditor);
+			}
+		}
+	}
+
+	// If new items have been added, synchronize selection after the view models have been added to the curve editor. Synchronization depends on curve model tree item IDs
+	if (bItemsAdded)
+	{
 		RequestSyncSelection();
 	}
 }

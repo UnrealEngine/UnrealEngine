@@ -10,6 +10,7 @@
 #include "Templates/UnrealTemplate.h"
 
 class FSequencer;
+class FCurveEditorTree;
 
 namespace UE::Sequencer
 {
@@ -54,6 +55,10 @@ public:
 	
 	/** Invoked to request that the UI be updated with the current selection. */
 	FSimpleMulticastDelegate& OnRequestSyncCurveEditorUI() { return OnRequestSyncCurveEditorUIDelegate; }
+	/** Invoked before the curve editor is updated by UpdateCurveEditor. */
+	FSimpleMulticastDelegate& OnStartUpdateCurveEditor() { return OnStartUpdateCurveEditorDelegate; }
+	/** Invoked after the curve editor is updated by UpdateCurveEditor. */
+	FSimpleMulticastDelegate& OnStopUpdateCurveEditor() { return OnStopUpdateCurveEditorDelegate; }
 	
 private:
 	
@@ -72,6 +77,10 @@ private:
 	FTimerHandle SyncSelectionHandle;
 	/** Invoked to request that the UI be updated with the current selection. */
 	FSimpleMulticastDelegate OnRequestSyncCurveEditorUIDelegate;
+	/** Invoked before the curve editor is updated by UpdateCurveEditor. */
+	FSimpleMulticastDelegate OnStartUpdateCurveEditorDelegate;
+	/** Invoked after the curve editor is updated by UpdateCurveEditor. */
+	FSimpleMulticastDelegate OnStopUpdateCurveEditorDelegate;
 	
 	/** Suspends syncing selection to Curve Editor. */
 	FSuspendCounter SelectionSyncSuspension;
@@ -85,6 +94,9 @@ private:
 	void OnNodeTreeUpdated() { UpdateCurveEditor(); }
 	/** Syncs Curve Editor's selection if selection syncing is enabled. */
 	void OnOutlinerSelectionChanged();
+	
+	/** Applies Sequencer's selection to the curve editor tree. */
+	void SyncSequencerToCurveEditor(FSequencer& InSequencer, FCurveEditorTree& InTree);
 	
 	/** Cancels any pending transactions. */
 	void CleanUpPendingSyncSelection();
