@@ -364,6 +364,12 @@ static void WINAPI NSD_ResolveCallback(DWORD Status, PVOID Context, PDNS_SERVICE
 		InetNtopW(AF_INET, &Addr, AddrStr, INET_ADDRSTRLEN);
 		Info.Address = FString(AddrStr);
 	}
+	else if (pInstance->ip6Address)
+	{
+		WCHAR AddrStr[INET6_ADDRSTRLEN];
+		InetNtopW(AF_INET6, pInstance->ip6Address, AddrStr, INET6_ADDRSTRLEN);
+		Info.Address = FString(AddrStr);
+	}
 
 	for (DWORD i = 0; i < pInstance->dwPropertyCount; i++)
 	{

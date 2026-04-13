@@ -18,7 +18,7 @@ struct FNetworkServiceInfo
 	/** Resolved hostname of the service provider */
 	FString HostName;
 
-	/** Resolved IP address (IPv4 string) */
+	/** Resolved IP address (IPv4 or IPv6 string, e.g. "192.168.1.100" or "2001:db8::1") */
 	FString Address;
 
 	/** Resolved port number */

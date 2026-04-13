@@ -79,6 +79,8 @@ public:
 
 	virtual int32 GetAddressInfoHintFlag(EAddressInfoFlags InFlags) const override;
 
+	virtual FSocket* CreateSocket(const FName& SocketType, const FString& SocketDescription, const FName& ProtocolType) override;
+
 	virtual bool GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAddr>>& OutAddresses) override;
 
 	virtual FName GetDefaultSocketProtocolFamily() const override

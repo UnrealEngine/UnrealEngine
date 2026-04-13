@@ -111,6 +111,25 @@ const TCHAR* FSocketSubsystemAndroid::GetSocketAPIName() const
 	return TEXT("BSD_Android");
 }
 
+/**
+ * Creates a socket and ensures IPv6 sockets are dual-stack capable (IPV6_V6ONLY=false).
+ * This matches the behavior of iOS, Unix, and Windows socket subsystems, allowing a
+ * single IPv6 socket to accept both IPv4 and IPv6 connections.
+ */
+FSocket* FSocketSubsystemAndroid::CreateSocket(const FName& SocketType, const FString& SocketDescription, const FName& ProtocolType)
+{
+	FSocketBSD* NewSocket = (FSocketBSD*)FSocketSubsystemBSD::CreateSocket(SocketType, SocketDescription, ProtocolType);
+	if (NewSocket != nullptr)
+	{
+		NewSocket->SetIPv6Only(false);
+	}
+	else
+	{
+		UE_LOG(LogSockets, Warning, TEXT("Failed to create socket %s [%s]"), *SocketType.ToString(), *SocketDescription);
+	}
+	return NewSocket;
+}
+
 /** Priority values for Android adapters. This code is copied from the iOS system as well. */
 enum class EAdapterPriorityValues : uint8
 {

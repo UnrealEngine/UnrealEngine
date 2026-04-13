@@ -5,9 +5,14 @@ package com.epicgames.unreal;
 import android.content.Context;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
+import android.os.Build;
 import android.util.Log;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.Inet6Address;
+import java.net.NetworkInterface;
+import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -284,6 +289,121 @@ public class NetworkServiceDiscoveryHelper
 	}
 
 	// ------------------------------------------------------------------
+	//  Route-check helpers
+	// ------------------------------------------------------------------
+
+	/**
+	 * Returns true if the device has at least one routable (non-link-local, non-APIPA)
+	 * IPv4 address on any active network interface.
+	 */
+	private static boolean hasRoutableIPv4Address()
+	{
+		try
+		{
+			Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+			while (interfaces != null && interfaces.hasMoreElements())
+			{
+				NetworkInterface iface = interfaces.nextElement();
+				if (!iface.isUp() || iface.isLoopback())
+				{
+					continue;
+				}
+
+				Enumeration<InetAddress> addrs = iface.getInetAddresses();
+				while (addrs.hasMoreElements())
+				{
+					InetAddress addr = addrs.nextElement();
+					if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && !addr.isLinkLocalAddress())
+					{
+						Log.d(TAG, "Device has routable IPv4 address: " + addr.getHostAddress() + " on " + iface.getName());
+						return true;
+					}
+				}
+			}
+		}
+		catch (Exception e)
+		{
+			Log.w(TAG, "Failed to enumerate network interfaces: " + e.getMessage());
+			return true; // Assume IPv4 is available if we can't check
+		}
+
+		Log.d(TAG, "Device has no routable IPv4 address");
+		return false;
+	}
+
+	/**
+	 * Finds the best routable address from a resolved service. On API 34+
+	 * (Android 14), NsdServiceInfo provides all addresses and we probe each
+	 * one. On older APIs only a single address is available so we use it as-is.
+	 */
+	private static InetAddress findRoutableAddress(NsdServiceInfo info)
+	{
+		if (Build.VERSION.SDK_INT >= 34)
+		{
+			return findRoutableAddressApi34(info);
+		}
+
+		// Pre-API 34: only one address available
+		InetAddress host = info.getHost();
+		if (host != null)
+		{
+			if (host instanceof Inet6Address && host.isLinkLocalAddress())
+			{
+				Log.d(TAG, "Skipping IPv6 " + host.getHostAddress() + " — link-local (pre-API 34)");
+				return null;
+			}
+			String addrType = (host instanceof Inet6Address) ? "IPv6" : "IPv4";
+			Log.d(TAG, "Candidate " + addrType + " " + host.getHostAddress() + " (single address, pre-API 34)");
+		}
+		return host;
+	}
+
+	/**
+	 * API 34+ path: iterates all resolved addresses and picks the best one.
+	 * Skips IPv4 candidates if the device has no routable IPv4 address.
+	 * Skips IPv6 link-local addresses. Returns the first viable candidate.
+	 */
+	private static InetAddress findRoutableAddressApi34(NsdServiceInfo info)
+	{
+		java.util.List<InetAddress> addresses = info.getHostAddresses();
+		boolean bHasRoutableIPv4 = hasRoutableIPv4Address();
+
+		// First pass: log all candidates
+		Log.d(TAG, "Service resolved with " + addresses.size() + " address(es) (device has routable IPv4: " + bHasRoutableIPv4 + "):");
+		for (InetAddress addr : addresses)
+		{
+			String addrType = (addr instanceof Inet6Address) ? "IPv6" : "IPv4";
+			boolean linkLocal = addr.isLinkLocalAddress();
+			Log.d(TAG, "  " + addrType + " " + addr.getHostAddress() + (linkLocal ? " (link-local)" : ""));
+		}
+
+		// Second pass: pick the first viable address
+		for (InetAddress candidate : addresses)
+		{
+			// Skip IPv6 link-local addresses
+			if (candidate instanceof Inet6Address && candidate.isLinkLocalAddress())
+			{
+				continue;
+			}
+
+			// Skip IPv4 candidates if the device has no routable IPv4
+			if (candidate instanceof Inet4Address && !bHasRoutableIPv4)
+			{
+				Log.d(TAG, "Skipping IPv4 " + candidate.getHostAddress() + " — device has no routable IPv4");
+				continue;
+			}
+
+			String addrType = (candidate instanceof Inet6Address) ? "IPv6" : "IPv4";
+			Log.d(TAG, "Selected " + addrType + " " + candidate.getHostAddress());
+			return candidate;
+		}
+
+		// No viable address found — fall back to legacy single-address API
+		Log.w(TAG, "No viable address found, falling back to " + info.getHost());
+		return info.getHost();
+	}
+
+	// ------------------------------------------------------------------
 	//  Service Resolution
 	// ------------------------------------------------------------------
 
@@ -313,8 +433,8 @@ public class NetworkServiceDiscoveryHelper
 			{
 				Log.d(TAG, "Resolved: " + info.getServiceName() + " -> " + info.getHost() + ":" + info.getPort());
 
-				InetAddress host = info.getHost();
-				String hostAddress = (host != null) ? host.getHostAddress() : "";
+				InetAddress routableHost = findRoutableAddress(info);
+				String hostAddress = (routableHost != null) ? routableHost.getHostAddress() : "";
 
 				Map<String, byte[]> attributes = info.getAttributes();
 				String[] keys = new String[attributes.size()];
