@@ -118,9 +118,19 @@ namespace UE::Physics
 			return SceneRaw->Query(QueryDesc, OutHits);
 		}
 
-		void Tick(float Dt) requires CIsGameContext<FContext>
+		void StartTick(const float InDt) requires CIsGameContext<FContext>
 		{
-			SceneRaw->Tick(Dt);
+			SceneRaw->StartTick(InDt);
+		}
+
+		void WaitOnTick() requires CIsGameContext<FContext>
+		{
+			SceneRaw->WaitOnTick();
+		}
+
+		void EndTick() requires CIsGameContext<FContext>
+		{
+			SceneRaw->EndTick();
 		}
 
 		UE_INTERNAL void Reset()

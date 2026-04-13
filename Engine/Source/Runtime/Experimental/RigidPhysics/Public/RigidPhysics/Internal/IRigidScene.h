@@ -35,7 +35,9 @@ namespace UE::Physics
 		UE_INTERNAL RIGIDPHYSICS_API virtual bool Query(const FRigidQueryDesc& InQueryDesc, TArray<FRigidQueryHit>& OutHits);
 
 		// Advance the simulation by Dt. If the implementation is asynchronous, this will return immediately
-		UE_INTERNAL RIGIDPHYSICS_API virtual void Tick(float InDt);
+		UE_INTERNAL RIGIDPHYSICS_API virtual void StartTick(const float InDt);
+		UE_INTERNAL RIGIDPHYSICS_API virtual void WaitOnTick();
+		UE_INTERNAL RIGIDPHYSICS_API virtual void EndTick();
 
 		// GT Only API - Move this somehow
 		UE_INTERNAL RIGIDPHYSICS_API virtual void RegisterModifier(IRigidSceneModifier* InModifier);

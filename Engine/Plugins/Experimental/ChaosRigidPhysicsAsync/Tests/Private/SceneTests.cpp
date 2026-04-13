@@ -159,7 +159,8 @@ namespace Chaos::LowLevelTest
 			{
 				if (FRigidContextGameRW Context = SceneHandle.LockRW())
 				{
-					Context.GetScene()->Tick(Dt);
+					Context.GetScene()->StartTick(Dt);
+					Context.GetScene()->EndTick();
 
 					// Dynamic body should have moved under gravity
 					if (TRigidBodyPtr<FRigidContextGameRW> BodyPtr = DynamicBodyHandle.Pin(Context))
@@ -214,7 +215,8 @@ namespace Chaos::LowLevelTest
 				// Add Collision
 				BodyHandle.Pin(Context)->CreateShape(MakeBoxShape(FVector3f(100, 100, 100)));
 
-				Context->Tick(Dt);
+				Context->StartTick(Dt);
+				Context->EndTick();
 
 				// Destroy the body
 				Context->DestroyBody(BodyHandle.Pin(Context));
@@ -271,17 +273,20 @@ namespace Chaos::LowLevelTest
 		{
 			Context->RegisterModifier(&SceneModifier);
 
-			Context->Tick(Dt);
+			Context->StartTick(Dt);
+			Context->EndTick();
 			CHECK(PreSimCallCount == 1);
 			CHECK(PreTickCallCount == 1);
 
-			Context->Tick(Dt);
+			Context->StartTick(Dt);
+			Context->EndTick();
 			CHECK(PreSimCallCount == 2);
 			CHECK(PreTickCallCount == 2);
 
 			Context->UnregisterModifier(&SceneModifier);
 
-			Context->Tick(Dt);
+			Context->StartTick(Dt);
+			Context->EndTick();
 			CHECK(PreSimCallCount == 2);
 			CHECK(PreTickCallCount == 2);
 		}
@@ -354,7 +359,8 @@ namespace Chaos::LowLevelTest
 			CHECK(BodyPtr1->GetTransform().GetLocation().X == 0.0);
 			CHECK(BodyPtr2->GetTransform().GetLocation().X == 0.0);
 
-			Context->Tick(Dt);
+			Context->StartTick(Dt);
+			Context->EndTick();
 
 			// Both bodies were moved in callbacks
 			CHECK(BodyPtr1->GetTransform().GetLocation().X == 200.0);
