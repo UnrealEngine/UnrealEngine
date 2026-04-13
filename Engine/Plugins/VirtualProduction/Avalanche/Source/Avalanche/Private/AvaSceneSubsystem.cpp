@@ -17,6 +17,22 @@ namespace UE::Ava::Private
 			EWorldType::Type::Inactive,
 			EWorldType::Type::EditorPreview,
 		};
+
+	const ULevel* GetLevel(const UObject* InContextObject, const UWorld* InWorld)
+	{
+		if (InContextObject)
+		{
+			if (const ULevel* ContextLevel = Cast<ULevel>(InContextObject))
+			{
+				return ContextLevel;
+			}
+			if (const ULevel* OuterLevel = InContextObject->GetTypedOuter<ULevel>())
+			{
+				return OuterLevel;
+			}
+		}
+		return InWorld ? InWorld->PersistentLevel : nullptr;
+	}
 }
 
 void UAvaSceneSubsystem::RegisterSceneInterface(ULevel* InLevel, IAvaSceneInterface* InSceneInterface)
@@ -46,11 +62,21 @@ IAvaSceneInterface* UAvaSceneSubsystem::GetSceneInterface(const ULevel* InLevel)
 
 IAvaSceneInterface* UAvaSceneSubsystem::FindSceneInterface(const ULevel* InLevel)
 {
-	AAvaScene* SceneActor = nullptr;
-	if (InLevel)
+	if (!InLevel)
 	{
-		InLevel->Actors.FindItemByClass(&SceneActor);
+		return nullptr;
 	}
+
+	if (const UAvaSceneSubsystem* SceneSubsystem = InLevel->OwningWorld ? InLevel->OwningWorld->GetSubsystem<UAvaSceneSubsystem>() : nullptr)
+	{
+		if (IAvaSceneInterface* SceneInterface = SceneSubsystem->GetSceneInterface(InLevel))
+		{
+			return SceneInterface;
+		}
+	}
+
+	AAvaScene* SceneActor = nullptr;
+	InLevel->Actors.FindItemByClass(&SceneActor);
 	return SceneActor;
 }
 
@@ -58,6 +84,56 @@ bool UAvaSceneSubsystem::IsReadyToPlay(const UObject* InContextObject) const
 {
 	const IText3DBuildSystemInterface* const TextBuildSystem = UE::Text3D::Utilities::FindBuildSystem(this);
 	return !TextBuildSystem || !TextBuildSystem->IsBuildInProgress();
+}
+
+TArray<AActor*> UAvaSceneSubsystem::GatherSceneTreeActors(const UObject* InContextObject, const AActor* InParentActor, bool bInIncludeDescendants)
+{
+	UWorld* const World = GEngine ? GEngine->GetWorldFromContextObject(InContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
+	if (!World)
+	{
+		return {};
+	}
+
+	const ULevel* const Level = UE::Ava::Private::GetLevel(InContextObject, World);
+	if (!Level)
+	{
+		return {};
+	}
+
+	IAvaSceneInterface* const SceneInterface = UAvaSceneSubsystem::FindSceneInterface(Level);
+	if (!SceneInterface)
+	{
+		return {};
+	}
+
+	FAvaSceneTree& SceneTree = SceneInterface->GetSceneTree();
+
+	TArray<AActor*> Actors;
+	if (InParentActor)
+	{
+		InParentActor->GetAttachedActors(Actors, /*bResetArray*/false, bInIncludeDescendants);
+	}
+	else
+	{
+		Actors = Level->Actors;	
+	}
+
+	if (!SceneTree.IsSorted())
+	{
+		SceneTree.SortItems();
+		SceneTree.ResolveObjects(World);
+	}
+
+	Actors.Remove(nullptr);
+	Actors.Sort(
+		[&SceneTree, World](const AActor& A, const AActor& B)
+		{
+			const FAvaSceneTreeNode* NodeA = SceneTree.FindObjectTreeNode(&A, World);
+			const FAvaSceneTreeNode* NodeB = SceneTree.FindObjectTreeNode(&B, World);
+			return FAvaSceneTree::CompareTreeItemOrder(NodeA, NodeB);
+		});
+
+	return Actors;
 }
 
 void UAvaSceneSubsystem::PostInitialize()
