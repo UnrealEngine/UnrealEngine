@@ -55,7 +55,7 @@ enum class EBlockCanary : uint8
 	PreFork = 0xb7,
 	PostFork = 0xca,
 #else
-	Value = 0xe3 
+	Value = 0xe3
 #endif
 };
 
@@ -92,7 +92,7 @@ public:
 		void SetCanary(ECanary ShouldBe, bool bPreexisting, bool bGuaranteedToBeNew);
 
 		bool HasFreeBin() const;
-		void* AllocateBin();
+		void* AllocateBin(uint32 BinSize);
 
 		SIZE_T GetOSRequestedBytes() const;
 		SIZE_T GetOsAllocatedBytes() const;
@@ -112,13 +112,9 @@ private:
 	/** Information about a piece of free memory. */
 	struct FFreeBlock
 	{
-		inline FFreeBlock(uint32 InPageSize, uint16 InBinSize, uint8 InPoolIndex, EBlockCanary InCanary)
-			: BinSize(InBinSize)
-			, PoolIndex(InPoolIndex)
-			, CanaryAndForkState(InCanary)
-			, NextFreeBlock(nullptr)
+		inline FFreeBlock(uint32 InPageSize, uint16 InBinSize)
+			: NextFreeBlock(0)
 		{
-			check(InPoolIndex < MAX_uint8 && InBinSize <= MAX_uint16);
 			NumFreeBins = InPageSize / InBinSize;
 			if (NumFreeBins * InBinSize + sizeof(FFreeBlock) > InPageSize)
 			{
@@ -132,7 +128,17 @@ private:
 			return NumFreeBins;
 		}
 
-		inline void* AllocateBin()
+		FORCEINLINE FFreeBlock* GetNextFreeBlock() const
+		{
+			return (FFreeBlock*)NextFreeBlock;
+		}
+
+		FORCEINLINE void SetNextFreeBlock(FFreeBlock* Next)
+		{
+			NextFreeBlock = uint64(Next);
+		}
+
+		inline void* AllocateBin(uint32 BinSize)
 		{
 			--NumFreeBins;
 			// this is a pointer to a whole 64KB block
@@ -145,16 +151,31 @@ private:
 			return (uint8*)this + (NumFreeBins * BinSize);
 		}
 
+		constexpr static uint32 MaxBitsForFreeBins = 32 - FMath::CountLeadingZeros((UE_MB2_LARGE_ALLOC - 16) / 16);	// max number of free bins in the 64kb page - 4095, fits into 12 bits
+		static_assert(MaxBitsForFreeBins <= 16, "NextFreeBlockIndex should fit in 16 bits");
+
+		uint64 NumFreeBins : 16;		// Number of consecutive free bins here, at least 1
+		uint64 NextFreeBlock : 48;		// Next free block in another pool
+	};
+
+	struct FPoolHeader : public FFreeBlock
+	{
+		inline FPoolHeader(uint32 InPageSize, uint16 InBinSize, uint8 InPoolIndex, EBlockCanary InCanary)
+			: FFreeBlock(InPageSize, InBinSize)
+			, BinSize(InBinSize)
+			, PoolIndex(InPoolIndex)
+			, CanaryAndForkState(InCanary)
+		{
+			check(InPoolIndex < MAX_uint8 && InBinSize <= MAX_uint16);
+		}
+
 		uint16 BinSize;				// Size of the bins that this list points to
 		uint8 PoolIndex;			// Index of this pool
 
 		// Normally this value just functions as a canary to detect invalid memory state.
 		// When process forking is supported, it's still a canary but it has two valid values.
 		// One value is used pre-fork and one post-fork and the value is used to avoid freeing memory in pages shared with the parent process.
-		EBlockCanary CanaryAndForkState; 
-
-		uint32 NumFreeBins;          // Number of consecutive free bins here, at least 1.
-		FFreeBlock*  NextFreeBlock;  // Next free block in another pool
+		EBlockCanary CanaryAndForkState;
 	};
 
 	struct FPoolList
@@ -227,9 +248,9 @@ private:
 #endif
 	}
 
-	static FORCEINLINE FFreeBlock* GetPoolHeaderFromPointer(void* Ptr)
+	static FORCEINLINE FPoolHeader* GetPoolHeaderFromPointer(void* Ptr)
 	{
-		return (FFreeBlock*)AlignDown(Ptr, UE_MB2_LARGE_ALLOC);
+		return (FPoolHeader*)AlignDown(Ptr, UE_MB2_LARGE_ALLOC);
 	}
 
 #if UE_MB2_DOUBLE_FREE_DETECTION
@@ -262,9 +283,9 @@ public:
 	{
 		if (!IsOSAllocation(Ptr))
 		{
-			const FFreeBlock* Free = GetPoolHeaderFromPointer(Ptr);
-			CanaryTest(Free);
-			SizeOut = Free->BinSize;
+			const FPoolHeader* Header = GetPoolHeaderFromPointer(Ptr);
+			CanaryTest(Header);
+			SizeOut = Header->BinSize;
 			return true;
 		}
 		return false;
@@ -304,17 +325,17 @@ public:
 	void* MallocExternalSmall(SIZE_T Size, uint32 Alignment);
 	void* MallocExternalLarge(SIZE_T Size, uint32 Alignment);
 
-	void CanaryFail(const FFreeBlock* Block) const;
-	inline void CanaryTest(const FFreeBlock* Block) const
+	void CanaryFail(const FPoolHeader* Header) const;
+	inline void CanaryTest(const FPoolHeader* Header) const
 	{
 #if BINNED2_FORK_SUPPORT
 		// When we support forking there are two valid canary values.
-		if (Block->CanaryAndForkState != CurrentCanary && Block->CanaryAndForkState != OldCanary)
+		if (Header->CanaryAndForkState != CurrentCanary && Header->CanaryAndForkState != OldCanary)
 #else
-		if (Block->CanaryAndForkState != CurrentCanary)
+		if (Header->CanaryAndForkState != CurrentCanary)
 #endif
 		{
-			CanaryFail(Block);
+			CanaryFail(Header);
 		}
 	}
 
