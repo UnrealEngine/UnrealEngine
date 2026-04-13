@@ -24,7 +24,7 @@ UEnvQueryGenerator_OnCircle::UEnvQueryGenerator_OnCircle(const FObjectInitialize
 	CircleRadius.DefaultValue = 1000.0f;
 	SpaceBetween.DefaultValue = 50.0f;
 	NumberOfPoints.DefaultValue = 8;
-	PointOnCircleSpacingMethod = EPointOnCircleSpacingMethod::BySpaceBetween;
+	PointOnCircleSpacingMethod = EEnvQueryPointSpacingMethod::BySpaceBetween;
 	ArcDirection.DirMode = EEnvDirection::TwoPoints;
 	ArcDirection.LineFrom = UEnvQueryContext_Querier::StaticClass();
 	ArcDirection.Rotation = UEnvQueryContext_Querier::StaticClass();
@@ -147,8 +147,8 @@ void UEnvQueryGenerator_OnCircle::GenerateItems(FEnvQueryInstance& QueryInstance
 	if ((AngleDegree <= 0.f) || 
 		(AngleDegree > 360.f) || 
 		(RadiusValue <= 0.f) || 
-		((PointOnCircleSpacingMethod == EPointOnCircleSpacingMethod::BySpaceBetween) && (ItemSpace <= 0.f)) ||
-		((PointOnCircleSpacingMethod == EPointOnCircleSpacingMethod::ByNumberOfPoints) && (NumPoints <= 0)))
+		((PointOnCircleSpacingMethod == EEnvQueryPointSpacingMethod::BySpaceBetween) && (ItemSpace <= 0.f)) ||
+		((PointOnCircleSpacingMethod == EEnvQueryPointSpacingMethod::ByNumberOfPoints) && (NumPoints <= 0)))
 	{
 		return;
 	}
@@ -162,14 +162,14 @@ void UEnvQueryGenerator_OnCircle::GenerateItems(FEnvQueryInstance& QueryInstance
 	int32 NumStepsBetween;
 	switch (PointOnCircleSpacingMethod)
 	{
-		case EPointOnCircleSpacingMethod::BySpaceBetween:
+		case EEnvQueryPointSpacingMethod::BySpaceBetween:
 		{
 			StepsCount = FMath::CeilToInt(ArcLength / ItemSpace) + 1;
 			NumStepsBetween = StepsCount - 1;
 			break;
 		}
 
-		case EPointOnCircleSpacingMethod::ByNumberOfPoints:
+		case EEnvQueryPointSpacingMethod::ByNumberOfPoints:
 		{
 			StepsCount = NumPoints;
 			NumStepsBetween = StepsCount;
@@ -314,7 +314,7 @@ FText UEnvQueryGenerator_OnCircle::GetDescriptionDetails() const
 	Args.Add(TEXT("NumberOfPoints"), FText::FromString(NumberOfPoints.ToString()));
 	Args.Add(TEXT("TraceData"), TraceData.ToText(FEnvTraceData::Detailed));
 
-	FText Desc = PointOnCircleSpacingMethod == EPointOnCircleSpacingMethod::BySpaceBetween 
+	FText Desc = PointOnCircleSpacingMethod == EEnvQueryPointSpacingMethod::BySpaceBetween 
 		? FText::Format(LOCTEXT("OnCircleDescriptionSpan", "radius: {Radius}, item span: {ItemSpacing}\n{TraceData}"), Args)
 		: FText::Format(LOCTEXT("OnCircleDescriptionNumItems", "radius: {Radius}, number of items to generate: {NumberOfPoints}\n{TraceData}"), Args);
 

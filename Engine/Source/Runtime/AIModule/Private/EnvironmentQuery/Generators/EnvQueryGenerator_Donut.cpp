@@ -12,6 +12,8 @@ UEnvQueryGenerator_Donut::UEnvQueryGenerator_Donut(const FObjectInitializer& Obj
 	Center = UEnvQueryContext_Querier::StaticClass();
 	InnerRadius.DefaultValue = 300.0f;
 	OuterRadius.DefaultValue = 1000.0f;
+	PointOnRingSpacingMethod = EEnvQueryPointSpacingMethod::ByNumberOfPoints;
+	SpaceBetweenPoints.DefaultValue = 50.f;
 	NumberOfRings.DefaultValue = 3;
 	PointsPerRing.DefaultValue = 8;
 	ArcDirection.DirMode = EEnvDirection::TwoPoints;
@@ -94,72 +96,126 @@ bool UEnvQueryGenerator_Donut::GenerateDonutNavPoints(const TArray<FVector>& Cen
 	OuterRadius.BindData(BindOwner, QueryInstance.QueryID);
 	NumberOfRings.BindData(BindOwner, QueryInstance.QueryID);
 	PointsPerRing.BindData(BindOwner, QueryInstance.QueryID);
+	SpaceBetweenPoints.BindData(BindOwner, QueryInstance.QueryID);
 	ArcAngle.BindData(BindOwner, QueryInstance.QueryID);
 
-	FVector::FReal ArcAngleValue = ArcAngle.GetValue();
-	FVector::FReal InnerRadiusValue = InnerRadius.GetValue();
-	FVector::FReal OuterRadiusValue = OuterRadius.GetValue();
-	int32 NumRings = NumberOfRings.GetValue();
-	int32 NumPoints = PointsPerRing.GetValue();
+	const FVector::FReal ArcAngleValue = ArcAngle.GetValue();
+	const FVector::FReal InnerRadiusValue = InnerRadius.GetValue();
+	const FVector::FReal OuterRadiusValue = OuterRadius.GetValue();
+	const int32 NumRings = NumberOfRings.GetValue();
 
 	if ((InnerRadiusValue < 0.) || (OuterRadiusValue <= 0.) ||
-		(InnerRadiusValue > OuterRadiusValue) ||
-		(NumRings < 1) || (NumPoints < 1))
+		(InnerRadiusValue > OuterRadiusValue) || (NumRings < 1))
 	{
 		return false;
 	}
 
 	const FVector::FReal ArcBisectDeg = GetArcBisectorAngle(QueryInstance);
 	const FVector::FReal ArcAngleDeg = FMath::Clamp(ArcAngleValue, 0., 360.);
-
 	const FVector::FReal RadiusDelta = NumRings > 1 ? (OuterRadiusValue - InnerRadiusValue) / (NumRings - 1) : 0.;
-	const FVector::FReal AngleDelta = 2. * UE_DOUBLE_PI / NumPoints;
-	FVector::FReal SectionAngle = FMath::DegreesToRadians(ArcBisectDeg);
 
-	Points.Reserve(NumPoints * NumRings * CenterPoints.Num());
-
-	if (!bUseSpiralPattern)
+	// Handle the two spacing methods differently
+	if (PointOnRingSpacingMethod == EEnvQueryPointSpacingMethod::ByNumberOfPoints)
 	{
-		for (int32 SectionIdx = 0; SectionIdx < NumPoints; SectionIdx++, SectionAngle += AngleDelta)
+		// ByNumberOfPoints: All rings have the same point count
+		const int32 NumPoints = PointsPerRing.GetValue();
+		if (NumPoints < 1)
 		{
-			if (IsAngleAllowed(SectionAngle, ArcBisectDeg, ArcAngleDeg, bDefineArc))
-			{
-				const FVector::FReal SinValue = FMath::Sin(SectionAngle);
-				const FVector::FReal CosValue = FMath::Cos(SectionAngle);
+			return false;
+		}
 
-				FVector::FReal RingRadius = InnerRadiusValue;
-				for (int32 RingIdx = 0; RingIdx < NumRings; RingIdx++, RingRadius += RadiusDelta)
+		const FVector::FReal AngleDelta = 2. * UE_DOUBLE_PI / NumPoints;
+		FVector::FReal SectionAngle = FMath::DegreesToRadians(ArcBisectDeg);
+
+		Points.Reserve(NumPoints * NumRings * CenterPoints.Num());
+
+		if (!bUseSpiralPattern)
+		{
+			for (int32 SectionIdx = 0; SectionIdx < NumPoints; SectionIdx++, SectionAngle += AngleDelta)
+			{
+				if (IsAngleAllowed(SectionAngle, ArcBisectDeg, ArcAngleDeg, bDefineArc))
 				{
-					const FVector RingPos(RingRadius * CosValue, RingRadius * SinValue, 0.);
-					for (int32 ContextIdx = 0; ContextIdx < CenterPoints.Num(); ContextIdx++)
+					const FVector::FReal SinValue = FMath::Sin(SectionAngle);
+					const FVector::FReal CosValue = FMath::Cos(SectionAngle);
+
+					FVector::FReal RingRadius = InnerRadiusValue;
+					for (int32 RingIdx = 0; RingIdx < NumRings; RingIdx++, RingRadius += RadiusDelta)
 					{
-						const FNavLocation PointPos = FNavLocation(CenterPoints[ContextIdx] + RingPos);
-						Points.Add(PointPos);
+						const FVector RingPos(RingRadius * CosValue, RingRadius * SinValue, 0.);
+						for (int32 ContextIdx = 0; ContextIdx < CenterPoints.Num(); ContextIdx++)
+						{
+							const FNavLocation PointPos = FNavLocation(CenterPoints[ContextIdx] + RingPos);
+							Points.Add(PointPos);
+						}
+					}
+				}
+			}
+		}
+		else
+		{	// In order to spiral, we need to change the angle for each ring as well as each spoke.  By changing it as a
+			// fraction of the SectionAngle, we guarantee that the offset won't cross to the starting point of the next
+			// spoke.
+			const FVector::FReal RingAngleDelta = AngleDelta / NumRings;
+			FVector::FReal RingRadius = InnerRadiusValue;
+			FVector::FReal CurrentRingAngleDelta = 0.f;
+
+			// So, start with ring angle and then add section angle.
+			for (int32 RingIdx = 0; RingIdx < NumRings; RingIdx++, RingRadius += RadiusDelta, CurrentRingAngleDelta += RingAngleDelta)
+			{
+				for (int32 SectionIdx = 0; SectionIdx < NumPoints; SectionIdx++, SectionAngle += AngleDelta)
+				{
+					FVector::FReal RingSectionAngle = CurrentRingAngleDelta + SectionAngle;
+					if (IsAngleAllowed(RingSectionAngle, ArcBisectDeg, ArcAngleDeg, bDefineArc))
+					{
+						const FVector::FReal SinValue = FMath::Sin(RingSectionAngle);
+						const FVector::FReal CosValue = FMath::Cos(RingSectionAngle);
+
+						const FVector RingPos(RingRadius * CosValue, RingRadius * SinValue, 0.);
+						for (int32 ContextIdx = 0; ContextIdx < CenterPoints.Num(); ContextIdx++)
+						{
+							const FNavLocation PointPos = FNavLocation(CenterPoints[ContextIdx] + RingPos);
+							Points.Add(PointPos);
+						}
 					}
 				}
 			}
 		}
 	}
-	else
-	{	// In order to spiral, we need to change the angle for each ring as well as each spoke.  By changing it as a
-		// fraction of the SectionAngle, we guarantee that the offset won't cross to the starting point of the next
-		// spoke.
-		const FVector::FReal RingAngleDelta = AngleDelta / NumRings;
-		FVector::FReal RingRadius = InnerRadiusValue;
-		FVector::FReal CurrentRingAngleDelta = 0.f;
-
-		// So, start with ring angle and then add section angle.
-		for (int32 RingIdx = 0; RingIdx < NumRings; RingIdx++, RingRadius += RadiusDelta, CurrentRingAngleDelta += RingAngleDelta)
+	else // BySpaceBetween
+	{
+		// BySpaceBetween: Each ring has different point count based on its circumference
+		const FVector::FReal SpaceBetweenPointsValue = SpaceBetweenPoints.GetValue();
+		if (SpaceBetweenPointsValue <= 0.0)
 		{
-			for (int32 SectionIdx = 0; SectionIdx < NumPoints; SectionIdx++, SectionAngle += AngleDelta)
-			{
-				FVector::FReal RingSectionAngle = CurrentRingAngleDelta + SectionAngle;
-				if (IsAngleAllowed(RingSectionAngle, ArcBisectDeg, ArcAngleDeg, bDefineArc))
-				{
-					const FVector::FReal SinValue = FMath::Sin(RingSectionAngle);
-					const FVector::FReal CosValue = FMath::Cos(RingSectionAngle);
+			return false;
+		}
 
+		FVector::FReal RingRadius = InnerRadiusValue;
+
+		// Reserve approximate space (use outer ring's count as upper bound)
+		const FVector::FReal OuterArcLength = 2.0 * UE_DOUBLE_PI * OuterRadiusValue * ArcAngleDeg / 360.0;
+		const int32 ApproxMaxPoints = FMath::CeilToInt(OuterArcLength / SpaceBetweenPointsValue) + 1;
+		Points.Reserve(ApproxMaxPoints * NumRings * CenterPoints.Num());
+
+		FVector::FReal SectionAngle = FMath::DegreesToRadians(ArcBisectDeg);
+		// Generate points for each ring independently
+		for (int32 RingIdx = 0; RingIdx < NumRings; RingIdx++, RingRadius += RadiusDelta)
+		{
+			// Calculate point count for this specific ring
+			const FVector::FReal RingLength = 2.0 * UE_DOUBLE_PI * RingRadius;
+			const int32 RingPointCount = FMath::CeilToInt(RingLength / SpaceBetweenPointsValue) + 1;
+
+			// Generate points evenly distributed around this ring
+			const FVector::FReal RingAngleDelta = 2.0 * UE_DOUBLE_PI / RingPointCount;
+
+			for (int32 PointIdx = 0; PointIdx < RingPointCount; PointIdx++, SectionAngle += RingAngleDelta)
+			{
+				if (IsAngleAllowed(SectionAngle, ArcBisectDeg, ArcAngleDeg, bDefineArc))
+				{
+					const FVector::FReal SinValue = FMath::Sin(SectionAngle);
+					const FVector::FReal CosValue = FMath::Cos(SectionAngle);
 					const FVector RingPos(RingRadius * CosValue, RingRadius * SinValue, 0.);
+
 					for (int32 ContextIdx = 0; ContextIdx < CenterPoints.Num(); ContextIdx++)
 					{
 						const FNavLocation PointPos = FNavLocation(CenterPoints[ContextIdx] + RingPos);
@@ -167,6 +223,9 @@ bool UEnvQueryGenerator_Donut::GenerateDonutNavPoints(const TArray<FVector>& Cen
 					}
 				}
 			}
+
+			// for spiral pattern we keep the section angle from one ring to the other. Else we just reset it
+			SectionAngle = bUseSpiralPattern ? (SectionAngle + RingAngleDelta) : FMath::DegreesToRadians(ArcBisectDeg);
 		}
 	}
 
@@ -188,9 +247,18 @@ FText UEnvQueryGenerator_Donut::GetDescriptionDetails() const
 	Args.Add(TEXT("InnerRadius"), FText::FromString(InnerRadius.ToString()));
 	Args.Add(TEXT("OuterRadius"), FText::FromString(OuterRadius.ToString()));
 	Args.Add(TEXT("NumRings"), FText::FromString(NumberOfRings.ToString()));
-	Args.Add(TEXT("NumPerRing"), FText::FromString(PointsPerRing.ToString()));
 
-	FText Desc = FText::Format(LOCTEXT("DonutDescription", "radius: {InnerRadius} to {OuterRadius}\nrings: {NumRings}, points per ring: {NumPerRing}"), Args);
+	FText Desc;
+	if (PointOnRingSpacingMethod == EEnvQueryPointSpacingMethod::ByNumberOfPoints)
+	{
+		Args.Add(TEXT("NumPerRing"), FText::FromString(PointsPerRing.ToString()));
+		Desc = FText::Format(LOCTEXT("DonutDescriptionByCount", "radius: {InnerRadius} to {OuterRadius}\nrings: {NumRings}, points per ring: {NumPerRing}"), Args);
+	}
+	else
+	{
+		Args.Add(TEXT("Spacing"), FText::FromString(SpaceBetweenPoints.ToString()));
+		Desc = FText::Format(LOCTEXT("DonutDescriptionBySpacing", "radius: {InnerRadius} to {OuterRadius}\nrings: {NumRings}, spacing: {Spacing} (points vary per ring)"), Args);
+	}
 
 	if (bDefineArc)
 	{
@@ -232,6 +300,10 @@ void UEnvQueryGenerator_Donut::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		else if (PropName == GET_MEMBER_NAME_CHECKED(UEnvQueryGenerator_Donut, PointsPerRing))
 		{
 			PointsPerRing.DefaultValue = FMath::Max(1, PointsPerRing.DefaultValue);
+		}
+		else if (PropName == GET_MEMBER_NAME_CHECKED(UEnvQueryGenerator_Donut, SpaceBetweenPoints))
+		{
+			SpaceBetweenPoints.DefaultValue = FMath::Max(1.0f, SpaceBetweenPoints.DefaultValue);
 		}
 	}
 
