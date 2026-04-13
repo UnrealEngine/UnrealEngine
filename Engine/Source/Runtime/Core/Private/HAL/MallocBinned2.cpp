@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/MallocBinned2.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/AssertionMacros.h"
 #include "Templates/Function.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Stats/Stats.h"
@@ -29,6 +31,14 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 #else
 #	define GBinned2MoveOSFreesOffTimeCriticalThreads	UE_DEFAULT_GBinned2MoveOSFreesOffTimeCriticalThreads
 #endif
+
+#if UE_MB2_DOUBLE_FREE_DETECTION
+	bool GMallocBinned2EnableSmallDoubleFreeDetection = true;
+	static FAutoConsoleVariableRef GGMallocBinned2EnableSmallDoubleFreeDetectionCVar(
+		TEXT("MallocBinned2.EnableSmallDoubleFreeDetection"),
+		GMallocBinned2EnableSmallDoubleFreeDetection,
+		TEXT("Enables the double-free detector for small allocations in FBinnedMalloc2"));
+#endif 
 
 #if UE_MB2_ALLOCATOR_STATS
 	int64 Binned2HashMemory = 0;
@@ -100,6 +110,47 @@ static FORCEINLINE bool IsSupportedSize(SIZE_T Size)
 	bResult = bResult && (Size >> UE_MBC_BIN_SIZE_SHIFT) <= SIZE_T(MAX_uint32);
 	return bResult;
 }
+
+#if UE_MB2_DOUBLE_FREE_DETECTION
+// Canary stored after the FFreeBlock header area in freed bins to detect double frees.
+// Placed at sizeof(FFreeBlock) so it survives both FBundleNode (TLS) and FFreeBlock (pool) overwrites.
+// XOR with pointer address makes false positives from user data ~2^-64 probability.
+// Bins too small to hold the canary (the 16-byte bin) are not covered.
+FORCEINLINE void FMallocBinned2::SetAndValidateDoubleFreeCanary(void* Ptr, uint32 BinSize)
+{
+	if (GMallocBinned2EnableSmallDoubleFreeDetection && BinSize > sizeof(FFreeBlock))
+	{
+		static constexpr uintptr_t DoubleFreeCanaryMagic = 0xFE2DF3EEDEADF3EE;
+		const uintptr_t FreedMarker = (uintptr_t)Ptr ^ DoubleFreeCanaryMagic;
+		uintptr_t* CanarySlot = (uintptr_t*)((uint8*)Ptr + sizeof(FFreeBlock));
+		if (UNLIKELY(*CanarySlot == FreedMarker))
+		{
+			ReportSmallDoubleFree(Ptr);
+		}
+		*CanarySlot = FreedMarker;
+	}
+}
+
+FORCEINLINE void FMallocBinned2::ClearDoubleFreeCanary(void* Ptr, uint32 BinSize)
+{
+	if (GMallocBinned2EnableSmallDoubleFreeDetection && BinSize > sizeof(FFreeBlock))
+	{
+		uintptr_t* CanarySlot = (uintptr_t*)((uint8*)Ptr + sizeof(FFreeBlock));
+		*CanarySlot = 0;
+	}
+}
+
+FORCENOINLINE void FMallocBinned2::ReportSmallDoubleFree(void* Ptr)
+{
+#if DO_ENSURE
+	ensureAlwaysMsgf(false, TEXT("FMallocBinned2 Suspected double-free when freeing pointer: %p"), Ptr);
+#else
+	UE_LOGF(LogMemory, Warning, "FMallocBinned2 Suspected double-free when freeing pointer: %p", Ptr);
+	FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
+#endif
+}
+
+#endif
 
 FMallocBinned2::FPoolInfo::FPoolInfo()
 	: Taken(0)
@@ -384,6 +435,9 @@ FMallocBinned2::FMallocBinned2()
 	
 	static_assert(sizeof(FFreeBlock)  <= SmallBinSizesInternal[0], "sizeof(FFreeBlock)  must be fit in smallest allocation size handled by FMallocBinned2.");
 	static_assert(sizeof(FBundleNode) <= SmallBinSizesInternal[0], "sizeof(FBundleNode) must fit in smallest allocation size handled by FMallocBinned2.");
+#if UE_MB2_DOUBLE_FREE_DETECTION
+	static_assert(sizeof(FBundleNode) <= sizeof(FFreeBlock), "FBundleNode must fit within FFreeBlock.");
+#endif
 
 	const FGenericPlatformMemoryConstants Constants = FPlatformMemory::GetConstants();
 	GMB2PageSize = Constants.BinnedPageSize;
@@ -543,6 +597,9 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 		{
 			if (void* Result = Lists->Malloc(PoolIndex))
 			{
+#if UE_MB2_DOUBLE_FREE_DETECTION
+				ClearDoubleFreeCanary(Result, PoolIndexToBinSize(PoolIndex));
+#endif
 #if UE_MB2_ALLOCATOR_STATS
 				const uint32 BinSize = PoolIndexToBinSize(PoolIndex);
 				Lists->AllocatedMemory += BinSize;
@@ -570,6 +627,9 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 	}
 
 	void* Result = Pool->AllocateBin();
+#if UE_MB2_DOUBLE_FREE_DETECTION
+	ClearDoubleFreeCanary(Result, Table.BinSize);
+#endif
 #if UE_MB2_ALLOCATOR_STATS
 	++Table.TotalUsedBins;
 	AllocatedSmallPoolMemory.fetch_add(Table.BinSize, std::memory_order_relaxed);
@@ -635,6 +695,9 @@ void* FMallocBinned2::MallocNoTLS(SIZE_T Size, uint32 Alignment)
 		}
 
 		void* Result = Pool->AllocateBin();
+#if UE_MB2_DOUBLE_FREE_DETECTION
+		ClearDoubleFreeCanary(Result, Table.BinSize);
+#endif
 #if UE_MB2_ALLOCATOR_STATS
 		++Table.TotalUsedBins;
 		AllocatedSmallPoolMemory.fetch_add(Table.BinSize, std::memory_order_relaxed);
@@ -811,12 +874,17 @@ void FMallocBinned2::Free(void* Ptr)
 #if BINNED2_FORK_SUPPORT
 		if (BasePtr->CanaryAndForkState != CurrentCanary)
 		{
-			// This page was allocated before we forked so we want to avoid dirtying it by writing a linked list into it 
+			// This page was allocated before we forked so we want to avoid dirtying it by writing a linked list into it
 			return;
 		}
 #endif
+
 		const uint32 BinSize = BasePtr->BinSize;
 		const uint32 PoolIndex = BasePtr->PoolIndex;
+
+#if UE_MB2_DOUBLE_FREE_DETECTION
+		SetAndValidateDoubleFreeCanary(Ptr, BinSize);
+#endif
 
 		FBundleNode* BundlesToRecycle = nullptr;
 		FPerThreadFreeBlockLists* Lists = GMallocBinnedPerThreadCaches ? FPerThreadFreeBlockLists::Get() : nullptr;
@@ -881,9 +949,13 @@ void FMallocBinned2::FreeNoTLS(void* Ptr)
 #if BINNED2_FORK_SUPPORT
 		if (BasePtr->CanaryAndForkState != CurrentCanary)
 		{
-			// This page was allocated before we forked so we want to avoid dirtying it by writing a linked list into it 
+			// This page was allocated before we forked so we want to avoid dirtying it by writing a linked list into it
 			return;
 		}
+#endif
+
+#if UE_MB2_DOUBLE_FREE_DETECTION
+		SetAndValidateDoubleFreeCanary(Ptr, GetPoolHeaderFromPointer(Ptr)->BinSize);
 #endif
 
 		FBundleNode* BundlesToRecycle = (FBundleNode*)Ptr;
