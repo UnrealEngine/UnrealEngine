@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStoreReaderZenBuild.h"
+#include "IoStoreConfigHelpers.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "HAL/PlatformProcess.h"
@@ -13,59 +14,6 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 DEFINE_LOG_CATEGORY(LogZenBuildReader);
-
-/**
- * Escape command-line arguments for safe shell execution
- * Handles Windows-style backslash escaping to prevent quote-breaking
- */
-static FString EscapeCommandLineArgument(const FString& Argument)
-{
-	FString Result;
-	Result.Reserve(Argument.Len() * 2);
-
-	for (int32 i = 0; i < Argument.Len(); ++i)
-	{
-		int32 NumBackslashes = 0;
-
-		// Count consecutive backslashes
-		while (i < Argument.Len() && Argument[i] == TEXT('\\'))
-		{
-			++NumBackslashes;
-			++i;
-		}
-
-		if (i == Argument.Len())
-		{
-			// Trailing backslashes before the closing quote - must be doubled
-			for (int32 j = 0; j < NumBackslashes * 2; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			break;
-		}
-		else if (Argument[i] == TEXT('"'))
-		{
-			// Backslashes before a quote - double them and escape the quote
-			// (numBackslashes * 2 + 1) backslashes, then the quote
-			for (int32 j = 0; j < NumBackslashes * 2 + 1; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			Result.AppendChar(TEXT('"'));
-		}
-		else
-		{
-			// Normal character - backslashes are literal
-			for (int32 j = 0; j < NumBackslashes; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			Result.AppendChar(Argument[i]);
-		}
-	}
-
-	return Result;
-}
 
 /**
  * Background thread runnable for processing batched zen download requests
@@ -834,17 +782,17 @@ void FIoStoreReaderZenBuild::LaunchZenCommandAsync(int32 PartitionIndex, const T
 	FString ZenFolderPath = FPaths::Combine(BatchDirectory, TEXT(".zen"));
 	FString Command = FString::Printf(
 		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --host=\"%s\" --local-path=\"%s\" --download-spec-path=\"%s\" --allow-partial-block-requests=true --enable-scavenge=false --zen-folder-path=\"%s\""),
-		*EscapeCommandLineArgument(Namespace),
-		*EscapeCommandLineArgument(BucketId),
-		*EscapeCommandLineArgument(BuildId),
-		*EscapeCommandLineArgument(ProxyUrl),
-		*EscapeCommandLineArgument(BatchDirectory),
-		*EscapeCommandLineArgument(ManifestPath),
-		*EscapeCommandLineArgument(ZenFolderPath));
+		*IoStoreConfig::EscapeCommandLineArgument(Namespace),
+		*IoStoreConfig::EscapeCommandLineArgument(BucketId),
+		*IoStoreConfig::EscapeCommandLineArgument(BuildId),
+		*IoStoreConfig::EscapeCommandLineArgument(ProxyUrl),
+		*IoStoreConfig::EscapeCommandLineArgument(BatchDirectory),
+		*IoStoreConfig::EscapeCommandLineArgument(ManifestPath),
+		*IoStoreConfig::EscapeCommandLineArgument(ZenFolderPath));
 
 	if (!OidcExePath.IsEmpty())
 	{
-		Command += FString::Printf(TEXT(" --oidctoken-exe-path=\"%s\""), *EscapeCommandLineArgument(OidcExePath));
+		Command += FString::Printf(TEXT(" --oidctoken-exe-path=\"%s\""), *IoStoreConfig::EscapeCommandLineArgument(OidcExePath));
 	}
 
 	// Launch zen.exe process non-blocking

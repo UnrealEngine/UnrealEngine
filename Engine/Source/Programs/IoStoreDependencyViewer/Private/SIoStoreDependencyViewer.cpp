@@ -677,12 +677,16 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 		DownloadConfig.Read(DownloadIniPath);
 
 		FString ConfigNamespace, ConfigBucket, ConfigBuildId, ConfigHost;
+		FString ConfigBuildName, ConfigChangelist, ConfigPlatforms;
 		FString PartialDownloadsEnabled;
 
 		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Namespace"), ConfigNamespace);
 		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BucketId"), ConfigBucket);
 		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BuildId"), ConfigBuildId);
 		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Host"), ConfigHost);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BuildName"), ConfigBuildName);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Changelist"), ConfigChangelist);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Platforms"), ConfigPlatforms);
 		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("PartialDownloadsEnabled"), PartialDownloadsEnabled);
 
 		// Verify we have the required info
@@ -710,6 +714,31 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 
 		// Clear all data before loading
 		ClearAllData();
+
+		// Try to load crypto.json from configured search paths (for encrypted builds)
+		if (!ConfigBuildName.IsEmpty() && !ConfigPlatforms.IsEmpty())
+		{
+			// Parse CL number from build name (e.g., "Fortnite-Main-CL-12345" → "12345")
+			FString ChangelistNumber = IoStoreConfig::ParseChangelistFromBuildName(ConfigBuildName);
+			if (ChangelistNumber.IsEmpty())
+			{
+				// Fallback to ConfigChangelist if parsing fails (may be commit hash)
+				ChangelistNumber = ConfigChangelist;
+			}
+
+			TArray<FString> Platforms;
+			ConfigPlatforms.ParseIntoArray(Platforms, TEXT(","));
+			for (FString& Platform : Platforms)
+			{
+				Platform.TrimStartAndEndInline();
+				TMap<FString, FString> TemplateVars;
+				TemplateVars.Add(TEXT("buildname"), ConfigBuildName);
+				TemplateVars.Add(TEXT("branchname"), IoStoreConfig::ParseBranchFromBuildName(ConfigBuildName));
+				TemplateVars.Add(TEXT("cl"), ChangelistNumber);
+				TemplateVars.Add(TEXT("platform"), Platform);
+				IoStoreConfig::TryLoadCryptoJsonFromSearchPaths(TemplateVars, SelectedDirectory);
+			}
+		}
 
 		if (bIsPartialDownload)
 		{
@@ -935,10 +964,21 @@ bool SIoStoreDependencyViewer::LoadMetaData(const FString& DirectoryPath)
 namespace
 {
 	/** Helper struct for container loading progress tracking */
+	enum class EContainerLoadSeverity : uint8
+	{
+		Warning,
+		Error
+	};
+
 	struct FContainerLoadError
 	{
 		FString ContainerName;
 		FString ErrorMessage;
+		EContainerLoadSeverity Severity;
+
+		FContainerLoadError(const FString& InName, const FString& InMessage, EContainerLoadSeverity InSeverity)
+			: ContainerName(InName), ErrorMessage(InMessage), Severity(InSeverity)
+		{}
 	};
 
 	/** Helper class to manage progress dialog and UI updates during container loading */
@@ -948,6 +988,7 @@ namespace
 		FContainerLoadingProgress(int32 TotalContainers)
 			: TotalTocs(TotalContainers)
 			, bLoadingFinished(false)
+			, bUserRequestedClose(false)
 		{
 			// Create progress window
 			ProgressWindow = SNew(SWindow)
@@ -956,6 +997,12 @@ namespace
 				.SupportsMaximize(false)
 				.SupportsMinimize(false)
 				.IsTopmostWindow(true);
+
+			// Set window closed handler to prevent WaitForUserToClose() from hanging
+			ProgressWindow->SetOnWindowClosed(FOnWindowClosed::CreateLambda([this](const TSharedRef<SWindow>&)
+			{
+				bUserRequestedClose = true;
+			}));
 
 			ProgressWindow->SetContent(
 				SNew(SVerticalBox)
@@ -998,6 +1045,7 @@ namespace
 					.IsEnabled(false)
 					.OnClicked_Lambda([this]()
 					{
+						bUserRequestedClose = true;
 						if (ProgressWindow.IsValid())
 						{
 							ProgressWindow->RequestDestroyWindow();
@@ -1023,7 +1071,13 @@ namespace
 		void AddError(const FString& ContainerName, const FString& ErrorMessage)
 		{
 			FScopeLock Lock(&ErrorsLock);
-			LoadErrors.Add({ContainerName, ErrorMessage});
+			LoadErrors.Add(FContainerLoadError(ContainerName, ErrorMessage, EContainerLoadSeverity::Error));
+		}
+
+		void AddWarning(const FString& ContainerName, const FString& WarningMessage)
+		{
+			FScopeLock Lock(&ErrorsLock);
+			LoadErrors.Add(FContainerLoadError(ContainerName, WarningMessage, EContainerLoadSeverity::Warning));
 		}
 
 		void AddStatusMessage(const FString& Message)
@@ -1037,9 +1091,41 @@ namespace
 			// Update progress text
 			if (!bLoadingFinished)
 			{
+				// Count errors and warnings
+				int32 ErrorCount = 0;
+				int32 WarningCount = 0;
+				{
+					FScopeLock Lock(&ErrorsLock);
+					for (const FContainerLoadError& LoadError : LoadErrors)
+					{
+						if (LoadError.Severity == EContainerLoadSeverity::Error)
+						{
+							ErrorCount++;
+						}
+						else
+						{
+							WarningCount++;
+						}
+					}
+				}
+
+				FString StatusSuffix;
+				if (ErrorCount > 0 && WarningCount > 0)
+				{
+					StatusSuffix = FString::Printf(TEXT(", %d errors, %d warnings"), ErrorCount, WarningCount);
+				}
+				else if (ErrorCount > 0)
+				{
+					StatusSuffix = FString::Printf(TEXT(", %d errors"), ErrorCount);
+				}
+				else if (WarningCount > 0)
+				{
+					StatusSuffix = FString::Printf(TEXT(", %d warnings"), WarningCount);
+				}
+
 				SetProgressText(FString::Printf(
-					TEXT("Loading %d/%d containers (%d active, %d errors)..."),
-					CompletedCount, TotalTocs, ActiveCount, LoadErrors.Num()));
+					TEXT("Loading %d/%d containers (%d active%s)..."),
+					CompletedCount, TotalTocs, ActiveCount, *StatusSuffix));
 			}
 
 			// Update error/status log
@@ -1069,7 +1155,7 @@ namespace
 
 		void WaitForUserToClose()
 		{
-			while (ProgressWindow.IsValid() && ProgressWindow->IsVisible())
+			while (!bUserRequestedClose && ProgressWindow.IsValid())
 			{
 				TickUI();
 				FPlatformProcess::Sleep(0.016f);
@@ -1104,20 +1190,49 @@ namespace
 			{
 				FScopeLock Lock(&ErrorsLock);
 
+				// Separate errors and warnings
+				TArray<const FContainerLoadError*> Errors;
+				TArray<const FContainerLoadError*> Warnings;
+				for (const FContainerLoadError& LoadError : LoadErrors)
+				{
+					if (LoadError.Severity == EContainerLoadSeverity::Error)
+					{
+						Errors.Add(&LoadError);
+					}
+					else
+					{
+						Warnings.Add(&LoadError);
+					}
+				}
+
 				// Show errors first
-				if (LoadErrors.Num() > 0)
+				if (Errors.Num() > 0)
 				{
 					LogDisplay += TEXT("=== ERRORS ===\n\n");
-					for (const FContainerLoadError& Error : LoadErrors)
+					for (const FContainerLoadError* Error : Errors)
 					{
-						LogDisplay += FString::Printf(TEXT("[%s]: %s\n\n"), *Error.ContainerName, *Error.ErrorMessage);
+						LogDisplay += FString::Printf(TEXT("[%s]: %s\n\n"), *Error->ContainerName, *Error->ErrorMessage);
+					}
+				}
+
+				// Show warnings
+				if (Warnings.Num() > 0)
+				{
+					if (Errors.Num() > 0)
+					{
+						LogDisplay += TEXT("\n");
+					}
+					LogDisplay += TEXT("=== WARNINGS ===\n\n");
+					for (const FContainerLoadError* Warning : Warnings)
+					{
+						LogDisplay += FString::Printf(TEXT("[%s]: %s\n\n"), *Warning->ContainerName, *Warning->ErrorMessage);
 					}
 				}
 
 				// Show status messages
 				if (StatusLog.Num() > 0)
 				{
-					if (LoadErrors.Num() > 0)
+					if (Errors.Num() > 0 || Warnings.Num() > 0)
 					{
 						LogDisplay += TEXT("\n");
 					}
@@ -1142,12 +1257,13 @@ namespace
 		TSharedPtr<STextBlock> ErrorText;
 		TSharedPtr<SButton> OkButton;
 
-		TArray<FContainerLoadError> LoadErrors;
+		TArray<FContainerLoadError> LoadErrors;  // Contains both errors and warnings (differentiated by Severity field)
 		TArray<FString> StatusLog;
 		FCriticalSection ErrorsLock;
 
 		int32 TotalTocs;
 		bool bLoadingFinished;
+		bool bUserRequestedClose;
 	};
 }
 
@@ -1245,6 +1361,12 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("No standard containers to load after filtering"));
 	}
 
+	// Load encryption keys from crypto.json files (if present)
+	TMap<FGuid, FAES::FAESKey> EncryptionKeys;
+	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Searching for crypto.json files in: %s"), *DirectoryPath);
+	bool bKeysLoaded = IoStoreConfig::LoadEncryptionKeysFromDirectory(DirectoryPath, EncryptionKeys);
+	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loaded %d encryption key(s) from crypto.json"), EncryptionKeys.Num());
+
 	// Create progress dialog helper (even if TotalTocs is 0, we still need it for on-demand containers)
 	FContainerLoadingProgress Progress(TotalTocs > 0 ? TotalTocs : 1);
 
@@ -1259,9 +1381,9 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	int32 NextTocIndex = 0;
 
 	// Lambda to create a task for loading a container
-	auto CreateLoadTask = [this, &DirectoryPath, &AdaptersLock, &Progress](const FString& TocFile) -> UE::Tasks::FTask
+	auto CreateLoadTask = [this, &DirectoryPath, &AdaptersLock, &Progress, &EncryptionKeys](const FString& TocFile) -> UE::Tasks::FTask
 	{
-		return UE::Tasks::Launch(TEXT("LoadContainer"), [this, TocFile, DirectoryPath, &AdaptersLock, &Progress]()
+		return UE::Tasks::Launch(TEXT("LoadContainer"), [this, TocFile, DirectoryPath, &AdaptersLock, &Progress, EncryptionKeys]()
 		{
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 			FString ContainerName = FPaths::GetBaseFilename(TocFile);
@@ -1270,6 +1392,12 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 			auto ReportError = [&Progress, &ContainerName](const FString& ErrorMsg)
 			{
 				Progress.AddError(ContainerName, ErrorMsg);
+			};
+
+			// Helper lambda to report warnings
+			auto ReportWarning = [&Progress, &ContainerName](const FString& WarningMsg)
+			{
+				Progress.AddWarning(ContainerName, WarningMsg);
 			};
 
 			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading container: %s"), *TocFile);
@@ -1327,7 +1455,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 				TUniquePtr<FIoStoreReaderZenBuild> ZenReader = MakeUnique<FIoStoreReaderZenBuild>();
 				FIoStatus Status = ZenReader->Initialize(
 					ContainerPath,
-					TMap<FGuid, FAES::FAESKey>(),
+					EncryptionKeys,
 					ZenExePath,
 					OidcExePath,
 					CloudNamespace,
@@ -1340,11 +1468,16 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 
 				if (!Status.IsOk())
 				{
-					// Check if this is an encryption error (expected for DLC/encrypted content without keys)
+					// Check if this is an encryption error
 					if (Status.ToString().Contains(TEXT("Missing decryption key")))
 					{
-						UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Skipping encrypted container %s (no decryption key available)"), *ContainerName);
-						// Don't report encryption errors - these are expected for encrypted DLC
+						FString WarningMsg = TEXT("Container is encrypted but no decryption key is available.\n")
+							TEXT("If this is a cloud build, ensure crypto.json search paths are configured in Engine.ini:\n")
+							TEXT("[IoStoreDependencyViewer]\n")
+							TEXT("+CryptoJsonSearchPath=<path_template>\n")
+							TEXT("See IoStoreDependencyViewer.ini.example for configuration details.");
+						UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("%s - %s"), *ContainerName, *WarningMsg);
+						ReportWarning(WarningMsg);
 					}
 					else
 					{
@@ -1361,15 +1494,20 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 			{
 				// Standard file-based reader
 				TUniquePtr<FIoStoreReader> StandardReader = MakeUnique<FIoStoreReader>();
-				FIoStatus Status = StandardReader->Initialize(*ContainerPath, TMap<FGuid, FAES::FAESKey>());
+				FIoStatus Status = StandardReader->Initialize(*ContainerPath, EncryptionKeys);
 
 				if (!Status.IsOk())
 				{
-					// Check if this is an encryption error (expected for DLC/encrypted content without keys)
+					// Check if this is an encryption error
 					if (Status.ToString().Contains(TEXT("Missing decryption key")))
 					{
-						UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Skipping encrypted container %s (no decryption key available)"), *ContainerName);
-						// Don't report encryption errors - these are expected for encrypted DLC
+						FString WarningMsg = TEXT("Container is encrypted but no decryption key is available.\n")
+							TEXT("If this is a cloud build, ensure crypto.json search paths are configured in Engine.ini:\n")
+							TEXT("[IoStoreDependencyViewer]\n")
+							TEXT("+CryptoJsonSearchPath=<path_template>\n")
+							TEXT("See IoStoreDependencyViewer.ini.example for configuration details.");
+						UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("%s - %s"), *ContainerName, *WarningMsg);
+						ReportWarning(WarningMsg);
 					}
 					else
 					{
@@ -1677,7 +1815,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	Progress.TickUI();
 
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading on-demand containers..."));
-	LoadOnDemandContainers(DirectoryPath);
+	LoadOnDemandContainers(DirectoryPath, EncryptionKeys);
 
 	// Update the asset list with all loaded assets
 	Progress.SetProgressText(FString::Printf(TEXT("Updating asset list (%d assets)..."), AllAssets.Num()));
@@ -1711,7 +1849,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	return true;
 }
 
-bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPath)
+bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
 {
 	using namespace UE::IoStore::Serialization;
 	using namespace UE::IoStore::Serialization::V1;
