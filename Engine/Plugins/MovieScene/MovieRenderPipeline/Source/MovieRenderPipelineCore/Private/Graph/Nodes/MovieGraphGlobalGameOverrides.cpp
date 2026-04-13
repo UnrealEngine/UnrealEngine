@@ -274,6 +274,11 @@ TSubclassOf<AGameModeBase> UMovieGraphGlobalGameOverridesNode::GetGameModeOverri
 			return GameOverridesNode ? GameOverridesNode->SoftGameModeOverride.LoadSynchronous() : nullptr;
 		}
 	}
+	else if (InJob->IsUsingBasicConfiguration())
+	{
+		// Basic configuration does not support game mode overrides.
+		return nullptr;
+	}
 	else
 	{
 		TArray<UMoviePipelineSetting*> AllSettings = InJob->GetConfiguration()->GetAllSettings();
@@ -281,7 +286,7 @@ TSubclassOf<AGameModeBase> UMovieGraphGlobalGameOverridesNode::GetGameModeOverri
 		{
 			return InSetting->GetClass() == UMoviePipelineGameOverrideSetting::StaticClass();
 		});
-		
+
 		if (GameOverridesPtr)
 		{
 			if (UMoviePipelineSetting* Setting = *GameOverridesPtr)

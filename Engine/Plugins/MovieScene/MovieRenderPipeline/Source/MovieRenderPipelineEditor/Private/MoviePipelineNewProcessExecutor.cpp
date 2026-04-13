@@ -103,14 +103,19 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 			continue;
 		}
 
+		// Determine the graph to evaluate. For Basic mode, generate a transient graph from the Basic config.
+		UMovieGraphConfig* GraphConfig = nullptr;
 		if (Job->IsUsingGraphConfiguration())
 		{
-			UMovieGraphConfig* GraphConfig = Job->GetGraphPreset();
-			if (!GraphConfig)
-			{
-				continue;
-			}
-			
+			GraphConfig = Job->GetGraphPreset();
+		}
+		else if (Job->IsUsingBasicConfiguration())
+		{
+			GraphConfig = UMoviePipelineBasicConfig::GenerateGraph(Job->GetBasicConfig(), GetTransientPackage());
+		}
+
+		if (GraphConfig)
+		{
 			FMovieGraphTraversalContext TraversalContext;
 			TraversalContext.Job = Job;
 

@@ -2,6 +2,7 @@
 
 #include "Graph/MovieGraphPipeline.h"
 
+#include "MoviePipelineBasicConfig.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
@@ -57,7 +58,7 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 		return;
 	}
 
-	if (!ensureAlwaysMsgf(InJob->GetGraphPreset(), TEXT("MoviePipeline cannot be initialized with a null job configuration. Make sure you've created a Graph Config for this job (or use the regular UMovieGraph instead of UMovieGraphPipeline). Aborting.")))
+	if (!ensureAlwaysMsgf(InJob->GetGraphPreset() || InJob->IsUsingBasicConfiguration(), TEXT("MovieGraphPipeline cannot be initialized with a null job configuration. Make sure you've assigned a Graph or Basic config to this job. Aborting.")))
 	{
 		//Shutdown(true);
 		return;
@@ -121,9 +122,10 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 
 	const FMovieGraphTraversalContext Context = GetCurrentTraversalContext(false);
 	FString OutError;
-	UMovieGraphEvaluatedConfig* FlattenedConfig = GetCurrentJob()->GetGraphPreset()->CreateFlattenedGraph(Context, OutError);
+	UMovieGraphConfig* GraphPreset = GetCurrentJob()->IsUsingGraphConfiguration() ? GetCurrentJob()->GetGraphPreset() : nullptr;
+	UMovieGraphEvaluatedConfig* FlattenedConfig = GraphPreset ? GraphPreset->CreateFlattenedGraph(Context, OutError) : nullptr;
 
-	// Lay groundwork for Unreal Insights
+	// Lay groundwork for Unreal Insights; this is not supported with Basic configs.
 	if (FlattenedConfig)
 	{
 		constexpr bool bIncludeCDOs = false;
@@ -189,11 +191,51 @@ void UMovieGraphPipeline::DuplicateJobAndConfiguration()
 	JobDuplicationParms.ApplyFlags = RF_Transient;
 	CurrentJobDuplicate = Cast<UMoviePipelineExecutorJob>(StaticDuplicateObjectEx(JobDuplicationParms));
 
-	// The duplicate job is a mix of duplicated objects and non-duplicated objects. Objects that 
+	// Convert Basic config to Graph on the transient duplicate (before the existing duplication logic processes it)
+	if (CurrentJobDuplicate->IsUsingBasicConfiguration())
+	{
+		// Generate job-level graph from the basic config
+		UMovieGraphConfig* GeneratedGraph = UMoviePipelineBasicConfig::GenerateGraph(
+			CurrentJobDuplicate->GetBasicConfig(), CurrentJobDuplicate);
+
+		if (!GeneratedGraph)
+		{
+			UE_LOG(LogMovieRenderPipeline, Error, TEXT("DuplicateJobAndConfiguration: Failed to generate graph from Basic config. The job will have no graph configuration."));
+		}
+
+		// Pre-populate the duplication map so DuplicateConfigRecursive skips these already-transient graphs
+		if (GeneratedGraph)
+		{
+			DuplicatedGraphs.Add(GeneratedGraph, GeneratedGraph);
+		}
+
+		// Generate per-shot graphs (each shot gets a merged config of job + shot overrides)
+		for (UMoviePipelineExecutorShot* Shot : CurrentJobDuplicate->ShotInfo)
+		{
+			if (const UMoviePipelineBasicConfig* ShotOverrides = Shot->GetBasicShotConfig())
+			{
+				UMoviePipelineBasicConfig* MergedConfig = NewObject<UMoviePipelineBasicConfig>(Shot);
+				CurrentJobDuplicate->GetBasicConfig()->MergeOverrides(ShotOverrides, *MergedConfig);
+				UMovieGraphConfig* ShotGraph = UMoviePipelineBasicConfig::GenerateGraph(MergedConfig, Shot);
+				Shot->SetGraphPreset(ShotGraph, false);
+
+				if (ShotGraph)
+				{
+					DuplicatedGraphs.Add(ShotGraph, ShotGraph);
+				}
+			}
+		}
+
+		// Set the job graph after shot graphs are set
+		CurrentJobDuplicate->SetGraphPreset(GeneratedGraph, false);
+	}
+
+	// The duplicate job is a mix of duplicated objects and non-duplicated objects. Objects that
 	// don't have the job as their outer will not have been duplicate (which is good for the World/Sequence),
 	// but this also means that the graph configurations were not duplicated (as they are assets), so we need
 	// to manually duplicate them and update the pointers in the duplicated job.
-	UMovieGraphConfig* DuplicatePrimaryConfig = MoviePipeline::DuplicateConfigRecursive(CurrentJob->GetGraphPreset(), DuplicatedGraphs);
+	// Note: We use CurrentJobDuplicate here (not CurrentJob) so that Basic-config-generated graphs are also processed.
+	UMovieGraphConfig* DuplicatePrimaryConfig = MoviePipeline::DuplicateConfigRecursive(CurrentJobDuplicate->GetGraphPreset(), DuplicatedGraphs);
 	UpdateVariableAssignmentsHelper(CurrentJobDuplicate.Get(), DuplicatedGraphs);
 
 	// Set the graph preset WITHOUT updating assignments. We're doing all updates manually here. SetGraphPreset() will attempt to update the
@@ -202,10 +244,11 @@ void UMovieGraphPipeline::DuplicateJobAndConfiguration()
 	constexpr bool bUpdateVariableAssignments = false;
 	CurrentJobDuplicate->SetGraphPreset(DuplicatePrimaryConfig, bUpdateVariableAssignments);
 
-	for (int32 Index = 0; Index < CurrentJob->ShotInfo.Num(); Index++)
+	for (int32 Index = 0; Index < CurrentJobDuplicate->ShotInfo.Num(); Index++)
 	{
 		// Now for each shot we need to duplicate its config (if any)
-		if (UMovieGraphConfig* ShotGraphPreset = CurrentJob->ShotInfo[Index]->GetGraphPreset())
+		// Note: We use CurrentJobDuplicate here (not CurrentJob) so that Basic-config-generated graphs are also processed.
+		if (UMovieGraphConfig* ShotGraphPreset = CurrentJobDuplicate->ShotInfo[Index]->GetGraphPreset())
 		{
 			UMovieGraphConfig* DuplicateShotConfig = MoviePipeline::DuplicateConfigRecursive(ShotGraphPreset, DuplicatedGraphs);
 			CurrentJobDuplicate->ShotInfo[Index]->SetGraphPreset(DuplicateShotConfig, bUpdateVariableAssignments);

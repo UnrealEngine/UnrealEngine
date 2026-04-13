@@ -4,6 +4,7 @@
 #include "UObject/Object.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieJobVariableAssignmentContainer.h"
+#include "MoviePipelineBasicConfig.h"
 #include "MoviePipelinePrimaryConfig.h"
 #include "MoviePipelineShotConfig.h"
 #include "MoviePipelineConfigBase.h"
@@ -56,6 +57,20 @@ public:
 	/** When a queue finishes rendering, this determines the action that should be taken (if any). */
 	UPROPERTY(Config, BlueprintReadWrite, EditAnywhere, Category = "Movie Render Pipeline")
 	EMoviePipelinePostRenderActionType PostRenderActionType = EMoviePipelinePostRenderActionType::DoNothing;
+};
+
+/** The active configuration mode for a Movie Render Queue job. */
+UENUM(BlueprintType)
+enum class EMoviePipelineConfigMode : uint8
+{
+	/** Legacy UMoviePipelinePrimaryConfig preset. */
+	Preset,
+
+	/** Graph-based UMovieGraphConfig configuration. */
+	Graph,
+
+	/** Simplified UMoviePipelineBasicConfig configuration. */
+	Basic
 };
 
 /**
@@ -160,7 +175,9 @@ public:
 	UE_API bool IsUsingGraphConfiguration() const;
 
 	/**
-	 * Gets the graph-style preset that this job is using. If the job is not using a graph-style preset, returns nullptr.
+	 * Gets the graph-style preset that this shot is using.
+	 * A non-null graph config does not imply the graph config is the config that's in use;
+	 * reference GetConfigMode() on the job for the config type that's active.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	UMovieGraphConfig* GetGraphPreset() const
@@ -186,7 +203,7 @@ public:
 	* 
 	* If you specify true for bIsForPrimaryOverrides it returns an object that allows this shot to override a variable that comes from the primary 
 	* graph. If you return false, then it returns an object that allows overriding a variable for this shot's override config (see: GetGraphPreset).
-	* See UMoviePipelineExecutorJob's version of this functoin for more details.
+	* See UMoviePipelineExecutorJob's version of this function for more details.
 	* 
 	* @param InGraph - The graph asset to return the config for. If this shot has its own Graph Preset override, you should return GetGraphPreset()
 	* or one of it's sub-graph pointers. If this shot is just trying to override the Primary Graph from the parent UMoviePipelineExecutorJob then
@@ -202,7 +219,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline", DisplayName = "Get or Create Variable Overrides", meta = (ScriptName = "GetOrCreateVariableOverrides"))
 	UE_API UMovieJobVariableAssignmentContainer* GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, const bool bIsForPrimaryOverrides = false);
 
-	/** Returns whether this should should be rendered */
+	/** Returns true if the parent job is using basic configuration mode. */
+	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
+	UE_API bool IsUsingBasicConfiguration() const;
+
+	/**
+	 * Gets the basic shot config overrides. Returns nullptr if no shot overrides are set.
+	 * A non-null Basic config override does not imply the Basic config is the config that's in use;
+	 * reference the job's GetConfigMode() for the config type that's active.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
+	UMoviePipelineBasicConfig* GetBasicShotConfig() const { return BasicShotConfig; }
+
+	/** Creates and returns basic shot overrides for this shot. */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	UE_API UMoviePipelineBasicConfig* SetupBasicShotOverrides();
+
+	/** Returns true if console variable overrides can be used in the active configuration. */
+	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
+	UE_API bool CanUseConsoleVariableOverrides() const;
+
+	/** Returns whether this should be rendered. */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	bool ShouldRender() const
 	{
@@ -277,9 +314,9 @@ public:
 	FOnMoviePipelineShotGraphPresetChanged OnShotGraphPresetChanged;
 
 	/**
-	 * (Optional) Console variable overrides which are applied after cvars set via nodes. Only applies to graph-based configs.
+	 * (Optional) Console variable overrides which are applied after cvars set via nodes. Applies to graph-based and Basic configurations.
 	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Console Variable Overrides", meta = (DisplayName = "Console Variables", EditCondition="IsUsingGraphConfiguration()", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Console Variable Overrides", meta = (DisplayName = "Console Variables", EditCondition="CanUseConsoleVariableOverrides()", EditConditionHides))
 	TArray<FMoviePipelineConsoleVariableEntry> ConsoleVariableOverrides;
 
 public:
@@ -310,6 +347,10 @@ private:
 	/** Overrides on the variables in the primary graph (and its subgraphs) associated with this job. */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Variable Assignments")
 	TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>> PrimaryGraphVariableAssignments;
+
+	/** The basic configuration overrides for this shot. Non-null indicates shot-level overrides in Basic configuration mode. */
+	UPROPERTY(Instanced)
+	TObjectPtr<UMoviePipelineBasicConfig> BasicShotConfig;
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMoviePipelineJobGraphPresetChanged, UMoviePipelineExecutorJob*, UMovieGraphConfig*);
@@ -477,6 +518,10 @@ public:
 	 * Gets the configuration for the job. This configuration is either standalone (not associated with any preset), or
 	 * contains a copy of the preset origin plus any modifications made on top of it. If the preset that this
 	 * configuration was originally based on no longer exists, this configuration will still be valid.
+	 * 
+	 * Note that a non-null configuration does not imply that this Preset is the active configuration;
+	 * reference GetConfigMode() for the config type that's active.
+	 * 
 	 * @see GetPresetOrigin()
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
@@ -488,19 +533,43 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
 	UE_API void SetConfiguration(UMoviePipelinePrimaryConfig* InPreset);
 
+	/** Returns the active configuration mode for this job. */
+	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
+	EMoviePipelineConfigMode GetConfigMode() const { return ConfigMode; }
+
 	/**
 	 * Returns true if this job is using graph-style configuration, else false.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
-	bool IsUsingGraphConfiguration() const
-	{
-		// Calling GetGraphPreset() here is important, rather than just referencing GraphPreset (to ensure that the soft ptr has a chance to load)
-		return GetGraphPreset() != nullptr;
-	}
+	bool IsUsingGraphConfiguration() const { return ConfigMode == EMoviePipelineConfigMode::Graph; }
+
+	/** Returns true if this job is using basic configuration mode. */
+	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
+	bool IsUsingBasicConfiguration() const { return ConfigMode == EMoviePipelineConfigMode::Basic; }
 
 	/**
-	 * Gets the graph-style preset that this job is using. If the job is not using a graph-style preset, returns nullptr.
-	 * @see GetPresetOrigin()
+	 * Gets the basic configuration object, or nullptr if basic configuration has not been set up.
+	 * A non-null Basic config does not imply the Basic config is the config that's in use;
+	 * reference GetConfigMode() for the config type that's active.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
+	UMoviePipelineBasicConfig* GetBasicConfig() const { return BasicConfig; }
+
+	/**
+	 * Sets up basic configuration mode for this job. Note that this will cause the job to switch over to
+	 * using the Basic configuration. Returns the created basic config object.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	UE_API UMoviePipelineBasicConfig* SetupBasicConfiguration();
+
+	/** Returns true if console variable overrides can be used in the active configuration. */
+	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
+	UE_API bool CanUseConsoleVariableOverrides() const;
+
+	/**
+	 * Gets the graph-style preset assigned to this job.
+	 * A non-null graph config does not imply the graph config is the config that's in use;
+	 * reference GetConfigMode() for the config type that's active.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	UMovieGraphConfig* GetGraphPreset() const
@@ -545,6 +614,7 @@ public:
 
 public:
 	// UObject Interface
+	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
 	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
 #endif
@@ -592,11 +662,11 @@ public:
 	FString JobName;
 
 	/** Which sequence should this job render? */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, BlueprintSetter = "SetSequence", Category = "Movie Render Pipeline", meta = (AllowedClasses = "/Script/LevelSequence.LevelSequence"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, BlueprintSetter = "SetSequence", Category = "Movie Render Pipeline", meta = (AllowedClasses = "/Script/LevelSequence.LevelSequence", DisplayThumbnail = false))
 	FSoftObjectPath Sequence;
 
 	/** Which map should this job render on */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Render Pipeline", meta = (AllowedClasses = "/Script/Engine.World"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Movie Render Pipeline", meta = (AllowedClasses = "/Script/Engine.World", DisplayThumbnail = false))
 	FSoftObjectPath Map;
 
 	/** (Optional) If left blank, will default to system username. Can be shown in burn in as a first point of contact about the content. */
@@ -623,9 +693,9 @@ public:
 	FOnMoviePipelineJobGraphPresetChanged OnJobGraphPresetChanged;
 
 	/**
-	 * (Optional) Console variable overrides which are applied after cvars set via nodes. Only applies to graph-based configs.
+	 * (Optional) Console variable overrides which are applied after cvars set via nodes. Applies to graph-based and Basic configurations.
 	 */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Console Variable Overrides", meta = (DisplayName = "Console Variables", EditCondition="IsUsingGraphConfiguration()", EditConditionHides))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Console Variable Overrides", meta = (DisplayName = "Console Variables", EditCondition="CanUseConsoleVariableOverrides()", EditConditionHides))
 	TArray<FMoviePipelineConsoleVariableEntry> ConsoleVariableOverrides;
 
 private:
@@ -652,13 +722,25 @@ private:
 	UPROPERTY()
 	bool bEnabled;
 
-	/** The graph-based configuration preset that this job is using. Can be nullptr. */
+	/**
+	 * The graph-based configuration preset that this job is using. Can be nullptr. Typically, this should be set with
+	 * SetGraphPreset() in order to keep the ConfigMode in sync. May be non-null even when not in Graph mode
+	 * (it's preserved across mode switches). Check ConfigMode to determine the active configuration.
+	 */
 	UPROPERTY()
 	TSoftObjectPtr<UMovieGraphConfig> GraphPreset;
 
 	/** Overrides on the variables in the graph (and subgraphs) associated with this job. */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Variable Assignments")
 	TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>> GraphVariableAssignments;
+
+	/** The basic configuration for this job. May be non-null even when not in Basic mode (preserved across mode switches). */
+	UPROPERTY(Instanced)
+	TObjectPtr<UMoviePipelineBasicConfig> BasicConfig;
+
+	/** The active configuration mode for this job. Determines which config object is in use. */
+	UPROPERTY()
+	EMoviePipelineConfigMode ConfigMode = EMoviePipelineConfigMode::Preset;
 };
 
 /**
