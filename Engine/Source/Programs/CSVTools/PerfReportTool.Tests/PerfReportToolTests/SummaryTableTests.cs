@@ -480,7 +480,8 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 				new List<string> { "platform" },
 				false,
 				StringCollationVisibility.Auto,
-				DateCollationVisibility.Newest);
+				DateCollationVisibility.Newest, 
+				CollateAverageMethod.Mean);
 
 			// Should have 2 collated rows (linux and windows)
 			Assert.Equal(2, collated.Count);
@@ -506,7 +507,8 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 				new List<string> { "platform" },
 				true, // addMinMaxColumns
 				StringCollationVisibility.Auto,
-				DateCollationVisibility.Newest);
+				DateCollationVisibility.Newest,
+				CollateAverageMethod.Mean);
 
 			// Collated table should have at least 1 row and contain aggregate columns
 			Assert.Equal(1, collated.Count);
@@ -620,7 +622,7 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 			var sorted = table.SortRows(new List<string> { "platform" }, false);
 			return sorted.CollateSortedTable(
 				new List<string> { "platform" }, addMinMax,
-				StringCollationVisibility.Auto, DateCollationVisibility.Newest);
+				StringCollationVisibility.Auto, DateCollationVisibility.Newest, CollateAverageMethod.Mean);
 		}
 
 		/// <summary>Helper: build a 3-row table (2x windows + 1x linux).</summary>
@@ -772,7 +774,7 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 			var sorted = table.SortRows(new List<string> { "platform", "config" }, false);
 			var collated = sorted.CollateSortedTable(
 				new List<string> { "platform", "config" }, false,
-				StringCollationVisibility.Auto, DateCollationVisibility.Newest);
+				StringCollationVisibility.Auto, DateCollationVisibility.Newest, CollateAverageMethod.Mean);
 
 			var dict = collated.ToFlatJsonDict();
 
@@ -948,7 +950,7 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 			var sorted = table.SortRows(new List<string> { "platform" }, false);
 			var collated = sorted.CollateSortedTable(
 				new List<string> { "platform" }, true,
-				StringCollationVisibility.Auto, DateCollationVisibility.Newest);
+				StringCollationVisibility.Auto, DateCollationVisibility.Newest, CollateAverageMethod.Mean);
 
 			string content = WriteAndRead(collated.ToFlatJsonDict(), "collated.json");
 			Assert.Contains("windows", content);
