@@ -47,6 +47,29 @@ enum class EAnimSequenceTrackMode : uint8
 	BlendSpace,
 };
 
+USTRUCT(BlueprintType)
+struct FAnimSequenceTrackPosition
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = Animation)
+	float SourcePosition = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = Animation)
+	float TargetPosition = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = Animation)
+	float BlendWeight = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = Animation)
+	float BlendTime = 0.0f;
+
+	bool IsBlending() const
+	{
+		return BlendWeight > 0.0f && BlendWeight < 1.0f;
+	}
+};
+
 UENUM(BlueprintType)
 enum class EAnimSequenceTransformProviderLayerBlendMode : uint8
 {
@@ -277,7 +300,6 @@ public:
 		Manual.Position = InPosition;
 	}
 
-
 	uint32 GetNumSamples() const
 	{
 		return bBlendSpace ? BlendSpace.NumSamples : 1;
@@ -336,6 +358,17 @@ public:
 		}
 
 		return (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate.GetFloat();
+	}
+
+	double GetReferenceTimestamp() const
+	{
+		check(!IsManual());
+		return bBlendSpace ? BlendSpace.ReferenceTimestamp : Auto.ReferenceTimestamp;
+	}
+
+	float GetManualPosition() const
+	{
+		return Manual.Position;
 	}
 
 	void SetLoopMode(EAnimSequenceTrackLoopMode NewLoopMode)
@@ -424,25 +457,30 @@ public:
 		LayerWeight = PrevLayerWeight;
 	}
 
-	static float WrapPosition(EAnimSequenceTrackLoopMode LoopMode, float Position, float SequenceLength)
+	static float WrapPosition(EAnimSequenceTrackLoopMode LoopMode, double Position, double SequenceLength)
 	{
 		if (LoopMode == EAnimSequenceTrackLoopMode::Loop)
 		{
-			if (SequenceLength >= 0.0f)
+			if (SequenceLength > 0.0)
 			{
-				Position = SequenceLength == 0.0f ? 0.0f : FMath::Fmod(Position, SequenceLength);
+				Position = FMath::Fmod(Position, SequenceLength);
 
-				if (Position < 0.0f)
+				if (Position < 0.0)
 				{
 					Position += SequenceLength;
 				}
 			}
+			else
+			{
+				Position = 0.0;
+			}
 		}
 		else
 		{
-			Position = FMath::Clamp(Position, 0.0f, SequenceLength);
+			Position = FMath::Clamp(Position, 0.0, SequenceLength);
 		}
-		return Position;
+
+		return static_cast<float>(Position);
 	}
 
 private:
@@ -949,6 +987,10 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", EditCondition = "BlendSpaceList == nullptr", EditConditionHides))
 	TArray<FAnimSequenceTransformProviderBlendSpace> BlendSpaces;
 
+	// Enable game-thread playback tracking for blend state queries via GetPosition.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true"))
+	bool bEnableBlendTracking = false;
+
 	double GetWorldTime() const;
 
 	FRenderCommandFence DestroyFence;
@@ -1050,9 +1092,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API EAnimSequenceTrackLoopMode GetLoopMode(int32 TrackIndex, int32 LayerIndex) const;
 
-	// Returns the current wrapped playback position for a track layer. Returns 0 for blend space mode.
+	// Returns the current playback position state for a track layer. Source/target blend info requires bEnableBlendTracking.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
-	ENGINE_API float GetPosition(int32 TrackIndex, int32 LayerIndex) const;
+	ENGINE_API FAnimSequenceTrackPosition GetPosition(int32 TrackIndex, int32 LayerIndex) const;
 
 	// Returns the 2D blend space position for a track layer, or zero if not in blend space mode.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
@@ -1080,6 +1122,9 @@ private:
 	TUniquePtr<FAnimSequenceTransformProviderRenderData> RenderData{ new FAnimSequenceTransformProviderRenderData };
 	FRenderCommandFence InstanceDestroyFence;
 	UE::FMutex SubmitChangesMutex;
+
+	class FPlaybackTracker;
+	TPimplPtr<FPlaybackTracker> PlaybackTracker;
 
 	// Per-blend-space resolution data (one per BlendSpaces entry)
 	struct FBlendSpaceCache

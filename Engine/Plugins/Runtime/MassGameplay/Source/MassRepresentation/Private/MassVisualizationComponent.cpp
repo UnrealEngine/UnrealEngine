@@ -778,7 +778,7 @@ void UMassVisualizationComponent::EndVisualChanges()
 									const TArray<FAnimSequenceTransformProviderSequence>& Sequences = ASTPDI->GetSequences();
 									FMassSkinnedMeshResolvedAnimState State = {
 										.SequenceIndex = ASTPDI->GetSequenceIndex(TrackId, 0),
-										.Position = ASTPDI->GetPosition(TrackId, 0),
+										.Position = ASTPDI->GetPosition(TrackId, 0).TargetPosition,
 										.PlayRate = ASTPDI->GetPlayRate(TrackId, 0),
 										.AnimSequence = Sequences.IsValidIndex(State.SequenceIndex) ? Sequences[State.SequenceIndex].Sequence.Get() : nullptr
 									};
@@ -869,7 +869,7 @@ void UMassVisualizationComponent::EndVisualChanges()
 								const TArray<FAnimSequenceTransformProviderSequence>& Sequences = ASTPDI->GetSequences();
 								FMassSkinnedMeshResolvedAnimState State = {
 									.SequenceIndex = ASTPDI->GetSequenceIndex(TrackId, 0),
-									.Position = ASTPDI->GetPosition(TrackId, 0),
+									.Position = ASTPDI->GetPosition(TrackId, 0).TargetPosition,
 									.PlayRate = ASTPDI->GetPlayRate(TrackId, 0),
 									.AnimSequence = Sequences.IsValidIndex(State.SequenceIndex) ? Sequences[State.SequenceIndex].Sequence.Get() : nullptr
 								};
