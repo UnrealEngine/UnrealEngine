@@ -107,17 +107,22 @@ namespace UE::PixelStreaming2Servers
 			WSServer->SetFilterConnectionCallback(FilterConnectionCallback);
 		}
 
+		WSServer->SetNetworkProtocol(NetworkProtocol);
+
 		OnClientConnectedCallback.BindRaw(this, &FWebSocketServerWrapper::OnConnectionOpened);
 		bLaunched = WSServer->Init(Port, OnClientConnectedCallback);
 		if (!bLaunched)
 		{
-			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Failed to launch Websocket server at ws://127.0.0.1:%d"), Port);
+			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Failed to launch Websocket server on port %d"), Port);
 			WSServer.Reset();
 			OnClientConnectedCallback.Unbind();
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Started Websocket server at ws://127.0.0.1:%d"), Port);
+			const bool bIPv4 = EnumHasAnyFlags(NetworkProtocol, IWebSocketServer::ENetworkProtocol::IPv4);
+			const bool bIPv6 = EnumHasAnyFlags(NetworkProtocol, IWebSocketServer::ENetworkProtocol::IPv6);
+			const TCHAR* ProtocolStr = (bIPv4 && bIPv6) ? TEXT("IPv4+IPv6") : bIPv6 ? TEXT("IPv6") : TEXT("IPv4");
+			UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Started Websocket server on port %d (%s)"), Port, ProtocolStr);
 		}
 		return bLaunched;
 	}

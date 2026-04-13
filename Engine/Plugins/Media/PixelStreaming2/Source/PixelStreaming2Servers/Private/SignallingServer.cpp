@@ -145,10 +145,19 @@ namespace UE::PixelStreaming2Servers
 			UE_LOGFMT(LogPixelStreaming2Servers, Log, "CORS filtering enabled. Allowed origins: {0}", AllowedOriginsArg);
 		}
 
+		// Parse IPv6 setting — players WS gets dual-stack, streamers WS stays IPv4-only
+		FString EnableIPv6Str = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--EnableIPv6="), TEXT("false"));
+		IWebSocketServer::ENetworkProtocol PlayerProtocol = IWebSocketServer::ENetworkProtocol::IPv4;
+		if (EnableIPv6Str == TEXT("true"))
+		{
+			PlayerProtocol = IWebSocketServer::ENetworkProtocol::IPv4 | IWebSocketServer::ENetworkProtocol::IPv6;
+		}
+
 		/*
 		 * --------------- Streamers websocket server ---------------
 		 */
 		StreamersWS = MakeUnique<FWebSocketServerWrapper>();
+		// Do not need to enable IPv6 on StreamerWS as it is always local
 		if (AllowedOrigins.Num() > 0)
 		{
 			FWebSocketFilterConnectionCallback FilterCallback;
@@ -188,6 +197,7 @@ namespace UE::PixelStreaming2Servers
 		 * --------------- Players websocket server ---------------
 		 */
 		PlayersWS = MakeUnique<FWebSocketServerWrapper>();
+		PlayersWS->SetNetworkProtocol(PlayerProtocol);
 		if (AllowedOrigins.Num() > 0)
 		{
 			FWebSocketFilterConnectionCallback FilterCallback;
