@@ -878,7 +878,7 @@ namespace UE
 		{
 			bResult = true;
 		}
-		else if ((SuperType.TypeName == NAME_Entity) && (SuperType.ClassName == NAME_Class))
+		else if ((SuperType.TypeName == NAME_Entity) && (SuperType.ClassName == NAME_Class || SuperType.ClassName == NAME_VerseClass))
 		{
 			bResult = true;
 		}
