@@ -1772,14 +1772,18 @@ public:
 	/* Sets to evaluate a pose other than MetaHuman A pose from the state */ 
 	void SetEvaluateBodyPose(UMetaHumanCharacter* InMetaHumanCharacter, bool bEvaluateBodyPose);
 
-	/** 
-	 * DEBUG ONLY
-	 * 
-	 * These functions return the face and body editing meshes for the character. 
-	 * 
-	 * Tools should not need direct access to this.
-	 */
+	/** Returns the face editing mesh for the character. */
+	TNotNull<const USkeletalMesh*> GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/** Returns the body editing mesh for the character. */
+	TNotNull<const USkeletalMesh*> GetBodyEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/** @deprecated Use GetFaceEditMesh instead. */
+	UE_DEPRECATED(5.8, "Debug_GetFaceEditMesh has been renamed to GetFaceEditMesh.")
 	TNotNull<const USkeletalMesh*> Debug_GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/** @deprecated Use GetBodyEditMesh instead. */
+	UE_DEPRECATED(5.8, "Debug_GetBodyEditMesh has been renamed to GetBodyEditMesh.")
 	TNotNull<const USkeletalMesh*> Debug_GetBodyEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 private:

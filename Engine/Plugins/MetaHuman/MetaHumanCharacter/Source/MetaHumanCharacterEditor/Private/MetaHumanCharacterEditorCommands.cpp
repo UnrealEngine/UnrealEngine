@@ -51,9 +51,6 @@ FMetaHumanCharacterEditorDebugCommands::FMetaHumanCharacterEditorDebugCommands()
 
 void FMetaHumanCharacterEditorDebugCommands::RegisterCommands()
 {
-	UI_COMMAND(ExportFaceSkelMesh, "Export Face Skeletal Mesh", "Exports the preview actor face to the project as a skeletal mesh", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(ExportBodySkelMesh, "Export Body Skeletal Mesh", "Exports the preview actor body to the project as a skeletal mesh", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(ExportCombinedSkelMesh, "Export Outfit Body Skel Mesh", "Exports a combined face and body skeletal mesh skinned to the body skeleton.\nDoes not support facial animation or Conform workflows.\nCan be used as a source body for resizing Chaos Outfits.", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(SaveFaceState, "Save Face State", "Saves the internal state of the edited face to a file", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(SaveFaceStateToDNA, "Save Face State to DNA", "Saves the internal state of the edited face to a DNA file", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(DumpFaceStateDataForAR, "Dump Face Data for AR", "Dumps Auto Rigging debug data for the face state to a folder", EUserInterfaceActionType::Button, FInputChord{});

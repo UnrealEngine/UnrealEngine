@@ -5594,16 +5594,26 @@ void UMetaHumanCharacterEditorSubsystem::SetEvaluateBodyPose(UMetaHumanCharacter
 	CharacterData->bEvaluateBodyPose = bEvaluateBodyPose;
 }
 
-TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::Debug_GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	return CharacterData->FaceMesh;
 }
 
-TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::Debug_GetBodyEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::GetBodyEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	return CharacterData->BodyMesh;
+}
+
+TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::Debug_GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+{
+	return GetFaceEditMesh(InCharacter);
+}
+
+TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::Debug_GetBodyEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+{
+	return GetBodyEditMesh(InCharacter);
 }
 
 TObjectPtr<UPhysicsAsset> UMetaHumanCharacterEditorSubsystem::CreatePhysicsAssetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter,
