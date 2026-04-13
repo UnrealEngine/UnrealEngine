@@ -48,6 +48,7 @@
 #include "Editor/AssetReferenceFilter.h"
 #include "IAssetTools.h"
 #include "MaterialEditorActions.h"
+#include "MaterialGraph/MaterialShaderValueTypeObject.h"
 #include "MaterialGraphNode_Knot.h"
 #include "RenderUtils.h"
 #include "MaterialEditorSettings.h"
@@ -272,8 +273,6 @@ const FName UMaterialGraphSchema::PC_Required(TEXT("required"));
 const FName UMaterialGraphSchema::PC_Optional(TEXT("optional"));
 const FName UMaterialGraphSchema::PC_MaterialInput(TEXT("materialinput"));
 const FName UMaterialGraphSchema::PC_Exec(TEXT("exec"));
-const FName UMaterialGraphSchema::PC_Void(TEXT("void"));
-const FName UMaterialGraphSchema::PC_ValueType(TEXT("value"));
 
 const FName UMaterialGraphSchema::PSC_Red(TEXT("red"));
 const FName UMaterialGraphSchema::PSC_Green(TEXT("green"));
@@ -616,11 +615,10 @@ bool UMaterialGraphSchema::TryCreateConnection(UEdGraphPin* A, UEdGraphPin* B) c
 	return bModified;
 }
 
-namespace Private
-{
-FLinearColor GetColorForConnectionType(const UGraphEditorSettings* Settings, UE::Shader::EValueType ConnectionType)
+FLinearColor UMaterialGraphSchema::GetColorForConnectionType(UE::Shader::EValueType ConnectionType)
 {
 	using namespace UE::Shader;
+	const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
 	if (ConnectionType == EValueType::Any)
 	{
 		return Settings->WildcardPinTypeColor;
@@ -673,7 +671,6 @@ FLinearColor GetColorForConnectionType(const UGraphEditorSettings* Settings, UE:
 
 	return Settings->DefaultPinTypeColor;
 }
-} // namespace Private
 
 FLinearColor UMaterialGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const
 {
@@ -704,18 +701,21 @@ FLinearColor UMaterialGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinTyp
 	{
 		return InactivePinColor;
 	}
-	else if (PinType.PinCategory == PC_ValueType)
-	{
-		const UE::Shader::EValueType ValueType = UE::Shader::FindValueType(PinType.PinSubCategory);
-		const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
-		return Private::GetColorForConnectionType(Settings, ValueType);
-	}
-	else if (PinType.PinCategory == PC_Void)
-	{
-		return InactivePinColor;
-	}
 
 	return ActivePinColor;
+}
+
+FLinearColor UMaterialGraphSchema::GetPinColor(const UEdGraphPin* InPin) const
+{
+	if (InPin)
+	{
+		if (const UMaterialShaderValueTypeObject* ValueTypeObj = Cast<UMaterialShaderValueTypeObject>(InPin->PinType.PinSubCategoryObject.Get()))
+		{
+			return GetColorForConnectionType(ValueTypeObj->ValueType);
+		}
+		return GetPinTypeColor(InPin->PinType);
+	}
+	return FLinearColor::Black;
 }
 
 void UMaterialGraphSchema::BreakNodeLinks(UEdGraphNode& TargetNode) const

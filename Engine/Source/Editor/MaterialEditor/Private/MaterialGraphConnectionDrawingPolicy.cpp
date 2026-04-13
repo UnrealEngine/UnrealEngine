@@ -10,6 +10,7 @@
 #include "Layout/ArrangedWidget.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
+#include "MaterialGraph/MaterialShaderValueTypeObject.h"
 #include "MaterialGraphNode_Knot.h"
 #include "Math/Color.h"
 #include "SGraphPin.h"
@@ -131,11 +132,8 @@ void FMaterialGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 		Params.WireColor = FSubstrateWidget::GetConnectionColor();
 	}
 
-	UE::Shader::EValueType InputType = UE::Shader::EValueType::Void;
-	UE::Shader::EValueType OutputType = UE::Shader::EValueType::Void;
 	bool bInactivePin = false;
 	bool bExecPin = false;
-	bool bValueTypePin = false;
 
 	// Have to consider both pins as the input will be an 'output' when previewing a connection
 	if (OutputPin)
@@ -148,15 +146,6 @@ void FMaterialGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 		if (OutputPin->PinType.PinCategory == UMaterialGraphSchema::PC_Exec)
 		{
 			bExecPin = true;
-		}
-		else if (OutputPin->PinType.PinCategory == UMaterialGraphSchema::PC_Void)
-		{
-			bValueTypePin = true;
-		}
-		else if (OutputPin->PinType.PinCategory == UMaterialGraphSchema::PC_ValueType)
-		{
-			OutputType = UE::Shader::FindValueType(OutputPin->PinType.PinSubCategory);
-			bValueTypePin = true;
 		}
 
 		UEdGraphNode* OutputNode = OutputPin->GetOwningNode();
@@ -183,15 +172,6 @@ void FMaterialGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 		{
 			bExecPin = true;
 		}
-		else if (InputPin->PinType.PinCategory == UMaterialGraphSchema::PC_Void)
-		{
-			bValueTypePin = true;
-		}
-		else if (InputPin->PinType.PinCategory == UMaterialGraphSchema::PC_ValueType)
-		{
-			InputType = UE::Shader::FindValueType(InputPin->PinType.PinSubCategory);
-			bValueTypePin = true;
-		}
 
 		UEdGraphNode* InputNode = InputPin->GetOwningNode();
 		if (UMaterialGraphNode_Knot* InputKnotNode = Cast<UMaterialGraphNode_Knot>(InputNode))
@@ -216,10 +196,13 @@ void FMaterialGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 		Params.WireColor = Settings->ExecutionPinTypeColor;
 		Params.WireThickness = Settings->DefaultExecutionWireThickness;
 	}
-	else if (bValueTypePin)
+	else if (InputPin)
 	{
-		// TODO - how to handle InputPin being nullptr, when does this occur?
-		if (InputPin)
+		if (const UMaterialShaderValueTypeObject* ValueTypeObj = Cast<UMaterialShaderValueTypeObject>(InputPin->PinType.PinSubCategoryObject.Get()))
+		{
+			Params.WireColor = UMaterialGraphSchema::GetColorForConnectionType(ValueTypeObj->ValueType);
+		}
+		else
 		{
 			Params.WireColor = MaterialGraphSchema->GetPinTypeColor(InputPin->PinType);
 		}
