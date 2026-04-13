@@ -20,6 +20,7 @@ struct FSpirvReflectBindings
 {
 	TArray<SpvReflectInterfaceVariable*> InputAttributes;
 	TArray<SpvReflectInterfaceVariable*> OutputAttributes;
+	TArray<SpvReflectInterfaceVariable*> PushConstants;
 	TSet<SpvReflectDescriptorBinding*> AtomicCounters;
 	TArray<SpvReflectDescriptorBinding*> InputAttachments; // for subpass inputs
 	TArray<SpvReflectDescriptorBinding*> UniformBuffers;
@@ -45,6 +46,9 @@ struct FSpirvReflectBindings
 
 	/** Gathers all output interface variables from the specified SPIRV-Reflect module. */
 	SHADERCOMPILERCOMMON_API void GatherOutputAttributes(const spv_reflect::ShaderModule& SpirvReflection);
+
+	/** Gathers all push constant variables from the specified SPIRV-Reflect module. */
+	SHADERCOMPILERCOMMON_API void GatherPushConstants(const spv_reflect::ShaderModule& SpirvReflection);
 
 	/** Assigns the binding location for all input attributes by its semantic index if their name is equal to 'SemanticName'. Used for vertex shaders where all input attributes have the "ATTRIBUTE" semantic. */
 	SHADERCOMPILERCOMMON_API void AssignInputAttributeLocationsBySemanticIndex(spv_reflect::ShaderModule& SpirvReflection, const ANSICHAR* SemanticName);
