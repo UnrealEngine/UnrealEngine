@@ -160,6 +160,7 @@ void SCustomLaunchLaunchPanel::Construct(const FArguments& InArgs, const TShared
 				.AutoHeight()
 				[
 					SAssignNew(SubwayProgressBar, SSegmentedProgressBar)
+					.Style(FProjectLauncherStyle::GetProgressBarStyle())
 				]
 #endif
 
