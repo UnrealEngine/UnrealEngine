@@ -12,8 +12,7 @@
 
 class AActor;
 
-UENUM()
-enum class EPointOnCircleSpacingMethod :uint8
+enum class UE_DEPRECATED(5.8, "Use EEnvQueryPointSpacingMethod instead") EPointOnCircleSpacingMethod :uint8
 {
 	// Use the SpaceBetween value to determine how far apart points should be.
 	BySpaceBetween,
@@ -32,14 +31,14 @@ class UEnvQueryGenerator_OnCircle : public UEnvQueryGenerator_ProjectedPoints
 
 	/** how we are choosing where the points are in the circle */
 	UPROPERTY(EditDefaultsOnly, Category = Generator)
-	EPointOnCircleSpacingMethod PointOnCircleSpacingMethod;
+	EEnvQueryPointSpacingMethod PointOnCircleSpacingMethod;
 
 	/** items will be generated on a circle this much apart */
-	UPROPERTY(EditDefaultsOnly, Category = Generator, meta = (EditCondition = "PointOnCircleSpacingMethod == EPointOnCircleSpacingMethod::BySpaceBetween", EditConditionHides))
+	UPROPERTY(EditDefaultsOnly, Category = Generator, meta = (EditCondition = "PointOnCircleSpacingMethod == EEnvQueryPointSpacingMethod::BySpaceBetween", EditConditionHides))
 	FAIDataProviderFloatValue SpaceBetween;
 
 	/** this many items will be generated on a circle */
-	UPROPERTY(EditDefaultsOnly, Category = Generator, meta = (EditCondition = "PointOnCircleSpacingMethod == EPointOnCircleSpacingMethod::ByNumberOfPoints", EditConditionHides))
+	UPROPERTY(EditDefaultsOnly, Category = Generator, meta = (EditCondition = "PointOnCircleSpacingMethod == EEnvQueryPointSpacingMethod::ByNumberOfPoints", EditConditionHides))
 	FAIDataProviderIntValue NumberOfPoints;
 
 	/** If you generate items on a piece of circle you define direction of Arc cut here */

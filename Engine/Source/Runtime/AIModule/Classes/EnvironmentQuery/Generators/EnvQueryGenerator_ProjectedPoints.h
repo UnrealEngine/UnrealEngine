@@ -13,6 +13,15 @@
 
 class EnvQueryContext;
 
+UENUM()
+enum class EEnvQueryPointSpacingMethod :uint8
+{
+	// Use the SpaceBetween value to determine how far apart points should be.
+	BySpaceBetween,
+	// Use a fixed number of points
+	ByNumberOfPoints
+};
+
 UCLASS(Abstract, MinimalAPI)
 class UEnvQueryGenerator_ProjectedPoints : public UEnvQueryGenerator
 {
