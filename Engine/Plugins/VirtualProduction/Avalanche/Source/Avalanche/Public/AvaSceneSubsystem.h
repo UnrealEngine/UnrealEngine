@@ -37,6 +37,15 @@ public:
 	UFUNCTION(BlueprintPure, Category="Motion Design", meta=(DefaultToSelf="InContextObject"))
 	UE_API bool IsReadyToPlay(const UObject* InContextObject) const;
 
+	/**
+	 * Gathers actors in order of their appearance in the tree 
+	 * @param InContextObject the context object to get the level from
+	 * @param InParentActor if specified, only the children (and optionally including descendants) of this actor will be considered. If not specified, all the actors in the context level will be used.
+	 * @param bInIncludeDescendants if specified, descendants of the given parent actor will also be considered.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Motion Design", meta=(DefaultToSelf="InContextObject"))
+	static UE_API TArray<AActor*> GatherSceneTreeActors(const UObject* InContextObject, const AActor* InParentActor=nullptr, bool bInIncludeDescendants=true);
+
 protected:
 	//~ Begin UWorldSubsystem
 	UE_API virtual void PostInitialize() override;
