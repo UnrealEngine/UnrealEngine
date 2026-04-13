@@ -41,7 +41,6 @@ class UBehaviorTreeGraphNode : public UAIGraphNode
 	UE_API virtual FText GetTooltipText() const override;
 	UE_API virtual bool CanCreateUnderSpecifiedSchema(const UEdGraphSchema* DesiredSchema) const override;
 	UE_API virtual void FindDiffs(class UEdGraphNode* OtherNode, struct FDiffResults& Results) override;
-	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	//~ End UEdGraphNode Interface
 
 #if WITH_EDITOR

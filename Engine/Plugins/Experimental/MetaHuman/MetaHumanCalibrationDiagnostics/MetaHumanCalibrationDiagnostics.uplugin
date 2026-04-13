@@ -16,8 +16,7 @@
 	"Installed": false,
 	"SupportedTargetPlatforms": [
 		"Win64",
-		"Linux",
-		"Mac"
+		"Linux"
 	],
 	"Modules": [
 		{
@@ -26,8 +25,7 @@
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [
 				"Win64",
-				"Linux",
-				"Mac"
+				"Linux"
 			]
 		}
 	],

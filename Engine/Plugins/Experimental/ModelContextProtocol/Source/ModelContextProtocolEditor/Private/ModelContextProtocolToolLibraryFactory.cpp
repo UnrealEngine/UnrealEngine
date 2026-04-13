@@ -35,6 +35,12 @@ FName UModelContextProtocolToolLibraryFactory::GetNewAssetThumbnailOverride() co
 	return TEXT("ClassThumbnail.BlueprintFunctionLibrary");
 }
 
+uint32 UModelContextProtocolToolLibraryFactory::GetMenuCategories() const
+{
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	return AssetTools.RegisterAdvancedAssetCategory("GenerativeAICategory", LOCTEXT("GenerativeAICategoryName", "Generative AI"));
+}
+
 FText UModelContextProtocolToolLibraryFactory::GetToolTip() const
 {
 	return LOCTEXT("BlueprintFunctionLibraryTooltip", "MCP (Anthropic's Model Context Protocol) Tool Libraries are containers of functions which will be automatically exposed as MCP tools for LLM's to use.");

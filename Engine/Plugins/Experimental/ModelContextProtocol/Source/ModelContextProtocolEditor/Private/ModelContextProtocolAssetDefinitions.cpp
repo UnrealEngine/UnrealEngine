@@ -24,12 +24,10 @@ TSoftClassPtr<> UAssetDefinition_ModelContextProtocolToolLibraryBlueprint::GetAs
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_ModelContextProtocolToolLibraryBlueprint::GetAssetCategories() const
 {
-	static const auto Categories = 
-	{
-		FAssetCategoryPath(EAssetCategoryPaths::AI, LOCTEXT("AssetDefinition_ModelContextProtocolToolLibrarySubMenu", "Generative AI"), ECategoryMenuType::Section)
-	};
+	static const FAssetCategoryPath Categories[] = { LOCTEXT("GenerativeAICategoryName", "Generative AI") };
 	return Categories;
 }
+
 
 FText UAssetDefinition_ModelContextProtocolEditorToolLibraryBlueprint::GetAssetDisplayName() const
 {
@@ -48,11 +46,9 @@ TSoftClassPtr<> UAssetDefinition_ModelContextProtocolEditorToolLibraryBlueprint:
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_ModelContextProtocolEditorToolLibraryBlueprint::GetAssetCategories() const
 {
-	static const auto Categories = 
-	{
-		FAssetCategoryPath(EAssetCategoryPaths::AI, LOCTEXT("AssetDefinition_ModelContextProtocolEditorToolLibrarySubMenu", "Generative AI"), ECategoryMenuType::Section)
-	};
+	static const FAssetCategoryPath Categories[] = { LOCTEXT("GenerativeAICategoryName", "Generative AI") };
 	return Categories;
 }
+
 
 #undef LOCTEXT_NAMESPACE

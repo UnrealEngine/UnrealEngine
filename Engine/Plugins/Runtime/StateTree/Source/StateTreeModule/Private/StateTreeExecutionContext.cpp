@@ -7934,7 +7934,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_TrySelectChildrenWithHighes
 	while (!NextLevelChildStates.IsEmpty())
 	{
 		//Find one with highest score in the remaining candidates
-		float HighestScore = std::numeric_limits<float>::lowest();
+		float HighestScore = -std::numeric_limits<float>::infinity();
 		int32 ArrayIndexWithHighestScore = INDEX_NONE;
 		for (int32 Index = 0; Index < NextLevelChildStates.Num(); ++Index)
 		{
@@ -8035,7 +8035,6 @@ bool FStateTreeExecutionContext::SelectStateInternal_TrySelectChildrenAtRandomWe
 				// Disqualify the state we failed to enter
 				constexpr EAllowShrinking AllowShrinking = EAllowShrinking::No;
 				NextLevelChildStates.RemoveAtSwap(Index, AllowShrinking);
-				TotalScore -= StateScore;
 				break;
 			}
 		}

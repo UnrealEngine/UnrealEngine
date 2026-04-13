@@ -29,10 +29,9 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_StateTree::GetAssetCategori
 {
 	static FAssetCategoryPath Categories[] =
 		{
-			FAssetCategoryPath(EAssetCategoryPaths::AI, LOCTEXT("AssetDefinition_StateTreeSubMenu_AI", "NPC"), ECategoryMenuType::Section),
-			FAssetCategoryPath(EAssetCategoryPaths::Gameplay, LOCTEXT("StateTree_SubMenu_Gameplay", "Other"), ECategoryMenuType::Section)
+		EAssetCategoryPaths::AI,
+		EAssetCategoryPaths::Gameplay
 		};
-
 	return Categories;
 }
 

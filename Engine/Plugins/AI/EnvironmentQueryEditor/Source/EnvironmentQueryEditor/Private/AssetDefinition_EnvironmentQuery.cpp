@@ -26,7 +26,7 @@ TSoftClassPtr<> UAssetDefinition_EnvironmentQuery::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_EnvironmentQuery::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Categories[] = { FAssetCategoryPath(EAssetCategoryPaths::AI, LOCTEXT("AssetDefinition_EnvironmentQuerySubMenu", "NPC"), ECategoryMenuType::Section) };
+	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::AI };
 	return Categories;
 }
 

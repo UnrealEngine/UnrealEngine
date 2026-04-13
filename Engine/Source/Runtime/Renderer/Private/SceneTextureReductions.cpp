@@ -140,8 +140,7 @@ void BuildHZB(
 	int32 NumMips = FMath::Max(FMath::FloorToInt(FMath::Log2(FMath::Max<float>(HZBSize.X, HZBSize.Y))), 1);
 
 	bool bReduceClosestDepth = OutClosestHZBTexture != nullptr;
-	// Force compute when a VisBuffer is provided, since HZBBuildPS does not support sampling it.
-	bool bUseCompute = bReduceClosestDepth || (VisBufferTexture != nullptr) || HZBBuildUseCompute(ShaderPlatform);
+	bool bUseCompute = bReduceClosestDepth || HZBBuildUseCompute(ShaderPlatform);
 
 	FRDGTextureDesc HZBDesc = FRDGTextureDesc::Create2D(
 		HZBSize, Format,

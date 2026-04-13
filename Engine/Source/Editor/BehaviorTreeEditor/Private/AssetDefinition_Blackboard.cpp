@@ -26,7 +26,7 @@ TSoftClassPtr<> UAssetDefinition_Blackboard::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_Blackboard::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Categories[] = { FAssetCategoryPath(EAssetCategoryPaths::AI, LOCTEXT("AssetDefinition_BlackboardSubMenu", "NPC"), ECategoryMenuType::Section) };
+	static const FAssetCategoryPath Categories[] = { EAssetCategoryPaths::AI };
 	return Categories;
 }
 
