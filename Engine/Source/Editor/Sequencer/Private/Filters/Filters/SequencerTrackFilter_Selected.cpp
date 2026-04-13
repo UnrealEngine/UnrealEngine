@@ -34,50 +34,6 @@ static TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> GetSelecti
 	}
 	return Extensions;
 }
-
-/** @return Whether InItem is a child of InSelectedNode. */
-static bool IsPartOfHierarchy(const FViewModelPtr& InItem, const FViewModelPtr& InSelectedNode)
-{
-	if (!InSelectedNode.IsValid())
-	{
-		return false;
-	}
-	for (FParentFirstChildIterator It(InSelectedNode, /*bIncludeThis=*/true); It; ++It)
-	{
-		if (*It == InItem)
-		{
-			return true;
-		}
-	}
-	
-	return false;
-}
-/** @return Whether InItem is a child of the FViewModels enumerated by USequencerTrackFilterSelectedExtension. */
-static bool IsPartOfExtendedSelection(
-	const FViewModelPtr& InItem, 
-	const FSequencerTrackFilter_Selected& InFilter, 
-	TConstArrayView<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> InWeakExtensions
-	)
-{
-	using EBreakBehavior = USequencerTrackFilterSelectedExtension::EBreakBehavior;
-	const auto ProcessExtension = [&InItem, &InFilter](const TWeakObjectPtr<USequencerTrackFilterSelectedExtension>& WeakExtension)
-		{
-			if (!WeakExtension.IsValid())
-			{
-				return false;
-			}
-		
-			bool bIsPartOfSelection = false;
-			WeakExtension->EnumerateViewModelsConsideredAsSelected(InFilter, [&InItem, &bIsPartOfSelection](const FViewModelPtr& ConsiderSelected)
-			{
-				bIsPartOfSelection = IsPartOfHierarchy(InItem, ConsiderSelected);
-				return bIsPartOfSelection ? EBreakBehavior::Break : EBreakBehavior::Continue;
-			});
-			return bIsPartOfSelection;
-		};
-	
-	return Algo::AnyOf(InWeakExtensions, ProcessExtension);
-}
 }
 
 FSequencerTrackFilter_Selected::FSequencerTrackFilter_Selected(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
@@ -200,33 +156,6 @@ FString FSequencerTrackFilter_Selected::GetName() const
 
 FFilterResult FSequencerTrackFilter_Selected::Evaluate(FSequencerTrackFilterType InItem) const
 {
-	// TODO UE-371829: Remove this CVar
-	const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("Sequencer.UseNewFilteringAlgorithm"));
-	const bool bUseOldAlgorithm = !ensure(Variable) || !Variable->GetBool();
-	if (bUseOldAlgorithm)
-	{
-		const TSharedPtr<FSequencerEditorViewModel> ViewModel = GetSequencer().GetViewModel();
-		if (!ViewModel.IsValid())
-		{
-			return EItemFilterState::Exclude;
-		}
- 
-		const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection();
-		if (!SequencerSelection.IsValid())
-		{
-			return EItemFilterState::Exclude;
-		}
-		const bool bIsPartOfSequencerSelection = Algo::AnyOf(SequencerSelection->Outliner, [InItem](const FViewModelPtr& Selected)
-		{
-			return SelectionDetail::IsPartOfHierarchy(InItem, Selected);
-		});
-		
-		const bool bPasses = bIsPartOfSequencerSelection 
-			// Allow external logic to make us pretend like additional items are selected without actually modifying FSequencerSelection::Outliner.
-			|| SelectionDetail::IsPartOfExtendedSelection(InItem, *this, CachedWeakExtensions);
-		return bPasses ? EItemFilterState::Include : EItemFilterState::Exclude;
-	}
-	
 	return EvaluateFilterCache(FilterCache, InItem);
 }
 
