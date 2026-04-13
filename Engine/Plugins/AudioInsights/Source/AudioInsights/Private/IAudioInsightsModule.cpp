@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "IAudioInsightsModule.h"
 
+#include "AudioInsightsComponent.h"
 #include "AudioInsightsModule.h"
 
 IAudioInsightsTraceModule& IAudioInsightsModule::GetTraceModule()
@@ -32,6 +33,21 @@ UE::Audio::Insights::FAudioInsightsDetailsSelectionManager& IAudioInsightsModule
 bool IAudioInsightsModule::IsModuleLoaded()
 {
 	return UE::Audio::Insights::FAudioInsightsModule::IsModuleLoaded();
+}
+
+bool IAudioInsightsModule::IsLiveMonitoringSession()
+{
+#if !WITH_EDITOR
+	UE::Audio::Insights::FAudioInsightsModule* const ModulePtr = UE::Audio::Insights::FAudioInsightsModule::GetModulePtr();
+	if (ModulePtr)
+	{
+		const TSharedPtr<UE::Audio::Insights::FAudioInsightsComponent> Component = ModulePtr->GetAudioInsightsComponent();
+		return Component.IsValid() && Component->GetIsLiveSession();
+	}
+	return false;
+#else
+	return true;
+#endif // !WITH_EDITOR
 }
 
 IAudioInsightsModule& IAudioInsightsModule::GetChecked()

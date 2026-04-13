@@ -3,6 +3,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "LoudnessMeterSettings.h"
+#include "Settings/CacheSettings.h"
 #include "Settings/OutputMeterDashboardSettings.h"
 
 #include "AudioInsightsSettings.generated.h"
@@ -19,11 +20,24 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = OutputMeter, meta = (ShowOnlyInnerProperties))
 	FLoudnessMeterSettings OutputMeterSettings;
 
+	/** Settings for the Cache */
+	UPROPERTY(EditAnywhere, config, Category = Cache, meta = (ShowOnlyInnerProperties))
+	FCacheSettings CacheSettings;
+
 	/** Settings for the Output Meter dashboard tab (not visible to the user) */
 	UPROPERTY(config)
 	FOutputMeterDashboardSettings OutputMeterDashboardSettings;
 
 	static FString GetAudioInsightsConfigFilename();
+
+#if WITH_EDITOR
+	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+#endif
+
+	void SaveCacheSettings();
+
+private:
+	void SavePropertyToConfigFile(const FProperty* const PropertyToSave);
 };
 
 #undef UE_API

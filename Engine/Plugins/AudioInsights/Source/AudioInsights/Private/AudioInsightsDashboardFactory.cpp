@@ -11,6 +11,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSeparator.h"
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
@@ -44,6 +45,8 @@ namespace UE::Audio::Insights
 			.TabRole(ETabRole::NomadTab);
 
 		DashboardTabManager = FGlobalTabmanager::Get()->NewTabManager(DockTab);
+
+		ToolbarWidgets = MakeShared<FToolbarWidgets>();
 
 		TabLayout = GetDefaultTabLayout();
 
@@ -101,6 +104,7 @@ namespace UE::Audio::Insights
 		DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this](TSharedRef<SDockTab> TabClosed)
 		{
 			UnregisterTabSpawners();
+			ToolbarWidgets.Reset();
 		}));
 
 		return DockTab;
@@ -208,6 +212,57 @@ namespace UE::Audio::Insights
 			.Padding(12.0f, 0.0f, 0.0f, 0.0f)
 			[
 				MakeSnapshotButtonWidget()
+			]
+			// Cache toolbar widgets (only visible during live monitoring)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.Visibility_Lambda([]()
+				{
+					return IAudioInsightsModule::IsLiveMonitoringSession() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				[
+					SNew(SHorizontalBox)
+					// Separator
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SBox)
+						.HeightOverride(38.0f)
+						[
+							SNew(SSeparator)
+							.Orientation(Orient_Vertical)
+							.Thickness(2.0f)
+						]
+					]
+					// Cache control: Pause button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+					[
+						ToolbarWidgets->MakePauseButtonWidget()
+					]
+					// Cache stats
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						ToolbarWidgets->MakeCacheStatsWidget()
+					]
+				]
+			]
+			// Settings
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			[
+				ToolbarWidgets->MakeSettingsButtonWidget()
 			];
 	}
 
