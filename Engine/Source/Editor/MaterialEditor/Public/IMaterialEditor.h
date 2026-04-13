@@ -172,6 +172,10 @@ public:
 
 	/** Start/Stop Previewing the specified material graph node */
 	virtual void PreviewNode(UMaterialGraphNode* InGraphNode) {};
+
+	/** Set the custom primitive data to use in the preview display area */
+	virtual void SetCustomPrimitiveData(TConstArrayView<float> CustomFloats) {}
+
 private:
 	FMaterialEditorClosedEvent MaterialEditorClosedEvent;
 	FRegisterTabSpawnersEvent RegisterTabSpawnersEvent;
