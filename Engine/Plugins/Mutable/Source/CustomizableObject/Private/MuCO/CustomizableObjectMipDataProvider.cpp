@@ -159,24 +159,23 @@ namespace Impl
 
 		const FMutableImageReference& ImageRef = OperationData->RequestedImage;
 		
-		UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = System->GetImage({}, LiveInstance, ImageRef.ImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
+		UE::Tasks::TTask<UE::Mutable::Private::FGetImageResult> GetImageTask = System->GetImage({}, LiveInstance, ImageRef.ImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("MipDataProvider_EndUpdateImagesTask"),
 				[System, OperationData, StartTime, GetImageTask, EndUpdateImage]() mutable
 				{
 					check(GetImageTask.IsCompleted());
 
-					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> ResultImage = GetImageTask.GetResult();
-
+					const UE::Mutable::Private::FGetImageResult Result = GetImageTask.GetResult();
+						
+					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> ResultImage = Result.MutableImage;
 					check(ResultImage);
 
 					const int32 FullMipCount = ResultImage->GetMipmapCount(ResultImage->GetSizeX(), ResultImage->GetSizeY());
 					const int32 RealMipCount = ResultImage->GetLODCount();
 
 					// Did we fail to generate the entire mipchain (if we have mips at all)?
-					bool bForceMipchain = (RealMipCount != 1) && (RealMipCount != FullMipCount);
-
-					if (bForceMipchain)
+					if (bool bForceMipChain = (RealMipCount != 1) && (RealMipCount != FullMipCount))
 					{
 						MUTABLE_CPUPROFILER_SCOPE(GetImage_MipFix);
 

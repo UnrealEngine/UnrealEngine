@@ -644,6 +644,14 @@ namespace  UE::Mutable::Private
 
 		/** */
 		void LaunchIssuedTask(const TSharedPtr<FIssuedTask>& TaskToIssue, bool& bOutFailed);
+    	
+    private:
+    	
+    	FOperation::ADDRESS RootOPAddress = 0;
+    	
+    	uint8 RootOpExecutionOptions;
+    	
+    	FScheduledOp::EType RootOpType;
     };
 
 

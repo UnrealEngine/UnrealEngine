@@ -184,6 +184,10 @@ namespace UE::Mutable::Private
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
 		
+		RootOPAddress = At;
+		RootOpExecutionOptions = ExecutionOptions;
+		RootOpType = Type;
+		
 		if (Type == FScheduledOp::EType::ImageDesc)
 		{
 			ImageDescConstantImages.Reserve(32);
