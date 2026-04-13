@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassEntityQuery.h"
 #include "MassObserverProcessor.h"
 #include "MassProcessor.h"
 #include "MassPhysicsProcessors.generated.h"
