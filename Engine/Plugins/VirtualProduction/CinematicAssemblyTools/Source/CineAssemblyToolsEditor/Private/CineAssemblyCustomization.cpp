@@ -326,7 +326,7 @@ TSharedRef<SWidget> FCineAssemblyCustomization::MakeMetadataWidget(IDetailLayout
 					});
 		case ECineAssemblyMetadataType::AssetPath:
 			return SNew(SObjectPropertyEntryBox)
-				.AllowedClass(MetadataDesc.AssetClass.ResolveClass())
+				.AllowedClass(!MetadataDesc.AssetClass.IsNull() ? MetadataDesc.AssetClass.ResolveClass() : UObject::StaticClass())
 				.ThumbnailPool(DetailBuilder.GetThumbnailPool())
 				.AllowCreate(true)
 				.ObjectPath_Lambda([this, MetadataDesc]()
