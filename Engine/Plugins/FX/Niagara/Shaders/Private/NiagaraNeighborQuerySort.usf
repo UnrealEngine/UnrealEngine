@@ -2,7 +2,7 @@
 
 #include "/Engine/Private/Common.ush"
 
-// Counting sort passes for NiagaraDataInterfaceParticleNeighborQuery.
+// Counting sort passes for NiagaraDataInterfaceNeighborQuery.
 // These run between the output stage (where user modules write cell assignments)
 // and the read stage (where user modules query neighbors).
 //
@@ -12,12 +12,12 @@
 //   CellOffsetBuffer — [NumCells] exclusive prefix sum write offset per cell
 //   ParticleListBuffer — [NumSlots] final sorted particle indices
 
-#define NEIGHBORGRID_INVALID_CELL 0xFFFFFFFF
+#define NEIGHBORQUERY_INVALID_CELL 0xFFFFFFFF
 
 //////////////////////////////////////////////////////////////////////////
 // Pass 2: Histogram — count particles per cell
 //////////////////////////////////////////////////////////////////////////
-#if PARTICLE_NEIGHBOR_QUERY_HISTOGRAM_CS
+#if NEIGHBOR_QUERY_HISTOGRAM_CS
 
 // Define USE_BITONIC_HISTOGRAM to enable bitonic sort + coalesced atomics.
 // When disabled, uses direct per-slot atomics (faster for sparse grids).
@@ -135,7 +135,7 @@ void HistogramCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThrea
 	// Bitonic sort path: sort cell IDs in shared memory, then one coalesced
 	// atomic per unique cell per group. Wins when cells are dense (many
 	// particles per cell), loses when sparse due to sort overhead.
-	SortedCellIds[LocalId] = (SlotIndex < NumSlots) ? CellIdBuffer[SlotIndex] : (int)NEIGHBORGRID_INVALID_CELL;
+	SortedCellIds[LocalId] = (SlotIndex < NumSlots) ? CellIdBuffer[SlotIndex] : (int)NEIGHBORQUERY_INVALID_CELL;
 	GroupMemoryBarrierWithGroupSync();
 
 	BitonicSortShared(LocalId);
@@ -143,7 +143,7 @@ void HistogramCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThrea
 	int MyCellId = SortedCellIds[LocalId];
 
 	bool IsRunStart = (LocalId == 0) || (SortedCellIds[LocalId - 1] != MyCellId);
-	if (IsRunStart && MyCellId != (int)NEIGHBORGRID_INVALID_CELL)
+	if (IsRunStart && MyCellId != (int)NEIGHBORQUERY_INVALID_CELL)
 	{
 		uint RunCount = 1;
 		for (uint j = LocalId + 1; j < THREADGROUP_SIZE && SortedCellIds[j] == MyCellId; j++)
@@ -161,7 +161,7 @@ void HistogramCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThrea
 	}
 
 	int CellId = CellIdBuffer[SlotIndex];
-	if (CellId != (int)NEIGHBORGRID_INVALID_CELL)
+	if (CellId != (int)NEIGHBORQUERY_INVALID_CELL)
 	{
 		InterlockedAdd(CellCountBuffer[CellId], 1);
 	}
@@ -183,13 +183,14 @@ void HistogramCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThrea
 // Tile size = THREADGROUP_SIZE * ELEMENTS_PER_THREAD = ELEMENTS_PER_GROUP.
 //////////////////////////////////////////////////////////////////////////
 
-#if PARTICLE_NEIGHBOR_QUERY_PREFIX_SUM_LOCAL_SCAN_CS
+#if NEIGHBOR_QUERY_PREFIX_SUM_LOCAL_SCAN_CS
 
 Buffer<int>		InputBuffer;
 RWBuffer<int>	OutputBuffer;
 RWBuffer<int>	BlockSumsBuffer;
 uint			NumElements;
 uint			GroupsX;
+uint			NumGroups;
 
 groupshared int SharedPartials[THREADGROUP_SIZE];
 
@@ -197,6 +198,10 @@ groupshared int SharedPartials[THREADGROUP_SIZE];
 void PrefixSumLocalScanCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadID)
 {
 	uint GroupIndex = GroupId.x + GroupId.y * GroupsX;
+	if (GroupIndex >= NumGroups)
+	{
+		return;
+	}
 	uint TileBase = GroupIndex * ELEMENTS_PER_GROUP;
 	uint LocalId = GroupThreadId.x;
 
@@ -267,19 +272,20 @@ void PrefixSumLocalScanCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_G
 #endif
 
 //////////////////////////////////////////////////////////////////////////
-#if PARTICLE_NEIGHBOR_QUERY_PREFIX_SUM_PROPAGATE_CS
+#if NEIGHBOR_QUERY_PREFIX_SUM_PROPAGATE_CS
 
 Buffer<int>		BlockSumsBuffer;
 RWBuffer<int>	OutputBuffer;
 uint			NumElements;
 uint			GroupsX;
+uint			NumGroups;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void PrefixSumPropagateCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadID)
 {
 	uint GroupIndex = GroupId.x + GroupId.y * GroupsX;
-	// Group 0 has no prefix to add
-	if (GroupIndex == 0)
+	// Group 0 has no prefix to add; excess groups from 2D dispatch must also exit
+	if (GroupIndex == 0 || GroupIndex >= NumGroups)
 	{
 		return;
 	}
@@ -303,13 +309,14 @@ void PrefixSumPropagateCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_G
 //////////////////////////////////////////////////////////////////////////
 // Pass 4: Scatter — write sorted particle indices
 //////////////////////////////////////////////////////////////////////////
-#if PARTICLE_NEIGHBOR_QUERY_SCATTER_CS
+#if NEIGHBOR_QUERY_SCATTER_CS
 
 // Define USE_BITONIC_SCATTER to enable bitonic sort + coalesced atomics.
 // When disabled, uses direct per-slot atomics (simpler, faster for sparse grids).
 #define USE_BITONIC_SCATTER
 
 Buffer<int>		CellIdBuffer;
+Buffer<int>		ParticleIdIndexBuffer;
 RWBuffer<int>	CellOffsetBuffer;
 RWBuffer<int>	ParticleListBuffer;
 Buffer<int>		AcquireTagBuffer;
@@ -317,7 +324,7 @@ RWBuffer<int>	AcquireTagListBuffer;
 uint			NumSlots;
 uint			MaxCellsPerParticle;
 uint			GroupsX;
-uint			bCarryAcquireTag;
+uint			bHasPersistentIDBuffers;
 
 #ifdef USE_BITONIC_SCATTER
 
@@ -374,7 +381,7 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 
 	// Load cell IDs and slot indices into shared memory
 	// Threads past NumSlots load INVALID_CELL so they sort to the end
-	int MyCellId = (SlotIndex < NumSlots) ? CellIdBuffer[SlotIndex] : (int)NEIGHBORGRID_INVALID_CELL;
+	int MyCellId = (SlotIndex < NumSlots) ? CellIdBuffer[SlotIndex] : (int)NEIGHBORQUERY_INVALID_CELL;
 	ScatterSortedCellIds[LocalId] = MyCellId;
 	ScatterSortedSlotIndices[LocalId] = SlotIndex;
 	GroupMemoryBarrierWithGroupSync();
@@ -385,7 +392,7 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 	// After sort, read back this thread's (potentially moved) cell ID and slot index
 	MyCellId = ScatterSortedCellIds[LocalId];
 	uint MySlotIndex = ScatterSortedSlotIndices[LocalId];
-	bool IsValid = (MyCellId != (int)NEIGHBORGRID_INVALID_CELL);
+	bool IsValid = (MyCellId != (int)NEIGHBORQUERY_INVALID_CELL);
 
 	// Compute local offset within the run: distance from the run start
 	uint LocalOffset = 0;
@@ -422,10 +429,11 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 		uint RunStartId = LocalId - LocalOffset;
 		uint WritePos = RunWriteBase[RunStartId] + LocalOffset;
 
-		// Write the particle index and AcquireTag to the pre-computed position — no atomic needed
-		uint ParticleIndex = MySlotIndex / MaxCellsPerParticle;
-		ParticleListBuffer[WritePos] = ParticleIndex;
-		if (bCarryAcquireTag)
+		// Write the particle ID index and AcquireTag to the pre-computed position — no atomic needed
+		ParticleListBuffer[WritePos] = bHasPersistentIDBuffers
+			? ParticleIdIndexBuffer[MySlotIndex]
+			: (int)(MySlotIndex / MaxCellsPerParticle);
+		if (bHasPersistentIDBuffers)
 		{
 			AcquireTagListBuffer[WritePos] = AcquireTagBuffer[MySlotIndex];
 		}
@@ -439,14 +447,15 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 	}
 
 	int CellId = CellIdBuffer[SlotIndex];
-	if (CellId != (int)NEIGHBORGRID_INVALID_CELL)
+	if (CellId != (int)NEIGHBORQUERY_INVALID_CELL)
 	{
 		int WritePos;
 		InterlockedAdd(CellOffsetBuffer[CellId], 1, WritePos);
 
-		uint ParticleIndex = SlotIndex / MaxCellsPerParticle;
-		ParticleListBuffer[WritePos] = ParticleIndex;
-		if (bCarryAcquireTag)
+		ParticleListBuffer[WritePos] = bHasPersistentIDBuffers
+			? ParticleIdIndexBuffer[SlotIndex]
+			: (int)(SlotIndex / MaxCellsPerParticle);
+		if (bHasPersistentIDBuffers)
 		{
 			AcquireTagListBuffer[WritePos] = AcquireTagBuffer[SlotIndex];
 		}

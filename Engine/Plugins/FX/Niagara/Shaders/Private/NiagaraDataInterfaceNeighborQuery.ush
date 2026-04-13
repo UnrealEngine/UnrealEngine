@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-NiagaraDataInterfaceParticleNeighborQuery.ush
+NiagaraDataInterfaceNeighborQuery.ush
 =============================================================================*/
 
 /* -----------------------------------------------------------------
@@ -15,11 +15,12 @@ Buffer<int>		{ParameterName}_CellCount;
 Buffer<int>		{ParameterName}_CellOffset;
 Buffer<int>		{ParameterName}_ParticleList;
 RWBuffer<int>	{ParameterName}_OutputCellId;
+RWBuffer<int>	{ParameterName}_OutputParticleIdIndex;
 RWBuffer<int>	{ParameterName}_OutputAcquireTag;
 Buffer<int>		{ParameterName}_AcquireTagList;
 
-#ifndef NEIGHBORGRID_INVALID_CELL
-#define NEIGHBORGRID_INVALID_CELL 0xFFFFFFFF
+#ifndef NEIGHBORQUERY_INVALID_CELL
+#define NEIGHBORQUERY_INVALID_CELL 0xFFFFFFFF
 #endif
 
 /* -----------------------------------------------------------------
@@ -59,9 +60,11 @@ void AddParticle_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleInde
 	{
 		int LinearIndex = IndexToLinear_{ParameterName}(CellCoord);
 
-		// Single-cell: 1 slot per particle, write to first slot
-		int SlotBase = ParticleIndex * {ParameterName}_MaxCellsPerParticleValue;
+		// Slot is addressed by ExecIndex() (compact, always in [0, NumParticles)).
+		// ParticleIndex (ID.Index) is stored separately for the sort to carry through.
+		int SlotBase = ExecIndex() * {ParameterName}_MaxCellsPerParticleValue;
 		{ParameterName}_OutputCellId[SlotBase] = LinearIndex;
+		{ParameterName}_OutputParticleIdIndex[SlotBase] = ParticleIndex;
 		{ParameterName}_OutputAcquireTag[SlotBase] = AcquireTag;
 
 		Success = true;
@@ -82,7 +85,7 @@ void AddParticleWithRadius_{ParameterName}(bool Enabled, float3 IndexPos, float 
 	int3 MinCell = clamp(int3(round(IndexPos - Radius)), 0, {ParameterName}_NumCells - 1);
 	int3 MaxCell = clamp(int3(round(IndexPos + Radius)), 0, {ParameterName}_NumCells - 1);
 
-	int SlotBase = ParticleIndex * {ParameterName}_MaxCellsPerParticleValue;
+	int SlotBase = ExecIndex() * {ParameterName}_MaxCellsPerParticleValue;
 	int Slot = 0;
 
 	for (int z = MinCell.z; z <= MaxCell.z; z++) {
@@ -92,6 +95,7 @@ void AddParticleWithRadius_{ParameterName}(bool Enabled, float3 IndexPos, float 
 		{
 			int LinearIndex = IndexToLinear_{ParameterName}(int3(x, y, z));
 			{ParameterName}_OutputCellId[SlotBase + Slot] = LinearIndex;
+			{ParameterName}_OutputParticleIdIndex[SlotBase + Slot] = ParticleIndex;
 			{ParameterName}_OutputAcquireTag[SlotBase + Slot] = AcquireTag;
 			Slot++;
 			Success = true;
@@ -111,7 +115,7 @@ void AddParticleToOverlappedCells_{ParameterName}(bool Enabled, float3 IndexPos,
 	if (!Enabled) return;
 
 	int3 BaseCell = int3(floor(IndexPos));
-	int SlotBase = ParticleIndex * {ParameterName}_MaxCellsPerParticleValue;
+	int SlotBase = ExecIndex() * {ParameterName}_MaxCellsPerParticleValue;
 	int Slot = 0;
 
 	for (int z = 0; z <= 1; z++) {
@@ -122,6 +126,7 @@ void AddParticleToOverlappedCells_{ParameterName}(bool Enabled, float3 IndexPos,
 			all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells))
 		{
 			{ParameterName}_OutputCellId[SlotBase + Slot] = IndexToLinear_{ParameterName}(CellCoord);
+			{ParameterName}_OutputParticleIdIndex[SlotBase + Slot] = ParticleIndex;
 			{ParameterName}_OutputAcquireTag[SlotBase + Slot] = AcquireTag;
 			Slot++;
 			Success = true;
@@ -141,7 +146,7 @@ void AddParticleToNeighborCells_{ParameterName}(bool Enabled, float3 IndexPos, i
 	if (!Enabled) return;
 
 	int3 BaseCell = int3(round(IndexPos));
-	int SlotBase = ParticleIndex * {ParameterName}_MaxCellsPerParticleValue;
+	int SlotBase = ExecIndex() * {ParameterName}_MaxCellsPerParticleValue;
 	int Slot = 0;
 
 	for (int z = -1; z <= 1; z++) {
@@ -152,6 +157,7 @@ void AddParticleToNeighborCells_{ParameterName}(bool Enabled, float3 IndexPos, i
 			all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells))
 		{
 			{ParameterName}_OutputCellId[SlotBase + Slot] = IndexToLinear_{ParameterName}(CellCoord);
+			{ParameterName}_OutputParticleIdIndex[SlotBase + Slot] = ParticleIndex;
 			{ParameterName}_OutputAcquireTag[SlotBase + Slot] = AcquireTag;
 			Slot++;
 			Success = true;
