@@ -4,6 +4,7 @@
 
 #include "BlueprintEditorSettings.h"
 #include "RigVMEditor.h"
+#include "RigVMSettings.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
 #define UE_API RIGVMEDITOR_API
@@ -165,9 +166,8 @@ public:
 
 	UE_API TSharedRef<SWidget> GenerateCompileOptionsMenu();
 	UE_API void MakeSaveOnCompileSubMenu(FMenuBuilder& InMenu);
-	UE_API void SetSaveOnCompileSetting(ESaveOnCompile NewSetting);
-	UE_API bool IsSaveOnCompileEnabled() const;
-	UE_API bool IsSaveOnCompileOptionSet(TWeakPtr<FRigVMNewEditor> Editor, ESaveOnCompile Option);
+	UE_API void SetSaveOnCompileSetting(ERigVMSaveOnCompile NewSetting);
+	UE_API bool IsSaveOnCompileOptionSet(ERigVMSaveOnCompile Option);
 	UE_API void ToggleJumpToErrorNodeSetting();
 	UE_API bool IsJumpToErrorNodeOptionSet();
 	UE_API UEdGraphNode* FindNodeWithError(UBlueprint* Blueprint, EMessageSeverity::Type Severity);
