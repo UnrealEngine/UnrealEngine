@@ -17,59 +17,6 @@
 DEFINE_LOG_CATEGORY_STATIC(LogPartialDownloadTest, Log, All);
 
 /**
- * Escape command-line arguments for safe shell execution
- * Handles Windows-style backslash escaping to prevent quote-breaking
- */
-static FString EscapeCommandLineArgument(const FString& Argument)
-{
-	FString Result;
-	Result.Reserve(Argument.Len() * 2);
-
-	for (int32 i = 0; i < Argument.Len(); ++i)
-	{
-		int32 NumBackslashes = 0;
-
-		// Count consecutive backslashes
-		while (i < Argument.Len() && Argument[i] == TEXT('\\'))
-		{
-			++NumBackslashes;
-			++i;
-		}
-
-		if (i == Argument.Len())
-		{
-			// Trailing backslashes before the closing quote - must be doubled
-			for (int32 j = 0; j < NumBackslashes * 2; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			break;
-		}
-		else if (Argument[i] == TEXT('"'))
-		{
-			// Backslashes before a quote - double them and escape the quote
-			// (numBackslashes * 2 + 1) backslashes, then the quote
-			for (int32 j = 0; j < NumBackslashes * 2 + 1; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			Result.AppendChar(TEXT('"'));
-		}
-		else
-		{
-			// Normal character - backslashes are literal
-			for (int32 j = 0; j < NumBackslashes; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			Result.AppendChar(Argument[i]);
-		}
-	}
-
-	return Result;
-}
-
-/**
  * Test partial download functionality with command-line parameters
  * Usage: IoStoreDependencyViewer.exe -TestPartialDownload -Namespace="fortnite.oplog" -Bucket="fortnitegame.staged-build.fortnite-main.android-client" -BuildId="09c6562cc1b21dd2c0258ea5" -DownloadPath="D:/TestDownload"
  */
@@ -165,12 +112,12 @@ void TestPartialDownload()
 	FString Wildcard = TEXT("*.utoc;*.uondemandtoc;*.umeta");
 
 	// Pre-escape arguments to prevent command-line injection
-	FString EscapedNamespace = EscapeCommandLineArgument(Namespace);
-	FString EscapedBucket = EscapeCommandLineArgument(Bucket);
-	FString EscapedBuildId = EscapeCommandLineArgument(BuildId);
-	FString EscapedDownloadPath = EscapeCommandLineArgument(DownloadPath);
-	FString EscapedProxyUrl = EscapeCommandLineArgument(ProxyUrl);
-	FString EscapedOidcExePath = EscapeCommandLineArgument(OidcExePath);
+	FString EscapedNamespace = IoStoreConfig::EscapeCommandLineArgument(Namespace);
+	FString EscapedBucket = IoStoreConfig::EscapeCommandLineArgument(Bucket);
+	FString EscapedBuildId = IoStoreConfig::EscapeCommandLineArgument(BuildId);
+	FString EscapedDownloadPath = IoStoreConfig::EscapeCommandLineArgument(DownloadPath);
+	FString EscapedProxyUrl = IoStoreConfig::EscapeCommandLineArgument(ProxyUrl);
+	FString EscapedOidcExePath = IoStoreConfig::EscapeCommandLineArgument(OidcExePath);
 
 	FString DownloadCommand = FString::Printf(
 		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host=\"%s\" --oidctoken-exe-path=\"%s\" --wildcard=\"%s\" --clean --enable-scavenge --verbose"),

@@ -352,67 +352,6 @@ void SCloudDownloadDialog::Construct(const FArguments& InArgs, TSharedPtr<SWindo
 	QueryNamespaces();
 }
 
-/**
- * Escapes a string for safe use as a command-line argument value on Windows.
- * Implements proper Windows/CRT CommandLineToArgvW escaping rules:
- * - Sequences of backslashes before quotes must be doubled, then the quote escaped
- * - Trailing backslashes (before closing quote) must be doubled
- * - Other backslashes are literal
- *
- * This prevents argument injection via embedded quotes and handles edge cases like:
- * - C:\temp\ → C:\temp\\ (trailing backslash doubled)
- * - C:\test"file → C:\test\"file (quote escaped)
- * - C:\path\"name → C:\path\\\"name (backslash before quote doubled + quote escaped)
- */
-static FString EscapeCommandLineArgument(const FString& Argument)
-{
-	FString Result;
-	Result.Reserve(Argument.Len() * 2);
-
-	for (int32 i = 0; i < Argument.Len(); ++i)
-	{
-		int32 NumBackslashes = 0;
-
-		// Count consecutive backslashes
-		while (i < Argument.Len() && Argument[i] == TEXT('\\'))
-		{
-			++NumBackslashes;
-			++i;
-		}
-
-		if (i == Argument.Len())
-		{
-			// Trailing backslashes before the closing quote - must be doubled
-			for (int32 j = 0; j < NumBackslashes * 2; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			break;
-		}
-		else if (Argument[i] == TEXT('"'))
-		{
-			// Backslashes before a quote - double them and escape the quote
-			// (numBackslashes * 2 + 1) backslashes, then the quote
-			for (int32 j = 0; j < NumBackslashes * 2 + 1; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			Result.AppendChar(TEXT('"'));
-		}
-		else
-		{
-			// Normal character - backslashes are literal
-			for (int32 j = 0; j < NumBackslashes; ++j)
-			{
-				Result.AppendChar(TEXT('\\'));
-			}
-			Result.AppendChar(Argument[i]);
-		}
-	}
-
-	return Result;
-}
-
 bool SCloudDownloadDialog::LoadCloudSettings()
 {
 	// Find zen.exe and OidcToken.exe using unified config helpers
@@ -480,9 +419,9 @@ bool SCloudDownloadDialog::QueryNamespaces()
 	FString TempResultPath = FPaths::CreateTempFilename(*IntermediateDir, TEXT("namespaces_"), TEXT(".json"));
 	FString Command = FString::Printf(
 		TEXT("builds list-namespaces --recursive --host \"%s\" --oidctoken-exe-path \"%s\" --result-path \"%s\""),
-		*EscapeCommandLineArgument(ProxyUrl),
-		*EscapeCommandLineArgument(OidcExePath),
-		*EscapeCommandLineArgument(TempResultPath)
+		*IoStoreConfig::EscapeCommandLineArgument(ProxyUrl),
+		*IoStoreConfig::EscapeCommandLineArgument(OidcExePath),
+		*IoStoreConfig::EscapeCommandLineArgument(TempResultPath)
 	);
 
 	FString Result;
@@ -658,11 +597,11 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 		FString TempResultPath = FPaths::CreateTempFilename(*IntermediateDir, TEXT("builds_"), TEXT(".json"));
 		FString Command = FString::Printf(
 			TEXT("builds list --namespace=\"%s\" --bucket \"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --result-path \"%s\""),
-			*EscapeCommandLineArgument(Namespace),
-			*EscapeCommandLineArgument(Bucket),
-			*EscapeCommandLineArgument(ProxyUrl),
-			*EscapeCommandLineArgument(OidcExePath),
-			*EscapeCommandLineArgument(TempResultPath)
+			*IoStoreConfig::EscapeCommandLineArgument(Namespace),
+			*IoStoreConfig::EscapeCommandLineArgument(Bucket),
+			*IoStoreConfig::EscapeCommandLineArgument(ProxyUrl),
+			*IoStoreConfig::EscapeCommandLineArgument(OidcExePath),
+			*IoStoreConfig::EscapeCommandLineArgument(TempResultPath)
 		);
 
 		FString Result;
@@ -859,12 +798,12 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 	{
 		Command = FString::Printf(
 			TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host=\"%s\" --oidctoken-exe-path=\"%s\" --wildcard=\"%s\" --exclude-wildcard=\"%s\" --clean --enable-scavenge --verbose"),
-			*EscapeCommandLineArgument(Build.Namespace),
-			*EscapeCommandLineArgument(Build.BucketId),
-			*EscapeCommandLineArgument(Build.BuildId),
-			*EscapeCommandLineArgument(DownloadDirectory),
-			*EscapeCommandLineArgument(ProxyUrl),
-			*EscapeCommandLineArgument(OidcExePath),
+			*IoStoreConfig::EscapeCommandLineArgument(Build.Namespace),
+			*IoStoreConfig::EscapeCommandLineArgument(Build.BucketId),
+			*IoStoreConfig::EscapeCommandLineArgument(Build.BuildId),
+			*IoStoreConfig::EscapeCommandLineArgument(DownloadDirectory),
+			*IoStoreConfig::EscapeCommandLineArgument(ProxyUrl),
+			*IoStoreConfig::EscapeCommandLineArgument(OidcExePath),
 			*Wildcard,
 			*ExcludeWildcard
 		);
@@ -873,12 +812,12 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 	{
 		Command = FString::Printf(
 			TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host=\"%s\" --oidctoken-exe-path=\"%s\" --wildcard=\"%s\" --clean --enable-scavenge --verbose"),
-			*EscapeCommandLineArgument(Build.Namespace),
-			*EscapeCommandLineArgument(Build.BucketId),
-			*EscapeCommandLineArgument(Build.BuildId),
-			*EscapeCommandLineArgument(DownloadDirectory),
-			*EscapeCommandLineArgument(ProxyUrl),
-			*EscapeCommandLineArgument(OidcExePath),
+			*IoStoreConfig::EscapeCommandLineArgument(Build.Namespace),
+			*IoStoreConfig::EscapeCommandLineArgument(Build.BucketId),
+			*IoStoreConfig::EscapeCommandLineArgument(Build.BuildId),
+			*IoStoreConfig::EscapeCommandLineArgument(DownloadDirectory),
+			*IoStoreConfig::EscapeCommandLineArgument(ProxyUrl),
+			*IoStoreConfig::EscapeCommandLineArgument(OidcExePath),
 			*Wildcard
 		);
 	}
@@ -974,6 +913,19 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 	else
 	{
 		UE_LOG(LogTemp, Display, TEXT("Saved download information to: %s"), *DownloadIniPath);
+	}
+
+	// Try to load crypto.json from configured search paths
+	// Configured in Engine.ini [IoStoreDependencyViewer] +CryptoJsonSearchPath with template variables
+	FString ChangelistNumber = IoStoreConfig::ParseChangelistFromBuildName(Build.BuildName);
+	for (const FString& Platform : Build.Platforms)
+	{
+		TMap<FString, FString> TemplateVars;
+		TemplateVars.Add(TEXT("buildname"), Build.BuildName);
+		TemplateVars.Add(TEXT("branchname"), IoStoreConfig::ParseBranchFromBuildName(Build.BuildName));
+		TemplateVars.Add(TEXT("cl"), ChangelistNumber.IsEmpty() ? Build.Changelist : ChangelistNumber);
+		TemplateVars.Add(TEXT("platform"), Platform);
+		IoStoreConfig::TryLoadCryptoJsonFromSearchPaths(TemplateVars, DownloadDirectory);
 	}
 
 	return true;

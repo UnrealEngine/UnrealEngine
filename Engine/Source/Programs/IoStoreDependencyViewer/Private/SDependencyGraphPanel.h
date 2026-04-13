@@ -148,9 +148,18 @@ private:
 	/** Perform search (private helper) */
 	void PerformSearch();
 
+	/** Helper to copy tree to clipboard with specified options */
+	void CopyTreeToClipboardHelper(TSharedPtr<FGraphNode> Node, bool bOnlyHighlighted, bool bShowSelectedMarker);
+
 	/** Build tree text representation */
 	void BuildTreeTextRecursive(TSharedPtr<FGraphNode> Node, int32 Indent, TSet<TSharedPtr<FGraphNode>>& Visited, FString& OutText, bool bOnlyHighlighted, int32 CurrentDepth = 0, int32 MaxDepth = 999) const;
 	void BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNode> Node, int32 Indent, TSet<TSharedPtr<FGraphNode>>& Visited, FString& OutText, bool bOnlyHighlighted, int32 CurrentDepth = 0, int32 MaxDepth = 999) const;
+
+	/** Helper to collect all unique reference paths from leaf nodes to target node */
+	void CollectReferencePaths(TSharedPtr<FGraphNode> Node, TArray<TSharedPtr<FGraphNode>>& CurrentPath, TSet<TSharedPtr<FGraphNode>>& PathVisited, TArray<TArray<TSharedPtr<FGraphNode>>>& OutPaths, bool bOnlyHighlighted, int32 CurrentDepth, int32 MaxDepth) const;
+
+	/** Build reverse edge map for efficient incoming-edge queries (const to support mutable cache pattern) */
+	void BuildReverseEdges() const;
 
 	/** Compute paths from selected to matched nodes */
 	void ComputePathsToMatchedNodes();
@@ -178,6 +187,7 @@ private:
 	static constexpr float NodeHeight = 80.0f;
 	static constexpr float HorizontalSpacing = 250.0f;
 	static constexpr float VerticalSpacing = 120.0f;
+	static constexpr int32 MaxClipboardDepth = 50;  // Maximum depth for clipboard copy operations
 
 	/** Current depth limits for copy functions */
 	int32 CurrentDependencyDepth = 1;

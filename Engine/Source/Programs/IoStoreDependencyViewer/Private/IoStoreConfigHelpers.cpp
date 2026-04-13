@@ -6,6 +6,9 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/KeyChainUtilities.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIoStoreConfig, Log, All);
 
@@ -179,5 +182,204 @@ namespace IoStoreConfig
 		}
 
 		return Result;
+	}
+
+	bool TryLoadCryptoJsonFromSearchPaths(const TMap<FString, FString>& TemplateVars, const FString& DownloadDirectory)
+	{
+		// Read search path templates from config
+		TArray<FString> SearchPaths;
+		if (GConfig)
+		{
+			GConfig->GetArray(TEXT("IoStoreDependencyViewer"), TEXT("CryptoJsonSearchPath"), SearchPaths, GEngineIni);
+			UE_LOG(LogIoStoreConfig, Display, TEXT("GEngineIni path: %s"), *GEngineIni);
+		}
+
+		if (SearchPaths.Num() == 0)
+		{
+			UE_LOG(LogIoStoreConfig, Log, TEXT("No CryptoJsonSearchPath entries configured in Engine.ini"));
+			return false;
+		}
+
+		UE_LOG(LogIoStoreConfig, Display, TEXT("Loaded %d CryptoJsonSearchPath entries from config"), SearchPaths.Num());
+
+		// Extract platform for local directory structure (required)
+		const FString* Platform = TemplateVars.Find(TEXT("platform"));
+		if (!Platform || Platform->IsEmpty())
+		{
+			UE_LOG(LogIoStoreConfig, Warning, TEXT("Cannot load crypto.json: 'platform' variable not provided"));
+			return false;
+		}
+
+		// Log template variables for debugging
+		UE_LOG(LogIoStoreConfig, Display, TEXT("Attempting to load crypto.json with variables:"));
+		for (const auto& Pair : TemplateVars)
+		{
+			UE_LOG(LogIoStoreConfig, Display, TEXT("  %s = %s"), *Pair.Key, *Pair.Value);
+		}
+
+		// Try each configured search path
+		for (const FString& Template : SearchPaths)
+		{
+			// Substitute all template variables
+			FString ResolvedPath = Template;
+			for (const auto& Pair : TemplateVars)
+			{
+				FString Placeholder = FString::Printf(TEXT("<%s>"), *Pair.Key);
+				ResolvedPath.ReplaceInline(*Placeholder, *Pair.Value);
+			}
+
+			UE_LOG(LogIoStoreConfig, Display, TEXT("  Trying: %s"), *ResolvedPath);
+
+			// Check if file exists
+			if (!FPaths::FileExists(ResolvedPath))
+			{
+				UE_LOG(LogIoStoreConfig, Log, TEXT("    Not found (this is OK if build is not encrypted)"));
+				continue;
+			}
+
+			UE_LOG(LogIoStoreConfig, Display, TEXT("    Found crypto.json!"));
+
+			// Create local metadata directory
+			FString LocalPlatformMetadataDir = FPaths::Combine(DownloadDirectory, *Platform, TEXT("Metadata"));
+			if (!IFileManager::Get().DirectoryExists(*LocalPlatformMetadataDir))
+			{
+				if (!IFileManager::Get().MakeDirectory(*LocalPlatformMetadataDir, true))
+				{
+					UE_LOG(LogIoStoreConfig, Warning, TEXT("    Failed to create local Metadata directory: %s"), *LocalPlatformMetadataDir);
+					continue;
+				}
+			}
+
+			FString LocalCryptoPath = FPaths::Combine(LocalPlatformMetadataDir, TEXT("crypto.json"));
+
+			// Copy the file
+			if (IFileManager::Get().Copy(*LocalCryptoPath, *ResolvedPath, true, true) == COPY_OK)
+			{
+				UE_LOG(LogIoStoreConfig, Display, TEXT("    Successfully copied crypto.json to: %s"), *LocalCryptoPath);
+				return true;
+			}
+			else
+			{
+				UE_LOG(LogIoStoreConfig, Warning, TEXT("    Failed to copy crypto.json from %s to %s"), *ResolvedPath, *LocalCryptoPath);
+			}
+		}
+
+		UE_LOG(LogIoStoreConfig, Log, TEXT("  crypto.json not found in any configured search paths"));
+		return false;
+	}
+
+	FString ParseBranchFromBuildName(const FString& BuildName)
+	{
+		// Parse branch name from build name
+		// Examples: "Fortnite-Main-CL-123" → "Main", "Fortnite-Release-40.20-CL-456" → "Release-40.20"
+		if (BuildName.Contains(TEXT("-CL-")))
+		{
+			int32 PrefixEnd = BuildName.Find(TEXT("-"), ESearchCase::IgnoreCase, ESearchDir::FromStart);
+			int32 CLStart = BuildName.Find(TEXT("-CL-"), ESearchCase::IgnoreCase);
+			if (PrefixEnd != INDEX_NONE && CLStart != INDEX_NONE && CLStart > PrefixEnd)
+			{
+				// Extract between first dash and "-CL-"
+				return BuildName.Mid(PrefixEnd + 1, CLStart - PrefixEnd - 1);
+			}
+		}
+
+		// Fallback: use entire build name
+		return BuildName;
+	}
+
+	FString ParseChangelistFromBuildName(const FString& BuildName)
+	{
+		// Parse changelist number from build name
+		// Examples: "Fortnite-Main-CL-12345" → "12345", "Fortnite-Release-40.20-CL-456789" → "456789"
+		if (BuildName.Contains(TEXT("-CL-")))
+		{
+			int32 CLStart = BuildName.Find(TEXT("-CL-"), ESearchCase::IgnoreCase);
+			if (CLStart != INDEX_NONE)
+			{
+				// Extract everything after "-CL-"
+				FString CLPart = BuildName.Mid(CLStart + 4); // +4 to skip "-CL-"
+
+				// Find the next non-digit character (if any) to handle cases like "CL-12345-Suffix"
+				int32 EndIndex = 0;
+				while (EndIndex < CLPart.Len() && FChar::IsDigit(CLPart[EndIndex]))
+				{
+					EndIndex++;
+				}
+
+				if (EndIndex > 0)
+				{
+					return CLPart.Left(EndIndex);
+				}
+			}
+		}
+
+		// Fallback: return empty string if no CL found
+		return FString();
+	}
+
+	bool LoadEncryptionKeysFromDirectory(const FString& DirectoryPath, TMap<FGuid, FAES::FAESKey>& OutKeys)
+	{
+		OutKeys.Empty();
+
+		// Find all crypto.json files recursively
+		TArray<FString> CryptoFiles;
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+		PlatformFile.FindFilesRecursively(CryptoFiles, *DirectoryPath, TEXT("crypto.json"));
+
+		if (CryptoFiles.Num() == 0)
+		{
+			UE_LOG(LogIoStoreConfig, Display, TEXT("No crypto.json files found in %s"), *DirectoryPath);
+			return false;
+		}
+
+		UE_LOG(LogIoStoreConfig, Display, TEXT("Found %d crypto.json file(s), loading encryption keys..."), CryptoFiles.Num());
+
+		// Load keys from each crypto.json file and merge
+		int32 TotalKeysLoaded = 0;
+		for (const FString& CryptoFile : CryptoFiles)
+		{
+			UE_LOG(LogIoStoreConfig, Display, TEXT("  Loading: %s"), *CryptoFile);
+
+			// Use the refactored KeyChainUtilities::LoadKeyChainFromFileEx without signing keys
+			// (signing keys require engine crypto system which isn't initialized in standalone tools)
+			FKeyChain KeyChain;
+			KeyChainUtilities::FKeyChainLoadResult Result = KeyChainUtilities::LoadKeyChainFromFileEx(
+				CryptoFile,
+				KeyChain,
+				KeyChainUtilities::EKeyChainLoadFlags::None  // Don't load signing keys
+			);
+
+			if (!Result.IsOk())
+			{
+				UE_LOG(LogIoStoreConfig, Warning, TEXT("    Failed to load: %s"), *Result.ErrorMessage);
+				continue;
+			}
+
+			// Convert FKeyChain to TMap<FGuid, FAES::FAESKey>
+			const TMap<FGuid, FNamedAESKey>& EncryptionKeys = KeyChain.GetEncryptionKeys();
+			for (const auto& Pair : EncryptionKeys)
+			{
+				const FGuid& Guid = Pair.Key;
+				const FNamedAESKey& NamedKey = Pair.Value;
+
+				// Check for duplicate keys with different values (warning)
+				if (OutKeys.Contains(Guid))
+				{
+					if (FMemory::Memcmp(OutKeys[Guid].Key, NamedKey.Key.Key, sizeof(FAES::FAESKey::Key)) != 0)
+					{
+						UE_LOG(LogIoStoreConfig, Warning, TEXT("    Key GUID %s found in multiple crypto.json files with different values! Using first occurrence."), *Guid.ToString());
+					}
+				}
+				else
+				{
+					OutKeys.Add(Guid, NamedKey.Key);
+					UE_LOG(LogIoStoreConfig, Display, TEXT("    Loaded key: %s (Name: %s)"), *Guid.ToString(), *NamedKey.Name);
+					TotalKeysLoaded++;
+				}
+			}
+		}
+
+		UE_LOG(LogIoStoreConfig, Display, TEXT("Successfully loaded %d unique encryption key(s) from %d file(s)"), TotalKeysLoaded, CryptoFiles.Num());
+		return TotalKeysLoaded > 0;
 	}
 }

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/AES.h"
 
 /**
  * Unified config helpers for IoStoreDependencyViewer
@@ -59,4 +60,41 @@ namespace IoStoreConfig
 	 * @return Escaped string safe for use in command-line arguments
 	 */
 	FString EscapeCommandLineArgument(const FString& Argument);
+
+	/**
+	 * Try to load crypto.json from configured search paths.
+	 * Reads path templates from Engine.ini [IoStoreDependencyViewer] +CryptoJsonSearchPath entries.
+	 * Templates are expanded using provided variables (e.g., <buildname>, <branchname>, <cl>, <platform>).
+	 * Example template: "\\epicgames.net\Root\Builds\Fortnite\++Fortnite+<branchname>-CL-<cl>\<platform>\Metadata\crypto.json"
+	 *
+	 * @param TemplateVars - Map of variable names to values for template substitution (e.g., "buildname" -> "Fortnite-Main-CL-123")
+	 * @param DownloadDirectory - Local directory to copy crypto.json into (under <Platform>/Metadata/)
+	 * @return true if crypto.json was found and copied successfully
+	 */
+	bool TryLoadCryptoJsonFromSearchPaths(const TMap<FString, FString>& TemplateVars, const FString& DownloadDirectory);
+
+	/**
+	 * Parse branch name from a cloud build name.
+	 * Examples: "Fortnite-Main-CL-123" → "Main", "Fortnite-Release-40.20-CL-456" → "Release-40.20"
+	 * @param BuildName - Cloud build name
+	 * @return Branch name, or full BuildName if parsing fails
+	 */
+	FString ParseBranchFromBuildName(const FString& BuildName);
+
+	/**
+	 * Parse changelist number from a cloud build name.
+	 * Examples: "Fortnite-Main-CL-12345" → "12345", "Fortnite-Release-40.20-CL-456789" → "456789"
+	 * @param BuildName - Cloud build name
+	 * @return Changelist number string, or empty string if not found
+	 */
+	FString ParseChangelistFromBuildName(const FString& BuildName);
+
+	/**
+	 * Load encryption keys from crypto.json files in a directory.
+	 * Searches all platform subdirectories (e.g., Windows/Metadata/crypto.json) and merges keys.
+	 * @param DirectoryPath - Root directory containing platform subdirectories
+	 * @param OutKeys - Map of encryption keys (Guid -> AES key)
+	 * @return true if any crypto.json files were found and loaded
+	 */
+	bool LoadEncryptionKeysFromDirectory(const FString& DirectoryPath, TMap<FGuid, FAES::FAESKey>& OutKeys);
 }

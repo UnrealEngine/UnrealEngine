@@ -117,6 +117,9 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 		}
 	}
 
+	// Build reverse edge map for efficient referencer queries
+	BuildReverseEdges();
+
 	// Re-apply search if there's search text
 	PerformSearch();
 }
@@ -496,6 +499,9 @@ void SDependencyGraphPanel::RebuildGraphAllAssets(const TArray<TSharedPtr<FIoSto
 		}
 	}
 
+	// Build reverse edge map for efficient referencer queries
+	BuildReverseEdges();
+
 	// Re-apply search if there's search text
 	PerformSearch();
 }
@@ -644,6 +650,9 @@ void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoSt
 			}
 		}
 	}
+
+	// Build reverse edge map for efficient referencer queries
+	BuildReverseEdges();
 
 	// Re-apply search if there's search text
 	PerformSearch();
@@ -1347,20 +1356,9 @@ void SDependencyGraphPanel::PerformSearch()
 	ComputePathsToMatchedNodes();
 }
 
-void SDependencyGraphPanel::ComputePathsToMatchedNodes()
+void SDependencyGraphPanel::BuildReverseEdges() const
 {
-	// Clear caches
-	NodeCanReachMatched.Empty();
-	NodeReachableFromSelected.Empty();
-	NodeReachableFromMatched.Empty();
-	NodeCanReachSelected.Empty();
 	ReverseEdges.Empty();
-
-	// No paths to compute if no selected node or no matched nodes
-	if (!SelectedNode.IsValid() || MatchedNodes.Num() == 0)
-	{
-		return;
-	}
 
 	// Build reverse edge map for efficient incoming-edge queries (avoids O(N) scans per node)
 	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
@@ -1384,6 +1382,24 @@ void SDependencyGraphPanel::ComputePathsToMatchedNodes()
 			}
 		}
 	}
+}
+
+void SDependencyGraphPanel::ComputePathsToMatchedNodes()
+{
+	// Clear caches
+	NodeCanReachMatched.Empty();
+	NodeReachableFromSelected.Empty();
+	NodeReachableFromMatched.Empty();
+	NodeCanReachSelected.Empty();
+
+	// No paths to compute if no selected node or no matched nodes
+	if (!SelectedNode.IsValid() || MatchedNodes.Num() == 0)
+	{
+		return;
+	}
+
+	// Build reverse edges for efficient path computation
+	BuildReverseEdges();
 
 	// Pre-compute all reachability for both dependency and referencer trees
 	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
@@ -1723,58 +1739,94 @@ TSharedPtr<SWidget> SDependencyGraphPanel::OnGraphContextMenuOpening()
 	return MenuBuilder.MakeWidget();
 }
 
-void SDependencyGraphPanel::CopyEntireGraphToClipboard()
+void SDependencyGraphPanel::CopyTreeToClipboardHelper(TSharedPtr<FGraphNode> Node, bool bOnlyHighlighted, bool bShowSelectedMarker)
 {
-	if (!RootNode.IsValid() && AllNodes.Num() == 0)
+	if (!Node.IsValid())
 	{
 		return;
 	}
 
 	FString TreeText;
 
-	if (RootNode.IsValid())
+	// Build referencers (left side) - start at max depth and work outward to leaves at indent 0
+	FString ReferencerText;
+	TSet<TSharedPtr<FGraphNode>> ReferencerVisited;
+	BuildReferencerTreeTextRecursive(Node, CurrentReferencerDepth, ReferencerVisited, ReferencerText, bOnlyHighlighted, 0, CurrentReferencerDepth);
+
+	// Build dependencies (right side)
+	FString DependencyText;
+	TSet<TSharedPtr<FGraphNode>> DependencyVisited;
+	BuildTreeTextRecursive(Node, 0, DependencyVisited, DependencyText, bOnlyHighlighted, 0, CurrentDependencyDepth + 1);
+
+	// Combine sections
+	if (!ReferencerText.IsEmpty())
 	{
-		// Build referencers (left side) - start at max depth and work outward to leaves at indent 0
-		FString ReferencerText;
-		TSet<TSharedPtr<FGraphNode>> ReferencerVisited;
-		BuildReferencerTreeTextRecursive(RootNode, CurrentReferencerDepth, ReferencerVisited, ReferencerText, false, 0, CurrentReferencerDepth);
+		TreeText += bOnlyHighlighted ? TEXT("=== REFERENCERS (paths to selected) ===\n") : TEXT("=== REFERENCERS ===\n");
+		TreeText += ReferencerText;
+		TreeText += TEXT("\n");
+	}
 
-		// Build dependencies (right side)
-		FString DependencyText;
-		TSet<TSharedPtr<FGraphNode>> DependencyVisited;
-		BuildTreeTextRecursive(RootNode, 0, DependencyVisited, DependencyText, false, 0, CurrentDependencyDepth + 1);
-
-		// Combine
-		if (!ReferencerText.IsEmpty())
+	// Add explicit [SELECTED] marker if requested
+	if (bShowSelectedMarker)
+	{
+		FString SelectedNodeInfo;
+		if (Node->bIsContainer)
 		{
-			TreeText += TEXT("=== REFERENCERS ===\n");
-			TreeText += ReferencerText;
+			SelectedNodeInfo = FString::Printf(TEXT("[SELECTED] %s (Container)\n"), *Node->ContainerName);
+		}
+		else if (Node->AssetInfo.IsValid())
+		{
+			FString ChunkIdStr;
+			Node->AssetInfo->ChunkId.ToString(ChunkIdStr);
+			SelectedNodeInfo = FString::Printf(TEXT("[SELECTED] %s (0x%s) %s\n"),
+				*Node->AssetInfo->FileName,
+				*ChunkIdStr,
+				*Node->AssetInfo->ContainerName);
+		}
+		TreeText += SelectedNodeInfo;
+	}
+
+	if (!DependencyText.IsEmpty())
+	{
+		if (bShowSelectedMarker)
+		{
 			TreeText += TEXT("\n");
 		}
-
-		if (!DependencyText.IsEmpty())
-		{
-			TreeText += TEXT("=== DEPENDENCIES ===\n");
-			TreeText += DependencyText;
-		}
-	}
-	else if (AllNodes.Num() > 0)
-	{
-		// For "All Assets" view or "Container" view, list all nodes
-		TSet<TSharedPtr<FGraphNode>> Visited;
-		for (const TSharedPtr<FGraphNode>& Node : AllNodes)
-		{
-			if (Node.IsValid() && !Visited.Contains(Node))
-			{
-				BuildTreeTextRecursive(Node, 0, Visited, TreeText, false, 0, 999);
-			}
-		}
+		TreeText += bOnlyHighlighted ? TEXT("=== DEPENDENCIES (paths from selected) ===\n") : TEXT("=== DEPENDENCIES ===\n");
+		TreeText += DependencyText;
 	}
 
 	if (!TreeText.IsEmpty())
 	{
 		FPlatformApplicationMisc::ClipboardCopy(*TreeText);
 	}
+}
+
+void SDependencyGraphPanel::CopyEntireGraphToClipboard()
+{
+	if (!RootNode.IsValid())
+	{
+		// Fallback: For "All Assets" view or "Container" view, list all nodes
+		if (AllNodes.Num() > 0)
+		{
+			FString TreeText;
+			TSet<TSharedPtr<FGraphNode>> Visited;
+			for (const TSharedPtr<FGraphNode>& Node : AllNodes)
+			{
+				if (Node.IsValid() && !Visited.Contains(Node))
+				{
+					BuildTreeTextRecursive(Node, 0, Visited, TreeText, false, 0, MaxClipboardDepth);
+				}
+			}
+			if (!TreeText.IsEmpty())
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*TreeText);
+			}
+		}
+		return;
+	}
+
+	CopyTreeToClipboardHelper(RootNode, /*bOnlyHighlighted=*/false, /*bShowSelectedMarker=*/true);
 }
 
 void SDependencyGraphPanel::CopyHighlightedPathToClipboard()
@@ -1784,92 +1836,7 @@ void SDependencyGraphPanel::CopyHighlightedPathToClipboard()
 		return;
 	}
 
-	FString TreeText;
-	TSet<TSharedPtr<FGraphNode>> Visited;
-
-	// Build referencer tree (upward, from matched to selected)
-	// Start at max depth and work outward to leaves at indent 0
-	FString ReferencerText;
-	TSet<TSharedPtr<FGraphNode>> ReferencerVisited;
-	BuildReferencerTreeTextRecursive(SelectedNode, CurrentReferencerDepth, ReferencerVisited, ReferencerText, true, 0, CurrentReferencerDepth);
-
-	// Build dependency tree (downward, from selected to matched)
-	FString DependencyText;
-	TSet<TSharedPtr<FGraphNode>> DependencyVisited;
-
-	// Add selected node
-	FString SelectedNodeInfo;
-	if (SelectedNode->bIsContainer)
-	{
-		SelectedNodeInfo = FString::Printf(TEXT("[SELECTED] %s (Container)\n"), *SelectedNode->ContainerName);
-	}
-	else if (SelectedNode->AssetInfo.IsValid())
-	{
-		FString ChunkIdStr;
-		SelectedNode->AssetInfo->ChunkId.ToString(ChunkIdStr);
-		SelectedNodeInfo = FString::Printf(TEXT("[SELECTED] %s (0x%s) - %s\n"),
-			*SelectedNode->AssetInfo->FileName,
-			*ChunkIdStr,
-			*SelectedNode->AssetInfo->ContainerName);
-	}
-
-	// Mark selected as visited and add its dependencies
-	DependencyVisited.Add(SelectedNode);
-
-	// Process the selected node's dependencies directly (don't pass selected node itself)
-	TArray<TSharedPtr<FGraphNode>> DepsToProcess;
-	for (const TWeakPtr<FGraphNode>& WeakDep : SelectedNode->HardDependencies)
-	{
-		if (TSharedPtr<FGraphNode> Dep = WeakDep.Pin())
-		{
-			DepsToProcess.Add(Dep);
-		}
-	}
-	for (const TWeakPtr<FGraphNode>& WeakDep : SelectedNode->SoftDependencies)
-	{
-		if (TSharedPtr<FGraphNode> Dep = WeakDep.Pin())
-		{
-			DepsToProcess.Add(Dep);
-		}
-	}
-
-	for (const TSharedPtr<FGraphNode>& Dep : DepsToProcess)
-	{
-		if (!Dep.IsValid())
-		{
-			continue;
-		}
-
-		// Check if this dependency is on the highlighted path (right side only)
-		// We're processing dependencies, which are always on the right side
-		bool bIsOnHighlightedPath = NodeReachableFromSelected.FindRef(SelectedNode) && NodeCanReachMatched.FindRef(Dep);
-
-		if (bIsOnHighlightedPath)
-		{
-			BuildTreeTextRecursive(Dep, 1, DependencyVisited, DependencyText, true, 1, CurrentDependencyDepth + 1);
-		}
-	}
-
-	// Combine: Referencers first, then selected, then dependencies
-	if (!ReferencerText.IsEmpty())
-	{
-		TreeText += TEXT("=== REFERENCERS (paths to selected) ===\n");
-		TreeText += ReferencerText;
-		TreeText += TEXT("\n");
-	}
-
-	TreeText += SelectedNodeInfo;
-
-	if (!DependencyText.IsEmpty())
-	{
-		TreeText += TEXT("\n=== DEPENDENCIES (paths from selected) ===\n");
-		TreeText += DependencyText;
-	}
-
-	if (!TreeText.IsEmpty())
-	{
-		FPlatformApplicationMisc::ClipboardCopy(*TreeText);
-	}
+	CopyTreeToClipboardHelper(SelectedNode, /*bOnlyHighlighted=*/true, /*bShowSelectedMarker=*/true);
 }
 
 void SDependencyGraphPanel::CopyNodeAssetToClipboard()
@@ -2111,7 +2078,7 @@ void SDependencyGraphPanel::BuildTreeTextRecursive(TSharedPtr<FGraphNode> Node, 
 
 void SDependencyGraphPanel::BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNode> Node, int32 Indent, TSet<TSharedPtr<FGraphNode>>& Visited, FString& OutText, bool bOnlyHighlighted, int32 CurrentDepth, int32 MaxDepth) const
 {
-	if (!Node.IsValid() || Visited.Contains(Node))
+	if (!Node.IsValid())
 	{
 		return;
 	}
@@ -2122,31 +2089,103 @@ void SDependencyGraphPanel::BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNo
 		return;
 	}
 
-	// Add current node to visited to prevent infinite loops
-	Visited.Add(Node);
+	// Collect all unique reference paths from leaf nodes to the selected node
+	TArray<TArray<TSharedPtr<FGraphNode>>> AllPaths;
+	TArray<TSharedPtr<FGraphNode>> CurrentPath;
+	TSet<TSharedPtr<FGraphNode>> PathVisited;
 
-	// Find all nodes that reference this node (have this node as a dependency)
-	TArray<TSharedPtr<FGraphNode>> Referencers;
-	for (const TSharedPtr<FGraphNode>& OtherNode : AllNodes)
+	CollectReferencePaths(Node, CurrentPath, PathVisited, AllPaths, bOnlyHighlighted, 0, MaxDepth);
+
+	// Print each path separately
+	int32 PathIndex = 1;
+	for (const TArray<TSharedPtr<FGraphNode>>& Path : AllPaths)
 	{
-		if (!OtherNode.IsValid() || OtherNode == Node)
+		if (Path.Num() == 0)
 		{
 			continue;
 		}
 
-		// Check if OtherNode has this Node as a dependency
-		bool bReferencesThis = OtherNode->HardDependencies.Contains(Node) ||
-		                       OtherNode->SoftDependencies.Contains(Node);
-
-		if (bReferencesThis)
+		// Header for each path
+		if (AllPaths.Num() > 1)
 		{
+			OutText += FString::Printf(TEXT("\nReference Path %d of %d:\n"), PathIndex, AllPaths.Num());
+		}
+
+		// Print each node in the path in reverse order (leaf -> parent -> selected)
+		// This shows the chain of references leading TO the selected asset
+		for (int32 i = Path.Num() - 1; i >= 0; --i)
+		{
+			const TSharedPtr<FGraphNode>& PathNode = Path[i];
+
+			// Simple indentation (3 spaces per level, matching dependency tree format)
+			// Deepest indent for selected (i=0), least indent for leaf (i=Path.Num()-1)
+			int32 IndentLevel = Path.Num() - 1 - i;
+			FString IndentStr;
+			for (int32 j = 0; j < IndentLevel; ++j)
+			{
+				IndentStr += TEXT("   ");
+			}
+
+			// Format node information (matching dependency tree format)
+			if (PathNode->bIsContainer)
+			{
+				OutText += FString::Printf(TEXT("%s%s (Container)\n"), *IndentStr, *PathNode->ContainerName);
+			}
+			else if (PathNode->AssetInfo.IsValid())
+			{
+				FString ChunkIdStr;
+				PathNode->AssetInfo->ChunkId.ToString(ChunkIdStr);
+				OutText += FString::Printf(TEXT("%s%s (0x%s) %s\n"),
+					*IndentStr,
+					*PathNode->AssetInfo->FileName,
+					*ChunkIdStr,
+					*PathNode->AssetInfo->ContainerName);
+			}
+		}
+
+		PathIndex++;
+	}
+}
+
+void SDependencyGraphPanel::CollectReferencePaths(
+	TSharedPtr<FGraphNode> Node,
+	TArray<TSharedPtr<FGraphNode>>& CurrentPath,
+	TSet<TSharedPtr<FGraphNode>>& PathVisited,
+	TArray<TArray<TSharedPtr<FGraphNode>>>& OutPaths,
+	bool bOnlyHighlighted,
+	int32 CurrentDepth,
+	int32 MaxDepth) const
+{
+	if (!Node.IsValid() || PathVisited.Contains(Node))
+	{
+		return;
+	}
+
+	// Check depth limit (CurrentDepth is number of referencer levels from selected node)
+	if (CurrentDepth > MaxDepth)
+	{
+		return;
+	}
+
+	// Add current node to the path
+	CurrentPath.Add(Node);
+	PathVisited.Add(Node);
+
+	// Find all nodes that reference this node using ReverseEdges map (O(E) instead of O(N²))
+	TArray<TSharedPtr<FGraphNode>> Referencers;
+	if (const TArray<TSharedPtr<FGraphNode>>* IncomingNodes = ReverseEdges.Find(Node))
+	{
+		for (const TSharedPtr<FGraphNode>& OtherNode : *IncomingNodes)
+		{
+			if (!OtherNode.IsValid())
+			{
+				continue;
+			}
+
 			// If only showing highlighted path, check if this edge is highlighted
 			if (bOnlyHighlighted)
 			{
-				// Referencers are always on the left side, so use referencer path check only
 				bool bShouldInclude = NodeReachableFromMatched.FindRef(OtherNode) && NodeReachableFromMatched.FindRef(Node);
-
-				// Skip this referencer if it's not on the highlighted path
 				if (!bShouldInclude)
 				{
 					continue;
@@ -2157,65 +2196,23 @@ void SDependencyGraphPanel::BuildReferencerTreeTextRecursive(TSharedPtr<FGraphNo
 		}
 	}
 
-	// Process each referencer - recurse FIRST to print leaves before parents
-	// Decrement indent as we go outward (leaves get indent 0, root gets max indent)
-	int32 ReferencerIndex = 0;
-	for (const TSharedPtr<FGraphNode>& Referencer : Referencers)
+	// If this is a leaf node (no referencers), save the current path
+	if (Referencers.Num() == 0)
 	{
-		if (Visited.Contains(Referencer))
-		{
-			continue;
-		}
-
-		// Recursively process this referencer's referencers FIRST with DECREMENTED indent
-		// Leaves will have Indent=0, working back to root with Indent=MaxDepth
-		BuildReferencerTreeTextRecursive(Referencer, Indent - 1, Visited, OutText, bOnlyHighlighted, CurrentDepth + 1, MaxDepth);
-		ReferencerIndex++;
+		OutPaths.Add(CurrentPath);
 	}
-
-	// Print current node AFTER processing all referencers (so leaves print first)
-	// Root node will have highest indent (CurrentDepth=0, Indent=MaxDepth)
-	// Leaves will have lowest indent (Indent=0)
-	// Create indentation with tree characters
-	FString IndentStr;
-	for (int32 i = 0; i < Indent; ++i)
+	else
 	{
-		IndentStr += TEXT("   ");
-	}
-
-	// Add arrow indicator showing this node is referenced by N nodes above
-	FString ArrowIndicator;
-	if (ReferencerIndex > 0)
-	{
-		if (ReferencerIndex == 1)
+		// Recursively explore each referencer at next depth level
+		for (const TSharedPtr<FGraphNode>& Referencer : Referencers)
 		{
-			ArrowIndicator = TEXT("└─ ");
-		}
-		else
-		{
-			ArrowIndicator = FString::Printf(TEXT("└─ [%d refs] "), ReferencerIndex);
+			CollectReferencePaths(Referencer, CurrentPath, PathVisited, OutPaths, bOnlyHighlighted, CurrentDepth + 1, MaxDepth);
 		}
 	}
 
-	// Format node information
-	FString NodeInfo;
-	if (Node->bIsContainer)
-	{
-		NodeInfo = FString::Printf(TEXT("%s%s%s (Container)\n"), *IndentStr, *ArrowIndicator, *Node->ContainerName);
-	}
-	else if (Node->AssetInfo.IsValid())
-	{
-		FString ChunkIdStr;
-		Node->AssetInfo->ChunkId.ToString(ChunkIdStr);
-		NodeInfo = FString::Printf(TEXT("%s%s%s (0x%s) - %s\n"),
-			*IndentStr,
-			*ArrowIndicator,
-			*Node->AssetInfo->FileName,
-			*ChunkIdStr,
-			*Node->AssetInfo->ContainerName);
-	}
-
-	OutText += NodeInfo;
+	// Backtrack
+	CurrentPath.Pop();
+	PathVisited.Remove(Node);
 }
 
 #undef LOCTEXT_NAMESPACE
