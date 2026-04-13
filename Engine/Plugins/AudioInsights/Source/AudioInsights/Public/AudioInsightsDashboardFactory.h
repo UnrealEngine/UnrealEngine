@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "AudioInsightsToolbarWidgets.h"
 #include "Containers/Map.h"
 #include "Framework/Docking/TabManager.h"
 #include "IAudioInsightsDashboardFactory.h"
@@ -38,6 +39,8 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> MakeEnableTracesButton();
 		FReply ToggleAutoEnableAudioTraces();
 #endif
+
+		TSharedPtr<FToolbarWidgets> ToolbarWidgets;
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;
