@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Features/Browser/BrowserFeature.h"
+#include "Features/ContentBrowserBadge/ContentBrowserBadgeFeature.h"
 #include "Features/StatusBar/StatusBarFeature.h"
 #include "Framework/Cleanup/ShutdownCleanupHandler.h"
 #include "Framework/StartupBehavior/StartupBehaviorHandler.h"
@@ -39,6 +40,8 @@ private:
 	const FStatusBarFeature StatusBarFeature;
 	/** Extends the editor with a nomad tab containing a browser for sandboxes. */
 	const FBrowserFeature BrowserFeature;
+	/** Displays badges on Content Browser items for files modified in the active sandbox. */
+	const FContentBrowserBadgeFeature ContentBrowserBadgeFeature;
 	/** Handles startup behavior (creating/loading sandboxes on editor startup). */
 	const FStartupBehaviorHandler StartupBehaviorHandler;
 	/** Handles cleanup of empty sandboxes on editor shutdown. */

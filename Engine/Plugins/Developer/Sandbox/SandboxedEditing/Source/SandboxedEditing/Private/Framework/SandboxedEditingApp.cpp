@@ -14,6 +14,7 @@ FSandboxedEditingApp::FSandboxedEditingApp()
 	, SandboxIntegration(MakeShared<FSandboxedEditingSandboxIntegration>())
 	, StatusBarFeature(SandboxModel)
 	, BrowserFeature(SandboxModel, SandboxIntegration->GetExternalSandboxViewModel())
+	, ContentBrowserBadgeFeature(SandboxModel)
 	, StartupBehaviorHandler(SandboxModel)
 	, ShutdownCleanupHandler(SandboxModel)
 {
