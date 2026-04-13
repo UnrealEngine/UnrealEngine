@@ -67,30 +67,20 @@ void FMonocularAnimationPipelineModels::SetModelConfiguration(EHyprsenseRealtime
 {
 	ModelConfiguration = InModelConfiguration;
 
-	const bool bUseCoreML = (NNEBackend == TEXT("NNERuntimeCoreML"));
+	const FString ContentRoot = (NNEBackend == TEXT("NNERuntimeCoreML")) ? TEXT("/MetaHumanCoreML") : TEXT("/MetaHumanCoreTech");
+	const FString RealtimeMonoRoot = ContentRoot + TEXT("/RealtimeMono");
+
+	FaceDetector = ContentRoot + TEXT("/GenericTracker/FaceDetector.FaceDetector");
+	FaceHeadPoseTracker = RealtimeMonoRoot + TEXT("/HeadPoseTracker.HeadPoseTracker");
 
 	switch (ModelConfiguration)
 	{
 	case EHyprsenseRealtimeNodeModelConfiguration::Default:
-		if (bUseCoreML)
-		{
-			FaceDetector = TEXT("/MetaHumanCoreML/GenericTracker/FaceDetector.FaceDetector");
-			FaceHeadPoseTracker = TEXT("/MetaHumanCoreML/RealtimeMono/HeadPoseTracker.HeadPoseTracker");
-			FaceSolver = TEXT("/MetaHumanCoreML/RealtimeMono/GenericRigSolver.GenericRigSolver");
-		}
-		else
-		{
-			FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector");
-			FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/HeadPoseTracker.HeadPoseTracker");
-			FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/GenericRigSolver.GenericRigSolver");
-		}
+		FaceSolver = RealtimeMonoRoot + TEXT("/GenericRigSolver.GenericRigSolver");
 		break;
 
 	case EHyprsenseRealtimeNodeModelConfiguration::StereoHMC:
-		// StereoHMC uses ONNX models only — CoreML stereo models not yet available
-		FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector");
-		FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/HeadPoseTracker.HeadPoseTracker");
-		FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/StereoHMCRigSolver.StereoHMCRigSolver");
+		FaceSolver = RealtimeMonoRoot + TEXT("/StereoHMCRigSolver.StereoHMCRigSolver");
 		break;
 
 	default:
@@ -114,6 +104,58 @@ namespace OutputRole
 	static const FString HeadPose  = TEXT("HeadPose");
 	static const FString Joints    = TEXT("Joints");
 	static const FString Controls  = TEXT("Controls");
+}
+
+// Active control flags for CoreML solver variants. Each array has 174 entries matching
+// SolverControlNames. true = control present in compact output, false = zeroed on expansion.
+// ONNX solvers output all 174 controls directly and do not need expansion flags.
+namespace CoreMLActiveControlFlags
+{
+	// GenericRigSolver — 105 active controls
+	static const bool GenericRigSolver[174] = {
+		true,  true,  true,  true,  true,  true,  true,  true,  false, false, // brow
+		true,  true,  false, false, true,  true,  true,  true,  true,  true,  // eye blink..faceScrunch
+		false, false, false, false, true,  true,  true,  true,  false, false, // eyelid..eye
+		false, false, false, false, false, true,  true,  true,  true,  false, // eyelashes..nose
+		false, true,  true,  true,  true,  false, false, false, true,  true,  // nasolabial..mouth
+		true,  true,  true,  true,  true,  true,  true,  false, false, true,  // upperLip..dimple
+		true,  true,  true,  false, false, false, false, true,  true,  true,  // cornerDepress..purse
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // towards..lipsTogether
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // lipBite..tighten
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // lipsPress..stickyOuter
+		true,  true,  true,  true,  true,  false, false, true,  true,  true,  // stickyD..pushPull
+		true,  true,  true,  true,  true,  false, false, false, false, true,  // thickness..cornerSharpness
+		true,  true,  true,  false, false, false, false, true,  true,  true,  // lipsTowardsTeeth..lipsRoll
+		true,  true,  true,  true,  false, true,  false, false, false, false, // corner..tongue
+		false, false, false, false, false, false, false, false, true,  true,  // tongue..jaw
+		true,  false, false, false, false, true,  true,  false, false, true,  // jaw..jawOpen
+		false, false, false, false, false, false, false, false, false, false, // neck
+		false, false, false, false,                                           // teeth
+	};
+	static_assert(UE_ARRAY_COUNT(GenericRigSolver) == 174);
+
+	// StereoHMCRigSolver — 113 active controls
+	static const bool StereoHMCRigSolver[174] = {
+		true,  true,  true,  true,  true,  true,  true,  true,  false, false, // brow
+		true,  true,  false, false, true,  true,  true,  true,  true,  true,  // eye blink..faceScrunch
+		false, false, false, false, true,  true,  true,  true,  false, false, // eyelid..eye
+		false, false, false, false, false, true,  true,  true,  true,  false, // eyelashes..nose
+		false, true,  true,  true,  true,  true,  true,  false, true,  true,  // nasolabial..mouth
+		true,  true,  true,  true,  true,  true,  true,  false, false, true,  // upperLip..dimple
+		true,  true,  true,  false, false, false, false, true,  true,  true,  // cornerDepress..purse
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // towards..lipsTogether
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // lipBite..tighten
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // lipsPress..stickyOuter
+		true,  true,  true,  true,  true,  false, false, true,  true,  true,  // stickyD..pushPull
+		true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  // thickness..thicknessInward
+		true,  true,  true,  false, false, false, false, true,  true,  true,  // cornerSharpness..lipsRoll
+		true,  true,  true,  true,  false, true,  false, false, false, false, // corner..tongue
+		false, false, false, false, false, false, false, false, true,  true,  // tongue..jaw
+		true,  false, false, false, false, true,  true,  true,  true,  true,  // jaw..jawOpen
+		false, false, false, false, false, false, false, false, false, false, // neck
+		false, false, false, false,                                           // teeth
+	};
+	static_assert(UE_ARRAY_COUNT(StereoHMCRigSolver) == 174);
 }
 
 // Known model variants per model type. Each variant maps output roles to the actual
@@ -159,13 +201,17 @@ namespace ModelVariants
 
 	static const TArray<FModelVariant> Solver =
 	{
-		// ONNX variant (174 controls)
+		// ONNX variant (174 controls, no expansion needed)
 		{
 			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 174}) } },
 		},
-		// CoreML variant (105 controls)
+		// GenericRigSolver CoreML (105 active controls)
 		{
-			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 105}) } },
+			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 105}), CoreMLActiveControlFlags::GenericRigSolver } },
+		},
+		// StereoHMCRigSolver CoreML (113 active controls)
+		{
+			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 113}), CoreMLActiveControlFlags::StereoHMCRigSolver } },
 		},
 	};
 }
@@ -1489,31 +1535,12 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				return false;
 			}
 
-			// If the solver output fewer controls than the full set (e.g. CoreML active-only),
-			// expand back to the full 174-slot array using the active control flags.
-			if (Controls.Num() < SolverControlNames.Num())
+			// If the solver variant carries active-control flags (CoreML compact outputs),
+			// expand back to the full 174-slot array.
+			const TConstArrayView<const bool> ActiveControlFlags = SolverModelVariant.FindChecked(OutputRole::Controls).ActiveControlFlags;
+			if (!ActiveControlFlags.IsEmpty())
 			{
-				static const bool ActiveControlFlags[] = {
-					true, true, true, true, true, true, true, true, false, false,
-					true, true, false, false, true, true, true, true, true, true,
-					false, false, false, false, true, true, true, true, false, false,
-					false, false, false, false, false, true, true, true, true, false,
-					false, true, true, true, true, false, false, false, true, true,
-					true, true, true, true, true, true, true, false, false, true,
-					true, true, true, false, false, false, false, true, true, true,
-					true, true, true, true, true, true, true, true, true, true,
-					true, true, true, true, true, true, true, true, true, true,
-					true, true, true, true, true, true, true, true, true, true,
-					true, true, true, true, true, false, false, true, true, true,
-					true, true, true, true, true, false, false, false, false, true,
-					true, true, true, false, false, false, false, true, true, true,
-					true, true, true, true, false, true, false, false, false, false,
-					false, false, false, false, false, false, false, false, true, true,
-					true, false, false, false, false, true, true, false, false, true,
-					false, false, false, false, false, false, false, false, false, false,
-					false, false, false, false,
-				};
-				static_assert(UE_ARRAY_COUNT(ActiveControlFlags) == 174, "ActiveControlFlags must have 174 entries");
+				check(ActiveControlFlags.Num() == SolverControlNames.Num());
 
 				TArray<float, TAlignedHeapAllocator<64>> ExpandedControls;
 				ExpandedControls.SetNumZeroed(SolverControlNames.Num());
