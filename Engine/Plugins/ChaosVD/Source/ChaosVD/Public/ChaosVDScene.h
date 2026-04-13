@@ -49,6 +49,18 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDSolverInfoActorCreatedDelegate, ACha
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FChaosVDSolverVisibilityChangedDelegate, int32 SolverID, bool bNewVisibility)
 
+class IDetailLayoutBuilder;
+
+/** Fired by FChaosVDSceneParticleCustomization when building details for a selected particle.
+ *  Subscribers (e.g. UChaosVDParticleExtraDataComponent) can append additional categories and
+ *  struct entries to the details panel via the provided IDetailLayoutBuilder. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FChaosVDParticleDetailsExtraDataDelegate, int32 /*SolverID*/, int32 /*ParticleID*/, IDetailLayoutBuilder& /*DetailBuilder*/)
+
+/** Lightweight delegate broadcast on every frame change for an already-selected particle.
+ *  Subscribers update their cached struct scope memory in-place; they set bOutNeedsFullRebuild=true
+ *  if the data layout has changed and a full IDetailLayoutBuilder refresh is required. */
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FChaosVDParticleDetailsExtraDataRefreshDelegate, int32 /*SolverID*/, int32 /*ParticleID*/, bool& /*bOutNeedsFullRebuild*/)
+
 UENUM()
 enum class EChaosVDSceneCleanUpOptions
 {
@@ -80,6 +92,20 @@ public:
 	FChaosVDSceneUpdatedDelegate& OnSceneUpdated()
 	{
 		return SceneUpdatedDelegate;
+	}
+
+	/** Fired when the particle details panel is being built for a selected particle.
+	 *  Subscribers can append additional categories/structs to the panel via IDetailLayoutBuilder. */
+	FChaosVDParticleDetailsExtraDataDelegate& OnParticleDetailsExtraDataRequested()
+	{
+		return ParticleDetailsExtraDataDelegate;
+	}
+
+	/** Fired on every frame change while a particle remains selected.
+	 *  Subscribers should update their cached struct scope memory in-place (no layout rebuild). */
+	FChaosVDParticleDetailsExtraDataRefreshDelegate& OnParticleDetailsExtraDataRefreshRequested()
+	{
+		return ParticleDetailsExtraDataRefreshDelegate;
 	}
 
 	/** Updates, Adds and Remove actors to match the provided Solver Stage Data */
@@ -297,6 +323,8 @@ private:
 	TObjectPtr<UWorld> PhysicsVDWorld = nullptr;
 
 	FChaosVDSceneUpdatedDelegate SceneUpdatedDelegate;
+	FChaosVDParticleDetailsExtraDataDelegate ParticleDetailsExtraDataDelegate;
+	FChaosVDParticleDetailsExtraDataRefreshDelegate ParticleDetailsExtraDataRefreshDelegate;
 
 	TSharedPtr<FChaosVDGeometryBuilder> GeometryGenerator;
 

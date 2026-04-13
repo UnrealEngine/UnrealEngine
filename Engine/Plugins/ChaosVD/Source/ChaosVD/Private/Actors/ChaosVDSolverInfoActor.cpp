@@ -9,6 +9,7 @@
 #include "EditorActorFolders.h"
 #include "Components/ChaosVDAdditionalGTDataRouterComponent.h"
 #include "Components/ChaosVDParticleDataComponent.h"
+#include "Components/ChaosVDParticleExtraDataComponent.h"
 #include "Components/ChaosVDSceneQueryDataComponent.h"
 #include "Components/ChaosVDSolverCharacterGroundConstraintDataComponent.h"
 #include "Components/ChaosVDSolverCollisionDataComponent.h"
@@ -27,6 +28,7 @@ AChaosVDSolverInfoActor::AChaosVDSolverInfoActor()
 	CharacterGroundConstraintDataComponent = CreateDefaultSubobject<UChaosVDSolverCharacterGroundConstraintDataComponent>(TEXT("CharacterGroundConstraintDataComponent"));
 	SceneQueryDataComponent = CreateDefaultSubobject<UChaosVDSceneQueryDataComponent>(TEXT("ChaosVDSceneQueryDataComponent"));
 	GTDataReRouteComponent = CreateDefaultSubobject<UChaosVDAdditionalGTDataRouterComponent>(TEXT("ChaosVDAdditionalGTDataRouterComponent"));
+	ParticleExtraDataComponent = CreateDefaultSubobject<UChaosVDParticleExtraDataComponent>(TEXT("ParticleExtraDataComponent"));
 
 	bIsServer = false;
 }
