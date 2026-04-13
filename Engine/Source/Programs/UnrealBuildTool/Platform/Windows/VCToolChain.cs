@@ -3845,7 +3845,7 @@ namespace UnrealBuildTool
 				{
 					if (Target.WindowsPlatform.bAllowClangLinker)
 					{
-						if (LinkEnvironment.bPGOOptimize || LinkEnvironment.bPGOProfile)
+						if (bPGOOptimize || bPGOProfile)
 						{
 							Log.TraceInformationOnce("Enabling Link-time optimization as Profile Guided Optimization (PGO) was requested. Linking will take a while.");
 						}
@@ -3856,6 +3856,9 @@ namespace UnrealBuildTool
 
 						// lld should consider logical cores when determining how many threads to use
 						Arguments.Add("/opt:lldltojobs=all");
+
+						// we build everything with the same toolchain, so we don't want to upgrade debug info because it runs validation and is expensive
+						Arguments.Add("-mllvm:-disable-auto-upgrade-debug-info");
 
 						// ThinLTO incremental cache
 						DirectoryReference? ThinLTOCacheDir = DirectoryReference.FromString(LinkEnvironment.ThinLTOCacheDirectory);
