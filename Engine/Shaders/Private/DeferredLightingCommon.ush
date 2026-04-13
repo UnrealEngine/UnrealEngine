@@ -407,6 +407,7 @@ FLightAccumulator AccumulateDynamicLighting(
 
 			Lighting.Specular *= LightData.SpecularScale;
 			Lighting.Diffuse  *= LightData.DiffuseScale;
+			Lighting.Transmission *= LightData.DiffuseScale;
 
 		#if USE_LIGHT_FUNCTION_ATLAS
 			MaskedLightColor *= GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
