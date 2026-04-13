@@ -2,10 +2,19 @@
 
 #include "MetaHumanCharacterEditorExportTools.h"
 
-#include "DCC/MetaHumanCharacterDCCExport.h"
-#include "MetaHumanCharacterEditorSubsystem.h"
-#include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
+#include "DNA.h"
+#include "SkelMeshDNAUtils.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Logging/MessageLog.h"
+#include "Materials/MaterialInterface.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanSDKEditor.h"
+#include "DCC/MetaHumanCharacterDCCExport.h"
+#include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorExportTools"
 
@@ -28,23 +37,25 @@ FText UMetaHumanCharacterEditorDCCExportTool::GetExportButtonText() const
 
 bool UMetaHumanCharacterEditorDCCExportTool::CanExport(FText& OutErrorMsg) const
 {
-	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	const UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 
-	if (!Subsystem || !IsValid(Character))
+	if (!IsValid(Character) || !Character->IsCharacterValid())
 	{
+		OutErrorMsg = LOCTEXT("DCCExportDisabled_InvalidCharacter", "Character is not valid.");
 		return false;
 	}
 
+	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	check(Subsystem);
 	if (Subsystem->GetRiggingState(Character) != EMetaHumanCharacterRigState::Rigged)
 	{
-		OutErrorMsg = LOCTEXT("ExportDisabled_NotRigged", "Character is not rigged. Create a rig before exporting.");
+		OutErrorMsg = LOCTEXT("DCCExportDisabled_NotRigged", "Character is not rigged. Create a rig before exporting.");
 		return false;
 	}
 
 	if (!Character->HasHighResolutionTextures())
 	{
-		OutErrorMsg = LOCTEXT("ExportDisabled_NoHighResTextures", "The Character is missing textures, use Download Texture Sources to create them before exporting.");
+		OutErrorMsg = LOCTEXT("DCCExportDisabled_NoHighResTextures", "The Character is missing textures, use Download Texture Sources to create them before exporting.");
 		return false;
 	}
 
@@ -62,16 +73,11 @@ bool UMetaHumanCharacterEditorDCCExportTool::CanExport(FText& OutErrorMsg) const
 void UMetaHumanCharacterEditorDCCExportTool::Export() const
 {
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	if (!Character)
-	{
-		return;
-	}
-
 	const UMetaHumanCharacterEditorDCCExportProperties* DCCExportProperties = Cast<UMetaHumanCharacterEditorDCCExportProperties>(GetExportProperties());
-	if (!DCCExportProperties)
-	{
-		return;
-	}
+
+	// These are validated by CanExport() which gates the Export button
+	check(IsValid(Character) && Character->IsCharacterValid());
+	check(DCCExportProperties);
 
 	FMetaHumanCharacterEditorDCCExportParameters ExportParams;
 	ExportParams.OutputFolderPath = DCCExportProperties->ExternalPath.Path;
@@ -114,6 +120,213 @@ FText UMetaHumanCharacterEditorGeometryExportTool::GetExportToolDisplayName() co
 FText UMetaHumanCharacterEditorGeometryExportTool::GetExportButtonText() const
 {
 	return LOCTEXT("GeometryExportButtonText", "Export Geometry");
+}
+
+bool UMetaHumanCharacterEditorGeometryExportTool::CanExport(FText& OutErrorMsg) const
+{
+	const UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	if (!IsValid(Character) || !Character->IsCharacterValid())
+	{
+		OutErrorMsg = LOCTEXT("GeometryExportDisabled_InvalidCharacter", "Character is not valid.");
+		return false;
+	}
+
+	const UMetaHumanCharacterEditorGeometryExportProperties* GeometryExportProperties = CastChecked<UMetaHumanCharacterEditorGeometryExportProperties>(GetExportProperties());
+
+	if (GeometryExportProperties->ProjectPath.Path.IsEmpty())
+	{
+		OutErrorMsg = LOCTEXT("GeometryExportDisabled_NoPath", "Please specify a project path for the geometry export.");
+		return false;
+	}
+
+	if (!GeometryExportProperties->bHeadSkeletalMesh && !GeometryExportProperties->bBodySkeletalMesh && !GeometryExportProperties->bFullBodySkeletalMesh)
+	{
+		OutErrorMsg = LOCTEXT("GeometryExportDisabled_NothingSelected", "Please enable at least one export option.");
+		return false;
+	}
+
+	return true;
+}
+
+namespace UE::MetaHuman::GeometryExport
+{
+
+/**
+ * Duplicates a skeletal mesh into a new standalone asset at the given package path.
+ * Converts any attached DNA reader to a serializable form so the asset can be saved.
+ */
+static USkeletalMesh* DuplicateSkeletalMeshToPackage(const USkeletalMesh* InSourceMesh, const FString& InPackagePath, const FString& InAssetName)
+{
+	if (!IsValid(InSourceMesh))
+	{
+		return nullptr;
+	}
+
+	UPackage* NewPackage = CreatePackage(*InPackagePath);
+	USkeletalMesh* NewMesh = DuplicateObject(InSourceMesh, NewPackage, FName(*InAssetName));
+
+	if (!IsValid(NewMesh))
+	{
+		return nullptr;
+	}
+
+	if (UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(NewMesh))
+	{
+		DNAAsset->ConvertDNAReaderToInitialSource();
+	}
+
+	NewMesh->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
+
+	FAssetRegistryModule::AssetCreated(NewMesh);
+	NewMesh->MarkPackageDirty();
+
+	return NewMesh;
+}
+
+/**
+ * Replaces all material slots on a skeletal mesh with persistent topology materials from plugin content.
+ * Assigns materials based on slot names so the mesh can be saved and reloaded without losing materials.
+ */
+static void ApplyTopologyMaterials(USkeletalMesh* InMesh, bool bIsHeadMesh)
+{
+	UMaterialInterface* HeadMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Head.M_GrayTexture_Head'"));
+	UMaterialInterface* EyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Eyes.M_GrayTexture_Eyes'"));
+	UMaterialInterface* TeethMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Teeth.M_GrayTexture_Teeth'"));
+	UMaterialInterface* BodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Body.M_GrayTexture_Body'"));
+	UMaterialInterface* HideMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_Hide.M_Hide'"));
+
+	for (FSkeletalMaterial& Material : InMesh->GetMaterials())
+	{
+		if (bIsHeadMesh)
+		{
+			const FString SlotName = Material.MaterialSlotName.ToString();
+			if (SlotName.Contains(TEXT("head"), ESearchCase::IgnoreCase))
+			{
+				Material.MaterialInterface = HeadMaterial;
+			}
+			else if (SlotName.Contains(TEXT("eyeLeft"), ESearchCase::IgnoreCase) || SlotName.Contains(TEXT("eyeRight"), ESearchCase::IgnoreCase))
+			{
+				Material.MaterialInterface = EyeMaterial;
+			}
+			else if (SlotName.Contains(TEXT("teeth"), ESearchCase::IgnoreCase))
+			{
+				Material.MaterialInterface = TeethMaterial;
+			}
+			else
+			{
+				Material.MaterialInterface = HideMaterial;
+			}
+		}
+		else
+		{
+			Material.MaterialInterface = BodyMaterial;
+		}
+	}
+
+	InMesh->MarkPackageDirty();
+}
+
+} // namespace UE::MetaHuman::GeometryExport
+
+void UMetaHumanCharacterEditorGeometryExportTool::Export() const
+{
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	const UMetaHumanCharacterEditorGeometryExportProperties* GeometryExportProperties = Cast<UMetaHumanCharacterEditorGeometryExportProperties>(GetExportProperties());
+
+	// These are validated by CanExport() which gates the Export button
+	check(IsValid(Character) && Character->IsCharacterValid());
+	check(Subsystem);
+	check(GeometryExportProperties);
+
+	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = Subsystem->GetMetaHumanCharacterEditorData(Character);
+	// Editor data must exist for a valid character that is open in the editor
+	check(CharacterDataPtr);
+
+	const TSharedRef<FMetaHumanCharacterEditorData>& CharacterData = *CharacterDataPtr;
+	const FString CharacterName = Character->GetName();
+	const FString ExportPath = GeometryExportProperties->ProjectPath.Path / FString::Printf(TEXT("%s_GeometryExport"), *CharacterName);
+
+	bool bHasErrors = false;
+
+	// Export Head Skeletal Mesh
+	if (GeometryExportProperties->bHeadSkeletalMesh)
+	{
+		const FString HeadAssetName = FString::Printf(TEXT("%s_Head"), *CharacterName);
+		const FString HeadPackagePath = ExportPath / HeadAssetName;
+
+		USkeletalMesh* ExportedHeadMesh = UE::MetaHuman::GeometryExport::DuplicateSkeletalMeshToPackage(
+			CharacterData->FaceMesh, HeadPackagePath, HeadAssetName);
+
+		if (!IsValid(ExportedHeadMesh))
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("GeometryExportFailure_Head", "Failed to export head skeletal mesh."));
+			bHasErrors = true;
+		}
+		else
+		{
+			UE::MetaHuman::GeometryExport::ApplyTopologyMaterials(ExportedHeadMesh, /*bIsHeadMesh=*/ true);
+		}
+	}
+
+	// Export Body Skeletal Mesh
+	if (GeometryExportProperties->bBodySkeletalMesh)
+	{
+		const FString BodyAssetName = FString::Printf(TEXT("%s_Body"), *CharacterName);
+		const FString BodyPackagePath = ExportPath / BodyAssetName;
+
+		USkeletalMesh* ExportedBodyMesh = UE::MetaHuman::GeometryExport::DuplicateSkeletalMeshToPackage(
+			CharacterData->BodyMesh, BodyPackagePath, BodyAssetName);
+
+		if (!IsValid(ExportedBodyMesh))
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("GeometryExportFailure_Body", "Failed to export body skeletal mesh."));
+			bHasErrors = true;
+		}
+		else
+		{
+			UE::MetaHuman::GeometryExport::ApplyTopologyMaterials(ExportedBodyMesh, /*bIsHeadMesh=*/ false);
+		}
+	}
+
+	// Export Full Body Skeletal Mesh using CreateCombinedFaceAndBodyMesh
+	// which produces a proper standalone asset
+	if (GeometryExportProperties->bFullBodySkeletalMesh)
+	{
+		const FString FullBodyAssetName = FString::Printf(TEXT("%s_FullBody"), *CharacterName);
+		const FString FullBodyPackagePath = ExportPath / FullBodyAssetName;
+
+		USkeletalMesh* FullBodyMesh = Subsystem->CreateCombinedFaceAndBodyMesh(Character, FullBodyPackagePath);
+		if (!IsValid(FullBodyMesh))
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("GeometryExportFailure_FullBody", "Failed to export full body skeletal mesh."));
+			bHasErrors = true;
+		}
+		else
+		{
+			// The combined mesh inherits transient materials from the editing meshes.
+			// Apply persistent body topology material so it survives save/reload.
+			UE::MetaHuman::GeometryExport::ApplyTopologyMaterials(FullBodyMesh, /*bIsHeadMesh=*/ false);
+		}
+	}
+
+	if (bHasErrors)
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+	}
+	else
+	{
+		FNotificationInfo Info(LOCTEXT("GeometryExportSuccess", "Geometry export completed successfully."));
+		Info.ExpireDuration = 5.0f;
+		Info.bFireAndForget = true;
+		Info.bUseSuccessFailIcons = true;
+
+		const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification)
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Success);
+		}
+	}
 }
 
 // Materials Export
