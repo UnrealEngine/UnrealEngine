@@ -22,7 +22,7 @@ struct FRigVMFunction_DebugBase : public FRigVMStruct
 /*
  * The base class for all mutable debug draw nodes
  */
-USTRUCT(meta=(Abstract, Category="Debug", NodeColor = "0.83077 0.846873 0.049707", DocumentationPolicy = "Strict"))
+USTRUCT(meta=(Abstract, Category="Debug", NodeColor = "0.83077 0.846873 0.049707", DocumentationPolicy = "Strict", Pure))
 struct FRigVMFunction_DebugBaseMutable : public FRigVMStructMutable
 {
 	GENERATED_BODY()

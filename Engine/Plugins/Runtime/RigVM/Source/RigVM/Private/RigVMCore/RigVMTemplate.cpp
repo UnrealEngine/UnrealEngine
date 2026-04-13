@@ -1437,7 +1437,12 @@ FString FRigVMTemplate::GetArgumentMetaData(const FName& InArgumentName, const F
 			
 			if(const FProperty* Property = ResolvedFunction->Struct->FindPropertyByName(InArgumentName))
 			{
-				const FString MetaData = Property->GetMetaData(InMetaDataKey);
+				// Flag-style metadata (no value) returns empty from GetMetaData; use sentinel.
+				FString MetaData = Property->GetMetaData(InMetaDataKey);
+				if (MetaData.IsEmpty() && Property->HasMetaData(InMetaDataKey))
+				{
+					MetaData = FRigVMDispatchFactory::TrueString;
+				}
 				if (!ResolvedMetaData.IsEmpty())
 				{
 					if(!ResolvedMetaData.Equals(MetaData))

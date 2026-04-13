@@ -2492,15 +2492,6 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 		return false;
 	}
 
-	if (InTargetPin->IsDefinedAsConstant() && !InSourcePin->IsDefinedAsConstant())
-	{
-		if (OutFailureReason)
-		{
-			*OutFailureReason = TEXT("Cannot connect non-constants to constants.");
-		}
-		return false;
-	}
-
 	if (InSourcePin->CPPType != InTargetPin->CPPType)
 	{
 		bool bCPPTypesDiffer = true;
@@ -2910,10 +2901,17 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 			{
 				TargetNode = TargetPin->GetNode();
 
-				// Whether this target is an IO pin or an input variable pin — both represent
+				// If the target pin is const, the connection is fine.
+				// However, whether this target is an IO pin or an input variable pin — both represent
 				// mutable references that a pure function must not be allowed to write through.
 				const bool bIsIOPin = (TargetPin->GetDirection() == ERigVMPinDirection::IO);
 				const bool bIsInputVariablePin = TargetPin->IsDefinedAsInputVariable();
+				const bool bIsConstPin = TargetPin->IsDefinedAsConstant();
+				
+				if (bIsConstPin)
+				{
+					continue;
+				}
 
 				if (bIsIOPin || bIsInputVariablePin)
 				{

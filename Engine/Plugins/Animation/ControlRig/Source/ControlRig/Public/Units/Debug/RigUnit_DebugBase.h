@@ -21,7 +21,7 @@ struct FRigUnit_DebugBase : public FRigUnit
 /*
  * Base class for all mutable debug nodes
  */
-USTRUCT(meta=(Abstract, Category="Debug", NodeColor = "0.83077 0.846873 0.049707", DocumentationPolicy = "Strict"))
+USTRUCT(meta=(Abstract, Category="Debug", NodeColor = "0.83077 0.846873 0.049707", DocumentationPolicy = "Strict", Pure))
 struct FRigUnit_DebugBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()

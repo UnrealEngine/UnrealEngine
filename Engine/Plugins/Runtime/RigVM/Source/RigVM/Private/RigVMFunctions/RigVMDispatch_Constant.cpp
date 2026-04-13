@@ -69,6 +69,16 @@ FText FRigVMDispatch_Constant::GetArgumentTooltip(const FName& InArgumentName, T
 	return FRigVMDispatch_CoreBase::GetArgumentTooltip(InArgumentName, InTypeIndex);
 }
 
+FString FRigVMDispatch_Constant::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
+{
+	if (InArgumentName == ValueName && InMetaDataKey == FRigVMStruct::ConstantMetaName)
+	{
+		return TEXT("True");
+	}
+
+	return FRigVMDispatch_CoreBase::GetArgumentMetaData(InArgumentName, InMetaDataKey);
+}
+
 #endif
 
 void FRigVMDispatch_Constant::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
