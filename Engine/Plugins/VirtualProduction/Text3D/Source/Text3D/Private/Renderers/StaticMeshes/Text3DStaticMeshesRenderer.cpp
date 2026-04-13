@@ -14,6 +14,7 @@
 #include "Extensions/Text3DRenderingExtensionBase.h"
 #include "Logs/Text3DLogs.h"
 #include "SceneInterface.h"
+#include "Settings/Text3DProjectSettings.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
 #include "UObject/Package.h"
@@ -386,6 +387,9 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	{
 		const int32 RemainingCharacterCountPositive = FMath::Abs(RemainingCharacterCount);
 		const FName CharacterMeshName = TEXT("CharacterMesh");
+
+		UStaticMeshComponent* const Template = FindTemplate();
+
 		for (int32 CharacterIndex = 0; CharacterIndex < RemainingCharacterCountPositive; ++CharacterIndex)
 		{
 			UStaticMeshComponent* MeshComponent = nullptr;
@@ -397,7 +401,12 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 			if (!MeshComponent)
 			{
 				const FName MeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), CharacterMeshName);
-				MeshComponent = NewObject<UStaticMeshComponent>(this, MeshComponentName);
+
+				// Using DuplicateObject over NewObject with a specified template object for better support (via Pre/PostDuplicate, DuplicateTransient, etc).
+				MeshComponent = Template
+					? DuplicateObject<UStaticMeshComponent>(Template, this, MeshComponentName)
+					: NewObject<UStaticMeshComponent>(this, MeshComponentName);
+
 				MeshComponent->CreationMethod = EComponentCreationMethod::Instance;
 			}
 
@@ -412,6 +421,31 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	}
 
 	CharacterMeshes.SetNum(InCount);
+}
+
+UStaticMeshComponent* UText3DStaticMeshesRenderer::FindTemplate() const
+{
+	if (!GetDefault<UText3DProjectSettings>()->GetUseExistingCharactersAsTemplates())
+	{
+		return nullptr;
+	}
+
+	for (UStaticMeshComponent* CharacterMesh : CharacterMeshes)
+	{
+		if (CharacterMesh)
+		{
+			return CharacterMesh;
+		}
+	}
+	// Find from pool in reverse as the first mesh to be used will be popped from the end
+	for (UStaticMeshComponent* CharacterMesh : ReverseIterate(CharacterMeshesPool))
+	{
+		if (CharacterMesh)
+		{
+			return CharacterMesh;
+		}
+	}
+	return nullptr;
 }
 
 int32 UText3DStaticMeshesRenderer::GetGlyphCount()
