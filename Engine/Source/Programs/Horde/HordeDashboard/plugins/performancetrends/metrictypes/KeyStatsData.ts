@@ -24,6 +24,9 @@ export class KeyStatsData extends PerformanceTrendContext implements ISummaryMet
     @viewable({ label: 'Render Thread', category: 'Timing', unit: 'ms', defaultVisible: true, precision: 2 })
     renderThreadtimeAvg: number;
 
+    @viewable({ label: 'Frame Time', category: 'Timing', unit: 'ms', defaultVisible: true, precision: 2 })
+    frametimeAvg: number;
+
     @viewable({ label: 'Peak Physical Memory', category: 'Memory', unit: 'MB', defaultVisible: true, precision: 1 })
     physicalUsedMbMax: number;
 

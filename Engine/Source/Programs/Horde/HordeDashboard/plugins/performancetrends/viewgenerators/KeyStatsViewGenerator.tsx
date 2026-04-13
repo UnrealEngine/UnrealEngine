@@ -157,6 +157,7 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
         const memoryMeta = viewableProps.get(keyOf<KeyStatsData>('physicalUsedMbMax'))!;
         const gameThreadMeta = viewableProps.get(keyOf<KeyStatsData>('gameThreadtimeAvg'))!;
         const renderThreadMeta = viewableProps.get(keyOf<KeyStatsData>('renderThreadtimeAvg'))!;
+        const frametimeMeta = viewableProps.get(keyOf<KeyStatsData>('frametimeAvg'))!;
 
         // Create series arrays for each metric type (filtered by enabled properties)
         const gpuSeries = createGroupedSeries<KeyStatsData>(
@@ -192,6 +193,13 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
             (m) => m.renderThreadtimeAvg,
             renderThreadMeta.label,
             5
+        );
+
+        const frametimeSeries = createGroupedSeries<KeyStatsData>(
+            keyOf<KeyStatsData>('frametimeAvg'),
+            (m) => m.frametimeAvg,
+            frametimeMeta.label,
+            8
         );
 
         // Calculate averages across all platforms
@@ -253,7 +261,7 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
                         <span>Thread Times</span> <br />
                     </div>
                     <LineGraph
-                        series={[...gameThreadSeries, ...renderThreadSeries]}
+                        series={[...gameThreadSeries, ...renderThreadSeries, ...frametimeSeries]}
                         xAxisLabel="Changelist"
                         yAxisLabel={buildYAxisLabel(gameThreadMeta)}
                         width={width}
