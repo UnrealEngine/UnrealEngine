@@ -19,6 +19,7 @@
 #define RootToCoreContentDir StyleSet->RootToCoreContentDir
 
 TSharedPtr<FSlateStyleSet> FProjectLauncherStyle::StyleSet = nullptr;
+FSegmentedProgressBarStyle FProjectLauncherStyle::ProgressBarStyle;
 
 static const FVector2D Icon12x12(12.0f, 12.0f);
 static const FVector2D Icon15x15(15.0f, 15.0f);
@@ -56,13 +57,6 @@ void FProjectLauncherStyle::Initialize()
 	StyleSet->Set("OuterCircle.Busy", new IMAGE_BRUSH(TEXT("outer_circle_busy_512px"), Icon512x512));
 	StyleSet->Set("FullCircle", new IMAGE_BRUSH_SVG(TEXT("full_circle_white"), Icon36x36));
 
-	StyleSet->Set("State.Busy", FLinearColor(FColor(0xFF0070E0)) );
-	StyleSet->Set("State.Pending", FLinearColor(FColor(0xFF1A1A1A)) );
-	StyleSet->Set("State.Error", FLinearColor(FColor(0xFFEF3535)) );
-	StyleSet->Set("State.Complete", FLinearColor(FColor(0xFF0070E0)) );
-	StyleSet->Set("State.Canceled", FLinearColor(FColor(0xFF383838)) );
-	StyleSet->Set("State.AllComplete", FLinearColor(FColor(0xFF0070E0)) );
-
 	FButtonStyle HoverHintOnly = FButtonStyle()
 		.SetNormal(FSlateNoResource())
 		.SetHovered(CORE_BOX_BRUSH("../Editor/Slate/Common/ButtonHoverHint", FMargin(4.f/16.0f), FLinearColor(1.f,1.f,1.f,0.15f)))
@@ -70,6 +64,20 @@ void FProjectLauncherStyle::Initialize()
 		.SetNormalPadding(FMargin(0.f,0.f,0.f,1.f))
 		.SetPressedPadding(FMargin(0.f,1.f,0.f,0.f));
 	StyleSet->Set( "HoverHintOnly", HoverHintOnly );
+
+	ProgressBarStyle = FSegmentedProgressBarStyle()
+		.SetBusyColor(FLinearColor(FColor(0xFF0070E0)))
+		.SetPendingColor(FLinearColor(FColor(0xFF1A1A1A)))
+		.SetErrorColor(FLinearColor(FColor(0xFFEF3535)))
+		.SetCompleteColor(FLinearColor(FColor(0xFF0070E0)))
+		.SetCanceledColor(FLinearColor(FColor(0xFF383838)))
+		.SetAllCompleteColor(FLinearColor(FColor(0xFF0070E0)))
+		.SetFullCircleBrush(StyleSet->GetBrush("FullCircle"))
+		.SetOuterCircleBrush(StyleSet->GetBrush("OuterCircle"))
+		.SetOuterCircleBusyBrush(StyleSet->GetBrush("OuterCircle.Busy"))
+		.SetBadgeSuccessBrush(StyleSet->GetBrush("BadgeOutlined.Success"))
+		.SetBadgeErrorBrush(StyleSet->GetBrush("BadgeOutlined.Error"))
+		.SetBadgeAllCompleteBrush(StyleSet->GetBrush("BadgeOutlined.AllComplete"));
 
 	StyleSet->Set("Icons.DiffersFromDefault", new CORE_IMAGE_BRUSH_SVG( "../Editor/Slate/Starship/Common/ResetToDefault", Icon16x16) );
 	StyleSet->Set("Icons.DeviceManager", new CORE_IMAGE_BRUSH_SVG( "../Editor/Slate/Starship/Common/DeviceManager", Icon16x16) );

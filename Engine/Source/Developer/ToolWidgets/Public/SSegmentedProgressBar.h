@@ -8,6 +8,38 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Animation/CurveSequence.h"
 
+#define UE_API TOOLWIDGETS_API
+
+struct FSegmentedProgressBarStyle
+{
+	FSlateColor BusyColor;
+	FSlateColor PendingColor;
+	FSlateColor ErrorColor;
+	FSlateColor CompleteColor;
+	FSlateColor CanceledColor;
+	FSlateColor AllCompleteColor;
+
+	const FSlateBrush* FullCircleBrush = nullptr;
+	const FSlateBrush* OuterCircleBrush = nullptr;
+	const FSlateBrush* OuterCircleBusyBrush = nullptr;
+	const FSlateBrush* BadgeSuccessBrush = nullptr;
+	const FSlateBrush* BadgeErrorBrush = nullptr;
+	const FSlateBrush* BadgeAllCompleteBrush = nullptr;
+
+	FSegmentedProgressBarStyle& SetBusyColor(FSlateColor InColor) { BusyColor = InColor; return *this; }
+	FSegmentedProgressBarStyle& SetPendingColor(FSlateColor InColor) { PendingColor = InColor; return *this; }
+	FSegmentedProgressBarStyle& SetErrorColor(FSlateColor InColor) { ErrorColor = InColor; return *this; }
+	FSegmentedProgressBarStyle& SetCompleteColor(FSlateColor InColor) { CompleteColor = InColor; return *this; }
+	FSegmentedProgressBarStyle& SetCanceledColor(FSlateColor InColor) { CanceledColor = InColor; return *this; }
+	FSegmentedProgressBarStyle& SetAllCompleteColor(FSlateColor InColor) { AllCompleteColor = InColor; return *this; }
+
+	FSegmentedProgressBarStyle& SetFullCircleBrush(const FSlateBrush* InBrush) { FullCircleBrush = InBrush; return *this; }
+	FSegmentedProgressBarStyle& SetOuterCircleBrush(const FSlateBrush* InBrush) { OuterCircleBrush = InBrush; return *this; }
+	FSegmentedProgressBarStyle& SetOuterCircleBusyBrush(const FSlateBrush* InBrush) { OuterCircleBusyBrush = InBrush; return *this; }
+	FSegmentedProgressBarStyle& SetBadgeSuccessBrush(const FSlateBrush* InBrush) { BadgeSuccessBrush = InBrush; return *this; }
+	FSegmentedProgressBarStyle& SetBadgeErrorBrush(const FSlateBrush* InBrush) { BadgeErrorBrush = InBrush; return *this; }
+	FSegmentedProgressBarStyle& SetBadgeAllCompleteBrush(const FSlateBrush* InBrush) { BadgeAllCompleteBrush = InBrush; return *this; }
+};
 
 class SSegmentedProgressBar : public SCompoundWidget
 {
@@ -20,6 +52,7 @@ public:
 		Completed,
 		Failed,
 		Pending,
+		Skipped,
 	};
 
 
@@ -35,6 +68,7 @@ public:
 			SLATE_ATTRIBUTE(const FSlateBrush*, Image)
 			SLATE_ATTRIBUTE(EState, State)
 			SLATE_ATTRIBUTE(FText, ToolTipText)
+			SLATE_ARGUMENT(TSharedPtr<SWidget>, LabelContent)
 		SLATE_SLOT_END_ARGS()
 
 		void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
@@ -52,12 +86,17 @@ public:
 			{
 				ToolTipText = MoveTemp(InArgs._ToolTipText);
 			}
+			if (InArgs._LabelContent)
+			{
+				LabelContent = InArgs._LabelContent;
+			}
 		}
 
 	protected:
 		TAttribute<const FSlateBrush*> Image;
 		TAttribute<EState> State;
 		TAttribute<FText> ToolTipText;
+		TSharedPtr<SWidget> LabelContent;
 
 		friend SSegmentedProgressBar;
 	};
@@ -69,6 +108,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SSegmentedProgressBar){}
 		SLATE_SLOT_ARGUMENT(FSlot, Slots)
+		SLATE_ARGUMENT(FSegmentedProgressBarStyle, Style)
 	SLATE_END_ARGS()
 
 	using FScopedWidgetSlotArguments = typename TPanelChildren<FSlot>::FScopedWidgetSlotArguments;
@@ -77,7 +117,7 @@ public:
 		return InsertSlot(INDEX_NONE, bRebuildChildren);
 	}
 
-	FScopedWidgetSlotArguments InsertSlot(int32 Index = INDEX_NONE, bool bRebuildChildren = true);
+	UE_API FScopedWidgetSlotArguments InsertSlot(int32 Index = INDEX_NONE, bool bRebuildChildren = true);
 
 	FSlot& GetSlot(int32 SlotIndex)
 	{
@@ -107,10 +147,10 @@ public:
 
 
 
-	void Construct(const FArguments& Arguments);
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API void Construct(const FArguments& Arguments);
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-protected:
+private:
 	void RebuildChildren();
 	void AddChildSeparatorBar( TSharedPtr<class SHorizontalBox> SlotBox, int32 ChildIndex ) const;
 	TSharedRef<SWidget> ConstructChild( const FSlot& Slot, int32 ChildIndex ) const;
@@ -128,6 +168,7 @@ protected:
 	const FSlateBrush* GetOverlayIcon( int32 ChildIndex ) const;
 	TOptional<FSlateRenderTransform> GetProgressCircleTransform( int32 ChildIndex ) const;
 
+	FSegmentedProgressBarStyle Style;
 	TPanelChildren<FSlot> Children;
 	TArray<EState> CachedChildStates;
 	EState CachedOverallState = EState::None;
@@ -135,3 +176,5 @@ protected:
 	FCurveSequence ThrobberAnimation;
 	const float LineSize = 4;
 };
+
+#undef UE_API
