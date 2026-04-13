@@ -23,7 +23,7 @@ Texture2D<float3> DiffuseLightingTexture;
 Texture2D<float3> SpecularLightingTexture;
 Texture2D<float4> LightingMomentsTexture;
 Texture2D<float4> NormalAndShadingInfoTexture;
-Texture2D<UNORM float> NumFramesAccumulatedTexture;
+Texture2D<uint> NumFramesAccumulatedTexture;
 Texture2D<UNORM float> ShadingConfidenceTexture;
 
 RWTexture2D<float4> RWSceneColor;
@@ -165,12 +165,16 @@ void DenoiserSpatialCS(
 				float MaxConfidenceFrames = ShadingConfidenceToMaxFramesAccumulated(ShadingConfidence, TemporalMaxFramesAccumulated);
 				bool bAllowSpatialFilter = MaxConfidenceFrames >= 8.0 && TemporalMaxFramesAccumulated > 1.0;
 
-				float DisocclusionFactor = 0.0;
-
 				// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
-				if (SpatialFilterMaxDisocclusionFrames > 0.0 && bAllowSpatialFilter)
+				float DisocclusionFactor = 0.0;
 				{
-					DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / SpatialFilterMaxDisocclusionFrames);
+					// Quantize MaxConfidenceFrames to match NumFramesAccumulated packing
+					float QuantizedMaxConfidenceFrames = UnpackNumFramesAccumulated(PackNumFramesAccumulated(MaxConfidenceFrames));
+					float MaxDisocclusionFrames = min(SpatialFilterMaxDisocclusionFrames, QuantizedMaxConfidenceFrames - 1.0);
+					if (MaxDisocclusionFrames > 0.0)
+					{
+						DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / MaxDisocclusionFrames);
+					}
 				}
 
 				float NormalizedDiffuseStdDev = 0.0;
@@ -205,6 +209,9 @@ void DenoiserSpatialCS(
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("NumFramesAccumulated  : "));
 					Print(DebugContext, NumFramesAccumulated, FontValue);
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("MaxConfidenceFrames   : "));
+					Print(DebugContext, MaxConfidenceFrames, FontValue);
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("DisocclusionFactor    : "));
 					Print(DebugContext, DisocclusionFactor, FontValue);

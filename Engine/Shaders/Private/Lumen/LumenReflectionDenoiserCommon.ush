@@ -62,3 +62,14 @@ uint GetMaxFramesAccumulated(uint MaxFrames, float Roughness)
 	MaxFrames = lerp(2, MaxFrames, saturate(Roughness / 0.05f));
 	return MaxFrames;
 }
+
+// Packing into an UNorm float
+half PackNumFramesAccumulated(half X)
+{
+	return X / 32.0;
+}
+
+half UnpackNumFramesAccumulated(half X)
+{
+	return X * 32.0;
+}

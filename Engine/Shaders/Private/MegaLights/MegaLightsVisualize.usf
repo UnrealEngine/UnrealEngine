@@ -22,7 +22,7 @@ float TemporalMaxFramesAccumulated;
 Texture2D<UNORM float4> VisualizeSpatialFilterTexture;
 Texture2D<UNORM float4> VisualizeTemporalFilterTexture;
 Texture2D<UNORM float> ShadingConfidenceTexture;
-Texture2D<UNORM float> NumFramesAccumulatedTexture;
+Texture2D<uint> NumFramesAccumulatedTexture;
 
 RWTexture2D<float3> RWSceneColor;
 
@@ -89,13 +89,13 @@ void MegaLightsVisualizeCS(
 			{
 				OutputColor = float3(1, 0, 0);
 			}
-			else if (NumFramesAccumulated <= 1.01)
+			else if (NumFramesAccumulated <= 1.0)
 			{
 				OutputColor = float3(1, 1, 0);
 			}
 			else
 			{
-				OutputColor = (NumFramesAccumulated - 1.0) / TemporalMaxFramesAccumulated;
+				OutputColor = (NumFramesAccumulated - 1.0) / (TemporalMaxFramesAccumulated - 1.0);
 			}
 		}
 		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK)

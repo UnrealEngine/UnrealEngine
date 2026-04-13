@@ -29,7 +29,7 @@ MAX_OCCUPANCY
 Texture2D DepthHistoryTexture;
 Texture2D<float4> NormalAndShadingInfoHistory;
 Texture2D<uint> ClosureHistory;
-Texture2D<UNORM half> MegaLightsNumFramesAccumulatedHistory;
+Texture2D<uint> MegaLightsNumFramesAccumulatedHistory;
 
 #if TILE_INDIRECT_DISPATCH
 StructuredBuffer<uint> TileIndirectDispatchData;
@@ -1034,16 +1034,16 @@ void StochasticLightingTileClassificationMarkCS(
                 // History might have invalid lighting pixels. Only use history lighting if it has valid data.
                 #if REPROJECT_MEGALIGHTS
                 {
-					float3 HistoryFramesAccumulatedQuad0 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad0).wzxy.yzw;
-					float3 HistoryFramesAccumulatedQuad1 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad1).wzxy.xzw;
-					float3 HistoryFramesAccumulatedQuad2 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad2).wzxy.xyw;
-					float3 HistoryFramesAccumulatedQuad3 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad3).wzxy.xyz;
+					uint3 HistoryFramesAccumulatedQuad0 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad0).wzxy.yzw;
+					uint3 HistoryFramesAccumulatedQuad1 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad1).wzxy.xzw;
+					uint3 HistoryFramesAccumulatedQuad2 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad2).wzxy.xyw;
+					uint3 HistoryFramesAccumulatedQuad3 = MegaLightsNumFramesAccumulatedHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUVQuad3).wzxy.xyz;
 
 					MegaLightsTaps.TestBicubic(
-						HistoryFramesAccumulatedQuad0 > 0.0f,
-						HistoryFramesAccumulatedQuad1 > 0.0f,
-						HistoryFramesAccumulatedQuad2 > 0.0f,
-						HistoryFramesAccumulatedQuad3 > 0.0f);
+						HistoryFramesAccumulatedQuad0 > 0,
+						HistoryFramesAccumulatedQuad1 > 0,
+						HistoryFramesAccumulatedQuad2 > 0,
+						HistoryFramesAccumulatedQuad3 > 0);
 				}
 				#endif
 

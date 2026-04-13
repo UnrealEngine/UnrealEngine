@@ -141,7 +141,7 @@ namespace MegaLights
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float4>, VisualizeSpatialFilterTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float4>, VisualizeTemporalFilterTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ShadingConfidenceTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, NumFramesAccumulatedTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, NumFramesAccumulatedTexture)
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
 	END_SHADER_PARAMETER_STRUCT()
 
