@@ -78,7 +78,7 @@ void UObjectWorldDataStorageFactory::RegisterPIEWorldSyncQueries(UE::Editor::Dat
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync PIE Object Tag"),
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::PostUpdate))
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
 			{
