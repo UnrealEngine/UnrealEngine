@@ -6,6 +6,7 @@
 #include "HAL/PlatformTime.h"
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoAllocators.h"
+#include "IO/IoHash.h"
 #include "IO/IoOffsetLength.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
@@ -39,6 +40,17 @@ static FAutoConsoleVariableRef CVar_IasFastCancelEnabled(
 	GIasFastCancelEnabled,
 	TEXT("Enables canceling IAS requests before the completion callback has been triggered.")
 );
+
+////////////////////////////////////////////////////////////////////////////////
+static FIoHash GetHttpCacheKey(const FIoHash& ChunkHash, const FIoHttpRange& Range)
+{
+	FIoHashBuilder HashBuilder;
+	HashBuilder.Update(ChunkHash.GetBytes(), sizeof(FIoHash::ByteArray));
+	HashBuilder.Update(&Range, sizeof(FIoHttpRange));
+
+	return HashBuilder.Finalize();
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 class FHttpIoDispatcherBackend
 	: public IOnDemandHttpIoDispatcherBackend
@@ -213,14 +225,18 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 				ResolvedSize).ConsumeValueOrDie();
 		}
 
-		const FIoHttpRange HttpRange = FIoHttpRange::FromOffsetAndLength(ChunkRange);
-		FResolvedRequest* ResolvedRequest = FResolvedRequest::Create(*Request, MoveTemp(ChunkInfo), ChunkRange);
+		FResolvedRequest*	ResolvedRequest = FResolvedRequest::Create(*Request, MoveTemp(ChunkInfo), ChunkRange);
+		const FIoHttpRange	HttpRange = FIoHttpRange::FromOffsetAndLength(ChunkRange);
+		const FIoHash		CacheKey = GetHttpCacheKey(ResolvedRequest->ChunkInfo.ChunkEntry().Hash, HttpRange);
+		const FIoHash&		ResourceHash = ResolvedRequest->ChunkInfo.ChunkEntry().Hash; // The content hash is the CDN resource hash
+		const EIoHttpFlags	Flags = EIoHttpFlags::Default; // Using default flags will fetch the request from the local cache
+
 		ResolvedRequest->HttpRequest = Batch.Get(
 			ResolvedRequest->ChunkInfo.HostGroupName(),
 			ResolvedRequest->ChunkInfo.RelativeUrl(),
 			FIoHttpHeaders(),
-			FIoHttpOptions(Request->Priority, HttpRetryCount, EIoHttpFlags::Default, HttpRange, FIoHttpMetadata(Request->ChunkId)),
-			ResolvedRequest->ChunkInfo.ChunkEntry().Hash,
+			FIoHttpOptions(Request->Priority, HttpRetryCount, Flags, HttpRange, CacheKey, FIoHttpMetadata(Request->ChunkId)),
+			ResourceHash,
 			[this, ResolvedRequest](FIoHttpResponse&& HttpResponse)
 			{
 				// Callbacks are always triggered from the task pool
