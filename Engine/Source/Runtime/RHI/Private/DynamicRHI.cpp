@@ -135,6 +135,8 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 				{
 					// Allow config to override vendor API queries.
 					DriverInfo.AdapterGeneration = DriverGeneration;
+					UE_LOGF(LogRHI, Log, "Overriding AdapterGeneration %u with DriverGeneration %d", GRHIGlobals.GpuInfo.AdapterGeneration, DriverGeneration);
+					GRHIGlobals.GpuInfo.AdapterGeneration = DriverGeneration;
 				}
 
 				bDeviceCanUpdateDriver = true;
