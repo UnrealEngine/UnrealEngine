@@ -122,7 +122,8 @@ void FAdvanceRigidPhysicsSolverDataflowNode::EvaluateSimulation(UE::Dataflow::FD
 	{
 		if (UE::Physics::FRigidContextGameRW Context = RigidState->Handle.LockRW())
 		{
-			Context->Tick(SimulationDeltaTime);
+			Context->StartTick(SimulationDeltaTime);
+			Context->EndTick();
 		}
 	}
 

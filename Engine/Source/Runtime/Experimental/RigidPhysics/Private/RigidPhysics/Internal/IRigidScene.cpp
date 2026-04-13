@@ -17,7 +17,17 @@ namespace UE::Physics
 		return false;
 	}
 
-	void IRigidScene::Tick(float InDt)
+	void IRigidScene::StartTick(float InDt)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	void IRigidScene::WaitOnTick()
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	void IRigidScene::EndTick()
 	{
 		RIGIDPHYSICS_API_UNSUPPORTED();
 	}

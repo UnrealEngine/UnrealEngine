@@ -74,7 +74,9 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual void RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
 		UE_INTERNAL virtual void UnregisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
 		UE_INTERNAL virtual bool Query(const UE::Physics::FRigidQueryDesc& QueryDesc, TArray<UE::Physics::FRigidQueryHit>& OutHits) override final;
-		UE_INTERNAL virtual void Tick(float Dt) override final;
+		UE_INTERNAL virtual void StartTick(const float InDt) override final;
+		UE_INTERNAL virtual void WaitOnTick() override final;
+		UE_INTERNAL virtual void EndTick() override final;
 		UE_INTERNAL virtual FRigidBodyAsyncGT* CreateBody(const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType) override final;
 		UE_INTERNAL virtual void DestroyBody(UE::Physics::IRigidBody* InBody) override final;
 		UE_INTERNAL virtual FRigidGeometryCollectionAsyncGT* CreateGeometryCollection(const UE::Physics::FRigidDebugName& InName, const FSimulationParameters& InParameters) override final;
@@ -118,7 +120,7 @@ namespace Chaos::Rigids::Async
 		void ConstructScene();
 		void DestructScene();
 		void OnPreSimulate(FReal Dt);
-		void OnPostSimulate(FReal Dt);
+		void OnPostSimulate();
 		void UpdateRigidBodyInAccelerationStructure(FRigidBodyAsyncGT* Body);
 		FPBDRigidsSolver* GetSolver() const;
 
@@ -173,7 +175,6 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual void RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
 		UE_INTERNAL virtual void UnregisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
 		UE_INTERNAL virtual bool Query(const UE::Physics::FRigidQueryDesc& QueryDesc, TArray<UE::Physics::FRigidQueryHit>& OutHits) override final;
-		UE_INTERNAL virtual void Tick(float Dt) override final;
 		//
 		// IRIGIDSCENE END
 		//
