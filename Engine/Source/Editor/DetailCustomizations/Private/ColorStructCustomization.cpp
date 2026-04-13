@@ -51,6 +51,42 @@ struct FGeometry;
 
 #define LOCTEXT_NAMESPACE "FColorStructCustomization"
 
+namespace UE::Editor::DetailCustomizations
+{
+	bool IsPropertyInBlueprint(const TSharedPtr<IPropertyHandle>& StructHandle)
+	{
+		if (!StructHandle)
+		{
+			return false;
+		}
+
+		TArray<UObject*> OuterObjects;
+		StructHandle->GetOuterObjects(OuterObjects);
+
+		while (!OuterObjects.IsEmpty())
+		{
+			const UObject* Object = OuterObjects.Pop();
+			if (!Object)
+			{
+				continue;
+			}
+
+			const UClass* Class = Object->GetClass();
+			if (Class && Class->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+			{
+				return true;
+			}
+		
+			if (UObject* Outer = Object->GetOuter())
+			{
+				OuterObjects.Add(Outer);
+			}
+		}
+
+		return false;
+	};
+}
+
 
 TSharedRef<IPropertyTypeCustomization> FColorStructCustomization::MakeInstance() 
 {
@@ -62,6 +98,7 @@ void FColorStructCustomization::CustomizeHeader(TSharedRef<class IPropertyHandle
 {
 	StructPropertyHandle = InStructPropertyHandle;
 
+	bIsInBlueprint = UE::Editor::DetailCustomizations::IsPropertyInBlueprint(InStructPropertyHandle);
 	bIsLinearColor = CastFieldChecked<FStructProperty>(StructPropertyHandle->GetProperty())->Struct->GetFName() == NAME_LinearColor;
 	bIgnoreAlpha = TypeSupportsAlpha() == false || StructPropertyHandle->GetProperty()->HasMetaData(TEXT("HideAlphaChannel"));
 	
@@ -266,6 +303,37 @@ void FColorStructCustomization::CreateColorPicker(bool bUseAlpha)
 	}
 
 	OpenColorPicker(PickerArgs);
+	
+	// Close the color picker when a property is edited on the same blueprint actor 
+	// since it will trigger a rerun construction script and duplicate actor and its subobjects
+	// and invalidate property handle since details panel refreshes with objects replaced
+	if (!FCoreUObjectDelegates::OnObjectPropertyChanged.IsBoundToObject(this))
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.AddSPLambda(this, [this](UObject* InObject, FPropertyChangedEvent& InEvent)
+			{
+				const TSharedPtr<SColorPicker> ColorPicker = GetColorPicker();
+				if (StructPropertyHandle.IsValid()
+					&& ColorPicker.IsValid()
+					&& bIsInBlueprint 
+					&& InEvent.ChangeType != EPropertyChangeType::Interactive
+					&& InEvent.Property != StructPropertyHandle->GetProperty())
+				{
+					TArray<UObject*> OuterObjects;
+					StructPropertyHandle->GetOuterObjects(OuterObjects);
+					
+					const UObject* RootOwner = InObject->IsA<AActor>() ? InObject : InObject->GetTypedOuter<AActor>();
+					for (const UObject* Object : OuterObjects)
+					{
+						if (Object == RootOwner || Object->GetTypedOuter<AActor>() == RootOwner)
+						{
+							DestroyColorPicker();
+							return;
+						}
+					}
+				}
+			}
+		);
+	}
 }
 
 
@@ -313,11 +381,9 @@ void FColorStructCustomization::SetLastPickerColorString(const FLinearColor NewC
 void FColorStructCustomization::OnSetColorFromColorPicker(FLinearColor NewColor)
 {
 	SetLastPickerColorString(NewColor);
-
 	EPropertyValueSetFlags::Type PropertyFlags = EPropertyValueSetFlags::NotTransactable;
-	PropertyFlags |= bIsInteractive ? EPropertyValueSetFlags::InteractiveChange : 0;
+	PropertyFlags |= (bIsInteractive || bIsInBlueprint) ? EPropertyValueSetFlags::InteractiveChange : 0;
 	StructPropertyHandle->SetValueFromFormattedString(LastPickerColorString, PropertyFlags);
-	StructPropertyHandle->NotifyFinishedChangingProperties();
 }
 
 TArray<FString> FColorStructCustomization::ConvertToPerObjectColors(const TArray<FLinearOrSrgbColor>& Colors) const
@@ -359,6 +425,8 @@ void FColorStructCustomization::OnColorPickerCancelled(FLinearColor OriginalColo
 
 	GEditor->CancelTransaction(0);
 	TransactionIndex.Reset();
+
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 }
 
 void FColorStructCustomization::OnColorPickerWindowClosed(const TSharedRef<SWindow>& Window)
@@ -377,6 +445,8 @@ void FColorStructCustomization::OnColorPickerWindowClosed(const TSharedRef<SWind
 
 	GEditor->EndTransaction();
 	TransactionIndex.Reset();
+	
+	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 }
 
 
@@ -394,8 +464,9 @@ void FColorStructCustomization::OnColorPickerInteractiveEnd()
 
 		if (!LastPickerColorString.IsEmpty())
 		{
-			StructPropertyHandle->SetValueFromFormattedString(LastPickerColorString, EPropertyValueSetFlags::NotTransactable);
-			StructPropertyHandle->NotifyFinishedChangingProperties();
+			EPropertyValueSetFlags::Type PropertyFlags = EPropertyValueSetFlags::NotTransactable;
+			PropertyFlags |= bIsInBlueprint ? EPropertyValueSetFlags::InteractiveChange : 0;
+			StructPropertyHandle->SetValueFromFormattedString(LastPickerColorString, PropertyFlags);
 		}
 	}
 }
