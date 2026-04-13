@@ -1308,7 +1308,7 @@ public class IOSPlatform : ApplePlatform
 				string AppName = Path.GetFileNameWithoutExtension(ClientApp);
 				LaunchTool = IOSLaunchTool.Open;
 				Program = "open";
-				Arguments = IOSonMacDir + "/" + AppName + ".app --args";
+				Arguments = "\"" + IOSonMacDir + "/" + AppName + ".app\" --args";
 			}
 			else
 			{
