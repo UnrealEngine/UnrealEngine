@@ -735,25 +735,20 @@ void UInterchangeGenericMaterialPipeline::FilterPropertiesFromTranslatedData(UIn
 	uint32 MaterialCount = TmpMaterialNodes.Num();
 	InBaseNodeContainer->GetNodes(UInterchangeMaterialInstanceNode::StaticClass(), TmpMaterialNodes);
 	MaterialCount += TmpMaterialNodes.Num();
-	if(MaterialCount == 0)
+	if (MaterialCount == 0)
 	{
-		TArray<FString> HideCategories;
-		//Filter out all material properties
-		HideCategories.Add(TEXT("Materials"));
 		if (UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter())
 		{
-			for (const FString& HideCategoryName : HideCategories)
-			{
-				HidePropertiesOfCategory(OuterMostPipeline, this, HideCategoryName);
-			}
+			HidePropertiesOfCategory(OuterMostPipeline, this, UInterchangeGenericMaterialPipeline::GetPipelineCategory(nullptr));
 		}
 	}
 
-	if(TexturePipeline)
+	if (TexturePipeline)
 	{
 		TexturePipeline->FilterPropertiesFromTranslatedData(InBaseNodeContainer);
 	}
-	if(SparseVolumeTexturePipeline)
+
+	if (SparseVolumeTexturePipeline)
 	{
 		SparseVolumeTexturePipeline->FilterPropertiesFromTranslatedData(InBaseNodeContainer);
 	}

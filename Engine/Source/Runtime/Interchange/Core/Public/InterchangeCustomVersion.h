@@ -22,6 +22,9 @@ struct FInterchangeCustomVersion
 		// Replaced 'DoNotSearch' Material's search location enum value with a boolean property
 		AdditionOfReuseExistingMaterialsBool,
 
+		// Moved mesh conversion setting from UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties to UInterchangeGenericCommonMeshesProperties
+		SkeletalAndStaticMeshOptionsCleanUp,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

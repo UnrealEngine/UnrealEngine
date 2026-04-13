@@ -114,6 +114,10 @@ public:
 
 	UE_API virtual void PreDialogCleanup(const FName PipelineStackName) override;
 
+	UE_API virtual void Serialize(FArchive& Ar) override;
+
+	UE_API virtual void PostLoad() override;
+
 	UE_API virtual bool IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const override;
 
 
