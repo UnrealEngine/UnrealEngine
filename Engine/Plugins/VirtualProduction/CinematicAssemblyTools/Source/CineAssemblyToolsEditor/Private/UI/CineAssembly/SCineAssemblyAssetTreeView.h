@@ -139,6 +139,9 @@ private:
 	/** Recursively expands every folder in the tree view */
 	void ExpandTreeRecursive(const TSharedPtr<FCineAssemblyFolderItem>& FolderItem) const;
 
+	/** Creates the metadata link widget for associated asset items (returns SNullWidget for non-asset items or read-only trees) */
+	TSharedRef<SWidget> MakeMetadataLinkButton(TSharedPtr<ICineAssemblyTreeItem> TreeItem);
+
 	/** Begins a drag and drop event to drag an item out of the content tree view */
 	FReply OnTreeRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 

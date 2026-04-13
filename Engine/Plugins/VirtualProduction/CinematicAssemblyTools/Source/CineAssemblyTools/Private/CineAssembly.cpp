@@ -193,6 +193,7 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 		PathRelativeToRoot = TemplateAssembly->PathRelativeToRoot;
 		DefaultFolderNames = TemplateAssembly->DefaultFolderNames;
 		AssociatedAssets = TemplateAssembly->AssociatedAssets;
+		MetadataLinks = TemplateAssembly->MetadataLinks;
 	}
 
 	if (UMovieScene* TemplateMovieScene = Template->GetMovieScene())
@@ -379,6 +380,23 @@ UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UObject* TemplateObj
 
 	SubAssembly->ParentAssembly = this;
 	return SubAssembly;
+}
+
+void UCineAssembly::RemoveAssociatedAsset(const FGuid& InAssetID)
+{
+	Modify();
+
+	// Remove the input asset from the associate asset list
+	AssociatedAssets.RemoveAll([&InAssetID](const FAssemblyAssociatedAssetDesc& AssetDesc) { return AssetDesc.AssetID == InAssetID; });
+
+	// Remove any metadata links that link to the removed asset
+	for (auto It = MetadataLinks.CreateIterator(); It; ++It)
+	{
+		if (It->Value == InAssetID)
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void UCineAssembly::DuplicateManagedSubAssemblies()
