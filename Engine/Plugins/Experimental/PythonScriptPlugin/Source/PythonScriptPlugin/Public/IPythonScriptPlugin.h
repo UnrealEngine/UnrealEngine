@@ -108,17 +108,4 @@ public:
 			OnPythonInitialized().Add(MoveTemp(Callback));
 		}
 	}
-
-	/**
-	* Add allowed paths for startup script filtering in restrictive mode.
-	* @param Owner Owner name for cleanup
-	* @param Path The path prefix to allow
-	*/
-	virtual void AddStartupScriptAllowPath(FName Owner, const FString& Path) = 0;
-
-	/**
-	 * Remove all startup script allow paths registered by the given owner.
-	 * @param Owner - Owner name whose entries should be removed
-	 */
-	virtual void RemoveStartupScriptAllowPath(FName Owner) = 0;
 };
