@@ -13,10 +13,35 @@
 #include "Apple/PreAppleSystemHeaders.h"
 #import <Foundation/Foundation.h>
 #import <arpa/inet.h>
+#import <sys/socket.h>
+#import <unistd.h>
 #include "Apple/PostAppleSystemHeaders.h"
 
 #undef FVector
 #pragma pop_macro("FVector")
+
+// ============================================================================
+//  Route-check helper
+// ============================================================================
+
+/**
+ * Returns true if the kernel has a route to the given address.
+ * Uses the standard BSD UDP connect() probe: connecting a UDP socket
+ * triggers a route lookup without sending any traffic. If the kernel
+ * can find a route, connect() returns 0; otherwise it fails immediately.
+ * This is Apple's recommended technique for IPv6 transition support.
+ */
+static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
+{
+	int Sock = socket(Addr->sa_family, SOCK_DGRAM, 0);
+	if (Sock < 0)
+	{
+		return false;
+	}
+	int Result = connect(Sock, Addr, AddrLen);
+	close(Sock);
+	return (Result == 0);
+}
 
 // ============================================================================
 //  Objective-C delegate for NSNetServiceBrowser (discovery)
@@ -177,18 +202,80 @@
 	Info.Port = (int32)Service.port;
 	Info.bIsResolved = true;
 
-	// Extract IPv4 address from the resolved addresses
+	// Pick the best address from the resolved set by probing reachability.
+	// NSNetService returns both IPv4 and IPv6 addresses but doesn't tell us
+	// which address family the mDNS reply actually came in on. On an IPv6-only
+	// network the device may have a non-routable APIPA (169.254.x.x) IPv4
+	// address, so blindly preferring IPv4 would pick an unreachable host.
+	// Instead we iterate the addresses in the order the system provides them
+	// and use the first one the kernel can actually route to (UDP connect probe).
+	NSString* FallbackAddrStr = nil;
 	for (NSData* AddressData in Service.addresses)
 	{
 		const struct sockaddr* SockAddr = (const struct sockaddr*)[AddressData bytes];
+		socklen_t AddrLen = (socklen_t)[AddressData length];
+
 		if (SockAddr->sa_family == AF_INET)
 		{
 			const struct sockaddr_in* Addr4 = (const struct sockaddr_in*)SockAddr;
-			char AddrStr[INET_ADDRSTRLEN];
-			inet_ntop(AF_INET, &Addr4->sin_addr, AddrStr, sizeof(AddrStr));
-			Info.Address = FString(ANSI_TO_TCHAR(AddrStr));
-			break;
+			char AddrBuf[INET_ADDRSTRLEN];
+			inet_ntop(AF_INET, &Addr4->sin_addr, AddrBuf, sizeof(AddrBuf));
+			NSString* Str = [NSString stringWithUTF8String:AddrBuf];
+
+			bool bRoutable = CanRouteToAddress(SockAddr, AddrLen);
+			UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv4 %s — %s"),
+				*FString(Str), bRoutable ? TEXT("routable") : TEXT("not routable"));
+
+			if (FallbackAddrStr == nil)
+			{
+				FallbackAddrStr = Str;
+			}
+			if (bRoutable)
+			{
+				Info.Address = FString(Str);
+				break;
+			}
 		}
+		else if (SockAddr->sa_family == AF_INET6)
+		{
+			const struct sockaddr_in6* Addr6 = (const struct sockaddr_in6*)SockAddr;
+
+			// Skip link-local addresses (fe80::) — they require scope IDs
+			// and are unreliable for cross-device connections
+			if (IN6_IS_ADDR_LINKLOCAL(&Addr6->sin6_addr))
+			{
+				char AddrBuf[INET6_ADDRSTRLEN];
+				inet_ntop(AF_INET6, &Addr6->sin6_addr, AddrBuf, sizeof(AddrBuf));
+				UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv6 %s — skipped (link-local)"),
+					*FString([NSString stringWithUTF8String:AddrBuf]));
+				continue;
+			}
+
+			char AddrBuf[INET6_ADDRSTRLEN];
+			inet_ntop(AF_INET6, &Addr6->sin6_addr, AddrBuf, sizeof(AddrBuf));
+			NSString* Str = [NSString stringWithUTF8String:AddrBuf];
+
+			bool bRoutable = CanRouteToAddress(SockAddr, AddrLen);
+			UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv6 %s — %s"),
+				*FString(Str), bRoutable ? TEXT("routable") : TEXT("not routable"));
+
+			if (FallbackAddrStr == nil)
+			{
+				FallbackAddrStr = Str;
+			}
+			if (bRoutable)
+			{
+				Info.Address = FString(Str);
+				break;
+			}
+		}
+	}
+
+	// If no address was routable (shouldn't happen), use the first candidate
+	if (Info.Address.IsEmpty() && FallbackAddrStr != nil)
+	{
+		UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("Apple: No routable address found, falling back to %s"), *FString(FallbackAddrStr));
+		Info.Address = FString(FallbackAddrStr);
 	}
 
 	// Extract TXT record

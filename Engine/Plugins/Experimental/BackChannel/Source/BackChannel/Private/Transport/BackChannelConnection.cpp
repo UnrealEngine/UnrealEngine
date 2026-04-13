@@ -4,6 +4,8 @@
 #include "BackChannelCommon.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
+#include "IPAddress.h"
+#include "SocketSubsystem.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Sockets.h"
@@ -119,8 +121,60 @@ bool FBackChannelConnection::Connect(const TCHAR* InEndPoint)
 	IsAttemptingConnection = true;
 
 	FString LocalEndPoint = InEndPoint;
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 
-	FSocket* NewSocket = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Client Socket"));
+	// Parse the endpoint — try IPv4 first (fast path), then fall back to generic parsing for IPv6
+	TSharedPtr<FInternetAddr> TargetAddr;
+	FIPv4Endpoint EndPointv4;
+	if (FIPv4Endpoint::Parse(LocalEndPoint, EndPointv4))
+	{
+		TargetAddr = EndPointv4.ToInternetAddr();
+	}
+	else
+	{
+		// Try generic parsing for IPv6, e.g. "[::1]:2049"
+		FString AddressPart;
+		int32 Port = 0;
+		if (LocalEndPoint.StartsWith(TEXT("[")))
+		{
+			// Format: [IPv6Address]:Port
+			int32 CloseBracket;
+			if (LocalEndPoint.FindChar(TEXT(']'), CloseBracket))
+			{
+				AddressPart = LocalEndPoint.Mid(1, CloseBracket - 1);
+				FString PortStr = LocalEndPoint.Mid(CloseBracket + 1);
+				if (PortStr.StartsWith(TEXT(":")))
+				{
+					LexFromString(Port, *PortStr.Mid(1));
+				}
+			}
+		}
+
+		if (!AddressPart.IsEmpty())
+		{
+			if (Port <= 0 || Port > 65535)
+			{
+				UE_LOG(LogBackChannel, Error, TEXT("Invalid or missing port in endpoint '%s'"), InEndPoint);
+				return false;
+			}
+
+			TargetAddr = SocketSubsystem->GetAddressFromString(AddressPart);
+			if (TargetAddr.IsValid())
+			{
+				TargetAddr->SetPort(Port);
+			}
+		}
+	}
+
+	if (!TargetAddr.IsValid())
+	{
+		UE_LOG(LogBackChannel, Error, TEXT("Failed to parse endpoint '%s'"), InEndPoint);
+		return false;
+	}
+
+	// Create socket with the correct protocol family for the target address
+	FName ProtocolType = TargetAddr->GetProtocolType();
+	FSocket* NewSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Client Socket"), ProtocolType);
 	if (NewSocket)
 	{
 		NewSocket->SetNonBlocking();
@@ -128,18 +182,11 @@ bool FBackChannelConnection::Connect(const TCHAR* InEndPoint)
 		// set buffer sizes
 		SetSocketBufferSizes(NewSocket, SendBufferSize, ReceiveBufferSize);
 
-		bool Success = false;
-
-		FIPv4Endpoint EndPointv4;
-		// Check for a valid IPv4 address string
-		if (FIPv4Endpoint::Parse(LocalEndPoint, EndPointv4))
-		{
-			Success = NewSocket->Connect(*EndPointv4.ToInternetAddr());
-		}
+		bool Success = NewSocket->Connect(*TargetAddr);
 
 		if (!Success)
 		{
-			ESocketErrors LastErr = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode();
+			ESocketErrors LastErr = SocketSubsystem->GetLastErrorCode();
 
 			if (LastErr == SE_EINPROGRESS || LastErr == SE_EWOULDBLOCK)
 			{
@@ -147,7 +194,7 @@ bool FBackChannelConnection::Connect(const TCHAR* InEndPoint)
 			}
 			else
 			{
-				UE_LOG(LogBackChannel, Log, TEXT("Connect failed with error code (%d) error (%s)"), LastErr, ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetSocketError(LastErr));
+				UE_LOG(LogBackChannel, Warning, TEXT("Connect failed with error code (%d) error (%s)"), LastErr, SocketSubsystem->GetSocketError(LastErr));
 			}
 		}
 
@@ -158,9 +205,8 @@ bool FBackChannelConnection::Connect(const TCHAR* InEndPoint)
 		}
 		else
 		{
-
 			CloseWithError(*FString::Printf(TEXT("Failed to open connection to %s."), InEndPoint), NewSocket);
-			ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(NewSocket);
+			SocketSubsystem->DestroySocket(NewSocket);
 		}
 	}
 
@@ -246,11 +292,38 @@ bool FBackChannelConnection::Listen(const int16 Port)
 	FScopeLock Lock(&SocketMutex);
 
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	FSocket* NewSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Client Socket"));
+
+	// Try IPv6 dual-stack first (accepts both IPv4 and IPv6 connections)
+	FSocket* NewSocket = nullptr;
+	TSharedRef<FInternetAddr> BindAddr = SocketSubsystem->CreateInternetAddr();
+
+#if PLATFORM_HAS_BSD_IPV6_SOCKETS
+	NewSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Listener"), FNetworkProtocolTypes::IPv6);
+	if (NewSocket)
+	{
+		// Platform socket subsystems already set IPV6_V6ONLY=false in CreateSocket(),
+		// enabling dual-stack: this IPv6 socket will accept IPv4 connections too.
+
+		// Bind to IPv6 any-address (::)
+		BindAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv6);
+		BindAddr->SetAnyAddress();
+		BindAddr->SetPort(Port);
+	}
+#endif
+
+	if (!NewSocket)
+	{
+		// Fall back to IPv4-only
+		NewSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("FBackChannelConnection Listener"), FNetworkProtocolTypes::IPv4);
+		if (NewSocket)
+		{
+			FIPv4Endpoint Endpoint(FIPv4Address::Any, Port);
+			BindAddr = Endpoint.ToInternetAddr();
+		}
+	}
+
 	if (NewSocket != nullptr)
 	{
-		FIPv4Endpoint Endpoint(FIPv4Address::Any, Port);
-
 		bool Error = !NewSocket->SetReuseAddr(true);
 
 		if (!Error)
@@ -263,10 +336,9 @@ bool FBackChannelConnection::Listen(const int16 Port)
 			Error = !NewSocket->SetNonBlocking();
 		}
 
-
 		if (!Error)
 		{
-			Error = !NewSocket->Bind(*Endpoint.ToInternetAddr());
+			Error = !NewSocket->Bind(*BindAddr);
 		}
 
 		if (!Error)
