@@ -30,7 +30,7 @@ AAvaTransitionBehaviorActor::AAvaTransitionBehaviorActor()
 
 UAvaTransitionTree* AAvaTransitionBehaviorActor::GetTransitionTree() const
 {
-	return TransitionTree;
+	return Cast<UAvaTransitionTree>(StateTreeReference.GetMutableStateTree());
 }
 
 FAvaTagHandle AAvaTransitionBehaviorActor::GetTransitionLayer() const
@@ -67,6 +67,23 @@ const FStateTreeReference& AAvaTransitionBehaviorActor::GetStateTreeReference() 
 {
 	return StateTreeReference;
 }
+
+#if WITH_EDITOR
+void AAvaTransitionBehaviorActor::ForEachDetailsEditableProperty(TFunctionRef<void(const FPropertyContext&)> InFunc) const
+{
+	IAvaTransitionBehavior::FPropertyContext DefaultPropertyContext;
+	auto CallFunc = [&InFunc, &DefaultPropertyContext](FName InPropertyName)
+		{
+			DefaultPropertyContext.Name = InPropertyName;
+			InFunc(DefaultPropertyContext);
+		};
+
+	CallFunc(GET_MEMBER_NAME_CHECKED(AAvaTransitionBehaviorActor, bEnabled));
+	CallFunc(GET_MEMBER_NAME_CHECKED(AAvaTransitionBehaviorActor, InstancingMode));
+	CallFunc(GET_MEMBER_NAME_CHECKED(AAvaTransitionBehaviorActor, TransitionLayer));
+	CallFunc(GET_MEMBER_NAME_CHECKED(AAvaTransitionBehaviorActor, StateTreeReference));
+}
+#endif
 
 void AAvaTransitionBehaviorActor::PostActorCreated()
 {
@@ -106,36 +123,37 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
-bool AAvaTransitionBehaviorActor::CanEditChange(const FProperty* InProperty) const
+void AAvaTransitionBehaviorActor::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	return Super::CanEditChange(InProperty);
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+	UpdateStateTreeReference();
 }
 
-bool AAvaTransitionBehaviorActor::CanEditChange(const FEditPropertyChain& InPropertyChain) const
+void AAvaTransitionBehaviorActor::PostEditImport()
 {
-	if (!UObject::CanEditChange(InPropertyChain))
-	{
-		return false;
-	}
+	Super::PostEditImport();
+	UpdateStateTreeReference();
+}
 
-	auto GetPropertyName =
-		[](TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* InChainNode)->FName
-		{
-			if (InChainNode && InChainNode->GetValue())
-			{
-				return InChainNode->GetValue()->GetFName();
-			}
-			return NAME_None;	
-		};
-
-	const FName MemberPropertyName = GetPropertyName(InPropertyChain.GetActiveMemberNode());
-	const FName ActivePropertyName = GetPropertyName(InPropertyChain.GetActiveNode());
-
-	// Disable change for StateTree in FStateTreeReference
-	return MemberPropertyName != GET_MEMBER_NAME_CHECKED(AAvaTransitionBehaviorActor, StateTreeReference)
-		|| ActivePropertyName != TEXT("StateTree");
+void AAvaTransitionBehaviorActor::PostEditUndo()
+{
+	Super::PostEditUndo();
+	UpdateStateTreeReference();
 }
 #endif
+
+void AAvaTransitionBehaviorActor::UpdateStateTreeReference()
+{
+	if (!StateTreeReference.GetStateTree())
+	{
+		StateTreeReference.SetStateTree(TransitionTree);
+	}
+}
+
+bool AAvaTransitionBehaviorActor::IsTransitionTreeOverridden() const
+{
+	return GetTransitionTree() != TransitionTree;
+}
 
 UAvaTransitionSubsystem* AAvaTransitionBehaviorActor::GetTransitionSubsystem() const
 {
@@ -145,6 +163,11 @@ UAvaTransitionSubsystem* AAvaTransitionBehaviorActor::GetTransitionSubsystem() c
 
 void AAvaTransitionBehaviorActor::ValidateTransitionTree()
 {
+	if (IsTransitionTreeOverridden())
+	{
+		return;
+	}
+
 	if (!ensureAlwaysMsgf(TransitionTree, TEXT("Transition Tree is null. Cannot not validate tree")))
 	{
 		return;
