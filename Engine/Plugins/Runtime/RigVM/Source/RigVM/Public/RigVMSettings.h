@@ -15,6 +15,17 @@
 class UStaticMesh;
 
 /**
+ * Determines when to save RigVM assets after compilation.
+ */
+UENUM()
+enum class ERigVMSaveOnCompile : uint8
+{
+	Never UMETA(DisplayName="Never"),
+	SuccessOnly UMETA(DisplayName="On Success Only"),
+	Always UMETA(DisplayName = "Always"),
+};
+
+/**
  * Customize RigVM Rig Editor.
  */
 UCLASS(config = EditorPerProjectUserSettings, meta=(DisplayName="RigVM Editor"), MinimalAPI)
@@ -27,6 +38,11 @@ public:
 	virtual FName GetCategoryName() const override { return TEXT("ContentEditors"); }
 	
 #if WITH_EDITORONLY_DATA
+
+	// Determines when the asset should be saved after compilation.
+	// This applies to RigVM assets that are not blueprint-based (e.g., Control Rig Runtime Assets).
+	UPROPERTY(EditAnywhere, config, Category = Compiler)
+	ERigVMSaveOnCompile SaveOnCompile = ERigVMSaveOnCompile::Never;
 
 	// with this checked similar nodes in the graph will be highlighted.
 	// this highlighting can then also be used to functionize items
