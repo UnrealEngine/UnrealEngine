@@ -4452,7 +4452,7 @@
             Enumerate all imported bundle locators
             </summary>
         </member>
-        <member name="M:EpicGames.Horde.Storage.Bundles.V2.PacketWriter.#ctor(EpicGames.Horde.Storage.Bundles.BundleHandle,EpicGames.Horde.Storage.Bundles.V2.PacketHandle,EpicGames.Core.IMemoryAllocator{System.Byte},System.Object)">
+        <member name="M:EpicGames.Horde.Storage.Bundles.V2.PacketWriter.#ctor(EpicGames.Horde.Storage.Bundles.BundleHandle,EpicGames.Horde.Storage.Bundles.V2.PacketHandle,EpicGames.Core.IMemoryAllocator{System.Byte},System.Threading.Lock)">
             <summary>
             Constructor
             </summary>
