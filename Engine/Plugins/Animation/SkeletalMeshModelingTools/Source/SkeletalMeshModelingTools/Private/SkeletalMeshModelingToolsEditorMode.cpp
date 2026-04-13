@@ -1791,21 +1791,29 @@ void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshPreChange()
 
 void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged()
 {
-	if (GetCurrentEditingCache())
+	USkeletalMeshBackedDynamicMeshComponent* EditingMeshComponent = GetCurrentEditingCache() ? GetCurrentEditingCache()->GetEditingMeshComponent() : nullptr;
+	if (!EditingMeshComponent)
 	{
-		if (!GetCurrentEditingCache()->IsApplyingChanges())
-		{
-			int32 ChangeCount = GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount();
-			if (ChangeCount > 0)
-			{
-				FText Message = FText::Format(LOCTEXT("ExternalAssetChangeDiscardPendingToolChanges", "{0} change(s) discarded due to untracked external asset change"), ChangeCount);
-				GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserWarning);
-				ShowEditorMessage(ELogVerbosity::Type::Warning, Message);
-			}
-			
-			RecreateEditingCache(GetEditingLOD());
-		}
+		return;
 	}
+
+	if (EditingMeshComponent->IsExpectingAssetChange())
+	{
+		EditingMeshComponent->ClearExpectAssetChange();
+		return;
+	}
+
+	// Unexpected external change, need to sync editing cache to 
+	// the changed asset
+	int32 ChangeCount = EditingMeshComponent->GetChangeCount();
+	if (ChangeCount > 0)
+	{
+		FText Message = FText::Format(LOCTEXT("ExternalAssetChangeDiscardPendingToolChanges", "{0} change(s) discarded due to untracked external asset change"), ChangeCount);
+		GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserWarning);
+		ShowEditorMessage(ELogVerbosity::Type::Warning, Message);
+	}
+	
+	RecreateEditingCache(GetEditingLOD());
 }
 
 bool USkeletalMeshModelingToolsEditorMode::CanSetEditingLOD()
