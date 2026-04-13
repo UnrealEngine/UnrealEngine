@@ -82,6 +82,7 @@ namespace UE::Editor::DataStorage
 		}
 		// Add table tag.
 		const UScriptStruct* TableTag = DynamicColumns.GenerateColumn(*FTableDynamicTag::StaticStruct(), TableName).Type;
+		checkf(TableTag, TEXT("Failed to generate table tag for table '%s'"), *TableName.ToString());
 		Composition.Add(TableTag);
 
 		bRegisteringNewTable = true;
@@ -92,8 +93,9 @@ namespace UE::Editor::DataStorage
 			{
 				.Archetype = Archetype,
 				.Name = TableName,
+				.Type = Type,
+				.Tag = TNonNullPtr<const UScriptStruct>(TableTag),
 				.Parent = Options.SourceTable,
-				.Type = Type
 			});
 		NameLookup.Add(TableName, Result);
 		MassLookup.Add(Archetype, Result);
@@ -115,6 +117,19 @@ namespace UE::Editor::DataStorage
 	TableHandle FTableManager::Find(RowHandle Row) const
 	{
 		return Find(MassEntityManager.GetArchetypeForEntity(FMassEntityHandle::FromNumber(Row)));
+	}
+
+	const UScriptStruct* FTableManager::GetTagForTable(TableHandle Table) const
+	{
+		if (IsTableValid(Table))
+		{
+			int32 TableHandleAsIndex = ConvertTableHandleToIndex(Table);
+			return Tables[TableHandleAsIndex].Tag;
+		}
+		else
+		{
+			return nullptr;
+		}
 	}
 
 	void FTableManager::List(TFunctionRef<void(TableHandle)> Callback) const
@@ -313,8 +328,9 @@ namespace UE::Editor::DataStorage
 				{
 					.Archetype = Archetype,
 					.Name = ParentFName,
+					.Type = ETableType::Variant,
+					.Tag = TNonNullPtr<const UScriptStruct>(TableTag),
 					.Parent = Parent,
-					.Type = ETableType::Variant
 				});
 			TableHandle Variant = MassLookup.Add(Archetype, NewTable);
 			Tables[ConvertTableHandleToIndex(Parent)].Variants.Add(NewTable);

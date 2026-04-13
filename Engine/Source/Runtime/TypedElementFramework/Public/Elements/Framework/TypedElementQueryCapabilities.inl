@@ -32,6 +32,8 @@ CapabilityStart(TableInfo, EContextCapabilityFlags::SupportsSingle | EContextCap
 	ConstFunction2(TableInfo, void, ListTableRows, (TableHandle, Table), (TFunctionRef<void(FRowHandleArrayView)>, Callback))
 	/** Lists all the domain names for foreign keys that have been registered with this table. */
 	ConstFunction3(TableInfo, void, ListTableForeignKeyDomains, (TableHandle, Table), (bool, bIncludeParents), (TFunctionRef<void(const FName&)>, Callback))
+	/** Get the unique tag that identifies the requested table. If the table is not found a nullptr will be returned. */
+	ConstFunction1(TableInfo, const UScriptStruct*, GetTagForTable, (TableHandle, Table))
 
 #if defined(WithWrappers)
 	/** Returns true if the table contains the requested columns, otherwise false. */
@@ -51,6 +53,8 @@ CapabilityStart(CurrentTableInfo, EContextCapabilityFlags::SupportsSingle | ECon
 	ConstFunction0(CurrentTableInfo, TableHandle, GetCurrentTable)
 	/** Returns true if the current table contains the requested columns, otherwise false. */
 	ConstFunction1(CurrentTableInfo, bool, CurrentTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
+	/** Get the unique tag that identifies the current table. */
+	ConstFunction0(CurrentTableInfo, const UScriptStruct*, GetTagForCurrentTable)
 
 #if defined(WithWrappers)
 	/** Returns true if the current table contains the requested columns, otherwise false. */
