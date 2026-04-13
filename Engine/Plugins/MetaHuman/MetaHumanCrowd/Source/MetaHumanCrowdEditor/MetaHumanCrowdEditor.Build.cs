@@ -29,10 +29,12 @@ public class MetaHumanCrowdEditor : ModuleRules
 			"MetaHumanDefaultPipeline",
 			"MetaHumanCrowd",
 			"RHI",
+			"RigLogicModule",
 			"SkeletalMeshDescription",
 			"SkeletalMeshModifiers",
 			"SkeletalMeshUtilitiesCommon",
 			"StaticMeshDescription",
+			"DerivedDataCache",
 		});
 	}
 }

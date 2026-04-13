@@ -1310,7 +1310,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				.OuterForGeneratedObjects = OuterForGeneratedAssets,
 				.BuildInput = BuildInput,
 				.SortedPinnedSlotSelections = PinnedSlotSelectionsForItem,
-				.SortedItemsToExclude = ItemsToExcludeForItem
+				.SortedItemsToExclude = ItemsToExcludeForItem,
+				.BuildCacheGuid = CharacterCollection->BuildCacheGuid
 			};
 
 			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
@@ -1499,7 +1500,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				.OuterForGeneratedObjects = OuterForGeneratedAssets,
 				.BuildInput = BuildInput,
 				.SortedPinnedSlotSelections = PinnedSlotSelectionsForItem,
-				.SortedItemsToExclude = ItemsToExcludeForItem
+				.SortedItemsToExclude = ItemsToExcludeForItem,
+				.BuildCacheGuid = CharacterCollection->BuildCacheGuid
 			};
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
@@ -1572,7 +1574,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				.Quality = Quality,
 				.OuterForGeneratedObjects = OuterForGeneratedAssets,
 				.SortedPinnedSlotSelections = PinnedSlotSelectionsForItem,
-				.SortedItemsToExclude = ItemsToExcludeForItem
+				.SortedItemsToExclude = ItemsToExcludeForItem,
+				.BuildCacheGuid = CharacterCollection->BuildCacheGuid
 			};
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;

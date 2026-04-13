@@ -9,6 +9,7 @@
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanItemPipeline.h"
+#include "MetaHumanUnpackUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "Logging/StructuredLog.h"
@@ -174,6 +175,9 @@ void UMetaHumanCollection::Build(
 				BuiltData = MoveTemp(*InBuiltData);
 				bIsUnpacked = false;
 
+				// Clear out any old built data objects by marking them transient
+				UE::MetaHuman::UnpackUtilities::MarkUnreferencedObjectsInPackageAsTransient(this);
+
 				MarkPackageDirty();
 			}
 
@@ -215,6 +219,11 @@ void UMetaHumanCollection::ClearBuiltData()
 {
 	BuiltData = FMetaHumanCollectionBuiltData();
 	bIsUnpacked = false;
+}
+
+void UMetaHumanCollection::RefreshBuildCacheGuid()
+{
+	BuildCacheGuid = FGuid::NewGuid();
 }
 
 void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacked& OnComplete)
@@ -363,6 +372,8 @@ void UMetaHumanCollection::CopyContentsFrom(TNotNull<const UMetaHumanCollection*
 
 	DefaultInstance->CopyContentsFrom(Other->DefaultInstance);
 	DefaultInstance->SetMetaHumanCollection(this);
+
+	BuildCacheGuid = Other->BuildCacheGuid;
 }
 
 UMetaHumanCollectionPipeline* UMetaHumanCollection::GetMutablePipeline()
@@ -407,6 +418,16 @@ TNotNull<const UMetaHumanCharacterInstance*> UMetaHumanCollection::GetDefaultIns
 TNotNull<UMetaHumanCharacterInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
 {
 	return DefaultInstance;
+}
+
+void UMetaHumanCollection::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!IsTemplate())
+	{
+		BuildCacheGuid = FGuid::NewGuid();
+	}
 }
 
 void UMetaHumanCollection::PreSave(FObjectPreSaveContext ObjectSaveContext)

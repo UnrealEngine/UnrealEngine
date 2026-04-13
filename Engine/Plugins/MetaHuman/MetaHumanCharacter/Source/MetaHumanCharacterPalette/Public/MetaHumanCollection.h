@@ -109,6 +109,9 @@ public:
 	/** Clear any built data in this Collection, resetting it to an unbuilt state */
 	void ClearBuiltData();
 
+	/** Regenerates the BuildCacheGuid, invalidating any cached build results for this Collection. */
+	void RefreshBuildCacheGuid();
+
 	/**
 	 * Moves any built assets stored within this Collection to their own asset packages, making them
 	 * standalone assets that can be referenced from other objects.
@@ -199,6 +202,7 @@ public:
 	TNotNull<UMetaHumanCharacterInstance*> GetMutableDefaultInstance();
 
 	// Begin UObject interface
+	virtual void PostInitProperties() override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End UObject interface
@@ -238,6 +242,16 @@ public:
 #endif // WITH_EDITOR
 	
 #if WITH_EDITORONLY_DATA
+	/**
+	 * A GUID used in DDC keys made during this Collection's build.
+	 *
+	 * In theory Collections should be safe to all use the same DDC keys, but if the cached data
+	 * needs to be rebuilt for any reason, this setup allows a Collection to rebuild only its own
+	 * cache by regenerating this GUID.
+	 */
+	UPROPERTY()
+	FGuid BuildCacheGuid;
+
 	/** If true, this Collection's preview counterpart will be built automatically whenever an edit is made to it in the Collection editor */
 	UPROPERTY()
 	bool bAutoBuildForPreview = true;
