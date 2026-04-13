@@ -25,6 +25,11 @@ class UToolsetRegistry : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
+	// Whether the toolset registry is available.
+	// For example, this will return false if the editor is not available.
+	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
+	static UE_API bool IsAvailable();
+
 	// Register a Blueprint function library class as a toolset.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
 	static UE_API void RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass);
