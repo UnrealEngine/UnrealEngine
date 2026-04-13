@@ -159,6 +159,12 @@ public:
 
 	virtual void UnregisterCompatibleDecoration(TSubclassOf<UMovieSceneDecorationContainerObject> ContainerClass, TSubclassOf<UObject> DecorationClass) override
 	{
+		// If the engine is exiting, do not do anything as data may have already been trashed before this call.
+		if (IsEngineExitRequested())
+		{
+			return;
+		}
+
 		if (!ContainerClass || !DecorationClass)
 		{
 			return;
