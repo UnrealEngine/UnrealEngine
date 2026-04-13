@@ -1533,48 +1533,36 @@ int32 UVerseClass::GetVerseFunctionParameterCount(UFunction* Func)
 
 bool UVerseClass::CanMemberFunctionBeCalledFromGameplaySystems(FName FuncName)
 {
+	bool bResult = false;
 #if WITH_VERSE_BPVM
-	for (UVerseClass* Class = this;
-		 Class != nullptr;
-		 Class = Cast<UVerseClass>(Class->GetSuperClass()))
-	{
+	ForEachClassInHierarchy([&bResult, &FuncName](const UVerseClass* Class) {
 		if (const FName* MangledFuncName = Class->DisplayNameToUENameFunctionMap.Find(FuncName))
 		{
 			if (UVerseFunction* VMFunc = Cast<UVerseFunction>(Class->FindFunctionByName(*MangledFuncName)))
 			{
 				// Function must be public and be accessible from gameplay systems.
-				if (!EnumHasAllFlags(VMFunc->FunctionFlags, EFunctionFlags::FUNC_Public) || !VMFunc->IsAccessibleFromEngineGameplay())
-				{
-					return false;
-				}
-
 				// For now, only parameterless and void-returning functions can be called.
 				// Later, gameplay systems may be able to specify a signature to match.
-				const int32 NumParams = GetVerseFunctionParameterCount(VMFunc);
-				if (NumParams > 0)
+				if (EnumHasAllFlags(VMFunc->FunctionFlags, EFunctionFlags::FUNC_Public)
+					&& VMFunc->IsAccessibleFromEngineGameplay()
+					&& GetVerseFunctionParameterCount(VMFunc) == 0
+					&& !VMFunc->GetReturnProperty())
 				{
-					return false;
+					bResult = true;
 				}
-				if (VMFunc->GetReturnProperty())
-				{
-					return false;
-				}
-
-				return true;
+				return false; // Found the function, stop searching regardless of result
 			}
 		}
-	}
+		return true;
+	});
 #endif // WITH_VERSE_BPVM
-	return false;
+	return bResult;
 }
 
 void UVerseClass::ForEachVerseFunction(TFunctionRef<bool(FVerseFunctionDescriptor)> Operation, EFieldIterationFlags IterationFlags)
 {
 #if WITH_VERSE_BPVM
-	for (UVerseClass* Class = this;
-		 Class != nullptr;
-		 Class = Cast<UVerseClass>(Class->GetSuperClass()))
-	{
+	ForEachClassInHierarchy([&Operation](const UVerseClass* Class) {
 		for (const TPair<FName, FName>& NamePair : Class->DisplayNameToUENameFunctionMap)
 		{
 			if (UFunction* VMFunc = Class->FindFunctionByName(NamePair.Value))
@@ -1582,39 +1570,41 @@ void UVerseClass::ForEachVerseFunction(TFunctionRef<bool(FVerseFunctionDescripto
 				FVerseFunctionDescriptor Descriptor(VMFunc, NamePair.Key, NamePair.Value);
 				if (!Operation(Descriptor))
 				{
-					break;
+					return false;
 				}
 			}
 		}
-
-		if (!EnumHasAnyFlags(IterationFlags, EFieldIterationFlags::IncludeSuper))
-		{
-			break;
-		}
-	}
+		return true;
+	},
+		IterationFlags);
 #endif // WITH_VERSE_BPVM
 }
 
 #if WITH_VERSE_BPVM
 FVerseFunctionDescriptor UVerseClass::FindVerseFunctionByDisplayName(UObject* Object, const FString& DisplayName, EFieldIterationFlags SearchFlags)
 {
-	FName DisplayFName(DisplayName);
 	checkf(Object, TEXT("Object instance must be provided when searching for Verse functions"));
-	for (UVerseClass* Class = Cast<UVerseClass>(Object->GetClass());
-		 Class != nullptr;
-		 Class = Cast<UVerseClass>(Class->GetSuperClass()))
+	if (UVerseClass* Class = Cast<UVerseClass>(Object->GetClass()))
 	{
-		if (FName* UEName = Class->DisplayNameToUENameFunctionMap.Find(DisplayFName))
-		{
-			return FVerseFunctionDescriptor(nullptr, DisplayFName, *UEName);
-		}
-
-		if (!EnumHasAnyFlags(SearchFlags, EFieldIterationFlags::IncludeSuper))
-		{
-			break;
-		}
+		return Class->FindVerseFunctionByDisplayName(DisplayName, SearchFlags);
 	}
 	return FVerseFunctionDescriptor();
+}
+
+FVerseFunctionDescriptor UVerseClass::FindVerseFunctionByDisplayName(const FString& DisplayName, EFieldIterationFlags SearchFlags)
+{
+	FName DisplayFName(DisplayName);
+	FVerseFunctionDescriptor Result = FVerseFunctionDescriptor();
+	ForEachClassInHierarchy([&Result, &DisplayFName](const UVerseClass* Class) {
+		if (const FName* UEName = Class->DisplayNameToUENameFunctionMap.Find(DisplayFName))
+		{
+			Result = FVerseFunctionDescriptor(nullptr, DisplayFName, *UEName);
+			return false;
+		}
+		return true;
+	},
+		SearchFlags);
+	return Result;
 }
 #endif // WITH_VERSE_BPVM
 
