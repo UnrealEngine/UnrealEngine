@@ -20,7 +20,7 @@ struct FAnimNextStateTreeTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Default", meta=(ExportAsReference="true"))
+	UPROPERTY(EditAnywhere, Category = "Default", DisplayName = "State Tree", meta=(ExportAsReference="true"))
 	FStateTreeReference StateTreeReference;
 	
 	UPROPERTY(EditAnywhere, Category = "Default")

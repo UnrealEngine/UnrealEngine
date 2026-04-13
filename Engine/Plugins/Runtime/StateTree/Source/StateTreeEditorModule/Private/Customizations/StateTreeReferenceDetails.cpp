@@ -122,7 +122,7 @@ void FStateTreeReferenceDetails::CustomizeHeader(const TSharedRef<IPropertyHandl
 	InHeaderRow
 	.NameContent()
 	[
-		StateTreeProperty->CreatePropertyNameWidget()
+		StateTreeProperty->CreatePropertyNameWidget(StructPropertyHandle->GetPropertyDisplayName())
 	]
 	.ValueContent()
 	[
