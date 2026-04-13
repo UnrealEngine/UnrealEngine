@@ -113,6 +113,7 @@ public:
 	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	virtual void PostUndo() override;
+	virtual bool OnRequestClose() override;
 
 	// ISkeletalMeshBackedDynamicMeshComponentProvider
 	virtual USkeletalMeshBackedDynamicMeshComponent* GetComponent(UObject* SourceObject) override;

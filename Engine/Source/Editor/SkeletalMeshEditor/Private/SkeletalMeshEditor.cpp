@@ -156,7 +156,11 @@ bool IsReductionParentBaseLODUseSkeletalMeshBuildWorkflow(USkeletalMesh* Skeleta
 
 bool FSkeletalMeshEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 {
-	bool bAllowClose = true;
+	bool bAllowClose = GetEditorModeManager().OnRequestClose();
+	if (!bAllowClose)
+	{
+		return false;
+	}
 
 	if (PersonaToolkit.IsValid() && SkeletalMesh)
 	{
@@ -218,6 +222,7 @@ bool FSkeletalMeshEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
 			}
 		}
 	}
+
 	return bAllowClose;
 }
 

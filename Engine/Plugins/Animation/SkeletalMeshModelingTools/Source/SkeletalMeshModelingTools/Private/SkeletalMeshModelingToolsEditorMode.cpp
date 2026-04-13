@@ -802,28 +802,8 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 	}
 
 	
-	if (GetCurrentEditingCache() )
+	if (GetCurrentEditingCache())
 	{
-		// Inform users if there are unapplied changes
-		int32 ChangeCount = GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount();
-		if (ChangeCount > 0 && GetSkeletalMesh())
-		{
-			EAppReturnType::Type YesNoReply = FMessageDialog::Open(EAppMsgType::YesNo,
-					FText::Format(
-						LOCTEXT("Prompt_SkeletalMeshModelingToolsClose", "Skeletal Mesh \"{0}\" has {1} unapplied changes. Would you like to apply them? (Selecting 'No' will cause all changes to be lost!)"),
-						FText::FromString(GetSkeletalMesh()->GetPathName()),
-						ChangeCount));
-
-			if (YesNoReply == EAppReturnType::Yes)
-			{
-				GetCurrentEditingCache()->ApplyChanges();
-			}
-			else
-			{
-				GetCurrentEditingCache()->DiscardChanges();
-			}
-		}
-
 		GetCurrentEditingCache()->Destroy();
 		CurrentEditingCache = nullptr;
 	}
@@ -1317,7 +1297,43 @@ bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* In
 void USkeletalMeshModelingToolsEditorMode::PostUndo()
 {
 	Super::PostUndo();
+}
 
+bool USkeletalMeshModelingToolsEditorMode::OnRequestClose()
+{
+	if (GetCurrentEditingCache())
+	{
+		int32 ChangeCount = GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount();
+		if (ChangeCount > 0 && GetSkeletalMesh())
+		{
+			EAppReturnType::Type Reply = FMessageDialog::Open(EAppMsgType::YesNoCancel,
+				FText::Format(
+					LOCTEXT("Prompt_SkeletalMeshModelingToolsClose",
+						"Skeletal Mesh \"{0}\" has {1} unapplied {1}|plural(one=change,other=changes). Would you like to apply before closing?"),
+					FText::FromString(GetSkeletalMesh()->GetPathName()),
+					ChangeCount));
+
+			
+			switch (Reply)
+			{
+			case EAppReturnType::Yes:
+				{
+					FScopedTransaction Transaction(LOCTEXT("ApplyChangesToAssetOnModeExit", "Apply Changes To Skeletal Mesh"));
+					GetCurrentEditingCache()->ApplyChanges();
+					return true;
+				}
+			case EAppReturnType::No:
+				{
+					FScopedTransaction Transaction(LOCTEXT("DiscardChangesOnModeExit", "Discard Pending Changes"));
+					GetCurrentEditingCache()->DiscardChanges();
+					return true;
+				}
+			case EAppReturnType::Cancel:
+				return false;
+			}
+		}
+	}
+	return Super::OnRequestClose();
 }
 
 bool USkeletalMeshModelingToolsEditorMode::ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const
@@ -1738,8 +1754,6 @@ void USkeletalMeshModelingToolsEditorMode::SetEditorBinding(const TWeakPtr<ISkel
 	
 	EditorBinding = InSkeletalMeshEditor.Pin()->GetBinding();
 	Editor = InSkeletalMeshEditor;
-	Editor.Pin()->OnPreSaveAsset().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::ApplyChanges);
-	Editor.Pin()->OnPreSaveAssetAs().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::ApplyChanges);
 
 	SkeletalMesh = InSkeletalMeshEditor.Pin()->GetPersonaToolkit()->GetMesh();
 	SkeletalMesh->GetOnPreMeshChange().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshPreChange);
