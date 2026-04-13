@@ -165,7 +165,25 @@ bool FWebSocketServer::Init(uint32 Port, FWebSocketClientConnectedCallBack CallB
 		Info.ssl_cert_filepath = Certificates.GetCertificateFilePath();
 		Info.ssl_private_key_filepath = Certificates.GetPrivateKeyFilePath();
 	}
-	Info.options |= LWS_SERVER_OPTION_DISABLE_IPV6;
+	const bool bUseIPv6 = EnumHasAnyFlags(NetworkProtocol, IWebSocketServer::ENetworkProtocol::IPv6);
+	const bool bUseIPv4 = EnumHasAnyFlags(NetworkProtocol, IWebSocketServer::ENetworkProtocol::IPv4);
+
+	if (!bUseIPv6)
+	{
+		Info.options |= LWS_SERVER_OPTION_DISABLE_IPV6;
+	}
+	else
+	{
+		// LWS_SERVER_OPTION_IPV6_V6ONLY_MODIFY tells lws to set IPV6_V6ONLY explicitly.
+		Info.options |= LWS_SERVER_OPTION_IPV6_V6ONLY_MODIFY;
+		if (!bUseIPv4)
+		{
+			// IPv6-only: set IPV6_V6ONLY=1 to reject IPv4 connections.
+			Info.options |= LWS_SERVER_OPTION_IPV6_V6ONLY_VALUE;
+		}
+		// else: dual-stack (IPV6_V6ONLY=0) — IPv4 connections accepted via ::ffff: mapped addresses.
+		// This is required on Windows where the default is IPV6_V6ONLY=1.
+	}
 
 	if (bEnableHttp && LwsHttpMounts != NULL)
 	{
@@ -360,7 +378,7 @@ static int unreal_networking_server(
 					}
 				}
 
-				constexpr int32 IPAddressLength = 16;
+				constexpr int32 IPAddressLength = 46; // INET6_ADDRSTRLEN — large enough for IPv6
 				char			IPAddress[IPAddressLength];
 
 				lws_get_peer_simple(Wsi, IPAddress, IPAddressLength);
