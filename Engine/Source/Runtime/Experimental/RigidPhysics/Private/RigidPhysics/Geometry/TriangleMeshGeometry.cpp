@@ -3,8 +3,16 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
+#include "Chaos/TriangleMeshImplicitObject.h"
+
 namespace UE::Physics
 {
+	FTriangleMeshGeometry::~FTriangleMeshGeometry() = default;
+	FTriangleMeshGeometry::FTriangleMeshGeometry(const FTriangleMeshGeometry&) = default;
+	FTriangleMeshGeometry::FTriangleMeshGeometry(FTriangleMeshGeometry&&) = default;
+	FTriangleMeshGeometry& FTriangleMeshGeometry::operator=(const FTriangleMeshGeometry&) = default;
+	FTriangleMeshGeometry& FTriangleMeshGeometry::operator=(FTriangleMeshGeometry&&) = default;
+
 	Chaos::FTrimeshBVH::EPerFaceBoundsRepresentation Convert(FTriangleMeshGeometrySetup::EPerFaceBoundsRepresentation InValue)
 	{
 		switch (InValue)
@@ -25,7 +33,7 @@ namespace UE::Physics
 		}
 	}
 
-	FTriangleMeshGeometry::FTriangleMeshGeometry(FTriangleMeshImplicitObjectPtr InImplicit)
+	FTriangleMeshGeometry::FTriangleMeshGeometry(TRefCountPtr<Chaos::FTriangleMeshImplicitObject> InImplicit)
 		: Implicit(InImplicit)
 	{
 	}
@@ -132,7 +140,7 @@ namespace UE::Physics
 		return TEXT("TriangleMesh");
 	}
 
-	Chaos::FTriangleMeshImplicitObjectPtr FTriangleMeshGeometry::GetImplicit() const
+	TRefCountPtr<Chaos::FTriangleMeshImplicitObject> FTriangleMeshGeometry::GetImplicit() const
 	{
 		return Implicit;
 	}

@@ -8,6 +8,7 @@
 #include "RigidPhysics/Geometry/AnyGeometry.h"
 #include "RigidPhysics/RigidMaterials.h"
 #include "BodySetupEnums.h"
+#include "Chaos/CollisionFilterData.h"
 
 UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
