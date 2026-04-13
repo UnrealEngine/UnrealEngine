@@ -81,6 +81,14 @@ private:
 class IWebSocketServer
 {
 public:
+	/** Bitmask of network protocols the server should listen on. */
+	enum class ENetworkProtocol : uint8
+	{
+		None = 0,
+		IPv4 = 1 << 0,
+		IPv6 = 1 << 1,
+	};
+
 	virtual ~IWebSocketServer() = default;
 
 	/**
@@ -108,9 +116,20 @@ public:
 	 */
 	virtual void SetFilterConnectionCallback(FWebSocketFilterConnectionCallback InFilterConnectionCallback) = 0;
 
+	/**
+	 * Set which network protocols the server should listen on.
+	 * Must be called before Init(). Default: IPv4 only.
+	 *   IPv4       - listen on 0.0.0.0 (IPv4 only)
+	 *   IPv6       - listen on :: (IPv6 only, IPV6_V6ONLY=1)
+	 *   IPv4|IPv6  - listen on :: (dual-stack, IPV6_V6ONLY=0)
+	 */
+	virtual void SetNetworkProtocol(ENetworkProtocol Protocol) {}
+
 	/** Tick the server. */
 	virtual void Tick() = 0;
 
 	/** Describe this libwebsocket server */
 	virtual FString Info() = 0;
 };
+
+ENUM_CLASS_FLAGS(IWebSocketServer::ENetworkProtocol);
