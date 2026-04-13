@@ -828,6 +828,8 @@ public:
 	void ClearLogMessages();
 	bool HasReplayedLogMessages() const;
 	void SetHasReplayedLogMessages(bool bValue);
+	bool HasBeenLoadedForCooking() const;
+	void SetHasBeenLoadedForCooking(bool Value);
 
 	/**
 	 * Return the platforms for which the given Package has been marked reachable.
@@ -943,6 +945,7 @@ private:
 	static_assert(static_cast<uint32>(ICookPackageSplitter::EGeneratedRequiresGenerator::Count) <= 4, "We are storing Enum value in 2 bits");
 	uint32 DoesGeneratedRequireGeneratorValue : 2;
 	uint32 bHasReplayedLogMessages : 1;
+	uint32 bHasBeenLoadedForCooking : 1;
 };
 
 /**
@@ -1987,6 +1990,16 @@ inline bool FPackageData::HasReplayedLogMessages() const
 inline void FPackageData::SetHasReplayedLogMessages(bool Value)
 {
 	bHasReplayedLogMessages = Value != 0;
+}
+
+inline bool FPackageData::HasBeenLoadedForCooking() const
+{
+	return static_cast<bool>(bHasBeenLoadedForCooking);
+}
+
+inline void FPackageData::SetHasBeenLoadedForCooking(bool Value)
+{
+	bHasBeenLoadedForCooking = Value != 0;
 }
 
 inline FWorkerId FPackageData::GetWorkerAssignment() const
