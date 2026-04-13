@@ -143,7 +143,7 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 					// Use the parent Defaults
 					ScriptStruct->SerializeItem(Ar, Self->GetMutableMemory(), DefaultInstancedStruct->GetMemory());
 				}
-				else if (UScriptStruct::ICppStructOps* TheCppStructOps = ScriptStruct->GetCppStructOps(); TheCppStructOps && !TheCppStructOps->HasZeroConstructor())
+				else
 				{
 					// Create a temporary struct on the stack. The struct has default values.
 					const int32 MinAlignment = ScriptStruct->GetMinAlignment();
@@ -154,11 +154,6 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 					ScriptStruct->InitializeStruct(TempMemory);
 					ScriptStruct->SerializeItem(Ar, Self->GetMutableMemory(), TempMemory);
 					ScriptStruct->DestroyStruct(TempMemory);
-				}
-				else
-				{
-					// Serialize without defaults
-					ScriptStruct->SerializeItem(Ar, Self->GetMutableMemory(), nullptr);
 				}
 			}
 			else
