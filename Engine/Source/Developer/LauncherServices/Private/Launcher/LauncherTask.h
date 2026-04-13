@@ -23,12 +23,20 @@ public:
 	 * Creates and initializes a new instance.
 	 *
 	 * @param InName - The name of the task.
-	 * @param InDependency - An optional task that this task depends on.
+	 * @param InDesc - The description of the task.
 	 */
-	FLauncherTask( const FString& InName, const FString& InDesc)
-		: Name(InName)
-		, Desc(InDesc)
+	FLauncherTask(FString InName, FString InDesc)
+		: Name{MoveTemp(InName)}
+		, Desc{MoveTemp(InDesc)}
 	{ }
+	
+	virtual ~FLauncherTask() override
+	{
+		if (Thread)
+		{
+			Thread->WaitForCompletion();
+		}
+	}
 
 public:
 
@@ -52,7 +60,7 @@ public:
 	 *
 	 * @param ChainState - State data of the task chain.
 	 */
-	void Execute( const FLauncherTaskChainState& ChainState )
+	void Execute(const FLauncherTaskChainState* ChainState)
 	{
 		check(Status == ELauncherTaskStatus::Pending);
 
@@ -62,7 +70,7 @@ public:
 		FString TaskName(TEXT("FLauncherTask"));
 		TaskName.AppendInt(TaskCounter.Increment());
 		Status = ELauncherTaskStatus::Busy;
-		Thread = FRunnableThread::Create(this, *TaskName);
+		Thread = TUniquePtr<FRunnableThread>{FRunnableThread::Create(this, *TaskName)};
 	}
 
 	/**
@@ -152,7 +160,7 @@ public:
 		FPlatformProcess::Sleep(0.5f);
 
 		TaskStarted.Broadcast(Name);
-		bool bSucceeded = PerformTask(LocalChainState);
+		bool bSucceeded = PerformTask(*LocalChainState);
 		
 		if (bSucceeded)
 		{
@@ -278,7 +286,7 @@ protected:
 	 *
 	 * @return true if the task completed successfully, false otherwise.
 	 */
-	virtual bool PerformTask( FLauncherTaskChainState& ChainState ) = 0;
+	virtual bool PerformTask(const FLauncherTaskChainState& ChainState) = 0;
 
 protected:
 
@@ -313,7 +321,7 @@ private:
 	FDateTime EndTime;
 
 	// Holds the local state of this task chain.
-	FLauncherTaskChainState LocalChainState;
+	const FLauncherTaskChainState* LocalChainState = nullptr;
 
 	// Holds the task's name.
 	FString Name;
@@ -331,7 +339,7 @@ private:
 	bool bCancelling = false;
 
 	// Holds the thread that's running this task.
-	FRunnableThread* Thread = nullptr;
+	TUniquePtr<FRunnableThread> Thread;
 
 	// message delegates
 	FOnTaskStartedDelegate TaskStarted;

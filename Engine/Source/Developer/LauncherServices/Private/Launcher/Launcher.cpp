@@ -20,14 +20,11 @@ ILauncherWorkerPtr FLauncher::Launch(const TSharedRef<ITargetDeviceProxyManager>
 {
 	if (Profile->IsValidForLaunch())
 	{
-		FLauncherWorker* LauncherWorker = new FLauncherWorker(DeviceProxyManager, Profile);
-		FString WorkerName(FString::Printf(TEXT("LauncherWorker%i"), WorkerCounter.Increment()));
-
-		if ((LauncherWorker != nullptr) && (FRunnableThread::Create(LauncherWorker, *WorkerName) != nullptr))
+		TSharedPtr<FLauncherWorker> LauncherWorker = MakeShared<FLauncherWorker>(DeviceProxyManager, Profile, *FString::Printf(TEXT("LauncherWorker%i"), WorkerCounter.Increment()));
+		if (LauncherWorker->IsValid())
 		{
-			ILauncherWorkerPtr Worker = MakeShareable(LauncherWorker);
-			FLauncherWorkerStartedDelegate.Broadcast(Worker, Profile);
-			return Worker;
+			FLauncherWorkerStartedDelegate.Broadcast(LauncherWorker, Profile);
+			return MoveTemp(LauncherWorker);
 		}
 	}
 	else

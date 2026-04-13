@@ -17,14 +17,12 @@ class FLauncherUATTask
 {
 public:
 
-	FLauncherUATTask( const FString& InCommandLine, const FString& InName, const FString& InDesc, void* InReadPipe, void* InWritePipe, FProcHandle& InProcessHandle, ILauncherWorker* InWorker, const FString& InCommandEnd)
-		: FLauncherTask(InName, InDesc)
-
-		, CommandLine(InCommandLine)
-		, ReadPipe(InReadPipe)
-		, WritePipe(InWritePipe)
-		, ProcessHandle(InProcessHandle)
-		, CommandText(InCommandEnd)
+	FLauncherUATTask(FString InCommandLine, FString InName, FString InDesc, UE::HAL::FWriteHandle InWritePipe, UE::HAL::FProcess& InProcess, ILauncherWorker* InWorker, FString InCommandEnd)
+		: FLauncherTask{MoveTemp(InName), MoveTemp(InDesc)}
+		, CommandLine{MoveTemp(InCommandLine)}
+		, WritePipe{InWritePipe}
+		, Process{InProcess}
+		, CommandText{MoveTemp(InCommandEnd)}
 	{
 		InWorker->OnOutputReceived().AddRaw(this, &FLauncherUATTask::HandleOutputReceived);
 	}
@@ -38,11 +36,12 @@ protected:
 	 *
 	 * @return true if the task completed successfully, false otherwise.
 	 */
-	virtual bool PerformTask( FLauncherTaskChainState& ChainState ) override
+	virtual bool PerformTask(const FLauncherTaskChainState& ChainState) override
 	{
 		// spawn a UAT process to cook the data
+		// UAT executable path
+		FString ExecutablePath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() + TEXTVIEW("Build/BatchFiles"));
 		// UAT executable
-		FString ExecutablePath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() + FString(TEXT("Build")) / TEXT("BatchFiles"));
 #if PLATFORM_MAC
 		FString Executable = TEXT("RunUAT.command");
 #elif PLATFORM_LINUX
@@ -67,21 +66,21 @@ protected:
 		UATCommandLine += TEXT(" ");
 		UATCommandLine += CommandLine;
 
-
 		// launch UAT and monitor its progress
-		ProcessHandle = FPlatformProcess::CreateProc(*(ExecutablePath / Executable), *UATCommandLine, false, true, true, NULL, 0, *ExecutablePath, WritePipe);
+		Process = UE::HAL::FProcess{{.Uri = *(ExecutablePath / Executable), .Arguments = *UATCommandLine, .WorkingDirectory = *ExecutablePath, .bHidden = true, .StdOut = WritePipe}};
 
-		while (FPlatformProcess::IsProcRunning(ProcessHandle) && !EndTextFound)
+		while (!EndTextFound.load(std::memory_order_relaxed))
 		{
+			if (!Process.IsRunning())
+			{
+				Result = *Process.GetExitCode();
+				break;
+			}
+
 			FPlatformProcess::Sleep(0.25);
 		}
 
-		if (!EndTextFound && !FPlatformProcess::GetProcReturnCode(ProcessHandle, &Result))
-		{
-			return false;
-		}
-
-		return (Result == 0);
+		return Result == 0;
 	}
 
 	void HandleOutputReceived(const FString& InMessage)
@@ -95,7 +94,7 @@ protected:
 			++WarningCounter;
 		}
 
-		EndTextFound |= InMessage.Contains(CommandText);
+		EndTextFound.store(EndTextFound.load(std::memory_order_relaxed) | InMessage.Contains(CommandText), std::memory_order_relaxed);
 	}
 
 private:
@@ -103,16 +102,15 @@ private:
 	// Command line
 	FString CommandLine;
 
-	// read and write pipe
-	void* ReadPipe = nullptr;
-	void* WritePipe = nullptr;
+	// write pipe
+	UE::HAL::FWriteHandle WritePipe;
 
-	// process handle
-	FProcHandle& ProcessHandle;
+	// process
+	UE::HAL::FProcess& Process;
 
 	// The end text marker for this UAT command
 	FString CommandText;
 
-	bool EndTextFound = false;
+	std::atomic_bool EndTextFound = false;
 };
 
