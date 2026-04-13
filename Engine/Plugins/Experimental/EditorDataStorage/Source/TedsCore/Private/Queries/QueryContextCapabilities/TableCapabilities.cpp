@@ -70,6 +70,11 @@ namespace UE::Editor::DataStorage::Queries
 		return Environment.GetEnvironment()->GetTableManager().ListForeignKeyDomains(Table, bIncludeParents, Callback);
 	}
 
+	const UScriptStruct* FTableInfoContextCapability::GetTagForTable(const IContextEnvironment& Environment, TableHandle Table)
+	{
+		return Environment.GetEnvironment()->GetTableManager().GetTagForTable(Table);
+	}
+
 
 
 	// 

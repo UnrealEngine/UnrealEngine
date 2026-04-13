@@ -6,6 +6,7 @@
 #include "DataStorage/Queries/Types.h"
 #include "Elements/Framework/TypedElementQueryCapabilities.h"
 #include "Queries/QueryContextCapabilities/ContextEnvironment.h"
+#include "Templates/UnrealTypeTraits.h"
 
 class FName;
 class UScriptStruct;
@@ -38,6 +39,8 @@ namespace UE::Editor::DataStorage::Queries
 		
 		static void ListTableForeignKeyDomains(
 			const IContextEnvironment& Environment, TableHandle Table, bool bIncludeParents, TFunctionRef<void(const FName&)> Callback);
+
+		static const UScriptStruct* GetTagForTable(const IContextEnvironment& Environment, TableHandle Table);
 	};
 
 	class FCurrentTableInfoContextCapability : public ImplementsContextCapability<CurrentTableInfo>
@@ -53,6 +56,16 @@ namespace UE::Editor::DataStorage::Queries
 			const FProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns);
 		static bool CurrentTableHasColumns(
 			const FConstProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns);
+
+		template<typename EnvironmentContextType> requires (TIsDerivedFrom<EnvironmentContextType, IContextEnvironment>::Value)
+		static const UScriptStruct* GetTagForCurrentTable(const EnvironmentContextType& Environment)
+		{
+			TableHandle CurrentTable = GetCurrentTable(Environment);
+			checkf(CurrentTable != InvalidTableHandle, TEXT("If this function is reachable there should be a valid table."));
+			const UScriptStruct* Tag = FTableInfoContextCapability::GetTagForTable(Environment, CurrentTable);
+			checkf(Tag, TEXT("The current table doesn't have a tag associated with it."));
+			return Tag;
+		}
 	};
 	
 	class FTableManagementContextCapability : public ImplementsContextCapability<TableManagement>

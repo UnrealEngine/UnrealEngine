@@ -53,6 +53,8 @@ namespace UE::Editor::DataStorage
 		TableHandle Find(const FMassArchetypeHandle& Archetype) const;
 		TableHandle Find(RowHandle Row) const;
 		
+		const UScriptStruct* GetTagForTable(TableHandle Table) const;
+		
 		void List(TFunctionRef<void(TableHandle)> Callback) const;
 		void List(ETableType TableType, TFunctionRef<void(TableHandle)> Callback) const;
 		
@@ -77,10 +79,11 @@ namespace UE::Editor::DataStorage
 			TArray<TableHandle> Derivatives;
 			FMassArchetypeHandle Archetype;
 			FName Name;
+			ETableType Type;
+			TNonNullPtr<const UScriptStruct> Tag;
 			// If this is a dynamically generated variant then the Parent represents the table used as the basis for the variant. 
 			// If this is a derived copy then the Parent represents the table that was passed in as the template for this table.
 			TableHandle Parent;
-			ETableType Type;
 		};
 
 		void OnNewArchetype(const FMassArchetypeHandle& Archetype);
