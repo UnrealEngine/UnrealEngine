@@ -428,6 +428,64 @@ void UAnimGenBehavior_Tagged::DrawDebugControl_Implementation(
 	}
 }
 
+FAnimGenControlSchemaElement UAnimGenBehavior_Encoded::SpecifyControl_Implementation(FAnimGenControlSchema& InControlSchema) const
+{
+
+	return UAnimGenControls::SpecifyEncodingControl(
+		InControlSchema,
+		Behavior ? Behavior->SpecifyControl(InControlSchema) : UAnimGenControls::SpecifyNullControl(InControlSchema),
+		EncodingSize,
+		HiddenLayerNum,
+		ActivationFunction);
+}
+
+void UAnimGenBehavior_Encoded::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+{
+	TArray<FAnimGenControlSet> SubControlSets;
+	if (Behavior)
+	{
+		Behavior->MakeControlSets(SubControlSets, InControlObject, InDatabase, InFrameRanges);
+	}
+
+	for (const FAnimGenControlSet& SubControlSet : SubControlSets)
+	{
+		OutControlSets.Add(UAnimGenControls::MakeEncodingControlSet(InControlObject, SubControlSet));
+	}
+}
+
+void UAnimGenBehavior_Encoded::DrawDebugControl_Implementation(
+	const FDebugDrawer& Drawer,
+	const FAnimGenControlObject& InControlObject,
+	const FAnimGenControlObjectElement InControlObjectElement,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor) const
+{
+	FAnimGenControlObjectElement SubControl;
+	UAnimGenControls::GetEncodingControl(SubControl, InControlObject, InControlObjectElement);
+
+	if (Behavior)
+	{
+		Behavior->DrawDebugControl(
+			Drawer,
+			InControlObject,
+			SubControl,
+			InPoseState,
+			InDatabase,
+			InAutoEncoder,
+			SequenceIdx,
+			SequenceTime,
+			RangeStart,
+			RangeLength,
+			IdentifierColor);
+	}
+}
+
 FAnimGenControlSchemaElement UAnimGenBehavior_Multi::SpecifyControl_Implementation(FAnimGenControlSchema& InControlSchema) const
 {
 	TArray<FName, TInlineAllocator<32>> SubBehaviorNames;
@@ -621,6 +679,13 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTaggedBehaviorControlF
 			BehaviorControlElement,
 			UAnimGenControls::MakeNamedInclusiveDiscreteControlFromArrayView(InControlObject, DesiredTags),
 		});
+}
+
+FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeEncodedBehaviorControl(
+	FAnimGenControlObject& InControlObject,
+	const FAnimGenControlObjectElement& BehaviorControlElement)
+{
+	return UAnimGenControls::MakeEncodingControl(InControlObject, BehaviorControlElement);
 }
 
 FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeMultiBehaviorControl(
