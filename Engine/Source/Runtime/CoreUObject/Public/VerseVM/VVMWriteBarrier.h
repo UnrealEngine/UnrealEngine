@@ -237,48 +237,50 @@ private:
 	TValue Value{};
 
 	template <typename ContextType>
-	static void RunBarrier(ContextType Context, TValue Value)
+	AUTORTFM_OPEN FORCENOINLINE static void RunBarrierSlow(ContextType Context, TValue Value)
 	{
-		if (!FHeap::IsMarking())
+		if constexpr (bIsAux)
 		{
-			return;
+			if (Value.GetPtr() && !FHeap::IsMarked(Value.GetPtr()))
+			{
+				FAccessContext(Context).RunAuxWriteBarrierNonNullDuringMarking(Value.GetPtr());
+			}
 		}
-		UE_AUTORTFM_OPEN
+		else if constexpr (bIsVValue)
 		{
-			if constexpr (bIsAux)
+			if (VCell* Cell = Value.ExtractCell())
 			{
-				if (Value.GetPtr() && !FHeap::IsMarked(Value.GetPtr()))
+				if (!FHeap::IsMarked(Cell))
 				{
-					FAccessContext(Context).RunAuxWriteBarrierNonNullDuringMarking(Value.GetPtr());
-				}
-			}
-			else if constexpr (bIsVValue)
-			{
-				if (VCell* Cell = Value.ExtractCell())
-				{
-					if (!FHeap::IsMarked(Cell))
-					{
-						// Delay construction of the context (which does the expensive TLS lookup), until we actually need the mark stack to do marking.
-						FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
-					}
-				}
-				else if (UObject* Object = Value.ExtractUObject())
-				{
-					if (UE::GC::GIsIncrementalReachabilityPending)
-					{
-						Object->VerseMarkAsReachable();
-					}
-				}
-			}
-			else
-			{
-				VCell* Cell = reinterpret_cast<VCell*>(Value);
-				if (Cell && !FHeap::IsMarked(Cell))
-				{
+					// Delay construction of the context (which does the expensive TLS lookup), until we actually need the mark stack to do marking.
 					FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
 				}
 			}
-		};
+			else if (UObject* Object = Value.ExtractUObject())
+			{
+				if (UE::GC::GIsIncrementalReachabilityPending)
+				{
+					Object->VerseMarkAsReachable();
+				}
+			}
+		}
+		else
+		{
+			VCell* Cell = reinterpret_cast<VCell*>(Value);
+			if (Cell && !FHeap::IsMarked(Cell))
+			{
+				FAccessContext(Context).RunWriteBarrierNonNullDuringMarking(Cell);
+			}
+		}
+	}
+
+	template <typename ContextType>
+	static void RunBarrier(ContextType Context, TValue Value)
+	{
+		if (FHeap::IsMarking())
+		{
+			RunBarrierSlow(Context, Value);
+		}
 	}
 };
 
