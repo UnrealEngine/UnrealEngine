@@ -195,28 +195,117 @@ void STaggedAssetBrowser::ApplyFilterExtensions()
 {
 	if(TaggedBrowserProfileName.IsSet() && TaggedBrowserProfileName->IsValid())
 	{
-		TMap<FName, UHierarchySection*> NewSectionMap;
+		TMap<FName, const UHierarchySection*> MergeAllowedSectionMap;
+		TMap<FName, const UHierarchySection*> MergeDisabledSectionMap;
+
+		// Build a map of sections already present in the base config so we can merge into them
+		TStrongObjectPtr<const UTaggedAssetBrowserConfiguration> Config = Configuration.Pin();
+		bool bMergeExtensions = Config && Config->StandaloneData.bMergeExtensionsPerSection;
+		if (bMergeExtensions)
+		{
+			for (const UHierarchySection* ExistingSection : FilterHierarchyRoot->GetSectionData())
+			{
+				const UTaggedAssetBrowserSection* TaggedAssetBrowserSection = Cast<UTaggedAssetBrowserSection>(ExistingSection);
+				if (TaggedAssetBrowserSection && TaggedAssetBrowserSection->bAllowSectionMerge)
+				{
+					MergeAllowedSectionMap.Add(ExistingSection->GetSectionName(), ExistingSection);
+				}
+				else
+				{
+					MergeDisabledSectionMap.Add(ExistingSection->GetSectionName(), ExistingSection);
+				}
+			}
+		}
+
 		for(const UTaggedAssetBrowserConfiguration* ExtensionConfigurationAsset : GetExtensionAssets())
 		{
 			for(const UHierarchySection* Section : ExtensionConfigurationAsset->FilterRoot->GetSectionData())
 			{
-				UHierarchySection* CopiedSection = Cast<UHierarchySection>(StaticDuplicateObject(Section, FilterHierarchyRoot.Get()));
-				FilterHierarchyRoot->GetSectionDataMutable().Add(CopiedSection);
-				NewSectionMap.Add(CopiedSection->GetSectionName(), CopiedSection);
+				const FName SectionName = Section->GetSectionName();
+				if(!MergeAllowedSectionMap.Contains(SectionName) || !bMergeExtensions)
+				{
+					// No matching section in the base config — add a new one
+					UHierarchySection* CopiedSection = Cast<UHierarchySection>(StaticDuplicateObject(Section, FilterHierarchyRoot.Get()));
+					FilterHierarchyRoot->GetSectionDataMutable().Add(CopiedSection);
+
+					const UTaggedAssetBrowserSection* TaggedAssetBrowserSection = Cast<UTaggedAssetBrowserSection>(CopiedSection);
+					if (TaggedAssetBrowserSection && TaggedAssetBrowserSection->bAllowSectionMerge)
+					{
+						MergeAllowedSectionMap.Add(CopiedSection->GetSectionName(), CopiedSection);
+					}
+					else
+					{
+						MergeDisabledSectionMap.Add(CopiedSection->GetSectionName(), CopiedSection);
+					}
+				}
+				else
+				{
+					// Do nothing. If the section already exists, we will add the elements to it below
+				}
 			}
-			
+
 			// We copy over the children and append them to the root
 			for(const UHierarchyElement* Element : ExtensionConfigurationAsset->FilterRoot->GetChildren())
 			{
-				UHierarchyElement* CopiedItem = FilterHierarchyRoot->CopyAndAddItemAsChild(*Element);
+				// Manually insert into appropriate location 
+				UHierarchyElement* NewChild = Cast<UHierarchyElement>(StaticDuplicateObject(Element, FilterHierarchyRoot.Get()));
+				if (NewChild->GetPersistentIdentity() != Element->GetPersistentIdentity())
+				{
+					check(false);
+				}
+
+				bool bFilterInserted = false;
+				if (const UTaggedAssetBrowserFilterBase* Filter = Cast<UTaggedAssetBrowserFilterBase>(Element))
+				{
+					auto IsInsertTargetFilter = [FilterName = Filter->ExtensionData.InsertFilterName](const UHierarchyElement* ExistingElement)
+					{
+						if (const UTaggedAssetBrowserFilterBase* ExistingFilter = Cast<UTaggedAssetBrowserFilterBase>(ExistingElement))
+						{
+							return ExistingFilter->ToString() == FilterName.ToString();
+						}
+
+						return false;
+					};
+
+					if (bMergeExtensions 
+						&& Filter->ExtensionData.MergeBehavior == ETaggedAssetBrowserFilterMergeBehavior::Insert
+						&& !Filter->ExtensionData.InsertFilterName.IsNone())
+					{
+						int32 InsertIndex = FilterHierarchyRoot->GetChildrenMutable().IndexOfByPredicate(IsInsertTargetFilter);
+
+						if (InsertIndex != INDEX_NONE)
+						{
+							if (Filter->ExtensionData.InsertBehavior == ETaggedAssetBrowserFilterInsertBehavior::After)
+							{
+								InsertIndex++;
+							}
+						}
+						else
+						{
+							InsertIndex = FilterHierarchyRoot->GetChildrenMutable().Num();
+						}
+
+						FilterHierarchyRoot->GetChildrenMutable().Insert(NewChild, InsertIndex);
+						bFilterInserted = true;
+					}
+				}
+
+				if (!bFilterInserted)
+				{
+					FilterHierarchyRoot->GetChildrenMutable().Add(NewChild);
+				}
 
 				// We also need to fix up section associations
-				FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = CopiedItem->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
+				FDataHierarchyElementMetaData_SectionAssociation* SectionAssociation = NewChild->FindMetaDataOfType<FDataHierarchyElementMetaData_SectionAssociation>();
 				if(SectionAssociation && SectionAssociation->Section.IsValid())
 				{
-					if(NewSectionMap.Contains(SectionAssociation->Section->GetSectionName()))
+					if(MergeAllowedSectionMap.Contains(SectionAssociation->Section->GetSectionName()))
 					{
-						SectionAssociation->Section = NewSectionMap[SectionAssociation->Section->GetSectionName()];
+						SectionAssociation->Section = MergeAllowedSectionMap[SectionAssociation->Section->GetSectionName()];
+					}
+					else if (MergeDisabledSectionMap.Contains(SectionAssociation->Section->GetSectionName()))
+					{
+						SectionAssociation->Section = MergeDisabledSectionMap[SectionAssociation->Section->GetSectionName()];
 					}
 					else
 					{

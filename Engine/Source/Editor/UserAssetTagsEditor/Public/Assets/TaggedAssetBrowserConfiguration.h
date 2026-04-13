@@ -25,6 +25,10 @@ struct FTaggedAssetBrowserConfigurationData_Standalone : public FTaggedAssetBrow
 	
 	UPROPERTY(EditAnywhere, Category="Configuration")
 	bool bDisplayAllSection = true;
+
+	/** True implies we should merge extensions by section */
+	UPROPERTY(EditAnywhere, Category = "Configuration")
+	bool bMergeExtensionsPerSection = true;
 	
 	/** The list of available hierarchy elements to add in the filter hierarchy for standalone configuration assets. */
 	UPROPERTY(EditAnywhere, Category="Configuration", meta=(ShowDisplayNames))
