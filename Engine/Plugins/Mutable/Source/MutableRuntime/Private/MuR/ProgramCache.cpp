@@ -17,9 +17,11 @@ namespace ProgramCacheInternals
 		None     = 0,
 		IsSet    = 1 << 0,
 		IsLocked = 1 << 1,
-		Aborted  = 1 << 2,
+		IsMarkedToKeep = 1 << 2,
 
-		AllocCounted  = 1 << 3,
+		Aborted  = 1 << 3,
+
+		AllocCounted  = 1 << 4,
 	};
 
 	ENUM_CLASS_FLAGS(EOpExecDataFlags);
@@ -113,6 +115,7 @@ namespace ProgramCacheInternals
 		{
 			return static_cast<CacheType*>(Cache)->RollbackAcquireResult(Address);
 		}
+
 		static void Lock(void* Cache)
 		{
 			return static_cast<CacheType*>(Cache)->Lock();
@@ -343,6 +346,12 @@ namespace ProgramCacheInternals
 				}
 
 				EOpExecDataFlags AddressFlags = Data[Index].Flags;
+
+				if (EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsMarkedToKeep) && 
+				    !EnumHasAnyFlags(ClearFlags, FProgramCache::EClearFlags::ForceClearMarkedToKeep))
+				{
+					continue;
+				}	
 
 				bool bIsLockedAddress = EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsLocked);
 				if constexpr (CIsWeakable<T>)
@@ -1198,6 +1207,18 @@ namespace ProgramCacheInternals
 		constexpr FAddressStateUpdate Update
 		{
 			.AddedFlags        = EOpExecDataFlags::IsLocked,
+			.OpHitDifferential = 0,
+		};
+
+		GetTypeErasedCacheForAddress(GetInternals(), Address).UpdateAddressState(Address, Update);
+	}
+
+	void FProgramCache::MarkAddressToKeep(FCacheAddress Address)
+	{
+		using namespace ProgramCacheInternals;
+		constexpr FAddressStateUpdate Update
+		{
+			.AddedFlags        = EOpExecDataFlags::IsMarkedToKeep,
 			.OpHitDifferential = 0,
 		};
 

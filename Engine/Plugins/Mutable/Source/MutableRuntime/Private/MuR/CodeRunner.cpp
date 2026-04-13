@@ -1142,7 +1142,7 @@ namespace UE::Mutable::Private
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
 						FScheduledOp(Args.Mesh, Item),
-						FScheduledOp(Args.Layout, Item));
+						FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0));
 				}
 				break;
 			}
@@ -1158,7 +1158,8 @@ namespace UE::Mutable::Private
 				else
 				{
 					TManagedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
-					TManagedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
+					TManagedPtr<const FLayout> Layout = LoadLayout(
+							FCacheAddress(FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0)));
 
 					if (Base)
 					{
@@ -1203,7 +1204,7 @@ namespace UE::Mutable::Private
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
 						FScheduledOp(Args.Mesh, Item),
-						FScheduledOp(Args.Layout, Item));
+						FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0));
 				}
 				break;
 			}
@@ -1219,7 +1220,8 @@ namespace UE::Mutable::Private
 				else
 				{
 					TManagedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
-					TManagedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
+					TManagedPtr<const FLayout> Layout = LoadLayout(
+							FCacheAddress(FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0)));
 
 					if (Base && Layout)
 					{
@@ -1561,7 +1563,7 @@ namespace UE::Mutable::Private
 						FScheduledOp(Args.Source, Item),
 						FScheduledOp(Args.UVSource, Item),
 						FScheduledOp(Args.MaskImage, Item),
-						FScheduledOp(Args.MaskLayout, Item));
+						FScheduledOp::FromOpAndOptions(Args.MaskLayout, Item, 0));
 				}
 				break;
 			}
@@ -1579,7 +1581,8 @@ namespace UE::Mutable::Private
 					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 					TManagedPtr<const FMesh> UVSource = LoadMesh(FCacheAddress(Args.UVSource, Item));
 					TManagedPtr<const FImage> MaskImage = LoadImage(FCacheAddress(Args.MaskImage, Item));
-					TManagedPtr<const FLayout> MaskLayout = LoadLayout(FCacheAddress(Args.MaskLayout, Item));
+					TManagedPtr<const FLayout> MaskLayout = LoadLayout(
+							FCacheAddress(FScheduledOp::FromOpAndOptions(Args.MaskLayout, Item, 0)));
 
 					// Only if both are valid.
 					if (Source && MaskImage)
@@ -3982,7 +3985,9 @@ namespace UE::Mutable::Private
 			{
 			case 0:
 			{
-				AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0), FScheduledOp::FromOpAndOptions(Args.SourceLayout, Item, 0));
+				AddOp(FScheduledOp(Item.At, Item, 1), 
+						FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0), 
+						FScheduledOp::FromOpAndOptions(Args.SourceLayout, Item, 0));
 				break;
 			}
 			case 1:
@@ -3990,11 +3995,11 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_1);
 
 				TManagedPtr<const FLayout> ComposeLayout =
-					LoadLayout(FCacheAddress(Args.Layout, FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0)));
+					LoadLayout(FCacheAddress(FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0)));
 
 
 				TManagedPtr<const FLayout> SourceLayout =
-					LoadLayout(FCacheAddress(Args.SourceLayout, FScheduledOp::FromOpAndOptions(Args.SourceLayout, Item, 0)));
+					LoadLayout(FCacheAddress(FScheduledOp::FromOpAndOptions(Args.SourceLayout, Item, 0)));
 
 				bool bHasBlocksToCompose = false;
 				for (const FLayoutBlock& Block : SourceLayout->Blocks)
@@ -6910,6 +6915,8 @@ namespace UE::Mutable::Private
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout);
 
+		check(Item.ExecutionOptions == 0);
+
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
@@ -6937,6 +6944,7 @@ namespace UE::Mutable::Private
 
             case 1:
             {
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout_LA_MERGE)
                 TManagedPtr<const FLayout> pA = LoadLayout( FCacheAddress(Args.Base,Item) );
                 TManagedPtr<const FLayout> pB = LoadLayout( FCacheAddress(Args.Added,Item) );
 
@@ -6979,6 +6987,7 @@ namespace UE::Mutable::Private
 
             case 1:
             {
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout_LA_PACK)
                 TManagedPtr<const FLayout> Source = LoadLayout( FCacheAddress(Args.Source,Item) );
 
 				TManagedPtr<FLayout> Result;
@@ -7002,6 +7011,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::LA_FROMMESH:
 		{
+
 			FOperation::LayoutFromMeshArgs Args = Program.GetOpArgs<FOperation::LayoutFromMeshArgs>(Item.At);
 
 			constexpr uint8 MeshContentFilter = (uint8)(EMeshContentFlags::AllFlags);
@@ -7014,11 +7024,19 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout_LA_FROMMESH)
+
 				TManagedPtr<const FMesh> Mesh = LoadMesh(
 						FScheduledOp::FromOpAndOptions(Args.Mesh, Item, MeshContentFilter));
 
 				TManagedPtr<const FLayout> Result = LayoutFromMesh_RemoveBlocks(Mesh.Get(), Args.LayoutIndex);
 				StoreLayout(Item, Result);
+
+				if (Result)
+				{
+					GetMemory().MarkAddressToKeep(Item);
+				}
+
 				break;
 			}
 
@@ -7042,6 +7060,7 @@ namespace UE::Mutable::Private
 
 			case 1:
 			{
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout_LA_REMOVEBLOCKS)
 				TManagedPtr<const FLayout> Source = LoadLayout(FCacheAddress(Args.Source, Item));
 				TManagedPtr<const FLayout> ReferenceLayout = LoadLayout(FCacheAddress(Args.ReferenceLayout, Item));
 
