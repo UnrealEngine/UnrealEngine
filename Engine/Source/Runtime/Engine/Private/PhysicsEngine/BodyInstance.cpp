@@ -1253,6 +1253,14 @@ FInitBodiesHelper<bCompileStatic, InAllocatorType>::FInitBodiesHelper(
 {
 }
 
+template struct FInitBodiesHelper<true>;
+template struct FInitBodiesHelper<false>;
+using BodyInstanceSingleElementArrayInlineAllocator = TInlineAllocator<1>;
+template struct FInitBodiesHelper<true, BodyInstanceSingleElementArrayInlineAllocator>;
+template struct FInitBodiesHelper<false, BodyInstanceSingleElementArrayInlineAllocator>;
+using FInitSingleBodyHelperStatic = FInitBodiesHelper<true, BodyInstanceSingleElementArrayInlineAllocator>;
+using FInitSingleBodyHelperDynamic = FInitBodiesHelper<false, BodyInstanceSingleElementArrayInlineAllocator>;
+
 template<typename InAllocatorType>
 TInitBodiesHelperBase<InAllocatorType>::TInitBodiesHelperBase(TArray<FBodyInstance*, InAllocatorType>& InBodies, TArray<FTransform, InAllocatorType>& InTransforms,
 	class UBodySetup* InBodySetup, UPrimitiveComponent* InComponent, UObject* InSourceObject, FPhysScene* InRBScene,
@@ -1707,19 +1715,6 @@ void TInitBodiesHelperBase<InAllocatorType>::InitBodies()
 		});
 	}
 }
-
-// Explicit template instantiations must appear after all member function definitions (e.g., InitBodies)
-// so that Clang emits every method. Placing them earlier causes linker failures on non-MSVC platforms
-// because the compiler hasn't seen the method bodies yet at the point of instantiation.
-template struct TInitBodiesHelperBase<FDefaultAllocator>;
-template struct FInitBodiesHelper<true>;
-template struct FInitBodiesHelper<false>;
-using BodyInstanceSingleElementArrayInlineAllocator = TInlineAllocator<1>;
-template struct TInitBodiesHelperBase<BodyInstanceSingleElementArrayInlineAllocator>;
-template struct FInitBodiesHelper<true, BodyInstanceSingleElementArrayInlineAllocator>;
-template struct FInitBodiesHelper<false, BodyInstanceSingleElementArrayInlineAllocator>;
-using FInitSingleBodyHelperStatic = FInitBodiesHelper<true, BodyInstanceSingleElementArrayInlineAllocator>;
-using FInitSingleBodyHelperDynamic = FInitBodiesHelper<false, BodyInstanceSingleElementArrayInlineAllocator>;
 
 FInitBodySpawnParams::FInitBodySpawnParams(const UPrimitiveComponent* PrimComp)
 {
