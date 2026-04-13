@@ -73,7 +73,7 @@ public:
 private:
 
 	void EndUpdate();
-	void ScheduleUpdates(bool bUseTracingFeedback);
+	void ScheduleUpdates(FRDGBuilder& GraphBuilder, bool bUseTracingFeedback);
 
 	static void DispatchUpdates(FRHICommandList& RHICmdList, TConstArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
 	
@@ -82,21 +82,21 @@ private:
 		TArray<FMeshComputeDispatchCommand> DispatchCommands;
 		FRHIUniformBuffer* ViewUniformBuffer = nullptr;
 		FRayTracingGeometry* Geometry = nullptr;
-		int32 SegmentOffset = -1;
 		float Priority = 0.0;
 	};
 
-	void AddDispatchCommands(FRHICommandListBase& RHICmdList,
-							 const FScene* Scene, 
-	                         const FSceneView* View, 
-	                         const FPrimitiveSceneProxy* PrimitiveSceneProxy, 
-	                         const FRayTracingDynamicGeometryUpdateParams& Params,
-	                         uint32 PrimitiveId,
-							 FRWBuffer* RWBuffer,
-							 uint32 NumVertices,
-							 uint32 VertexBufferOffset,
-							 uint32 VertexBufferSize,
-	                         FRayTracingDynamicGeometryBuildParams& BuildParams);
+	void AddDispatchCommands(
+		FRHICommandListBase& RHICmdList,
+		const FScene* Scene,
+		const FSceneView* View,
+		const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+		const FRayTracingDynamicGeometryUpdateParams& Params,
+		uint32 PrimitiveId,
+		FRWBuffer* RWBuffer,
+		uint32 NumVertices,
+		uint32 VertexBufferOffset,
+		uint32 VertexBufferSize,
+		TArray<FMeshComputeDispatchCommand>& OutDispatchCommands);
 
 	FRWBuffer* AllocateSharedBuffer(FRHICommandListBase& RHICmdList, uint32 VertexBufferSize, uint32& OutVertexBufferOffset);
 
@@ -104,10 +104,9 @@ private:
 	TArray<FRayTracingDynamicGeometryBuildParams> DynamicGeometryUpdates;
 
 	// Group dispatch commands per view uniform buffer since it is specified when creating the RDG passes
-	TMap<FRHIUniformBuffer*, TArray<FMeshComputeDispatchCommand>> DispatchCommandsPerView;
+	TMap<FRHIUniformBuffer*, TArray<FMeshComputeDispatchCommand, SceneRenderingAllocator>*> DispatchCommandsPerView;
 	TMap<FRHIUniformBuffer*, FRHIUniformBuffer*> InstancedViewUniformBuffers;
-	TArray<FRayTracingGeometryBuildParams> BuildParams;
-	TArray<FRayTracingGeometrySegment> Segments;
+	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>* BuildParams = nullptr;
 
 	struct FVertexPositionBuffer
 	{
