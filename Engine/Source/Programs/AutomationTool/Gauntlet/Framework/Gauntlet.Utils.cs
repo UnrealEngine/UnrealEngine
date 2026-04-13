@@ -536,15 +536,8 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public void Interrupt(string Message, params object[] Args)
 		{
-			Phase? Phase = Instance?._Phases?.Current;
-			if (Phase != null)
-			{
-				Phase.AddEvent(Logging.LogLevel.Critical, Message, Args);
-			}
-			else
-			{
-				Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Fatal, Message, Args));
-			}
+			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Critical, Message, Args);
+			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Fatal, Message, Args));
 			
 			if (_TestNode == null || !_TestNode.LogWarningsAndErrorsAfterSummary)
 			{
@@ -564,15 +557,8 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public void Failure(string Message, params object[] Args)
 		{
-			Phase? Phase = Instance?._Phases?.Current;
-			if (Phase != null)
-			{
-				Phase.AddEvent(Logging.LogLevel.Error, Message, Args);
-			}
-			else
-			{
-				Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Args));
-			}
+			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Error, Message, Args);
+			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Args));
 
 			if (_TestNode == null || !_TestNode.LogWarningsAndErrorsAfterSummary)
 			{
@@ -603,15 +589,8 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public void Warning(EventId EventId, string Message, params object[] Args)
 		{
-			Phase? Phase = Instance?._Phases?.Current;
-			if (Phase != null)
-			{
-				Phase.AddEvent(Logging.LogLevel.Warning, Message, Args);
-			}
-			else
-			{
-				Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Message, Args));
-			}
+			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Warning, Message, Args);
+			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Message, Args));
 
 			if (_TestNode == null || !_TestNode.LogWarningsAndErrorsAfterSummary)
 			{
@@ -626,15 +605,8 @@ namespace Gauntlet
 		/// <param name="Args"></param>
 		public void Info(string Message, params object[] Args)
 		{
-			Phase? Phase = Instance?._Phases?.Current;
-			if (Phase != null)
-			{
-				Phase.AddEvent(Logging.LogLevel.Information, Message, Args);
-			}
-			else
-			{
-				Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Info, Message, Args));
-			}
+			Instance?._Phases?.Current?.AddEvent(Logging.LogLevel.Information, Message, Args);
+			Instance?._TestNode?.AddTestEvent(new UnrealTestEvent(EventSeverity.Info, Message, Args));
 			Log.Info(KnownLogEvents.Gauntlet_TestEvent, Message, Args);
 		}
 	}
