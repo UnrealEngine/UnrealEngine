@@ -63,6 +63,14 @@ namespace UE::Editor::DataStorage::ActorFolders
 	void SetFolderColumns(ICoreProvider* Storage, RowHandle Row, UWorld* World, const FFolder& Folder)
 	{
 		Storage->AddColumn(Row, FTypedElementWorldColumn{.World = TWeakObjectPtr<UWorld>(World)});
+		
+		// This is also done through a processor for all rows with a world, but PIE folders have a specific lifecycle in TEDS that prevents
+		// this from being added the correct time, so we do it explicitly here as well
+		if (World->IsPlayInEditor())
+		{
+			Storage->AddColumn<FPieObjectTag>(Row);
+		}
+		
 		Storage->AddColumn(Row, FFolderCompatibilityColumn{.Folder = Folder});
 
 		if (UActorFolder* ActorFolder = Folder.GetActorFolder())
