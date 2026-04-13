@@ -77,6 +77,8 @@ void UBehaviorTreeGraphNode_Composite::PostPasteNode()
 
 void UBehaviorTreeGraphNode_Composite::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
 {
+	Super::GetNodeContextMenuActions(Menu, Context);
+
 	AddContextMenuActionsDecorators(Menu, "BehaviorTreeGraphNode", Context);
 
 	if (GetOwnerBehaviorTreeGraph()->DoesSupportServices())
