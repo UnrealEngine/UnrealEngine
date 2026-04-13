@@ -1399,16 +1399,16 @@ void SColorPicker::HandleParentWindowClosed( const TSharedRef<SWindow>& Window )
 		bIsInteractive = false;
 	}
 
-	// We always have to call the close callback
-	if (OnColorPickerWindowClosed.IsBound())
-	{
-		OnColorPickerWindowClosed.Execute(Window);
-	}
-
 	// If we weren't closed via the OK or Cancel button, we need to perform the default close action
 	if (!bClosedViaOkOrCancel && bOnlyRefreshOnOk)
 	{
 		DiscardColor();
+	}
+
+	// We always have to call the close callback
+	if (OnColorPickerWindowClosed.IsBound())
+	{
+		OnColorPickerWindowClosed.Execute(Window);
 	}
 }
 
