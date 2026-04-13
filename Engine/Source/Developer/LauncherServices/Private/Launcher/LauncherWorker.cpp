@@ -34,11 +34,13 @@ FThreadSafeCounter FLauncherTask::TaskCounter;
 /* FLauncherWorker structors
  *****************************************************************************/
 
-FLauncherWorker::FLauncherWorker(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const ILauncherProfileRef& InProfile)
+FLauncherWorker::FLauncherWorker(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const ILauncherProfileRef& InProfile, const TCHAR* InWorkerName)
 	: DeviceProxyManager(InDeviceProxyManager)
 	, Profile(InProfile)
 {
 	CreateAndExecuteTasks(InProfile);
+	
+	Thread = TUniquePtr<FRunnableThread>{FRunnableThread::Create(this, InWorkerName)};
 }
 
 
@@ -80,13 +82,13 @@ uint32 FLauncherWorker::Run( )
 		FString Line;
 		auto ReadLines = [this, &MessageReceived, &Line]
 		{
-			FString NewLine = FPlatformProcess::ReadPipe(ReadPipe);
+			FString NewLine = InputPipe.Read();
 			if (NewLine.IsEmpty())
 			{
 				return false;
 			}
 
-			// process the string to break it up in to lines
+			// process the string to break it up into lines
 			Line += NewLine;
 	
 			if (int32 NewLineIndex; NewLine.FindChar(TCHAR('\n'), NewLineIndex))
@@ -108,7 +110,7 @@ uint32 FLauncherWorker::Run( )
 		};
 
 		// wait for tasks to be completed
-		while (Status == ELauncherWorkerStatus::Busy)
+		while (Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Busy)
 		{
 			FPlatformProcess::Sleep(0.01f);
 
@@ -116,7 +118,7 @@ uint32 FLauncherWorker::Run( )
 
 			if (TaskChain.IsValid() && TaskChain->IsChainFinished())
 			{
-				Status = ELauncherWorkerStatus::Completed;
+				Status.store(ELauncherWorkerStatus::Completed, std::memory_order_relaxed);
 
 				while (ReadLines());
 
@@ -131,10 +133,14 @@ uint32 FLauncherWorker::Run( )
 	}
 
 	// wait for tasks to be canceled
-	if (Status == ELauncherWorkerStatus::Canceling)
+	if (Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Canceling)
 	{
 		// kill the uat process tree
-		FPlatformProcess::TerminateProc(ProcHandle, true);
+		if (Process)
+		{
+			Process.Kill(true);
+		}
+		
 		// kill any lingering target processes left after killing uat
 		TerminateLaunchedProcess();
 
@@ -146,12 +152,13 @@ uint32 FLauncherWorker::Run( )
 		}		
 	}
 
-	FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+	Process = nullptr;
+	InputPipe = nullptr;
 
-	if (!TaskChain.IsValid() || Status == ELauncherWorkerStatus::Canceling)
+	if (!TaskChain.IsValid() || Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Canceling)
 	{
 		LaunchCanceled.Broadcast(FPlatformTime::Seconds() - LaunchStartTime);
-		Status = ELauncherWorkerStatus::Canceled;
+		Status.store(ELauncherWorkerStatus::Canceled, std::memory_order_relaxed);
 	}
 	else
 	{
@@ -179,19 +186,19 @@ void FLauncherWorker::Stop( )
 
 void FLauncherWorker::Cancel( )
 {
-	if (Status == ELauncherWorkerStatus::Busy)
+	if (Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Busy)
 	{
-		Status = ELauncherWorkerStatus::Canceling;
+		Status.store(ELauncherWorkerStatus::Canceling, std::memory_order_relaxed);
 	}
 }
 
 
 void FLauncherWorker::CancelAndWait( )
 {
-	if (Status == ELauncherWorkerStatus::Busy)
+	if (Status.load(std::memory_order_relaxed) == ELauncherWorkerStatus::Busy)
 	{
-		Status = ELauncherWorkerStatus::Canceling;
-		while (Status != ELauncherWorkerStatus::Canceled)
+		Status.store(ELauncherWorkerStatus::Canceling, std::memory_order_relaxed);
+		while (Status.load(std::memory_order_relaxed) != ELauncherWorkerStatus::Canceled)
 		{
 			FPlatformProcess::Sleep(0);
 		}
@@ -1761,7 +1768,7 @@ FString FLauncherWorker::FinalizeCommandLine( const FString& CommandLine ) const
 
 void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfile )
 {
-	FPlatformProcess::CreatePipe(ReadPipe, WritePipe);
+	InputPipe = UE::HAL::NewPipe;
 
 	TArray<FString> Platforms;
 	TArray<FString> DeviceIDs;
@@ -1807,19 +1814,21 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 	if (InProfile->GetFirstBuildCookRun().IsValid() && InProfile->GetFirstBuildCookRun()->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor)
 	{
 		// need a command which will wait for the cook to finish
-		class FWaitForCookInEditorToFinish : public FLauncherTask
+		struct FWaitForCookInEditorToFinish: FLauncherTask
 		{
-		public:
-			FWaitForCookInEditorToFinish() : FLauncherTask( FString(TEXT("Cooking in the editor")), FString(TEXT("Preparing content to run on device")))
+			FWaitForCookInEditorToFinish()
+				: FLauncherTask{TEXT("Cooking in the editor"), TEXT("Preparing content to run on device")}
 			{
 			}
-			virtual bool PerformTask( FLauncherTaskChainState& ChainState ) override
+
+		protected:
+			virtual bool PerformTask(const FLauncherTaskChainState& InChainState) override
 			{
-				while ( !ChainState.Profile->OnIsCookFinished().Execute() )
+				while ( !InChainState.Profile->OnIsCookFinished().Execute() )
 				{
 					if (IsCancelling())
 					{
-						ChainState.Profile->OnCookCanceled().Execute();
+						InChainState.Profile->OnCookCanceled().Execute();
 						return false;
 					}
 					FPlatformProcess::Sleep( 0.1f );
@@ -1827,8 +1836,7 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 				return true;
 			}
 		};
-		TSharedPtr<FLauncherTask> WaitTask = MakeShareable(new FWaitForCookInEditorToFinish());
-		AddTask(WaitTask);
+		AddTask(MakeShared<FWaitForCookInEditorToFinish>());
 	}
 
 	// gather all ordered UAT commands
@@ -1907,19 +1915,17 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 		Commands.Add(Desc);
 	}
 
-
-	TSharedPtr<FLauncherTask> LaunchTask = MakeShareable(new FLauncherUATTask(UATCommandString, TEXT("Launch Task"), TEXT("Launching UAT..."), ReadPipe, WritePipe, ProcHandle, this, StartString));
+	TSharedPtr<FLauncherTask> LaunchTask = MakeShareable(new FLauncherUATTask(UATCommandString, TEXT("Launch Task"), TEXT("Launching UAT..."), InputPipe, Process, this, StartString));
 	AddTask(LaunchTask, UnifiedRunUATCommand);
 	for (int32 Index = 0; Index < Commands.Num(); ++Index)
 	{
-		class FLauncherWaitTask : public FLauncherTask
+		struct FLauncherWaitTask: FLauncherTask
 		{
-		public:
-			FLauncherWaitTask( const FString& InCommandEnd, const FString& InName, const FString& InDesc, FProcHandle& InProcessHandle, ILauncherWorker* InWorker)
-				: FLauncherTask(InName, InDesc)
-				, CommandText(InCommandEnd)
-				, ProcessHandle(InProcessHandle)
-				, LauncherWorker(InWorker)
+			FLauncherWaitTask(FString InCommandEnd, FString InName, FString InDesc, UE::HAL::FProcess& InProcess, ILauncherWorker* InWorker)
+				: FLauncherTask{MoveTemp(InName), MoveTemp(InDesc)}
+				, CommandText{MoveTemp(InCommandEnd)}
+				, Process{InProcess}
+				, LauncherWorker{InWorker}
 			{
 				InWorker->OnOutputReceived().AddRaw(this, &FLauncherWaitTask::HandleOutputReceived);
 			}
@@ -1930,40 +1936,40 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 			}
 
 		protected:
-			virtual bool PerformTask( FLauncherTaskChainState& ChainState ) override
+			virtual bool PerformTask(const FLauncherTaskChainState& InChainState) override
 			{
-				while (FPlatformProcess::IsProcRunning(ProcessHandle) && !EndTextFound)
+				while (!EndTextFound.load(std::memory_order_relaxed))
 				{
+					if (!Process.IsRunning())
+					{
+						Result = *Process.GetExitCode();
+						break;
+					}
+
 					FPlatformProcess::Sleep(0.25);
 				}
-				if (!EndTextFound && !FPlatformProcess::GetProcReturnCode(ProcessHandle, &Result))
-				{
-					return false;
-				}
-				return (Result == 0);
+
+				return Result == 0;
 			}
 
 			void HandleOutputReceived(const FString& InMessage)
 			{
-				EndTextFound |= InMessage.Contains(CommandText);
+				EndTextFound.store(EndTextFound.load(std::memory_order_relaxed) | InMessage.Contains(CommandText), std::memory_order_relaxed);
 			}
 
 		private:
 			FString CommandText;
-			FProcHandle& ProcessHandle;
+			UE::HAL::FProcess& Process;
 			ILauncherWorker* LauncherWorker = nullptr;
-			bool EndTextFound = false;
+			std::atomic_bool EndTextFound = false;
 		};			
-
-		TSharedPtr<FLauncherTask> WaitTask = MakeShareable(new FLauncherWaitTask(Commands[Index].EndText, Commands[Index].Name, Commands[Index].Desc, ProcHandle, this));
-		AddTask(WaitTask);
+		AddTask(MakeShared<FLauncherWaitTask>(Commands[Index].EndText, Commands[Index].Name, Commands[Index].Desc, Process, this));
 	}
 
 	// execute the chain
-	FLauncherTaskChainState ChainState;
 	ChainState.Profile = InProfile;
 	ChainState.SessionId = FGuid::NewGuid();
-	TaskChain->Execute(ChainState);
+	TaskChain->Execute(&ChainState);
 }
 
 /** Callback for when a device proxy has been removed from the device proxy manager. */

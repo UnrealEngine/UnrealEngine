@@ -4,8 +4,10 @@
 
 #include "CoreMinimal.h"
 #include "ILauncherWorker.h"
+#include "LauncherTaskChainState.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
 
 class FLauncherTask;
 class ITargetDeviceProxyManager;
@@ -23,15 +25,27 @@ public:
 	/**
 	 * Creates and initializes a new instance.
 	 *
-	 * @param InProfile The profile to process.
 	 * @param InDeviceProxyManager The target device proxy manager to use.
+	 * @param InProfile The profile to process.
+	 * @param InWorkerName The name of the worker thread.
 	 */
-	FLauncherWorker(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const ILauncherProfileRef& InProfile);
+	FLauncherWorker(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const ILauncherProfileRef& InProfile, const TCHAR* InWorkerName);
 
-	~FLauncherWorker()
+	virtual ~FLauncherWorker() override
 	{
+		if (Thread)
+		{
+			Thread->WaitForCompletion();
+		}
+
 		TaskChain.Reset();
 		DisableDeviceDiscoveryListener();
+	}
+	
+	/** Returns whether the worker is valid to run. */
+	bool IsValid() const
+	{
+		return bool(Thread);
 	}
 
 public:
@@ -50,9 +64,9 @@ public:
 
 	virtual void CancelAndWait( ) override;
 
-	virtual ELauncherWorkerStatus::Type GetStatus( ) const  override
+	virtual ELauncherWorkerStatus::Type GetStatus() const override
 	{
-		return Status;
+		return Status.load(std::memory_order_relaxed);
 	}
 
 	virtual int32 GetTasks( TArray<ILauncherTaskPtr>& OutTasks ) const override;
@@ -155,15 +169,17 @@ private:
 	ILauncherProfilePtr Profile;
 
 	// Holds the worker's current status.
-	volatile ELauncherWorkerStatus::Type Status = ELauncherWorkerStatus::Busy;
+	std::atomic<ELauncherWorkerStatus::Type> Status = ELauncherWorkerStatus::Busy;
 
 	// Holds the first task in the task chain.
 	TSharedPtr<FLauncherTask> TaskChain;
+	FLauncherTaskChainState ChainState;
 
-	// holds the read and write pipes and the running UAT process
-	void* ReadPipe = nullptr;
-	void* WritePipe = nullptr;
-	FProcHandle ProcHandle;
+	TUniquePtr<FRunnableThread> Thread;
+
+	// Holds the input pipe and the running UAT process.
+	UE::HAL::FInputPipe InputPipe;
+	UE::HAL::FProcess Process;
 
 	double StageStartTime = 0.0;
 	double LaunchStartTime = 0.0;
