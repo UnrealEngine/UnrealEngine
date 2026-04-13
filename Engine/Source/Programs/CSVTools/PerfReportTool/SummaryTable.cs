@@ -133,6 +133,8 @@ namespace PerfSummaries
 			stringCollationVisibility = tableElement.GetSafeAttribute<StringCollationVisibility>(variableMappings, "collatedStringVisibility", stringCollationVisibility);
 			columnSortMode = tableElement.GetSafeAttribute<TableColumnSortMode>(variableMappings, "columnSortMode", columnSortMode);
 
+			collateAverageMethod = tableElement.GetSafeAttribute<CollateAverageMethod>(variableMappings, "collateAverageMethod", collateAverageMethod);
+
 			// Table style overrides
 			summaryTableStyle.maxColumnHeaderWidth = tableElement.GetSafeAttribute<int>("maxColumnHeaderWidth", summaryTableStyle.maxColumnHeaderWidth);
 			summaryTableStyle.minColumnHeaderWidth = tableElement.GetSafeAttribute<int>("minColumnHeaderWidth", summaryTableStyle.minColumnHeaderWidth);
@@ -213,6 +215,7 @@ namespace PerfSummaries
 		public TableColorizeMode tableColorizeMode = TableColorizeMode.Budget;
 		public DateCollationVisibility dateCollationVisibility = DateCollationVisibility.Newest;
 		public StringCollationVisibility stringCollationVisibility = StringCollationVisibility.Auto;
+		public CollateAverageMethod collateAverageMethod = CollateAverageMethod.Mean;
 		public TableColumnSortMode columnSortMode = TableColumnSortMode.Default;
 		public SummaryTableStyle summaryTableStyle = new SummaryTableStyle();
 
@@ -323,6 +326,11 @@ namespace PerfSummaries
 		Auto
 	};
 
+	enum CollateAverageMethod
+	{
+		Mean,
+		Median
+	}
 
 	class SummaryTableColumnFormatInfo
 	{
@@ -1396,12 +1404,23 @@ namespace PerfSummaries
 			return sb.ToString();
 		}
 
-		private SummaryTableColumn CollateColumn(SummaryTableColumn srcColumn, ColumnAggregateType aggregateType, List<int> collatedRowSourceRowCounts, SummaryTableColumn aggregateBaseColumn = null, bool bShowMergedStringValues = false)
+		private SummaryTableColumn CollateColumn(SummaryTableColumn srcColumn, 
+												 ColumnAggregateType aggregateType, 
+												 List<int> collatedRowSourceRowCounts, 
+												 SummaryTableColumn aggregateBaseColumn = null, 
+												 bool bShowMergedStringValues = false, 
+												 CollateAverageMethod collateAverageMethod = CollateAverageMethod.Mean)
 		{
-			return CollateColumn(srcColumn, aggregateType, collatedRowSourceRowCounts, aggregateBaseColumn, bShowMergedStringValues, out int temp);
+			return CollateColumn(srcColumn, aggregateType, collatedRowSourceRowCounts, aggregateBaseColumn, bShowMergedStringValues, out int temp, collateAverageMethod);
 		}
 
-		private SummaryTableColumn CollateColumn(SummaryTableColumn srcColumn, ColumnAggregateType aggregateType, List<int> collatedRowSourceRowCounts, SummaryTableColumn aggregateBaseColumn, bool bShowMergedStringValues, out int validMultiRowCollationsCount)
+		private SummaryTableColumn CollateColumn(SummaryTableColumn srcColumn, 
+												 ColumnAggregateType aggregateType, 
+												 List<int> collatedRowSourceRowCounts, 
+												 SummaryTableColumn aggregateBaseColumn, 
+												 bool bShowMergedStringValues,
+												 out int validMultiRowCollationsCount,
+												 CollateAverageMethod collateAverageMethod = CollateAverageMethod.Mean)
 		{
 			SummaryTableColumn collatedColumn = new SummaryTableColumn(srcColumn.name, srcColumn.isNumeric, null, false, srcColumn.elementType, srcColumn.formatInfo, srcColumn.tooltip, srcColumn.columnColourModifier, aggregateType, aggregateBaseColumn, false, srcColumn.isSortByColumn);
 			collatedColumn.ReserveRows(collatedRowSourceRowCounts.Count);
@@ -1424,21 +1443,43 @@ namespace PerfSummaries
 					{
 						case ColumnAggregateType.Avg:
 							{
-								double total = 0.0;
-								double totalWeight = 0.0;
-								for (int srcRowIndex = srcRowIndexOffset; srcRowIndex < mergedRowEndIndex; srcRowIndex++)
+								if (collateAverageMethod == CollateAverageMethod.Mean)
 								{
-									double rowValue = srcColumn.GetValue(srcRowIndex);
-									if (rowValue != double.MaxValue)
+									double total = 0.0;
+									double totalWeight = 0.0;
+									for (int srcRowIndex = srcRowIndexOffset; srcRowIndex < mergedRowEndIndex; srcRowIndex++)
 									{
-										double rowWeight = (rowWeightings != null) ? rowWeightings[srcRowIndex] : 1.0;
-										total += rowValue * rowWeight;
-										totalWeight += rowWeight;
+										double rowValue = srcColumn.GetValue(srcRowIndex);
+										if (rowValue != double.MaxValue)
+										{
+											double rowWeight = (rowWeightings != null) ? rowWeightings[srcRowIndex] : 1.0;
+											total += rowValue * rowWeight;
+											totalWeight += rowWeight;
+										}
+									}
+									if (totalWeight > 0.0)
+									{
+										collatedColumn.SetValue(collatedRowIndex, total / totalWeight);
 									}
 								}
-								if (totalWeight > 0.0)
+								else if (collateAverageMethod == CollateAverageMethod.Median)
 								{
-									collatedColumn.SetValue(collatedRowIndex, total / totalWeight);
+									List<double> values = new List<double>();
+									for (int srcRowIndex = srcRowIndexOffset; srcRowIndex < mergedRowEndIndex; srcRowIndex++)
+									{
+										double rowValue = srcColumn.GetValue(srcRowIndex);
+										if (rowValue != double.MaxValue)
+										{
+											values.Add(rowValue);
+										}
+									}
+									if (values.Count > 0)
+									{
+										values.Sort();
+										int midIndex = values.Count/2;
+										double medianValue = (values.Count % 2 == 0) ? (values[midIndex-1]+values[midIndex])*0.5 : values[midIndex];
+										collatedColumn.SetValue(collatedRowIndex, medianValue);
+									}
 								}
 							}
 							break;
@@ -1525,7 +1566,7 @@ namespace PerfSummaries
 			return collatedColumn;
 		}
 
-		public SummaryTable CollateSortedTable(List<string> collateByList, bool addMinMaxColumns, StringCollationVisibility stringCollationVisibility, DateCollationVisibility dateCollationVisibility)
+		public SummaryTable CollateSortedTable(List<string> collateByList, bool addMinMaxColumns, StringCollationVisibility stringCollationVisibility, DateCollationVisibility dateCollationVisibility, CollateAverageMethod collateAverageMethod)
 		{
 			// Find the collateBy columns
 			HashSet<SummaryTableColumn> collateByColumns = new HashSet<SummaryTableColumn>();
@@ -1621,7 +1662,7 @@ namespace PerfSummaries
 					else
 					{
 						// Generate aggregate min/max/avg values
-						SummaryTableColumn avgColumn = CollateColumn(column, ColumnAggregateType.Avg, collatedRowSourceRowCounts);
+						SummaryTableColumn avgColumn = CollateColumn(column, ColumnAggregateType.Avg, collatedRowSourceRowCounts, collateAverageMethod: collateAverageMethod);
 						newColumns.Add(avgColumn);
 						if (addMinMaxColumns)
 						{
@@ -2220,6 +2261,7 @@ namespace PerfSummaries
 			string hideStatPrefix,
 			int maxColumnStringLength,
 			string weightByColumnName,
+			CollateAverageMethod collateAverageMethod,
 			string title,
 			bool bTranspose,
 			SummaryTableStyle summaryTableStyle,
@@ -2798,9 +2840,21 @@ namespace PerfSummaries
 			htmlTable.WriteToHtml(htmlFile);
 
 			string extraString = "";
-			if (isCollated && weightByColumnName != null)
+			if (isCollated)
 			{
-				extraString += " - weighted avg";
+				if (collateAverageMethod == CollateAverageMethod.Median)
+				{
+					extraString += " - Average: median";
+				}
+				else
+				{
+					extraString += " - Average: mean";
+					if (weightByColumnName != null)
+					{
+						extraString += ", weighted";
+					}
+				}
+
 			}
 
 			htmlFile.WriteLine("<p style='font-size:8'>Created with PerfReportTool " + VersionString + extraString + "</p>");

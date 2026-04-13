@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.273.0";
+		private static string VersionString = "4.274.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -171,6 +171,7 @@ namespace PerfReportTool
 			"     e.g {{LinkTemplate:Report:<CSV ID>}}\n" +
 			"  -weightByColumn : weight collated table averages by this column (overrides value specified in the report XML)\n" +
 			"  -noWeightedAvg : Don't use weighted averages for the collated table\n" +
+			"  -collateAverageMethod <mean,median>\n" +
 			"  -minFrameCount <n> : ignore CSVs without at least this number of valid frames\n" +
 			"  -maxFileAgeDays <n> : max file age in days. CSV or PRC files older than this will be ignored\n" +
 			"  -summaryTableStatThreshold <n> : stat/metric columns in the summarytable will be filtered out if all values are\n" +
@@ -933,6 +934,8 @@ namespace PerfReportTool
 				weightByColumnName = null;
 			}
 
+			CollateAverageMethod collateAverageMethod = GetEnumArg<CollateAverageMethod>("collateAverageMethod", tableInfo.collateAverageMethod);
+
 			bool bTransposeFullSummaryTable = GetBoolArg("transposeTable");
 			bool bTransposeCollatedSummaryTable = bTransposeFullSummaryTable | GetBoolArg("transposeCollatedTable");
 
@@ -983,7 +986,7 @@ namespace PerfReportTool
 			{
 				StringCollationVisibility stringCollationVisibility = GetEnumArg("collatedStringVisibility", tableInfo.stringCollationVisibility);
 				DateCollationVisibility dateCollationVisibility = GetEnumArg("collatedDateVisibility", tableInfo.dateCollationVisibility);
-				filteredTable = filteredTable.CollateSortedTable(tableInfo.rowSortList, addMinMaxColumns, stringCollationVisibility, dateCollationVisibility);
+				filteredTable = filteredTable.CollateSortedTable(tableInfo.rowSortList, addMinMaxColumns, stringCollationVisibility, dateCollationVisibility, collateAverageMethod);
 			}
 
 			if (outputFormats.HasFlag(SummaryTableOutputFormat.Csv))
@@ -1015,6 +1018,7 @@ namespace PerfReportTool
 					tableInfo.hideStatPrefix,
 					GetIntArg("maxSummaryTableStringLength", Int32.MaxValue),
 					weightByColumnName,
+					collateAverageMethod,
 					summaryTitle,
 					bCollated ? bTransposeCollatedSummaryTable : bTransposeFullSummaryTable,
 					tableInfo.summaryTableStyle,
@@ -1040,7 +1044,7 @@ namespace PerfReportTool
 				{
 					StringCollationVisibility stringCollationVisibility = GetEnumArg("collatedStringVisibility", tableInfo.stringCollationVisibility);
 					DateCollationVisibility dateCollationVisibility = GetEnumArg("collatedDateVisibility", tableInfo.dateCollationVisibility);
-					reconstitutedTable = reconstitutedTable.CollateSortedTable(tableInfo.rowSortList, addMinMaxColumns, stringCollationVisibility, dateCollationVisibility);
+					reconstitutedTable = reconstitutedTable.CollateSortedTable(tableInfo.rowSortList, addMinMaxColumns, stringCollationVisibility, dateCollationVisibility, collateAverageMethod);
 				}
 
 				string summaryTableName = GetArg("summaryTable", null);
