@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AnimNode/RigUnit_RunAnimNode.h"
+#include "AnimNode/RigUnit_RunAnimNode_v1.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Graph/UAFSystemOutputComponent.h"
@@ -12,9 +12,9 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "ObjectTrace.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode_v1)
 
-FRunAnimNodeWorkData::~FRunAnimNodeWorkData()
+FRunAnimNodeWorkData_v1::~FRunAnimNodeWorkData_v1()
 {
 	// Clear our instance before we destroy the reference collector
 	if (AnimNodeInstance)
@@ -26,7 +26,7 @@ FRunAnimNodeWorkData::~FRunAnimNodeWorkData()
 	GCReferences = nullptr;
 }
 
-FRigUnit_RunAnimNode_Execute()
+FRigUnit_RunAnimNode_v1_Execute()
 {
 	SCOPED_NAMED_EVENT(UAF_Run_AnimNode, FColor::Orange);
 
@@ -53,7 +53,7 @@ FRigUnit_RunAnimNode_Execute()
 		// Trace an Instance to be the outer containing track in rewind debugger for all the node instance tracks
 		// Using this RigUnit's struct type so we can register a custom track details panel to that type in future
 		WorkData.DebugInstanceId = FObjectTrace::AllocateInstanceId();
-		TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode::StaticStruct(), "UAF Anim Graph");
+		TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode_v1::StaticStruct(), "UAF Anim Graph");
 	}
 #endif
 

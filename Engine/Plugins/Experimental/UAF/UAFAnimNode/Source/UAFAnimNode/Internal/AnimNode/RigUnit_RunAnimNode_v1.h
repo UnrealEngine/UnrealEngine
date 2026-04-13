@@ -9,7 +9,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 
-#include "RigUnit_RunAnimNode.generated.h"
+#include "RigUnit_RunAnimNode_v1.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -23,11 +23,11 @@ struct FUAFAnimNodeReference
 };
 
 USTRUCT()
-struct FRunAnimNodeWorkData
+struct FRunAnimNodeWorkData_v1
 {
 	GENERATED_BODY()
 
-	UE_API ~FRunAnimNodeWorkData();
+	UE_API ~FRunAnimNodeWorkData_v1();
 
 	UE::UAF::FUAFAnimNodePtr AnimNodeInstance;
 
@@ -37,8 +37,8 @@ struct FRunAnimNodeWorkData
 };
 
 /** Runs an AnimNode */
-USTRUCT(meta=(DisplayName="Run Anim Node", Category="Anim Node", NodeColor="0, 1, 1", Keywords="Animation, Node, Graph, AnimNode"))
-struct FRigUnit_RunAnimNode : public FRigUnit_AnimNextBase
+USTRUCT(meta=(Hidden, DisplayName="Run Anim Node (Deprecated)", Category="Anim Node", NodeColor="0, 1, 1", Keywords="Animation, Node, Graph, AnimNode"))
+struct FRigUnit_RunAnimNode_v1 : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
 
@@ -67,7 +67,7 @@ struct FRigUnit_RunAnimNode : public FRigUnit_AnimNextBase
 
 	// Internal work data
 	UPROPERTY(transient)
-	FRunAnimNodeWorkData WorkData;
+	FRunAnimNodeWorkData_v1 WorkData;
 
 	// The execution result
 	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "BeginExecution", meta = (Input, Output))
