@@ -124,7 +124,7 @@ struct FRigVMFunction_MathFloatMake : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	UPROPERTY(meta=(Input, Output))
+	UPROPERTY(meta=(Input, Output, Constant))
 	float Value;
 
 	RIGVM_METHOD()

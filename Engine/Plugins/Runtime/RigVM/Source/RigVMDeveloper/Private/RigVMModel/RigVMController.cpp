@@ -18841,6 +18841,12 @@ void URigVMController::AddPinsForTemplate(const FRigVMTemplate* InTemplate, cons
 		{
 			Pin->bIsLazy = true;
 		}
+		
+		if (Pin->Direction != ERigVMPinDirection::Output &&
+			!InTemplate->GetArgumentMetaData(Arg->Name, FRigVMStruct::ConstantMetaName).IsEmpty())
+		{
+			Pin->bIsConstant = true;
+		}
 
 		AddNodePin(InNode, Pin);
 
@@ -18963,6 +18969,11 @@ void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin
 		{
 			InOutPin->bIsLazy = true;
 		}
+	}
+	
+	if (InProperty->HasMetaData(FRigVMStruct::ConstantMetaName))
+	{
+		InOutPin->bIsConstant = true;
 	}
 #endif
 
@@ -21202,6 +21213,13 @@ void URigVMController::ResolveTemplateNodeMetaData(URigVMTemplateNode* InNode, c
 				{
 					SetPinDefaultValue(Pin, NewDefaultValue, true, bSetupUndoRedo, false);
 				}
+			}
+
+			// Update constant flag based on the resolved struct's property metadata.
+			const bool bShouldBeConstant = InNode->IsPinConstant(Pin);
+			if(Pin->bIsConstant != bShouldBeConstant)
+			{
+				Pin->bIsConstant = bShouldBeConstant;
 			}
 		}
 	}
@@ -25033,6 +25051,27 @@ FRigVMClientPatchResult URigVMController::PatchLazyPins()
 						AllPins[Index]->bIsLazy = true;
 						AllPins.Append(AllPins[Index]->GetSubPins());
 					}
+					Result.bChangedContent = true;
+				}
+			}
+		}
+	}
+	return Result;
+}
+
+FRigVMClientPatchResult URigVMController::PatchConstantPins()
+{
+	FRigVMClientPatchResult Result;
+	if (const URigVMGraph* Graph = GetGraph())
+	{
+		for (const URigVMNode* Node : Graph->GetNodes())
+		{
+			for(URigVMPin* Pin : Node->GetPins())
+			{
+				const bool bShouldBeConstant = Node->IsPinConstant(Pin);
+				if(Pin->bIsConstant != bShouldBeConstant)
+				{
+					Pin->bIsConstant = bShouldBeConstant;
 					Result.bChangedContent = true;
 				}
 			}

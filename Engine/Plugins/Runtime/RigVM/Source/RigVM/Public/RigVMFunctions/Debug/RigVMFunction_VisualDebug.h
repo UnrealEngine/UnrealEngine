@@ -197,7 +197,7 @@ struct FRigVMFunction_VisualDebugTransform : public FRigVMFunction_DebugBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	UPROPERTY(meta = (Input, Output))
+	UPROPERTY(meta = (Input, Output, Constant))
 	FTransform Value;
 
 	UPROPERTY(meta = (Input))
@@ -236,7 +236,7 @@ struct FRigVMFunction_VisualDebugTransformNoSpace : public FRigVMFunction_DebugB
 	RIGVM_API virtual void Execute() override;
 
 	// The pass through transform to draw
-	UPROPERTY(meta = (Input, Output))
+	UPROPERTY(meta = (Input, Output, Constant))
 	FTransform Value;
 
 	// If set to False the debug drawing will be skipped

@@ -104,7 +104,7 @@ struct FRigVMFunction_MathIntMake : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	UPROPERTY(meta=(Input, Output))
+	UPROPERTY(meta=(Input, Output, Constant))
 	int32 Value;
 
 	RIGVM_METHOD()

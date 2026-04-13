@@ -470,6 +470,7 @@ protected:
 	UE_API virtual FText GetToolTipTextForPin(const URigVMPin* InPin) const;
 	virtual bool AllowsLinksOn(const URigVMPin* InPin) const { return true; }
 	virtual bool ShouldInputPinComputeLazily(const URigVMPin* InPin) const { return false; }
+	virtual bool IsPinConstant(const URigVMPin* InPin) const { return false; }
 	UE_API virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const;
 
 	UE_API void UpdateTraitRootPinNames();

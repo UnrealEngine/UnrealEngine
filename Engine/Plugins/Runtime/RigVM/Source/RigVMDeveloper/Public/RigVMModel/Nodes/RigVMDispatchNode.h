@@ -84,6 +84,7 @@ protected:
 	UE_API const UScriptStruct* GetFactoryStruct() const;
 	UE_API virtual void InvalidateCache() override;
 	UE_API virtual bool ShouldInputPinComputeLazily(const URigVMPin* InPin) const override;
+	UE_API virtual bool IsPinConstant(const URigVMPin* InPin) const override;
 	UE_API virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const override;
 	UE_API FString GetFactoryDefaultValue() const;
 
