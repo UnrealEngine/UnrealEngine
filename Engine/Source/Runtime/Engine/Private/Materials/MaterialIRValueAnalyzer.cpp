@@ -25,6 +25,8 @@
 #include "UObject/Package.h"
 #include "Shader/Preshader2.h"
 
+#include "ShaderCompiler.h"
+
 static void AnalysisError_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FAnalysisError* AnalysisError)
 {
 	Analyzer.Module->AddError(AnalysisError->Expression, AnalysisError->Message.ToString());
@@ -439,6 +441,35 @@ static void Call_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FCall* 
 	Call->Function->Analysis_CallStageMask |= MIR::StageToMask(Stage);
 }
 
+static void TextureUniform_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureUniform* TextureUniform, MIR::EStage Stage)
+{
+	EMaterialTextureParameterType ParamType;
+	switch (TextureUniform->Type.GetKind())
+	{
+		case MIR::ETypeKind::Texture2D:			ParamType = EMaterialTextureParameterType::Standard2D; break;
+		case MIR::ETypeKind::TextureCube:		ParamType = EMaterialTextureParameterType::Cube;       break;
+		case MIR::ETypeKind::Texture2DArray:	ParamType = EMaterialTextureParameterType::Array2D;    break;
+		case MIR::ETypeKind::TextureCubeArray:	ParamType = EMaterialTextureParameterType::ArrayCube;  break;
+		case MIR::ETypeKind::Texture3D:			ParamType = EMaterialTextureParameterType::Volume;     break;
+		default:								return;		// VT / RVT handled via VT stacks
+	}
+
+	EShaderFrequency Frequency;
+	switch (Stage)
+	{
+		case MIR::EStage::Stage_Vertex:		Frequency = SF_Vertex;	break;
+		case MIR::EStage::Stage_Pixel:		Frequency = SF_Pixel;	break;
+		case MIR::EStage::Stage_Compute:	Frequency = SF_Compute;	break;
+		default:							checkNoEntry();			return;
+	}
+
+	Analyzer.CompilationOutput->UniformExpressionSet.AddTextureShaderFrequencyMask(
+		ParamType,
+		TextureUniform->Analysis_UniformIndex,
+		static_cast<EShaderFrequencyMask>(1u << Frequency)
+	);
+}
+
 static void RecurseMarkPreshaderTemp(MIR::FValue* Value)
 {
 	for (MIR::FValue* Use : Value->GetUses())
@@ -730,6 +761,7 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 		EXPAND_CASE(VTPageTableRead);
 		EXPAND_CASE(PartialDerivative);
 		EXPAND_CASE(Call);
+		EXPAND_CASE(TextureUniform);
 		default: break;
 	}
 
