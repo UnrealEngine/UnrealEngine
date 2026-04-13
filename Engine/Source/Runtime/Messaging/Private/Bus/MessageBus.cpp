@@ -46,6 +46,7 @@ void FMessageBus::Forward(
 	const TSharedRef<IMessageSender, ESPMode::ThreadSafe>& Forwarder
 )
 {
+#if !NO_LOGGING
 	if (UE_GET_LOG_VERBOSITY(LogMessaging) >= ELogVerbosity::Verbose)
 	{
 		FString RecipientStr = FString::JoinBy(Context->GetRecipients(), TEXT("+"), &FMessageAddress::ToString);
@@ -54,6 +55,7 @@ void FMessageBus::Forward(
 			*Context->GetMessageTypePathName().ToString(),
 			*Context->GetSender().ToString(), *RecipientStr);
 	}
+#endif
 
 	Router->RouteMessage(MakeShareable(new FMessageContext(
 		Context,
