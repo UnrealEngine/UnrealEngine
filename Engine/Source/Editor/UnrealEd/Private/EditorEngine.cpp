@@ -1766,21 +1766,6 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// Clean up the game viewports that have been closed.
 	CleanupGameViewport();
 
-	// If all viewports closed, close the current play level.
-	if( PlayWorld && !bIsSimulatingInEditor )
-	{
-		for (auto It=WorldList.CreateIterator(); It; ++It)
-		{
-			// For now, kill PIE session if any of the viewports are closed
-			if (It->WorldType == EWorldType::PIE && It->GameViewport == NULL && !It->RunAsDedicated && !It->bWaitingOnOnlineSubsystem)
-			{
-				EndPlayMap();
-				break;
-			}
-		}
-	}
-
-
 	// Potentially rebuilds the streaming data.
 	EditorContext.World()->ConditionallyBuildStreamingData();
 
@@ -2242,16 +2227,6 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 	// Clean up any game viewports that may have been closed during the level tick (eg by Kismet).
 	CleanupGameViewport();
-
-	// If all viewports closed, close the current play level.
-	if( GameViewport == NULL && PlayWorld && !bIsSimulatingInEditor )
-	{
-		FWorldContext& PieWorldContext = GetWorldContextFromWorldChecked(PlayWorld);
-		if (!PieWorldContext.RunAsDedicated && !PieWorldContext.bWaitingOnOnlineSubsystem)
-		{
-			EndPlayMap();
-		}
-	}
 
 	// Updates all the extensions for all the editor worlds
 	EditorWorldExtensionsManager->Tick( DeltaSeconds );
