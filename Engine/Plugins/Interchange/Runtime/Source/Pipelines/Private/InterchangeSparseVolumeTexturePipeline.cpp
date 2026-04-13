@@ -256,8 +256,7 @@ namespace UE::Interchange::Private
 
 FString UInterchangeSparseVolumeTexturePipeline::GetPipelineCategory(UClass* AssetClass)
 {
-	// Ideally we'd be in a "Volumes" one, but these seem to be somewhat hard-coded?
-	return TEXT("Textures");
+	return TEXT("Volumes");
 }
 
 void UInterchangeSparseVolumeTexturePipeline::AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams)

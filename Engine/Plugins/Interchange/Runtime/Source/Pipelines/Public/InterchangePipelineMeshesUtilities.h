@@ -88,6 +88,7 @@ struct FInterchangeMeshGeometry
 	FInterchangeMeshGeometry()
 		: BaseNode(nullptr)
 		, bIsReferencedBySkeleton(false)
+		, bHasTransformAnimationTrack(false)
 		, bIsMorphTarget(false)
 		, bIsSkinnedMesh(false)
 		, bHasMorphTargetDependencies(false)
@@ -121,6 +122,12 @@ struct FInterchangeMeshGeometry
 	*/
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
 	bool bIsReferencedBySkeleton;
+
+	/*
+	* Indicates that at least 1 of the Instancing Node Uids has a transform animation.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
+	bool bHasTransformAnimationTrack;
 
 	void SetupMeshGeometry(const UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeBaseNode* InBaseNode);
 
@@ -202,11 +209,10 @@ struct FInterchangePipelineMeshesUtilitiesContext
 	bool bConvertStaticsWithMorphTargetsToSkeletals = false;
 
 	/**
-	 * If enabled, meshes nested in bone hierarchies are imported as meshes instead of being converted to bones. If the meshes are not skinned, they are
-	 * added to the skeletal mesh and removed from the list of static meshes.
-	 */
+	* If enabled, all static meshes nested in bone hierarchies will be imported as skeletal meshes instead.
+	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
-	bool bImportMeshesInBoneHierarchy = true;
+	bool bConvertStaticsInBoneHierarchyToSkeletals = true;
 
 	/**
 	 * When querying geometry, this flag will not add MeshGeometry if there is a scene node that points to a geometry.
@@ -219,6 +225,10 @@ struct FInterchangePipelineMeshesUtilitiesContext
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
 	bool bIgnoreGeometryCaches = false;
+
+	UE_DEPRECATED(5.8, "Use bConvertStaticsInBoneHierarchyToSkeletals instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use bConvertStaticsInBoneHierarchyToSkeletals instead."))
+	bool bImportMeshesInBoneHierarchy_DEPRECATED = true;
 
 	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))

@@ -95,7 +95,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 		// The bConvertStaticsWithAnimatedTransformToSkeletals setting converts static meshes with animated transforms into skeletal meshes with AnimSequence
 		// For the purpose of geometry cache, both are considered as just meshes
 		TArray<FString> AnimMeshInstanceUids;
-		if (CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithAnimatedTransformToSkeletals && CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None)
+		if (CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals && CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None)
 		{
 			PipelineMeshesUtilities->GetAllSkinnedMeshInstance(AnimMeshInstanceUids);
 		}

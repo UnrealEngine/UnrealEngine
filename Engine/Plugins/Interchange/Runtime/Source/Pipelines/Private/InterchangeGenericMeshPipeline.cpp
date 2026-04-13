@@ -124,7 +124,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			SkeletalMeshImportContentType = EInterchangeSkeletalMeshContentType::All;
 			CommonSkeletalMeshesAndAnimationsProperties->Skeleton.Reset();
 			CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = false;
-			CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
+			CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 		}
 		else if (ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetImport
 			|| ContextParams.ContextType == EInterchangePipelineContext::AssetCustomMorphTargetReImport)
@@ -136,7 +136,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			CommonMeshesProperties->bImportLods = true;
 			CommonMeshesProperties->bKeepSectionsSeparate = false;
 			CommonMeshesProperties->VertexColorImportOption = EInterchangeVertexColorImportOption::IVCIO_Ignore;
-			CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
+			CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 			bImportSkeletalMeshes = false;
 			bImportStaticMeshes = true;
 			CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::All;
@@ -160,7 +160,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 				{
 					bImportStaticMeshes = true;
 					CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_StaticMesh;
-					CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
+					CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 					bImportSkeletalMeshes = false;
 					CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::All;
 					LodGroup = NAME_None;
@@ -175,13 +175,13 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 				{
 					bImportSkeletalMeshes = true;
 					CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_SkeletalMesh;
-					CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
+					CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 					bCreatePhysicsAsset = false;
 					bImportStaticMeshes = false;
 				}
 				else
 				{
-					CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithAnimatedTransformToSkeletals = true;
+					CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = true;
 				}
 			}
 		}
@@ -202,7 +202,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 
 		GetMeshesInformationFromTranslatedData(ContextParams.BaseNodeContainer, bContainStaticMesh, bContainSkeletalMesh, bContainGeometryCache);
 
-		CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
+		CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
 
 		HideSubCategories.Add(TEXT("Build"));
 		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(ContextParams.ReimportAsset))
@@ -421,9 +421,9 @@ UInterchangePipelineMeshesUtilities* UInterchangeGenericMeshPipeline::CreateMesh
 
 	//Set the context option to use when querying the pipeline mesh utilities
 	DataContext.ForceMeshType = Pipeline->CommonMeshesProperties->ForceAllMeshAsType;
-	DataContext.bConvertStaticsWithAnimatedTransformToSkeletals = Pipeline->CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithAnimatedTransformToSkeletals;
-	DataContext.bConvertStaticsWithMorphTargetsToSkeletals = Pipeline->CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals;
-	DataContext.bImportMeshesInBoneHierarchy = Pipeline->CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy;
+	DataContext.bConvertStaticsWithAnimatedTransformToSkeletals = Pipeline->CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals;
+	DataContext.bConvertStaticsWithMorphTargetsToSkeletals = Pipeline->CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals;
+	DataContext.bConvertStaticsInBoneHierarchyToSkeletals = Pipeline->CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals;
 	DataContext.bQueryGeometryOnlyIfNoInstance = Pipeline->CommonMeshesProperties->bBakeMeshes || Pipeline->CommonMeshesProperties->bBakePivotMeshes;
 
 	UInterchangePipelineMeshesUtilities* CreatedPipelineMeshesUtilities = UInterchangePipelineMeshesUtilities::CreateInterchangePipelineMeshesUtilities(InBaseNodeContainer);

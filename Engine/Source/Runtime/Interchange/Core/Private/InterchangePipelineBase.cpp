@@ -565,6 +565,11 @@ FString UInterchangePipelineBase::GetPipelineDisplayName() const
 
 void UInterchangePipelineBase::InternalToggleVisibilityPropertiesOfMetaDataValue(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, bool bDoTransientSubPipeline, const FString& MetaDataKey, const FString& MetaDataValue, const bool VisibilityState)
 {
+	if (!OuterMostPipeline)
+	{
+		return;
+	}
+
 	UClass* PipelineClass = Pipeline->GetClass();
 	for (FProperty* Property = PipelineClass->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
@@ -610,6 +615,11 @@ void UInterchangePipelineBase::HidePropertiesOfSubCategory(UInterchangePipelineB
 
 void UInterchangePipelineBase::HideProperty(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, const FName& HidePropertyName)
 {
+	if (!OuterMostPipeline)
+	{
+		return;
+	}
+
 	constexpr bool bVisibilityState = false;
 	UClass* PipelineClass = Pipeline->GetClass();
 	for (FProperty* Property = PipelineClass->PropertyLink; Property; Property = Property->PropertyLinkNext)

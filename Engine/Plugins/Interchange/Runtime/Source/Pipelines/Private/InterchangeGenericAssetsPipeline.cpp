@@ -115,6 +115,31 @@ void UInterchangeGenericAssetsPipeline::PreDialogCleanup(const FName PipelineSta
 	}
 }
 
+void UInterchangeGenericAssetsPipeline::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(FInterchangeCustomVersion::GUID);
+}
+
+void UInterchangeGenericAssetsPipeline::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GetLinkerCustomVersion(FInterchangeCustomVersion::GUID) < FInterchangeCustomVersion::SkeletalAndStaticMeshOptionsCleanUp)
+	{
+		if (CommonSkeletalMeshesAndAnimationsProperties && CommonMeshesProperties)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = CommonMeshesProperties->bAutoDetectMeshType_DEPRECATED;
+			CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals = CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy_DEPRECATED;
+			CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals = CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals_DEPRECATED;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+}
+
+
+
 bool UInterchangeGenericAssetsPipeline::IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const
 {
 	if (MaterialPipeline && !MaterialPipeline->IsSettingsAreValid(OutInvalidReason))
@@ -273,29 +298,6 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 				RawAnimationNode++;
 			});
 
-		UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter();
-		auto HideFullCategory = [this, &OuterMostPipeline](const FString& Category, UInterchangePipelineBase* Pipeline)
-		{
-			TArray<FString> HideCategories;
-			//Filter out all Textures properties
-			HideCategories.Add(Category);
-			if (OuterMostPipeline)
-			{
-				for (const FString& HideCategoryName : HideCategories)
-				{
-					HidePropertiesOfCategory(OuterMostPipeline, Pipeline, HideCategoryName);
-				}
-			}
-		};
-
-		auto LocalHideProperty = [this, &OuterMostPipeline](UInterchangePipelineBase* Pipeline, FName PropertyName)
-		{
-			if (OuterMostPipeline)
-			{
-				HideProperty(OuterMostPipeline, Pipeline, PropertyName);
-			}
-		};
-
 		//Found which categories to hide
 		bool bHideStaticMeshes = false;
 		bool bHideSkeletalMeshes = false;
@@ -327,21 +329,23 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 			bHideStaticMeshes = true;
 		}
 
+		UInterchangePipelineBase* OuterMostPipeline = GetMostPipelineOuter();
+
 		if (SkeletalMeshes.Num() > 0)
 		{
 			if (MeshPipeline->SkeletalMeshImportContentType == EInterchangeSkeletalMeshContentType::SkinningWeights)
 			{
-				LocalHideProperty(CommonMeshesProperties, GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, VertexOverrideColor));
-				LocalHideProperty(CommonMeshesProperties, GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, VertexColorImportOption));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bImportMorphTargets));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdPosition));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdTangentNormal));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdUV));
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, MorphThresholdPosition));
+				HideProperty(OuterMostPipeline, CommonMeshesProperties, GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, VertexOverrideColor));
+				HideProperty(OuterMostPipeline, CommonMeshesProperties, GET_MEMBER_NAME_CHECKED(UInterchangeGenericCommonMeshesProperties, VertexColorImportOption));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bImportMorphTargets));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdPosition));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdTangentNormal));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, ThresholdUV));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, MorphThresholdPosition));
 			}
 			else if (MeshPipeline->SkeletalMeshImportContentType == EInterchangeSkeletalMeshContentType::Geometry)
 			{
-				LocalHideProperty(MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bUpdateSkeletonReferencePose));
+				HideProperty(OuterMostPipeline, MeshPipeline, GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bUpdateSkeletonReferencePose));
 			}
 		}
 
@@ -360,10 +364,10 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 		{
 			if (MaterialPipeline)
 			{
-				HideFullCategory(UInterchangeGenericMaterialPipeline::GetPipelineCategory(nullptr), MaterialPipeline);
+				HidePropertiesOfCategory(OuterMostPipeline, MaterialPipeline, UInterchangeGenericMaterialPipeline::GetPipelineCategory(nullptr));
 				if (MaterialPipeline->TexturePipeline)
 				{
-					HideFullCategory(UInterchangeGenericTexturePipeline::GetPipelineCategory(nullptr), MaterialPipeline->TexturePipeline);
+					HidePropertiesOfCategory(OuterMostPipeline, MaterialPipeline->TexturePipeline, UInterchangeGenericTexturePipeline::GetPipelineCategory(nullptr));
 				}
 			}
 		}
@@ -371,35 +375,35 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 		//Hide the categories
 		if (bHideStaticMeshes)
 		{
-			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(UStaticMesh::StaticClass()), MeshPipeline);
+			HidePropertiesOfCategory(OuterMostPipeline, MeshPipeline, UInterchangeGenericMeshPipeline::GetPipelineCategory(UStaticMesh::StaticClass()));
 		}
 		if (bHideSkeletalMeshes)
 		{
-			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(USkeletalMesh::StaticClass()), MeshPipeline);
+			HidePropertiesOfCategory(OuterMostPipeline, MeshPipeline, UInterchangeGenericMeshPipeline::GetPipelineCategory(USkeletalMesh::StaticClass()));
 		}
 		if (bHideGeometryCaches)
 		{
-			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(UGeometryCache::StaticClass()), MeshPipeline);
+			HidePropertiesOfCategory(OuterMostPipeline, MeshPipeline, UInterchangeGenericMeshPipeline::GetPipelineCategory(UGeometryCache::StaticClass()));
 		}
-		if(bHideCommonMeshes)
+		if (bHideCommonMeshes)
 		{
-			HideFullCategory(UInterchangeGenericCommonMeshesProperties::GetPipelineCategory(nullptr), CommonMeshesProperties);
+			HidePropertiesOfCategory(OuterMostPipeline, CommonMeshesProperties, UInterchangeGenericCommonMeshesProperties::GetPipelineCategory(nullptr));
 		}
 		if (bHideCommonSkeletalMeshesAndAnimations)
 		{
 			//We cannot hide common sk and anim if import only animation is true.
 			if (!CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations)
 			{
-				HideFullCategory(UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::GetPipelineCategory(nullptr), CommonSkeletalMeshesAndAnimationsProperties);
+				HidePropertiesOfCategory(OuterMostPipeline, CommonSkeletalMeshesAndAnimationsProperties, UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::GetPipelineCategory(nullptr));
 			}
 		}
 		if (bHideCommonSkeletalMeshesAndAnimations_StaticMesh)
 		{
-			HideFullCategory(UInterchangeGenericMeshPipeline::GetPipelineCategory(UStaticMesh::StaticClass()), CommonSkeletalMeshesAndAnimationsProperties);
+			HidePropertiesOfCategory(OuterMostPipeline, CommonSkeletalMeshesAndAnimationsProperties, UInterchangeGenericMeshPipeline::GetPipelineCategory(UStaticMesh::StaticClass()));
 		}
 		if (bHideAnimations)
 		{
-			HideFullCategory(UInterchangeGenericAnimationPipeline::GetPipelineCategory(nullptr), AnimationPipeline);
+			HidePropertiesOfCategory(OuterMostPipeline, AnimationPipeline, UInterchangeGenericAnimationPipeline::GetPipelineCategory(nullptr));
 		}
 	}
 
@@ -976,7 +980,7 @@ void UInterchangeGenericAssetsPipeline::CreateSkeletonConflict(USkeleton* Specif
 			return;
 		}
 
-		const bool bConvertStaticToSkeletalActive = CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh;
+		const bool bConvertStaticToSkeletalActive = CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh;
 		//If we have a compatible skeleton we do not need to create a conflict, for stricter comparisons we check for identical skeletons to report any deviations.
 		constexpr bool bCheckForIdenticalSkeleton = true;
 		if (UE::Interchange::Private::FSkeletonHelper::IsCompatibleSkeleton(SpecifiedSkeleton ? SpecifiedSkeleton : SkeletalMesh->GetSkeleton()

@@ -33,7 +33,7 @@ namespace UE::Interchange::Private
 {
 	const FString ConvertedFromRigidAnimationPrefixIdentifier = TEXT("\\SkeletalAnimation\\ConvertedFromRigidAnimation\\");
 
-	bool IsTranslatedDataContainOnlyJointAnimation(const UInterchangeBaseNodeContainer* InBaseNodeContainer, bool bConvertStaticsWithMorphTargetsToSkeletals, bool bImportMeshesInBoneHierarchy)
+	bool IsTranslatedDataContainOnlyJointAnimation(const UInterchangeBaseNodeContainer* InBaseNodeContainer, bool bConvertStaticsWithMorphTargetsToSkeletals, bool bConvertStaticsInBoneHierarchyToSkeletals)
 	{
 		//Its valid to call GetMeshesInformationFromTranslatedData with a null container
 		if (!InBaseNodeContainer)
@@ -50,11 +50,11 @@ namespace UE::Interchange::Private
 		if (bContainJointAnimation)
 		{
 			bool bContainSkinnedMeshNode = false;
-			InBaseNodeContainer->BreakableIterateNodesOfType<UInterchangeMeshNode>([&bContainSkinnedMeshNode, &bConvertStaticsWithMorphTargetsToSkeletals, &bImportMeshesInBoneHierarchy](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+			InBaseNodeContainer->BreakableIterateNodesOfType<UInterchangeMeshNode>([&bContainSkinnedMeshNode, &bConvertStaticsWithMorphTargetsToSkeletals, &bConvertStaticsInBoneHierarchyToSkeletals](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
 				{
 					if (!MeshNode->IsMorphTarget())
 					{
-						if (MeshNode->IsSkinnedMesh() || bImportMeshesInBoneHierarchy)
+						if (MeshNode->IsSkinnedMesh() || bConvertStaticsInBoneHierarchyToSkeletals)
 						{
 							bContainSkinnedMeshNode = true;
 						}
@@ -213,8 +213,8 @@ void UInterchangeGenericAnimationPipeline::AdjustSettingsForContext(const FInter
 	{
 		if(UE::Interchange::Private::IsTranslatedDataContainOnlyJointAnimation(
 			ContextParams.BaseNodeContainer, 
-			CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals,
-			CommonSkeletalMeshesAndAnimationsProperties->bImportMeshesInBoneHierarchy))
+			CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals,
+			CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals))
 		{
 			bImportAnimations = true;
 			CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = true;
@@ -949,7 +949,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 			bSkeletonCompatible = bSkeletonCompatible && UE::Interchange::Private::FSkeletonHelper::IsCompatibleSkeleton(Skeleton
 				, RootJointUid
 				, BaseNodeContainer
-				, CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh
+				, CommonMeshesProperties->bConvertStaticsWithMorphTargetsToSkeletals || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh
 				, false /*bCheckForIdenticalSkeleton*/
 				, CommonMeshesProperties->bImportSockets);
 #endif

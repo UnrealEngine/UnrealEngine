@@ -376,7 +376,7 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshInstance(const FI
 			return true;
 		}
 	}
-	if (bImportMeshesInBoneHierarchy && MeshInstance.IsNestedInSkeleton())
+	if (bConvertStaticsInBoneHierarchyToSkeletals && MeshInstance.IsNestedInSkeleton())
 	{
 		return true;
 	}
@@ -410,7 +410,7 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsStaticMeshGeometry(const FInt
 	{
 		return true;
 	}
-	if (bImportMeshesInBoneHierarchy && MeshGeometry.bIsReferencedBySkeleton)
+	if (bConvertStaticsInBoneHierarchyToSkeletals && MeshGeometry.bIsReferencedBySkeleton)
 	{
 		return false;
 	}
@@ -431,10 +431,23 @@ bool FInterchangePipelineMeshesUtilitiesContext::IsSkeletalMeshGeometry(const FI
 	{
 		return false;
 	}
-	if (!MeshGeometry.BaseNode->IsA<UInterchangeGeometryCacheNode>()
-		&& (ForceMeshType == EInterchangeForceMeshType::IFMT_SkeletalMesh
-			|| MeshGeometry.IsSkinnedMesh()
-			|| (bConvertStaticsWithMorphTargetsToSkeletals && MeshGeometry.HasMorphTargetDependencies())))
+	if (MeshGeometry.BaseNode->IsA<UInterchangeGeometryCacheNode>())
+	{
+		return false;
+	}
+	if (ForceMeshType == EInterchangeForceMeshType::IFMT_SkeletalMesh)
+	{
+		return true;
+	}
+	if (MeshGeometry.IsSkinnedMesh())
+	{
+		return true;
+	}
+	if (bConvertStaticsWithMorphTargetsToSkeletals && MeshGeometry.HasMorphTargetDependencies())
+	{
+		return true;
+	}
+	if (bConvertStaticsWithAnimatedTransformToSkeletals && MeshGeometry.bHasTransformAnimationTrack)
 	{
 		return true;
 	}
@@ -614,12 +627,17 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 			if (AssetNode && (AssetNode->IsA<UInterchangeMeshNode>() || AssetNode->IsA<UInterchangeMeshLODContainerNode>()))
 			{
 				const FString& StaticMeshNodeUid = AssetNode->GetUniqueID();
+				FInterchangeMeshGeometry* MeshGeometry = PipelineMeshesUtilities->MeshGeometriesPerMeshUid.Find(StaticMeshNodeUid);
 
 				for (const UInterchangeSceneNode* AnimatedSceneNode : SceneNodesWithTransformAnimationTrackNode)
 				{
 					if (IsImpactingMeshRecursive(AnimatedSceneNode, BaseNodeContainer, StaticMeshNodeUid))
 					{
 						MeshInstancePtr->bHasTransformAnimationTrack = true;
+						if ensure(MeshGeometry) //We could have used FindChecked above but the since the semantic is not clear let's avoid a crash.
+						{
+							MeshGeometry->bHasTransformAnimationTrack = true;
+						}
 						break;
 					}
 				}
@@ -1088,7 +1106,7 @@ void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<F
 						}
 
 						//If we want to use a single bone skeleton for the static mesh, we need to create or reuse a dedicated scene node for that
-						//Make sure to ignore nested static meshes so we don't affect "Import Meshes In Bone Hierarchy" option behavior
+						//By design, only Static Meshes that are not nested in a joint hierarchy can use a single bone skeleton.
 						if (!bIsNestedIntoSkeleton && bUseSingleBoneForConvertedMeshes)
 						{
 							//Make sure to use the SkeletonRootUid found above so all meshes under the same root joint will use the same single bone skeleton too.
