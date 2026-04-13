@@ -8,6 +8,7 @@
 #include "Logging/StructuredLog.h"
 #include "MessageEndpointBuilder.h"
 #include "Recorder/TakeRecorderSubsystem.h"
+#include "TakeMetaData.h"
 
 
 FLiveLinkHubUnrealDeviceAuxManager::FLiveLinkHubUnrealDeviceAuxManager()
@@ -34,6 +35,9 @@ FLiveLinkHubUnrealDeviceAuxManager::~FLiveLinkHubUnrealDeviceAuxManager()
 	{
 		HubMessagingModule->UnregisterAuxChannelRequestHandler<FLiveLinkUnrealDeviceAuxChannelRequestMessage>();
 	}
+
+	UTakeMetaData::OnTakeSlateChanged().RemoveAll(this);
+	UTakeMetaData::OnTakeNumberChanged().RemoveAll(this);
 
 	if (GEngine)
 	{
@@ -103,6 +107,9 @@ void FLiveLinkHubUnrealDeviceAuxManager::RegisterTakeRecorderDelegates()
 		TakeRecorder->GetOnRecordingStartedEvent().AddRaw(this, &FLiveLinkHubUnrealDeviceAuxManager::OnRecordingStarted);
 		TakeRecorder->GetOnRecordingStoppedEvent().AddRaw(this, &FLiveLinkHubUnrealDeviceAuxManager::OnRecordingStopped);
 	}
+
+	UTakeMetaData::OnTakeSlateChanged().AddRaw(this, &FLiveLinkHubUnrealDeviceAuxManager::OnSlateNameChanged);
+	UTakeMetaData::OnTakeNumberChanged().AddRaw(this, &FLiveLinkHubUnrealDeviceAuxManager::OnTakeNumberChanged);
 }
 
 
@@ -178,7 +185,10 @@ void FLiveLinkHubUnrealDeviceAuxManager::HandleSetSlateName(
 
 	if (UTakeRecorderSubsystem* TakeRecorder = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>(); ensure(TakeRecorder))
 	{
+		// Note the sender so that the resulting OnSlateNameChanged broadcast excludes it.
+		SlateNameChangeSource = InContext->GetSender();
 		TakeRecorder->SetSlateName(InCmd.SlateName);
+		SlateNameChangeSource.Reset();
 	}
 }
 
@@ -197,7 +207,10 @@ void FLiveLinkHubUnrealDeviceAuxManager::HandleSetTakeNumber(
 
 	if (UTakeRecorderSubsystem* TakeRecorder = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>(); ensure(TakeRecorder))
 	{
+		// Note the sender so that the resulting OnTakeNumberChanged broadcast excludes it.
+		TakeNumberChangeSource = InContext->GetSender();
 		TakeRecorder->SetTakeNumber(InCmd.TakeNumber);
+		TakeNumberChangeSource.Reset();
 	}
 }
 
@@ -242,19 +255,57 @@ void FLiveLinkHubUnrealDeviceAuxManager::HandleStopRecording(
 
 void FLiveLinkHubUnrealDeviceAuxManager::OnRecordingStarted(UTakeRecorder* InRecorder)
 {
-	TArray<FMessageAddress> ChannelAddresses;
-	ChannelToAddress.GenerateValueArray(ChannelAddresses);
-
 	FLiveLinkTakeRecorderEvent_RecordingStarted* EventMessage = FMessageEndpoint::MakeMessage<FLiveLinkTakeRecorderEvent_RecordingStarted>();
-	MessageEndpoint->Send(EventMessage, EMessageFlags::Reliable, {}, nullptr, ChannelAddresses, FTimespan::Zero(), FDateTime::MaxValue());
+	BroadcastToChannels(EventMessage, FLiveLinkTakeRecorderEvent_RecordingStarted::StaticStruct());
 }
 
 
 void FLiveLinkHubUnrealDeviceAuxManager::OnRecordingStopped(UTakeRecorder* InRecorder)
 {
-	TArray<FMessageAddress> ChannelAddresses;
-	ChannelToAddress.GenerateValueArray(ChannelAddresses);
-
 	FLiveLinkTakeRecorderEvent_RecordingStopped* EventMessage = FMessageEndpoint::MakeMessage<FLiveLinkTakeRecorderEvent_RecordingStopped>();
-	MessageEndpoint->Send(EventMessage, EMessageFlags::Reliable, {}, nullptr, ChannelAddresses, FTimespan::Zero(), FDateTime::MaxValue());
+	BroadcastToChannels(EventMessage, FLiveLinkTakeRecorderEvent_RecordingStopped::StaticStruct());
+}
+
+
+void FLiveLinkHubUnrealDeviceAuxManager::OnSlateNameChanged(const FString& InSlateName, UTakeMetaData* InTakeMetaData)
+{
+	UE_LOGFMT(LogLiveLinkUnrealDevice, Log, "Slate name changed to \"{SlateName}\", broadcasting to channels",
+		InSlateName);
+
+	FLiveLinkTakeRecorderCmd_SetSlateName* Message = FMessageEndpoint::MakeMessage<FLiveLinkTakeRecorderCmd_SetSlateName>();
+	Message->SlateName = InSlateName;
+	BroadcastToChannels(Message, FLiveLinkTakeRecorderCmd_SetSlateName::StaticStruct(), SlateNameChangeSource);
+}
+
+
+void FLiveLinkHubUnrealDeviceAuxManager::OnTakeNumberChanged(int32 InTakeNumber, UTakeMetaData* InTakeMetaData)
+{
+	UE_LOGFMT(LogLiveLinkUnrealDevice, Log, "Take number changed to {TakeNumber}, broadcasting to channels",
+		InTakeNumber);
+
+	FLiveLinkTakeRecorderCmd_SetTakeNumber* Message = FMessageEndpoint::MakeMessage<FLiveLinkTakeRecorderCmd_SetTakeNumber>();
+	Message->TakeNumber = InTakeNumber;
+	BroadcastToChannels(Message, FLiveLinkTakeRecorderCmd_SetTakeNumber::StaticStruct(), TakeNumberChangeSource);
+}
+
+
+void FLiveLinkHubUnrealDeviceAuxManager::BroadcastToChannels(
+	void* InMessage,
+	UScriptStruct* InTypeInfo,
+	const TOptional<FMessageAddress>& InExclude
+)
+{
+	TArray<FMessageAddress> Recipients;
+	Recipients.Reserve(ChannelToAddress.Num());
+
+	for (const TPair<FGuid, FMessageAddress>& Pair : ChannelToAddress)
+	{
+		if (!InExclude.IsSet() || Pair.Value != InExclude.GetValue())
+		{
+			Recipients.Add(Pair.Value);
+		}
+	}
+
+	MessageEndpoint->Send(InMessage, InTypeInfo, EMessageFlags::Reliable, {}, nullptr, Recipients,
+		FTimespan::Zero(), FDateTime::MaxValue());
 }
