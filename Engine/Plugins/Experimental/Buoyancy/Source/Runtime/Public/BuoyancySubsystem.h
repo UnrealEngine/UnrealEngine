@@ -52,9 +52,9 @@ struct FBuoyancySettings
 	// Source: https://en.wikipedia.org/wiki/Properties_of_water
 	float WaterDensity = 0.0001f; // kg/cm^3
 
-	float MaxDeltaV = 200.f; // cm/s
+	float MaxDeltaV = 500.f; // cm/s
 
-	float MaxDeltaW = 2.f; // rad/s
+	float MaxDeltaW = 5.f; // rad/s
 
 	float WaterDrag = 1.f; // unitless
 
@@ -203,6 +203,9 @@ private:
 	// Put updated settings struct onto async input to be sent to sim callback
 	void UpdateBuoyancySettings();
 
+	// Send wave reference time to physics thread each frame
+	void UpdateWaveReferenceTime();
+
 	// Process async outputs which hold data for triggering callbacks
 	void ProcessSurfaceTouchCallbacks();
 
@@ -214,6 +217,9 @@ private:
 	bool bWaterObjectsChanged;
 
 	bool bBuoyancySettingsChanged;
+
+	// Cached pointer to r.Water.OceanFallbackDepth CVar (looked up once in PostInitialize)
+	IConsoleVariable* OceanFallbackDepthCVar = nullptr;
 
 	FBuoyancySettings BuoyancySettings;
 
@@ -247,6 +253,9 @@ struct FBuoyancySubsystemSimCallbackInput : public Chaos::FSimCallbackInput
 
 	// Set when net mode changes - should be one time on initialization.
 	TOptional<ENetMode> NetMode;
+
+	// Wave reference time, sent every frame when waves are active
+	TOptional<float> WaveReferenceTime;
 
 	void Reset();
 };
@@ -321,6 +330,9 @@ private:
 	// Used to track the net mode of the world that owns the phys scene that this
 	// sim tick is taking place in.
 	ENetMode NetMode = ENetMode::NM_MAX;
+
+	// Wave reference time for evaluating wave heights on the physics thread
+	float WaveReferenceTime = 0.0f;
 
 	// Local cache of spline keys to reduce spline evaluations.
 	FSplineKeyCacheGrid SplineKeyCache;

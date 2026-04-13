@@ -249,6 +249,48 @@ namespace BuoyancyAlgorithms
 		return ShapeVol;
 	}
 
+	void ComputeShapeVolumes(const FGeometryParticleHandle* Particle, FRealSingle& OutBBoxVol, FRealSingle& OutGeomVol)
+	{
+		OutBBoxVol = 0.f;
+		OutGeomVol = 0.f;
+
+		if (Particle == nullptr)
+		{
+			return;
+		}
+
+		const FImplicitObject* ImplicitObject = Particle->GetGeometry();
+		if (ImplicitObject == nullptr)
+		{
+			return;
+		}
+
+		const FShapeInstanceArray& ShapeInstances = Particle->ShapeInstances();
+		if (ShapeInstances.Num() == 0)
+		{
+			return;
+		}
+
+		ImplicitObject->VisitLeafObjects(
+			[Particle, &ShapeInstances, &OutBBoxVol, &OutGeomVol]
+			(const FImplicitObject* InnerImplicitObject, const FRigidTransform3&, const int32 RootObjectIndex, const int32, const int32)
+		{
+			const int32 ShapeIndex = ShapeInstances.IsValidIndex(RootObjectIndex) ? RootObjectIndex : 0;
+			const EImplicitObjectType ShapeType = Chaos::Private::GetImplicitCollisionType(Particle, InnerImplicitObject);
+			if (DoCollide(ShapeType, ShapeInstances[ShapeIndex].Get()))
+			{
+				Chaos::Utilities::CastHelper(*InnerImplicitObject, [&OutBBoxVol, &OutGeomVol](const auto& Geom)
+				{
+					const FRealSingle BBoxVol = Geom.BoundingBox().GetVolume();
+					const FRealSingle GeomVol = Geom.GetVolume();
+					OutBBoxVol += BBoxVol;
+					// Some implicit types return 0 from GetVolume(); fall back to BBox volume
+					OutGeomVol += (GeomVol > UE_SMALL_NUMBER) ? GeomVol : BBoxVol;
+				});
+			}
+		});
+	}
+
 	void ScaleSubmergedVolume(const FPBDRigidsEvolutionGBF& Evolution, const FGeometryParticleHandle* Particle, const bool UseBoundingBoxVolume, FRealSingle& SubmergedVol, FRealSingle& TotalVol)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_BuoyancyAlgorithms_ScaleSubmergedVolume)
@@ -699,13 +741,13 @@ namespace BuoyancyAlgorithms
 		// Precompute particle and shape volumes — both are constant per particle per tick
 		// and would otherwise be recomputed via VisitLeafObjects on every shape + once per particle.
 		const FRealSingle ParticleVol = ComputeParticleVolume(Evolution, SubmergedParticle);
-		const FRealSingle ShapeVolBBox = ComputeShapeVolume(SubmergedParticle, true);
-		const FRealSingle ShapeVolGeom = ComputeShapeVolume(SubmergedParticle, false);
+		FRealSingle ShapeVolBBox, ShapeVolGeom;
+		ComputeShapeVolumes(SubmergedParticle, ShapeVolBBox, ShapeVolGeom);
 
 		// Traverse the submerged particle's leaves
 		RootImplicit->VisitLeafObjects(
 			[&Evolution, DeltaSeconds, WaterDensity, WaterDrag, WaterLift, SubmergedParticle, &WaterSampler,
-			ParticleVol, ShapeVolGeom,
+			ParticleVol, ShapeVolBBox, ShapeVolGeom,
 			ParticleIndex, &ShapeInstances, WaterShapeType, WaterShapeInstance, &ParticleWorldTransform,
 			&SubmergedShapes, &OutTotalSubmergedVol, &OutTotalSubmergedCoM,
 			&OutTotalForce, &OutTotalTorque, &OutTotalBuoyancyForce, &OutTotalBuoyancyTorque]
@@ -777,7 +819,9 @@ namespace BuoyancyAlgorithms
 					Convex = InstancedObject->Object();
 				}				
 
-				// We support convex and boxes separately with the same buoyancy algorithm
+				// We support convex and boxes separately with the same buoyancy algorithm.
+				// Convex uses geometric volume for scaling (submerged vol computed against real geometry).
+				// Box uses bounding box volume (spheres/other shapes are boxified for submersion).
 				if (Convex && !bBuoyancyAlgorithmsUseConvexAsBox)
 				{
 					FBuoyancyConvexShape ConvexShapeQuery(Convex);
@@ -790,13 +834,13 @@ namespace BuoyancyAlgorithms
 						OutSubmergedVol, OutSubmergedCoM, OutForce, OutTorque, OutBuoyancyForce, OutBuoyancyTorque);
 				}
 				else
-				{					
+				{
 					FBuoyancyBoxShape BoxShapeQuery(LocalBox);
 					BoxShapeQuery.Initialize();
 
 					ComputeSubmergedVolumeAndForcesForShape<FBuoyancyBoxShape, SamplerType>(SubmergedParticle, BoxShapeQuery,
 						Evolution, DeltaSeconds, WaterDensity, WaterDrag, WaterLift,
-						ParticleVol, ShapeVolGeom,
+						ParticleVol, ShapeVolBBox,
 						ShapeWorldTransform, WaterSampler,
 						OutSubmergedVol, OutSubmergedCoM, OutForce, OutTorque, OutBuoyancyForce, OutBuoyancyTorque);
 				}
@@ -832,10 +876,12 @@ namespace BuoyancyAlgorithms
 		OutTotalTorque += OutTotalBuoyancyTorque;
 
 		// compute final force and torque for particle as weighted average of all the shapes
-		OutTotalSubmergedCoM /= OutTotalSubmergedVol;
+		if (OutTotalSubmergedVol > UE_SMALL_NUMBER)
+		{
+			OutTotalSubmergedCoM /= OutTotalSubmergedVol;
+		}
 
-		float ScaledSubmergedVol = OutTotalSubmergedVol;
-		ScaleSubmergedVolume(ParticleVol, ShapeVolBBox, ScaledSubmergedVol, OutTotalParticleVol);
+		OutTotalParticleVol = ParticleVol;
 	}
 
 	// forward declaration of usage	
@@ -851,10 +897,16 @@ namespace BuoyancyAlgorithms
 		const Chaos::FPBDRigidsEvolution&, const float, const float, const float, const float,
 		float&, float&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&);
 
+	template void ComputeSubmergedVolumeAndForcesForParticle<FBuoyancyConstantSplineWithWavesSampler>(FBuoyancyParticleData&,
+		const Chaos::FGeometryParticleHandle*, const Chaos::FGeometryParticleHandle*,
+		TSharedPtr<FBuoyancyConstantSplineWithWavesSampler>,
+		const Chaos::FPBDRigidsEvolution&, const float, const float, const float, const float,
+		float&, float&, Chaos::FVec3&, Chaos::FVec3&, Chaos::FVec3&);
+
 	template <typename ShapeType, typename SamplerType>
 	void ComputeSubmergedVolumeAndForcesForShape(const Chaos::FGeometryParticleHandle* SubmergedParticle, const ShapeType& ShapeQuery,
 		const Chaos::FPBDRigidsEvolution& Evolution, float DeltaSeconds, const float WaterDensity, const float WaterDrag, const float WaterLift,
-		const float ParticleVol, const float ShapeVolGeom,
+		const float ParticleVol, const float ShapeVol,
 		const Chaos::FRigidTransform3 &ShapeWorldTransform, TSharedPtr<SamplerType> WaterSampler,
 		float& OutSubmergedVol, Chaos::FVec3& OutSubmergedCoM,
 		Chaos::FVec3& OutForce, Chaos::FVec3& OutTorque,
@@ -1169,7 +1221,7 @@ namespace BuoyancyAlgorithms
 		// compute buoyancy force and delta velocity for solver
 		Chaos::FVec3 WorldBuoyantForce, WorldBuoyantTorque;
 		BuoyancyAlgorithms::ComputeBuoyantForceForShape(Evolution, RigidParticle, DeltaSeconds,
-			WaterDensity, ParticleVol, ShapeVolGeom,
+			WaterDensity, ParticleVol, ShapeVol,
 			OutSubmergedCoM, OutSubmergedVol, ShapeWaterN, WorldBuoyantForce, WorldBuoyantTorque);
 		
 		// track the buoyancy force separately
@@ -1346,7 +1398,7 @@ namespace BuoyancyAlgorithms
 	}	
 
 	void ComputeBuoyantForceForShape(const Chaos::FPBDRigidsEvolution& Evolution, const Chaos::FPBDRigidParticleHandle* RigidParticle, const float DeltaSeconds, const float WaterDensity,
-		const float ParticleVol, const float ShapeVolGeom,
+		const float ParticleVol, const float ShapeVol,
 		const Chaos::FVec3& SubmergedCoM, const float SubmergedVol, const Chaos::FVec3& WaterN, Chaos::FVec3& OutWorldBuoyantForce, Chaos::FVec3& OutWorldBuoyantTorque)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_BuoyancyAlgorithms_ComputeBuoyantForceForShape)
@@ -1369,7 +1421,7 @@ namespace BuoyancyAlgorithms
 		// Scale submerged volume using precomputed particle/shape volumes
 		float ScaledSubmergedVol = SubmergedVol;
 		float TotalParticleVol;
-		ScaleSubmergedVolume(ParticleVol, ShapeVolGeom, ScaledSubmergedVol, TotalParticleVol);
+		ScaleSubmergedVolume(ParticleVol, ShapeVol, ScaledSubmergedVol, TotalParticleVol);
 
 		// Compute buoyant force
 		//

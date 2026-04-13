@@ -18,6 +18,7 @@ namespace Chaos
 class FBuoyancyWaterSampler;
 class FBuoyancyConstantSplineSampler;
 class FBuoyancyShallowWaterSampler;
+class FBuoyancyConstantSplineWithWavesSampler;
 
 struct FBuoyancyParticleData;
 
@@ -146,6 +147,9 @@ namespace BuoyancyAlgorithms
 	// maximum possible output value of the non-scaled ComputeSubmergedVolume.
 	Chaos::FRealSingle ComputeShapeVolume(const Chaos::FGeometryParticleHandle* Particle, const bool UseBoundingBoxVolume = true);
 
+	// Compute both bounding box and geometric shape volumes in a single traversal.
+	void ComputeShapeVolumes(const Chaos::FGeometryParticleHandle* Particle, Chaos::FRealSingle& OutBBoxVol, Chaos::FRealSingle& OutGeomVol);
+
 	//
 	void ScaleSubmergedVolume(const Chaos::FPBDRigidsEvolutionGBF& Evolution, const Chaos::FGeometryParticleHandle* Particle, const bool UseBoundingBoxVolume, Chaos::FRealSingle& SubmergedVol, Chaos::FRealSingle& TotalVol);
 
@@ -190,7 +194,7 @@ namespace BuoyancyAlgorithms
 	void ComputeSubmergedVolumeAndForcesForShape(
 		const Chaos::FGeometryParticleHandle* SubmergedParticle, const ShapeType& BoxShape,
 		const Chaos::FPBDRigidsEvolution& Evolution, float DeltaSeconds, const float WaterDensity, const float WaterDrag, const float WaterLift,
-		const float ParticleVol, const float ShapeVolGeom,
+		const float ParticleVol, const float ShapeVol,
 		const Chaos::FRigidTransform3 &ShapeWorldTransform, TSharedPtr<SamplerType> WaterSampler,
 		float& OutSubmergedVol, Chaos::FVec3& OutSubmergedCoM,
 		Chaos::FVec3& OutForce, Chaos::FVec3& OutTorque,
@@ -300,6 +304,6 @@ namespace BuoyancyAlgorithms
 
 	// compute the force the buoyancy exerts on a shape
 	void ComputeBuoyantForceForShape(const Chaos::FPBDRigidsEvolution& Evolution, const Chaos::FPBDRigidParticleHandle* RigidParticle, const float DeltaSeconds, const float WaterDensity,
-		const float ParticleVol, const float ShapeVolGeom,
+		const float ParticleVol, const float ShapeVol,
 		const Chaos::FVec3& SubmergedCoM, const float SubmergedVol, const Chaos::FVec3& WaterN, Chaos::FVec3& OutWorldBuoyantForce, Chaos::FVec3& OutWorldBuoyantTorque);
 }
