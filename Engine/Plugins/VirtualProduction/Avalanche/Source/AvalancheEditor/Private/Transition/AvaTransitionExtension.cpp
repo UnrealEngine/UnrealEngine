@@ -139,8 +139,15 @@ void FAvaTransitionExtension::ExtendSettingsCategory(IDetailCategoryBuilder& InC
 {
 	if (IAvaTransitionBehavior* TransitionBehavior = GetTransitionBehavior())
 	{
+		const TArray<UObject*> TransitionBehaviorObjects = { &TransitionBehavior->AsUObject() };
+
 		InCategoryBuilder.SetDisplayName(LOCTEXT("CategoryDisplayName", "Transition Logic"));
-		InCategoryBuilder.AddExternalObjectProperty({ &TransitionBehavior->AsUObject() }, TEXT("StateTreeReference"));
+
+		TransitionBehavior->ForEachDetailsEditableProperty(
+			[&InCategoryBuilder, &TransitionBehaviorObjects](const IAvaTransitionBehavior::FPropertyContext& InPropertyContext)
+			{
+				InCategoryBuilder.AddExternalObjectProperty(TransitionBehaviorObjects, InPropertyContext.Name);
+			});
 	}
 }
 
