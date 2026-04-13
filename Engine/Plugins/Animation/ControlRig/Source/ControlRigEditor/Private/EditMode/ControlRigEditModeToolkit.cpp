@@ -22,7 +22,6 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "EditMode/SControlRigOutliner.h"
-#include "EditMode/SControlRigSpacePicker.h"
 #include "LevelEditor.h"
 #include "PropertyEditorModule.h"
 #include "SLevelViewport.h"
