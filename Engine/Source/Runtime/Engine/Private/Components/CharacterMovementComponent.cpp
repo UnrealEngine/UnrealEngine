@@ -4784,12 +4784,18 @@ FVector UCharacterMovementComponent::FindWaterLine(FVector InWater, FVector Outo
 {
 	FVector Result = OutofWater;
 
+	if (!IsValid(CharacterOwner))
+	{
+		return Result;
+	}
+
 	TArray<FHitResult> Hits;
 	GetWorld()->LineTraceMultiByChannel(Hits, OutofWater, InWater, UpdatedComponent->GetCollisionObjectType(), FCollisionQueryParams(SCENE_QUERY_STAT(FindWaterLine), true, CharacterOwner));
 
 	for (const FHitResult& Check : Hits)
 	{
-		if ( !CharacterOwner->IsOwnedBy(Check.HitObjectHandle.FetchActor()) && !Check.Component.Get()->IsWorldGeometry() )
+		const UPrimitiveComponent* HitComponent = Check.Component.Get();
+		if (!CharacterOwner->IsOwnedBy(Check.HitObjectHandle.FetchActor()) && HitComponent && !HitComponent->IsWorldGeometry())
 		{
 			APhysicsVolume *W = Check.HitObjectHandle.FetchActor<APhysicsVolume>();
 			if ( W && W->bWaterVolume )
