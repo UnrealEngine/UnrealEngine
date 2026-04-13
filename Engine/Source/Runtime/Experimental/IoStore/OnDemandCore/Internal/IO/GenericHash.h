@@ -22,6 +22,7 @@ namespace GenericHash
 
 UE_API FString				ToHex(FMemoryView Memory);
 UE_API FStringBuilderBase&	ToHex(FMemoryView Memory, FStringBuilderBase& Out);
+UE_API void					HashBuffer(FMutableMemoryView Dst, FMemoryView Src);
 
 } // namespace UE::GenericHash
 
@@ -35,6 +36,9 @@ struct THash
 	const uint8*		GetData() const { return Hash; }
 	SIZE_T				GetSize() const { return Size; }
 	FMemoryView			GetView() const { return FMemoryView(Hash, Size); }
+
+	static THash		HashBuffer(FMemoryView Memory);
+	static void			HashBuffer(FMemoryView Memory, THash& Out);
 
 	static THash		From(FMemoryView Memory);
 	static THash		From(const uint8* Data, SIZE_T DataSize);
@@ -105,6 +109,20 @@ THash<BitCount> THash<BitCount>::From(const FIoHash& IoHash)
 {
 	THash<BitCount> Hash;
 	FMemory::Memcpy(&Hash, &IoHash, FMath::Min(THash<BitCount>::Size, SIZE_T(20)));
+	return Hash;
+}
+
+template<SIZE_T BitCount>
+void THash<BitCount>::HashBuffer(FMemoryView Memory, THash<BitCount>& Out)
+{
+	GenericHash::HashBuffer(MakeMemoryView(Out.Hash, Out.GetSize()), Memory);
+}
+
+template<SIZE_T BitCount>
+THash<BitCount> THash<BitCount>::HashBuffer(FMemoryView Memory)
+{
+	THash<BitCount> Hash;
+	GenericHash::HashBuffer(MakeMemoryView(Hash.Hash, Hash.GetSize()), Memory);
 	return Hash;
 }
 
