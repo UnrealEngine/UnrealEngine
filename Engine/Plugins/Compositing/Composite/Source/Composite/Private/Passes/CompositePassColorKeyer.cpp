@@ -56,6 +56,8 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 		SHADER_PARAMETER(FVector3f, KeyColor)
 		SHADER_PARAMETER(FVector4f, Params0)
 		SHADER_PARAMETER(FVector4f, Params1)
+		SHADER_PARAMETER(uint32, KeyerMode)
+		SHADER_PARAMETER(uint32, bDisplaySpaceLuminance)
 		SHADER_PARAMETER(uint32, ScreenType)
 		SHADER_PARAMETER(uint32, Visualization)
 		SHADER_PARAMETER(uint32, bPreserveVignetteAfterKey)
@@ -121,6 +123,7 @@ namespace UE::Composite::Private
 		}
 
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+		const FIntPoint OutputSize = Output.ViewRect.Size();
 
 		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 
@@ -133,6 +136,8 @@ namespace UE::Composite::Private
 		PassParameters->KeyColor = FVector3f(KeyColor);
 		PassParameters->Params0 = Params0;
 		PassParameters->Params1 = Params1;
+		PassParameters->KeyerMode = static_cast<uint32>(KeyerMode);
+		PassParameters->bDisplaySpaceLuminance = static_cast<uint32>(bDisplaySpaceLuminance);
 		PassParameters->ScreenType = static_cast<uint32>(ScreenType);
 		PassParameters->Visualization = static_cast<uint32>(Visualization);
 		PassParameters->bPreserveVignetteAfterKey = static_cast<uint32>(bPreserveVignetteAfterKey);
@@ -165,7 +170,6 @@ namespace UE::Composite::Private
 		PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(CleanPlateResource != nullptr);
 		PermutationVector.Set<FCompositePassColorKeyerShader::FDespillOnly>(bDespillOnly);
 
-		const FIntPoint OutputSize = Output.ViewRect.Size();
 		TShaderMapRef<FCompositePassColorKeyerShader> PixelShader(GlobalShaderMap, PermutationVector);
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
@@ -303,7 +307,7 @@ void UCompositePassColorKeyer::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		case ECompositeColorKeyerScreenType::Blue:
 			KeyColor = FLinearColor::Blue;
 			break;
-		
+
 		default:
 			checkNoEntry();
 			break;
@@ -311,4 +315,32 @@ void UCompositePassColorKeyer::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	}
 }
 #endif
+
+UCompositePassLumaKeyer::UCompositePassLumaKeyer(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+	, LumaRange(0.0f, 1.0f)
+	, Visualization(ECompositeColorKeyerVisualization::Key)
+	, bInvertAlpha(false)
+	, bDisplaySpaceLuminance(true)
+	, DenoiseMethod(ECompositeDenoiseMethod::None)
+{
+}
+
+UCompositePassLumaKeyer::~UCompositePassLumaKeyer() = default;
+
+FCompositeCorePassProxy* UCompositePassLumaKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+{
+	using namespace UE::Composite::Private;
+
+	FCompositePassColorKeyerProxy* Proxy = InFrameAllocator.Create<FCompositePassColorKeyerProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
+	Proxy->KeyerMode = ECompositeColorKeyerMode::Luma;
+	Proxy->DenoiseMethod = DenoiseMethod;
+	Proxy->bInvertAlpha = bInvertAlpha;
+	Proxy->Visualization = Visualization;
+	// Pack LumaRange into Params1.xy (the same slots chroma uses for AlphaThreshold).
+	Proxy->Params1 = FVector4f(LumaRange.X, LumaRange.Y, 0.0f, 0.0f);
+	Proxy->bDisplaySpaceLuminance = bDisplaySpaceLuminance;
+
+	return Proxy;
+}
 

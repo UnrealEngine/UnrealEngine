@@ -26,6 +26,14 @@ enum class ECompositeColorKeyerScreenType : uint8
 	Blue = 2
 };
 
+/** Keying mode: chroma key (color-based) or luma key (luminance-based). */
+UENUM(BlueprintType)
+enum class ECompositeColorKeyerMode : uint8
+{
+	Chroma = 0 UMETA(DisplayName = "Chroma Key"),
+	Luma   = 1 UMETA(DisplayName = "Luma Key"),
+};
+
 /** Denoising method applied before keying. */
 UENUM(BlueprintType)
 enum class ECompositeDenoiseMethod : uint8
@@ -59,7 +67,7 @@ public:
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
 	UE_API virtual void PostLoad() override;
-	
+
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -147,6 +155,45 @@ private:
 	friend class FCompositePassColorKeyerCustomization;
 };
 
+/**
+ * Luma keyer: derives alpha from pixel luminance.
+*/
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Luma Keyer"))
+class UCompositePassLumaKeyer : public UCompositePassBase
+{
+	GENERATED_BODY()
+
+public:
+	UE_API UCompositePassLumaKeyer(const FObjectInitializer& ObjectInitializer);
+	UE_API ~UCompositePassLumaKeyer();
+
+	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
+
+public:
+	/** Luminance range [min, max] that maps to alpha [0, 1]. Pixels with luminance below min are fully transparent; above max are fully opaque. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (ClampMin = 0.0f, ClampMax = 1.0f, UIMin = 0.0f, UIMax = 1.0f))
+	FVector2f LumaRange;
+
+	/** Vizualize the alpha key or fill. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
+	ECompositeColorKeyerVisualization Visualization;
+
+	/** Invert the alpha key. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	bool bInvertAlpha;
+
+	/**
+	 * When enabled, luminance is computed after converting the pixel to display space (sRGB encoding) rather than in linear light.
+	 * This matches the luma-key behavior of other tools, where LumaRange values correspond to what you see on screen.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	bool bDisplaySpaceLuminance;
+
+	/** Denoising method applied before the keyer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	ECompositeDenoiseMethod DenoiseMethod;
+};
+
 namespace UE
 {
 	namespace Composite
@@ -164,13 +211,15 @@ namespace UE
 				/** Adds the color keyer RDG pass and returns a premultiplied keyed RGBA output. */
 				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
+				/** Whether this proxy uses chroma or luma keying. */
+				ECompositeColorKeyerMode          KeyerMode              = ECompositeColorKeyerMode::Chroma;
 				/** Background screen color used to drive the key algorithm. */
 				ECompositeColorKeyerScreenType    ScreenType             = ECompositeColorKeyerScreenType::Green;
 				/** Static background reference color; used when no clean plate is provided. */
 				FLinearColor                      KeyColor;
 				/** Shader parameter vector: (RedWeight, GreenWeight, BlueWeight, DespillStrength). */
 				FVector4f                         Params0                = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-				/** Shader parameter vector: (AlphaMin, AlphaMax, DevignetteStrength, unused). */
+				/** Shader parameter vector: chroma=(AlphaMin, AlphaMax, DevignetteStrength, unused), luma=(LumaMin, LumaMax, 0, 0). */
 				FVector4f                         Params1                = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 				/** Which output channel to display: final composite key, fill layer, or raw alpha matte. */
 				ECompositeColorKeyerVisualization Visualization          = ECompositeColorKeyerVisualization::Key;
@@ -182,6 +231,8 @@ namespace UE
 				bool                              bDespillOnly           = false;
 				/** When true, the output alpha is inverted (1 − alpha). */
 				bool                              bInvertAlpha           = false;
+				/** When true, luminance is computed in display (sRGB encoding) space to match other tools. */
+				bool                              bDisplaySpaceLuminance = false;
 				/** Weak pointer to the clean plate texture used as the per-pixel background reference. Null when KeyColor is used instead. */
 				TWeakObjectPtr<UTexture>          CleanPlateWeakPtr;
 			};

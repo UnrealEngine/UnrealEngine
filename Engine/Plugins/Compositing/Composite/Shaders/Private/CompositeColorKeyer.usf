@@ -18,6 +18,8 @@ FScreenTransform SvPositionToInputTextureUV;
 float3 KeyColor;
 float4 Params0;
 float4 Params1;
+uint KeyerMode;
+uint bDisplaySpaceLuminance;
 uint ScreenType;
 uint Visualization;
 uint bInvertAlpha;
@@ -50,16 +52,8 @@ float4 Output(float4 Color)
 	return Premultiply(Color);
 }
 
-void MainPS(
-    float4 SvPosition : SV_POSITION,
-    out float4 OutColor : SV_Target0)
+float4 MainPS(float4 SvPosition : SV_POSITION) : SV_Target0
 {
-	// Input parameters
-	const float3 ChannelWeights = Params0.xyz;
-	const float DespillStrength = Params0.w;
-	const float AlphaMin = Params1.x;
-	const float AlphaMax = Params1.y;
-	const float DevignetteStrength = Params1.z;
 	float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
 
 	float4 Foreground = Input_Texture.SampleLevel(Input_Sampler, InputUV, 0);
@@ -74,27 +68,45 @@ void MainPS(
 #if !USE_DESPILL_ONLY
 	float2 ScreenPos = UVToScreenPos(InputUV, Input_Extent);
 	float AspectRatio = Output_ViewportSize.y * Output_ViewportSizeInverse.x;
+	float DevignetteStrength = Params1.z;
+	float AlphaMin = Params1.x;
+	float AlphaMax = Params1.y;
 	float VignetteMask = Vignette(ScreenPos, AspectRatio, DevignetteStrength);
 
-	if(DevignetteStrength > ZeroEpsilon)
-	{
-		Result.rgb *= rcp(VignetteMask);
-	}
-
 	BRANCH
-	if(ScreenType == 0)
+	if (KeyerMode == 1) // Luma key: derive alpha from pixel luminance.
 	{
-		Result = RedScreenKeyer(Result, Background, ChannelWeights[1], ChannelWeights[2]);
+		// C++ packs LumaRange into Params1.xy when KeyerMode == Luma.
+		float3 LumaInput = bDisplaySpaceLuminance ? LinearToSrgb(Foreground.rgb) : Foreground.rgb;
+		float Luma = Luminance(LumaInput);
+		Result.a = Linearstep(AlphaMin, AlphaMax, Luma) * Foreground.a;
 	}
-	else if(ScreenType == 1)
+	else // Chroma key (KeyerMode == 0)
 	{
-		Result = GreenScreenKeyer(Result, Background, ChannelWeights[0], ChannelWeights[2]);
-	}
-	else if(ScreenType == 2)
-	{
-		Result = BlueScreenKeyer(Result, Background, ChannelWeights[0], ChannelWeights[1]);
+		float3 ChannelWeights = Params0.xyz;
+
+		if(DevignetteStrength > ZeroEpsilon)
+		{
+			Result.rgb *= rcp(VignetteMask);
+		}
+
+		BRANCH
+		if(ScreenType == 0)
+		{
+			Result = RedScreenKeyer(Result, Background, ChannelWeights[1], ChannelWeights[2]);
+		}
+		else if(ScreenType == 1)
+		{
+			Result = GreenScreenKeyer(Result, Background, ChannelWeights[0], ChannelWeights[2]);
+		}
+		else if(ScreenType == 2)
+		{
+			Result = BlueScreenKeyer(Result, Background, ChannelWeights[0], ChannelWeights[1]);
+		}
 	}
 #endif
+
+	float DespillStrength = Params0.w;
 
 	BRANCH
 	if(DespillStrength > 0.0f)
@@ -115,14 +127,20 @@ void MainPS(
 	}
 
 #if !USE_DESPILL_ONLY
-	if(bPreserveVignetteAfterKey > 0 && DevignetteStrength > ZeroEpsilon)
+	// Chroma-only post-processing: vignette re-application and alpha threshold.
+	// In luma mode DespillStrength and DevignetteStrength are packed as 0, so both branches
+	// are natural no-ops, but we still gate on KeyerMode to make the intent explicit.
+	if (KeyerMode == 0)
 	{
-		Result.rgb *= VignetteMask;
-	}
+		if(bPreserveVignetteAfterKey > 0 && DevignetteStrength > ZeroEpsilon)
+		{
+			Result.rgb *= VignetteMask;
+		}
 
-	// Apply final alpha threshold
-	Result.a = Linearstep(AlphaMin, AlphaMax, Result.a);
+		// Apply final alpha threshold
+		Result.a = Linearstep(AlphaMin, AlphaMax, Result.a);
+	}
 #endif
 
-	OutColor = Output(Result);
+	return Output(Result);
 }
