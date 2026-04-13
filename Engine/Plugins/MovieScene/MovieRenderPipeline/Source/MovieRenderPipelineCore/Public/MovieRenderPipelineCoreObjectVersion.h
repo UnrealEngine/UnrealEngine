@@ -17,6 +17,9 @@ struct FMovieRenderPipelineCoreObjectVersion
 		/** Added bOnlyMatchComponents to some conditions within graph collections, defaulting to true. */
 		OnlyMatchComponentsAdded,
 
+		/** Added EMoviePipelineConfigMode to UMoviePipelineExecutorJob. Pre-existing assets derive the mode from pointer state in Serialize(). */
+		JobConfigModeAdded,
+
 		// --- Add new versions above this line ---
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
