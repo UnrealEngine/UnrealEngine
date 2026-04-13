@@ -48,7 +48,7 @@ void UTedsActorFolderSyncFactory::RegisterLabelQueries(UE::Editor::DataStorage::
 	InDataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync folder name to label column"),
-			FProcessor(EQueryTickPhase::PostPhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			FProcessor(EQueryTickPhase::PrePhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[this](IQueryContext& Context, RowHandle RowHandle, const FTypedElementLabelColumn& LabelColumn,
 				const FTypedElementLabelHashColumn& LabelHashColumn, const FFolderCompatibilityColumn& FolderColumn,
@@ -71,7 +71,7 @@ void UTedsActorFolderSyncFactory::RegisterLabelQueries(UE::Editor::DataStorage::
 	InDataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync label column to folder name"),
-			FProcessor(EQueryTickPhase::PostPhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+			FProcessor(EQueryTickPhase::PostPhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, const FFolderCompatibilityColumn& FolderColumn,
 				FTypedElementLabelColumn& LabelColumn, FTypedElementLabelHashColumn& LabelHashColumn)
