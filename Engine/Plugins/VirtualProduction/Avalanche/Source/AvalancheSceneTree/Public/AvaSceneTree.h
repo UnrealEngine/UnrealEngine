@@ -20,11 +20,22 @@ struct AVALANCHESCENETREE_API FAvaSceneTree
 
 	void PostSerialize(const FArchive& Ar);
 
-	FAvaSceneTreeNode& GetRootNode() { return RootNode; }
+	FAvaSceneTreeNode& GetRootNode()
+	{
+		return RootNode;
+	}
 
-	const FAvaSceneTreeNode& GetRootNode() const { return RootNode; }
+	const FAvaSceneTreeNode& GetRootNode() const
+	{
+		return RootNode;
+	}
 
 	FAvaSceneTreeNode* FindTreeNode(const FAvaSceneItem& InItem);
+
+	int32 GetSceneItemCount() const
+	{
+		return SceneItems.Num();
+	}
 
 	/**
 	 * Finds tree node using the object map to avoid FAvaSceneItem allocation
@@ -45,7 +56,7 @@ struct AVALANCHESCENETREE_API FAvaSceneTree
 	void Reset();
 
 	/** Returns all resolved child actors of a specified parent actor in the scene tree. */
-	TArray<AActor*> GetChildActors(AActor* const InParentActor) const;
+	TArray<AActor*> GetChildActors(const AActor* InParentActor) const;
 
 	/** Returns all root actors in this tree */
 	TArray<AActor*> GetRootActors(const ULevel* InLevel) const;

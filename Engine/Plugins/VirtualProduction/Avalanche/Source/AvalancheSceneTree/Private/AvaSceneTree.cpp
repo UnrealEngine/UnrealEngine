@@ -194,7 +194,7 @@ void FAvaSceneTree::UpdateTreeNodes()
 	}
 }
 
-TArray<AActor*> FAvaSceneTree::GetChildActors(AActor* const InParentActor) const
+TArray<AActor*> FAvaSceneTree::GetChildActors(const AActor* InParentActor) const
 {
 	TArray<AActor*> OutActors;
 
