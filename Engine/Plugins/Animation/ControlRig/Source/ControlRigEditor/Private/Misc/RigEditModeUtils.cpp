@@ -9,19 +9,25 @@ namespace UE::ControlRigEditor
 {
 FInitialSpacePickerSelection DetermineInitialSpacePickerSelection(FControlRigEditMode& InEditMode)
 {
-	TMap<UControlRig*, TArray<FRigElementKey>> SelectedControlRigsAndControls;
-	InEditMode.GetAllSelectedControls(SelectedControlRigsAndControls);
-	
-	TArray<UControlRig*> ControlRigs;
-	TArray<TArray<FRigElementKey>> AllSelectedControls;
-	SelectedControlRigsAndControls.GenerateKeyArray(ControlRigs);
-	SelectedControlRigsAndControls.GenerateValueArray(AllSelectedControls);
-	
-	//mz todo handle multiple control rigs with space picker
-	UControlRig* RuntimeRig = ControlRigs.IsEmpty() ? nullptr : ControlRigs[0];
-	TArray<FRigElementKey> SelectedControls = AllSelectedControls.IsEmpty() ? TArray<FRigElementKey>() : MoveTemp(AllSelectedControls[0]);
-	URigHierarchy* Hierarchy = RuntimeRig ? RuntimeRig->GetHierarchy() : nullptr;
+	TMap<UControlRig*, TArray<FRigElementKey>> RigToControlsMap;
+	InEditMode.GetAllSelectedControls(RigToControlsMap);
 
-	return FInitialSpacePickerSelection{ MoveTemp(SelectedControls), RuntimeRig, Hierarchy };
+	FInitialSpacePickerSelection Result;
+	Algo::TransformIf(RigToControlsMap, Result.WeakHierarchyToControlsMap,
+		[](const TTuple<UControlRig*, TArray<FRigElementKey>>& RigToControlPair)
+		{
+			return
+				RigToControlPair.Key &&
+				RigToControlPair.Key->GetHierarchy();
+		},
+		[](const TTuple<UControlRig*, TArray<FRigElementKey>>& RigToControlPair)
+		{
+			return MakeTuple(
+				TWeakObjectPtr<URigHierarchy>(RigToControlPair.Key->GetHierarchy()),
+				RigToControlPair.Value);
+		});
+
+	return Result;
 }
+
 }

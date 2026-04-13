@@ -61,7 +61,6 @@
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Settings/LevelEditorViewportSettings.h"
-#include "Editor/SRigSpacePickerWidget.h"
 #include "ControlRigSpaceChannelEditors.h"
 #include "ControlRigSequencerEditorLibrary.h"
 #include "LevelSequence.h"
@@ -88,14 +87,14 @@
 #include "Slate/SceneViewport.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Misc/RigEditModeUtils.h"
-#include "Picker/FloatingSpacePickerManager.h"
+#include "SpacePicker/RigFloatingSpacePickerManager.h"
+#include "SpacePicker/Views/SRigSpacePickerMenuEntry.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tools/ControlRigFrustumSelectInteraction.h"
 #include "Tools/MotionTrailOptions.h"
 #include "Transform/TransformableHandleUtils.h"
 #include "Features/IModularFeatures.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
-#include "Picker/SFloatingSpacePicker_Base.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditMode)
@@ -3612,11 +3611,10 @@ void FControlRigEditMode::OpenTabMenu()
 
 	// add space picker widget
 	{
-		constexpr bool bWidgetAsMenuEntry = true;
-		if (TSharedPtr<SFloatingSpacePicker_Base> SpacePicker = GetSpacePickerManager().CreateSpacePicker(bWidgetAsMenuEntry))
+		if (const TSharedPtr<SRigSpacePickerMenuEntry> SpacePickerMenuEntry = GetSpacePickerManager().CreateSpacePickerMenuEntry())
 		{
 			MenuBuilder.BeginSection("SpacePicker", LOCTEXT("SpacePicker", "Switch Space"));
-			MenuBuilder.AddWidget(SpacePicker.ToSharedRef(), FText::GetEmpty());
+			MenuBuilder.AddWidget(SpacePickerMenuEntry.ToSharedRef(), FText::GetEmpty());
 			MenuBuilder.EndSection();
 		}
 	}
@@ -3652,13 +3650,13 @@ void FControlRigEditMode::OpenSpacePickerWidget()
 	GetSpacePickerManager().SummonSpacePickerAtCursor();
 }
 
-UE::ControlRigEditor::FFloatingSpacePickerManager& FControlRigEditMode::GetSpacePickerManager()
+UE::ControlRigEditor::FRigFloatingSpacePickerManager& FControlRigEditMode::GetSpacePickerManager()
 {
 	using namespace UE::ControlRigEditor;
 	
 	if (!FloatingSpacePickerManager)
 	{
-		FloatingSpacePickerManager = MakePimpl<FFloatingSpacePickerManager>(*this);
+		FloatingSpacePickerManager = MakePimpl<FRigFloatingSpacePickerManager>(*this);
 	}
 	
 	return *FloatingSpacePickerManager;

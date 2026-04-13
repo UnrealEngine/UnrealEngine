@@ -12,10 +12,10 @@
 #include "MovieSceneKeyStruct.h"
 #include "SequencerChannelTraits.h"
 #include "Channels/MovieSceneChannelHandle.h"
+#include "RigSpacePickerBakeSettings.h"
 
 #include "Sequencer/MovieSceneControlRigSpaceChannel.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
-#include "Editor/SRigSpacePickerWidget.h"
 #include "Containers/SortedMap.h"
 #include "KeyBarCurveModel.h"
 

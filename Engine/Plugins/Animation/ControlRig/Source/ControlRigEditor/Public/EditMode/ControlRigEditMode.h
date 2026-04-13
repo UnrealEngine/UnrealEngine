@@ -59,7 +59,7 @@ class UMovieSceneSection;
 class UControlRigEditModeSettings;
 class UEditorTransformGizmoContextObject;
 struct FRotationContext;
-namespace UE::ControlRigEditor { class FFloatingSpacePickerManager; }
+namespace UE::ControlRigEditor { class FRigFloatingSpacePickerManager; }
 
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FOnGetRigElementTransform, const FRigElementKey& /*RigElementKey*/, bool /*bLocal*/, bool /*bOnDebugInstance*/);
 DECLARE_DELEGATE_ThreeParams(FOnSetRigElementTransform, const FRigElementKey& /*RigElementKey*/, const FTransform& /*Transform*/, bool /*bLocal*/);
@@ -443,10 +443,10 @@ protected:
 	FGuid LastMovieSceneSig;
 
 	/**  Handles spawning the floating space picker. Ensures only one can be created at the time. Removes the widget when destroyed.  */
-	TPimplPtr<UE::ControlRigEditor::FFloatingSpacePickerManager> FloatingSpacePickerManager;
+	TPimplPtr<UE::ControlRigEditor::FRigFloatingSpacePickerManager> FloatingSpacePickerManager;
 	
 	/** Lazy creation of the picker manager. */
-	UE::ControlRigEditor::FFloatingSpacePickerManager& GetSpacePickerManager();
+	UE::ControlRigEditor::FRigFloatingSpacePickerManager& GetSpacePickerManager();
 
 	/** The scope for the interaction, one per manipulated Control rig */
 	TMap<UControlRig*, TUniquePtr<FControlRigInteractionScope>> InteractionScopes;
