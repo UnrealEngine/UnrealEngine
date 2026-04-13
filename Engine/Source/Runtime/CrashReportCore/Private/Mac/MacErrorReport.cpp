@@ -157,8 +157,9 @@ FText FMacErrorReport::DiagnoseReport() const
 			return FText::FromString("Failed to create diagnosis information.");
 		}
 	}
-#endif
+#else
 	return FText::FromString(TEXT("Failed to load CrashDebugHelper."));
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

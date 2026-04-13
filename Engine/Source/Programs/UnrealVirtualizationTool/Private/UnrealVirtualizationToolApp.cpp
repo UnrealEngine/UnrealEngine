@@ -402,26 +402,20 @@ EInitResult FUnrealVirtualizationToolApp::CreateCommandFromString(const FString&
 		case EMode::Changelist:
 			CurrentCommand = CreateCommand<FVirtualizeLegacyChangeListCommand>(LexToString(Mode), Cmdline);
 			return CurrentCommand.IsValid() ? EInitResult::Success : EInitResult::Error;
-			break;
 		case EMode::PackageList:
 			CurrentCommand = CreateCommand<FVirtualizeLegacyPackageListCommand>(LexToString(Mode), Cmdline);
 			return CurrentCommand.IsValid() ? EInitResult::Success : EInitResult::Error;
-			break;
 		case EMode::Virtualize:
 			CurrentCommand = CreateCommand<FVirtualizeCommand>(CommandName, Cmdline);
 			return CurrentCommand.IsValid() ? EInitResult::Success : EInitResult::Error;
-			break;
 		case EMode::Rehydrate:
 			CurrentCommand = CreateCommand<FRehydrateCommand>(CommandName, Cmdline);
 			return CurrentCommand.IsValid() ? EInitResult::Success : EInitResult::Error;
-			break;
 		case EMode::Unknown:
 		default:
 			UE_LOGF(LogVirtualizationTool, Error, "Unexpected value for the cmdline switch 'Mode', this is a required parameter!");
 			PrintCmdLineHelp();
 			return EInitResult::Error;
-
-			break;
 	}
 }
 

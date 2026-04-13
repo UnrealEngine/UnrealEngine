@@ -72,9 +72,9 @@ FORCEINLINE uint32 FBacktracer::GetBacktraceId(uint64* StackFrames, uint32 NumSt
 	// Add to queue to be processed. This might block until there is room in the
 	// queue (i.e. the processing thread has caught up processing).
 	return CallstackTracer.AddCallstack(BacktraceEntry);
-#endif
-
+#else
 	return 0;
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////

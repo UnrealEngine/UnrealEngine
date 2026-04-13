@@ -69,9 +69,9 @@ static FString ConvertToNativePath(const FString& Filename, bool bForWrite)
 			return ReadPathBase + Result.ToLower();
 		}
 	}
-#endif
-	
+#else
 	return Result;
+#endif
 }
 
 //
