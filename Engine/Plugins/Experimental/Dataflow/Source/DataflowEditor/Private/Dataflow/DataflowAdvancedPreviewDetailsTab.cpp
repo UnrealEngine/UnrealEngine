@@ -245,11 +245,15 @@ FReply SDataflowAdvancedPreviewDetailsTab::RemoveOrResetProfileButtonClick()
 {
 	const FPreviewSceneProfile& CurrentProfile = DefaultSettings->Profiles[ProfileIndex];
 	
+	const FScopedTransaction Transaction(
+		CurrentProfile.bIsEngineDefaultProfile 
+			? FText::Format(LOCTEXT("ResetSceneProfile", "Reset Preview Scene Profile ({0})"), FText::FromString(CurrentProfile.ProfileName))
+			: FText::Format(LOCTEXT("RemoveSceneProfile", "Remove Preview Scene Profile ({0})"), FText::FromString(CurrentProfile.ProfileName))
+	);
+	DefaultSettings->Modify();
+	
 	if (CurrentProfile.bIsEngineDefaultProfile)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("ResetSceneProfile", "Reset Preview Scene Profile"));
-		DefaultSettings->Modify();
-
 		const FPreviewSceneProfile* DefaultEditorProfile = GetMutableDefault<UDefaultEditorProfiles>()->GetProfile(CurrentProfile.ProfileName);
 		if (DefaultEditorProfile)
 		{
@@ -262,9 +266,6 @@ FReply SDataflowAdvancedPreviewDetailsTab::RemoveOrResetProfileButtonClick()
 		// if we get here, it means an engine-provided default profile was removed from the engine,
 		// in which case we should remove it...
 	}
-
-	const FScopedTransaction Transaction(LOCTEXT("RemoveSceneProfile", "Remove Preview Scene Profile"));
-	DefaultSettings->Modify();
 
 	// Remove currently selected profile 
 	DefaultSettings->Profiles.RemoveAt(ProfileIndex);
