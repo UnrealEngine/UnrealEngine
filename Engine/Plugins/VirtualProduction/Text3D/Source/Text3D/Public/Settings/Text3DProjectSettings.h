@@ -109,6 +109,11 @@ public:
 	bool GetDebugMode() const;
 #endif
 
+	bool GetUseExistingCharactersAsTemplates() const
+	{
+		return bUseExistingCharactersAsTemplates;
+	}
+
 protected:
 	void AddMaterial(FText3DMaterialKey&& InKey, TSoftObjectPtr<UMaterial>&& InMaterial);
 
@@ -151,6 +156,13 @@ protected:
 	/** Once a glyph mesh becomes unused, how long to wait before a cleanup happens. <= 0 means immediate. */
 	UPROPERTY(Config, EditAnywhere, Category="Text3D")
 	float FontFaceGlyphCleanupDelay = 5.f;
+
+	/**
+	 * If enabled, when generating components for characters, attempt to use existing character components as templates.
+	 * New characters components will duplicate from these existing character components, rather than constructing default ones.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Text3D Renderer")
+	bool bUseExistingCharactersAsTemplates = true;
 
 #if WITH_EDITORONLY_DATA
 	/** Favorites fonts pinned in the font viewer dropdown */
