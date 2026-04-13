@@ -7,6 +7,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "Components/SplineComponent.h"
+#include "MeshPartitionChannel.h"
 #include "MeshPartitionModifierComponent.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Polygon2.h"
@@ -48,6 +49,35 @@ enum class ESplineModifierBlendMode : uint8
 	Max
 };
 
+/** Which outputs a spline modifier writes. */
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class ESplineModifierWriteMode : uint8
+{
+	/** Displace vertex positions along the spline projection direction. */
+	Positions	= (1 << 0),
+
+	/** Write to weight channels using the spline falloff as the blending alpha. */
+	Weights		= (1 << 1)
+};
+ENUM_CLASS_FLAGS(ESplineModifierWriteMode);
+
+/** How a spline modifier's weight channel value is combined with existing values. */
+UENUM()
+enum class ESplineWeightBlendMode : uint8
+{
+	/** The new value replaces the existing value, blended by the spline falloff. */
+	AlphaBlend,
+
+	/** The new value is added to the existing value, scaled by the spline falloff. */
+	Additive,
+
+	/** Takes the minimum of the existing and new values, blended by the spline falloff. */
+	Min,
+
+	/** Takes the maximum of the existing and new values, blended by the spline falloff. */
+	Max
+};
+
 UENUM()
 enum class ESplineModifierInteriorSmoothMode : uint8
 {
@@ -59,6 +89,28 @@ enum class ESplineModifierInteriorSmoothMode : uint8
 
 	/* Transfers the underlying Megamesh surface detail to fit within the spline boundary. */
 	DetailPreserving = 3
+};
+
+/**
+* Describes a single weight channel entry for a spline modifier. The spline's own falloff (HeightAlpha)
+* is used as the blending alpha.
+*/
+USTRUCT()
+struct FSplineModifierWeightEntry
+{
+	GENERATED_BODY()
+
+	/** Which weight channel to write. */
+	UPROPERTY(EditAnywhere, Category = "", meta = (GetOptions = "GetMegaMeshDefinitionChannels", NoResetToDefault))
+	MeshPartition::FChannelName WeightChannelName;
+
+	/** The value to write at full influence. */
+	UPROPERTY(EditAnywhere, Category = "")
+	double Value = 1.0;
+
+	/** How the value is blended with the existing channel value. */
+	UPROPERTY(EditAnywhere, Category = "")
+	MeshPartition::ESplineWeightBlendMode BlendMode = MeshPartition::ESplineWeightBlendMode::AlphaBlend;
 };
 
 /**
@@ -117,6 +169,12 @@ public:
 		return FalloffDistance;
 	}
 	UE_API void SetFalloffDistance(float InFalloffDistance);
+
+	float GetFalloffPlateauRatio() const
+	{
+		return FalloffPlateauRatio;
+	}
+	UE_API void SetFalloffPlateauRatio(float InFalloffPlateauRatio);
 
 	float GetSplinePolygonErrorTolerance() const
 	{
@@ -177,10 +235,24 @@ private:
 	FString TemplateSplineComponentName;
 
 	/**
+	* Controls which outputs this spline modifier writes.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Coverage", meta = (Bitmask, BitmaskEnum = "/Script/MeshPartitionEditor.ESplineModifierWriteMode"))
+	uint8 WriteMode = static_cast<uint8>(MeshPartition::ESplineModifierWriteMode::Positions | MeshPartition::ESplineModifierWriteMode::Weights);
+
+	/**
 	* Determines how far in projected world distance the spline affects the mesh to either side of it. A higher value results in a slower slope.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Coverage", meta = (UIMin = 5, UIMax = 1500, ClampMin = 0.1))
 	float FalloffDistance = 50.f;
+
+	/**
+	* Fraction of the total falloff distance that is a flat plateau of full influence before the falloff begins.
+	* At 0, the full distance is falloff (triangular profile). At 0.5, half is plateau and half is falloff (trapezoid).
+	* At 1.0, the entire distance is full influence with a hard edge (rectangular profile).
+	*/
+	UPROPERTY(EditAnywhere, Category = "Coverage", meta = (UIMin = 0, UIMax = 1, ClampMin = 0, ClampMax = 1))
+	float FalloffPlateauRatio = 0.0f;
 
 	/**
 	* When true, the scale Y values along the spline are multiplied by FalloffDistance to get the final falloff distance to use.
@@ -311,6 +383,12 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Interior", meta = (EditCondition = "bMeshClosedInterior"))
 	bool bShowDebugSurface = false;
+
+	/**
+	* Weight channels written by this modifier, using the spline falloff as the blending alpha.
+	*/
+	UPROPERTY(EditAnywhere, Category = "WeightChannels")
+	TArray<FSplineModifierWeightEntry> WeightChannels;
 
 	UE_API USplineComponent* GetSplineComponent() const;
 	UE_API void UpdateWhenEdgeFalloffChanges(UCurveBase* Curve, EPropertyChangeType::Type);
