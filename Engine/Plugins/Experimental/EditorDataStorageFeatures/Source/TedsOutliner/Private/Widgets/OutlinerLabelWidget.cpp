@@ -2,6 +2,7 @@
 
 #include "Widgets/OutlinerLabelWidget.h"
 
+#include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/SlateHeaderColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -69,8 +70,11 @@ namespace UE::Editor::DataStorage
 			return 1;
 		}
 		
-		// TODO: When Folders are added in TEDS, they should return 2
-
+		if(Storage.HasColumns<FFolderCompatibilityColumn>(Row))
+		{
+			return 2;
+		}
+		
 		return 3;
 	}
 }
