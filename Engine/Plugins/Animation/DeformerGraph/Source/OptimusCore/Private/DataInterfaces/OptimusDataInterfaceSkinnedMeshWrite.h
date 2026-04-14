@@ -53,6 +53,7 @@ public:
 	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	bool GetRequiresReadback() const override { return true; }
+	bool GetRequiresPostSubmitCall() const override { return true; }
 	//~ End UComputeDataInterface Interface
 
 	//~ Begin IOptimusOutputBufferWriter Interface
@@ -111,6 +112,7 @@ public:
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
+	void PostSubmit(FComputeContext& Context) const override;
 	void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 

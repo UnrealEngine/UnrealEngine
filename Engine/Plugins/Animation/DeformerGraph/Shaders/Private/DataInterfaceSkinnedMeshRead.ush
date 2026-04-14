@@ -20,6 +20,7 @@ Buffer<float> {DataInterfaceName}_PositionStaticBuffer;
 Buffer<SNORM float4> {DataInterfaceName}_TangentStaticBuffer;
 Buffer<float4> {DataInterfaceName}_ColorStaticBuffer;
 uint {DataInterfaceName}_ColorIndexMask;
+uint {DataInterfaceName}_ReadableOutputBuffers;
 
 uint ReadNumVertices_{DataInterfaceName}()
 {
@@ -30,49 +31,63 @@ float3 ReadPosition_{DataInterfaceName}(uint VertexIndex)
 {
 	uint BufferIndex = (VertexIndex) * 3;
 
-#if READABLE_OUTPUT_BUFFERS & OPTIMUS_SKINNED_MESH_READ_POSITION
-	return float3(
-		{DataInterfaceName}_PositionBufferSRV[BufferIndex + 0], 
-		{DataInterfaceName}_PositionBufferSRV[BufferIndex + 1],
-		{DataInterfaceName}_PositionBufferSRV[BufferIndex + 2]);
-#else
-	return float3(
-		{DataInterfaceName}_PositionStaticBuffer[BufferIndex + 0], 
-		{DataInterfaceName}_PositionStaticBuffer[BufferIndex + 1],
-		{DataInterfaceName}_PositionStaticBuffer[BufferIndex + 2]);
-#endif 
+	if ({DataInterfaceName}_ReadableOutputBuffers & OPTIMUS_SKINNED_MESH_READ_POSITION)
+	{
+		return float3(
+			{DataInterfaceName}_PositionBufferSRV[BufferIndex + 0], 
+			{DataInterfaceName}_PositionBufferSRV[BufferIndex + 1],
+			{DataInterfaceName}_PositionBufferSRV[BufferIndex + 2]);
+	}
+	else
+	{
+		return float3(
+			{DataInterfaceName}_PositionStaticBuffer[BufferIndex + 0], 
+			{DataInterfaceName}_PositionStaticBuffer[BufferIndex + 1],
+			{DataInterfaceName}_PositionStaticBuffer[BufferIndex + 2]);
+	}
 }
 
 float4 ReadTangentX_{DataInterfaceName}(uint VertexIndex)
 {
 	uint BufferIndex = (VertexIndex) * 2;
 	
-#if READABLE_OUTPUT_BUFFERS & OPTIMUS_SKINNED_MESH_READ_TANGENTS
-	return TangentRead_SkinCache({DataInterfaceName}_TangentBufferSRV[BufferIndex]) ;
-#else	
-	return TangentBias_SkinCache({DataInterfaceName}_TangentStaticBuffer[BufferIndex]) ;
-#endif
+	if ({DataInterfaceName}_ReadableOutputBuffers & OPTIMUS_SKINNED_MESH_READ_TANGENTS)
+	{
+		return TangentRead_SkinCache({DataInterfaceName}_TangentBufferSRV[BufferIndex]) ;
+	}
+	else
+	{
+		return TangentBias_SkinCache({DataInterfaceName}_TangentStaticBuffer[BufferIndex]) ;
+	}
 }
 
 float4 ReadTangentZ_{DataInterfaceName}(uint VertexIndex)
 {
 	uint BufferIndex = (VertexIndex) * 2;
-#if READABLE_OUTPUT_BUFFERS & OPTIMUS_SKINNED_MESH_READ_TANGENTS
-	return TangentRead_SkinCache({DataInterfaceName}_TangentBufferSRV[BufferIndex + 1]) ;
-#else	
-	return TangentBias_SkinCache({DataInterfaceName}_TangentStaticBuffer[BufferIndex + 1]) ;
-#endif
+
+	if ({DataInterfaceName}_ReadableOutputBuffers & OPTIMUS_SKINNED_MESH_READ_TANGENTS)
+	{
+		return TangentRead_SkinCache({DataInterfaceName}_TangentBufferSRV[BufferIndex + 1]) ;
+	}
+	else
+	{
+		return TangentBias_SkinCache({DataInterfaceName}_TangentStaticBuffer[BufferIndex + 1]) ;
+	}
 }
 
 float4 ReadColor_{DataInterfaceName}(uint VertexIndex)
 {
 	// Index Mask is used here in case ColorStaticBuffer is bound to the GWhiteVertexBufferWithSRV that is only a few bytes
 	uint BufferIndex = (VertexIndex) & ({DataInterfaceName}_ColorIndexMask);
-#if READABLE_OUTPUT_BUFFERS & OPTIMUS_SKINNED_MESH_READ_COLOR
-	return {DataInterfaceName}_ColorBufferSRV[BufferIndex] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE;
-#else	
-	return {DataInterfaceName}_ColorStaticBuffer[BufferIndex] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE;
-#endif	
+
+	if ({DataInterfaceName}_ReadableOutputBuffers & OPTIMUS_SKINNED_MESH_READ_COLOR)
+	{
+		return {DataInterfaceName}_ColorBufferSRV[BufferIndex] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE;
+	}
+	else
+	{
+		return {DataInterfaceName}_ColorStaticBuffer[BufferIndex] FMANUALFETCH_COLOR_COMPONENT_SWIZZLE;
+	}
 }
 
 
