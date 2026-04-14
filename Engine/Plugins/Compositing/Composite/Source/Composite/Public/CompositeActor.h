@@ -228,12 +228,12 @@ private:
 	FGameplayTag VPRole;
 
 public:
-	/** Convenience function used by layers to request a scene capture component. */
+	/** Convenience function used by passes or layers to request a scene capture component. */
 	template<class RetType>
-	UE_API RetType* FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex = 0, FName InBaseName = NAME_None);
+	UE_API RetType* FindOrCreateSceneCapture(const UCompositePassBase* InPass, int32 InIndex = 0, FName InBaseName = NAME_None);
 
-	/** Convenience function used by layers to remove and scene capture components. */
-	UE_API void DestroySceneCaptures(const UCompositeLayerBase* InLayer);
+	/** Convenience function used by passes or layers to remove scene capture components. */
+	UE_API void DestroySceneCaptures(const UCompositePassBase* InPass);
 
 	/** Returns true if the composite is actively rendering. */
 	UE_API bool IsRendering() const;
@@ -245,9 +245,9 @@ private:
 	/** Propagate rendering state changes to layers and the composite core subsystem. */
 	void PropagateStateChange(ECompositeStateChangeType ChangeType);
 
-	/** Layer-managed scene capture components. */
-	UPROPERTY()
-	TMap<TWeakObjectPtr<const UCompositeLayerBase>, FSceneCaptureComponentArray> SceneCapturesPerLayer;
+	/** Pass-managed scene capture components (populated at runtime by FindOrCreateSceneCapture). */
+	UPROPERTY(Transient)
+	TMap<TWeakObjectPtr<const UCompositePassBase>, FSceneCaptureComponentArray> SceneCapturesPerPass;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Camera has been deprecated, use CameraActor instead.")

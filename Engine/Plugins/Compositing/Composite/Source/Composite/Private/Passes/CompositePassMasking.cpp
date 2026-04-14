@@ -3,7 +3,12 @@
 #include "Passes/CompositePassMasking.h"
 #include "Passes/CompositeCorePassProxy.h"
 
+#include "CompositeActor.h"
+#include "CompositeRenderTargetPool.h"
+#include "Components/CompositeSceneCapture2DComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "PixelShaderUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -99,8 +104,11 @@ namespace UE::Composite::Private
 
 UCompositePassMasking::UCompositePassMasking(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, MaskingMode{ ECompositeMaskingMode::Texture }
 	, MaskTexture{}
 	, MaskSource{ ECompositeColorChannel::Red }
+	, RenderTargetResolution{ FCompositeRenderTargetPool::DefaultSize }
+	, bVisibleInSceneCaptureOnly{ true }
 	, bUnpremult{ true }
 	, bInvert{ false }
 {
@@ -108,31 +116,317 @@ UCompositePassMasking::UCompositePassMasking(const FObjectInitializer& ObjectIni
 
 UCompositePassMasking::~UCompositePassMasking() = default;
 
+ETickableTickType UCompositePassMasking::GetTickableTickType() const
+{
+	return HasAnyFlags(RF_ClassDefaultObject) ? ETickableTickType::Never : ETickableTickType::Conditional;
+}
+
+bool UCompositePassMasking::IsTickable() const
+{
+	if (HasAnyFlags(RF_BeginDestroyed) || MaskingMode != ECompositeMaskingMode::Geometry)
+	{
+		return false;
+	}
+
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	return IsValid(CompositeActor) && !CompositeActor->HasAnyFlags(RF_ClassDefaultObject);
+}
+
+UWorld* UCompositePassMasking::GetTickableGameObjectWorld() const
+{
+	return GetWorld();
+}
+
+TStatId UCompositePassMasking::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UCompositePassMasking, STATGROUP_Tickables);
+}
+
+void UCompositePassMasking::Tick(float DeltaTime)
+{
+	UCompositeSceneCapture2DComponent* SceneCaptureComponent = FindOrCreateSceneCaptureComponent();
+	if (!IsValid(SceneCaptureComponent))
+	{
+		return;
+	}
+
+	// Refresh ShowOnlyComponents every frame to handle primitive recreation.
+	SceneCaptureComponent->ShowOnlyComponents.Reset(MaskActors.Num());
+	for (const TSoftObjectPtr<AActor>& SoftActor : MaskActors)
+	{
+		if (const AActor* Actor = SoftActor.Get())
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					SceneCaptureComponent->ShowOnlyComponents.Add(PrimitiveComponent);
+				}
+			}
+		}
+	}
+}
+
+UCompositeSceneCapture2DComponent* UCompositePassMasking::FindOrCreateSceneCaptureComponent() const
+{
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (!IsValid(CompositeActor))
+	{
+		return nullptr;
+	}
+
+	UCompositeSceneCapture2DComponent* CaptureComponent = CompositeActor->FindOrCreateSceneCapture<UCompositeSceneCapture2DComponent>(this, 0, FName("MaskingGeometryCapture"));
+	if (IsValid(CaptureComponent) && !CaptureComponent->bRenderInMainRenderer)
+	{
+		// Configure as custom render pass inlined in the main renderer (shared scene setup, reduced overhead).
+		CaptureComponent->CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
+		CaptureComponent->bRenderInMainRenderer = true;
+		CaptureComponent->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+	}
+
+	return CaptureComponent;
+}
+
+void UCompositePassMasking::UpdatePrimitiveVisibilityState(bool bInVisibleInSceneCaptureOnly) const
+{
+	for (const TSoftObjectPtr<AActor>& SoftActor : MaskActors)
+	{
+		if (const AActor* Actor = SoftActor.Get())
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					if (PrimitiveComponent->bVisibleInSceneCaptureOnly != bInVisibleInSceneCaptureOnly)
+					{
+						PrimitiveComponent->Modify();
+						PrimitiveComponent->SetVisibleInSceneCaptureOnly(bInVisibleInSceneCaptureOnly);
+					}
+				}
+			}
+		}
+	}
+}
+
+void UCompositePassMasking::RestorePrimitiveVisibilityState() const
+{
+	// Restores to CDO default rather than caching original per-component state.
+	// Primitives may be recreated or modified externally at any time, making cached state unreliable.
+	UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
+	UpdatePrimitiveVisibilityState(CDO->bVisibleInSceneCaptureOnly);
+}
+
+void UCompositePassMasking::BeginDestroy()
+{
+	if (MaskingMode == ECompositeMaskingMode::Geometry)
+	{
+		if (ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
+		{
+			CompositeActor->DestroySceneCaptures(this);
+		}
+
+		RestorePrimitiveVisibilityState();
+	}
+
+	Super::BeginDestroy();
+}
+
+void UCompositePassMasking::SetMaskingMode(ECompositeMaskingMode InMaskingMode)
+{
+	if (MaskingMode == InMaskingMode)
+	{
+		return;
+	}
+
+	// Clean up previous geometry mode state.
+	if (MaskingMode == ECompositeMaskingMode::Geometry)
+	{
+		if (ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
+		{
+			CompositeActor->DestroySceneCaptures(this);
+		}
+
+		RestorePrimitiveVisibilityState();
+	}
+
+	MaskingMode = InMaskingMode;
+
+	// Initialize new geometry mode state.
+	if (MaskingMode == ECompositeMaskingMode::Geometry)
+	{
+		UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+	}
+}
+
+const TArray<TSoftObjectPtr<AActor>>& UCompositePassMasking::GetMaskActors() const
+{
+	return MaskActors;
+}
+
+void UCompositePassMasking::SetMaskActors(TArray<TSoftObjectPtr<AActor>> InMaskActors)
+{
+	if (MaskingMode == ECompositeMaskingMode::Geometry)
+	{
+		RestorePrimitiveVisibilityState();
+	}
+
+	MaskActors = MoveTemp(InMaskActors);
+
+	if (MaskingMode == ECompositeMaskingMode::Geometry)
+	{
+		UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+	}
+}
+
+bool UCompositePassMasking::IsVisibleInSceneCaptureOnly() const
+{
+	return bVisibleInSceneCaptureOnly;
+}
+
+void UCompositePassMasking::SetVisibleInSceneCaptureOnly(bool bInVisible)
+{
+	bVisibleInSceneCaptureOnly = bInVisible;
+
+	if (MaskingMode == ECompositeMaskingMode::Geometry)
+	{
+		UpdatePrimitiveVisibilityState(bVisibleInSceneCaptureOnly);
+	}
+}
+
+void UCompositePassMasking::SetRenderTargetResolution(FIntPoint InRenderTargetResolution)
+{
+	RenderTargetResolution.X = FMath::Max(InRenderTargetResolution.X, 1);
+	RenderTargetResolution.Y = FMath::Max(InRenderTargetResolution.Y, 1);
+}
+
+#if WITH_EDITOR
+void UCompositePassMasking::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (!PropertyAboutToChange)
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyAboutToChange->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskingMode))
+	{
+		PreEditMaskingMode = MaskingMode;
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskActors) && MaskingMode == ECompositeMaskingMode::Geometry)
+	{
+		RestorePrimitiveVisibilityState();
+	}
+}
+
+void UCompositePassMasking::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskingMode))
+	{
+		/**
+		 * The editor has already written the new value into MaskingMode.
+		 * Restore the old value so SetMaskingMode sees the actual transition.
+		 */
+		ECompositeMaskingMode NewMode = MaskingMode;
+		MaskingMode = PreEditMaskingMode;
+		SetMaskingMode(NewMode);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaskActors))
+	{
+		SetMaskActors(MaskActors);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bVisibleInSceneCaptureOnly))
+	{
+		SetVisibleInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, RenderTargetResolution))
+	{
+		SetRenderTargetResolution(RenderTargetResolution);
+	}
+}
+#endif
+
 bool UCompositePassMasking::GetIsActive() const
 {
-	return GetIsEnabled() && IsValid(MaskTexture);
+	if (!GetIsEnabled())
+	{
+		return false;
+	}
+
+	switch (MaskingMode)
+	{
+	case ECompositeMaskingMode::Texture:
+		return IsValid(MaskTexture);
+
+	case ECompositeMaskingMode::Geometry:
+	{
+		if (!IsValid(GetTypedOuter<ACompositeActor>()))
+		{
+			return false;
+		}
+		for (const TSoftObjectPtr<AActor>& SoftActor : MaskActors)
+		{
+			if (SoftActor.Get())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	default:
+		return false;
+	}
 }
 
 FCompositeCorePassProxy* UCompositePassMasking::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::Composite::Private;
+	using namespace UE::CompositeCore;
 
-	if (!ensureMsgf(IsValid(MaskTexture), TEXT("Texture is expected to be valid for active pass.")))
+	FPassInputDecl MaskInputDecl;
+
+	if (MaskingMode == ECompositeMaskingMode::Texture)
 	{
-		return nullptr;
+		if (!ensureMsgf(IsValid(MaskTexture), TEXT("Texture is expected to be valid for active pass.")))
+		{
+			return nullptr;
+		}
+
+		FResourceMetadata MaskMetadata = { .DebugName = TEXT("MaskTexture") };
+		MaskMetadata.Filter = (MaskTexture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
+
+		ResourceId TextureId = InContext.FindOrCreateExternalTexture(MaskTexture, MaskMetadata);
+		MaskInputDecl.Set<FPassExternalResourceDesc>({ TextureId });
+	}
+	else // Geometry
+	{
+		UCompositeSceneCapture2DComponent* CaptureComponent = FindOrCreateSceneCaptureComponent();
+		if (!ensureMsgf(IsValid(CaptureComponent), TEXT("Scene capture component is expected to be valid for active geometry mask pass.")))
+		{
+			return nullptr;
+		}
+
+		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, RenderTargetResolution);
+
+		FResourceMetadata MaskMetadata = {};
+		MaskMetadata.bInvertedAlpha = true;
+		MaskMetadata.DebugName = TEXT("MaskingGeometryCaptureTex");
+
+		ResourceId TextureId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, MaskMetadata);
+		MaskInputDecl.Set<FPassExternalResourceDesc>({ TextureId });
 	}
 
-	UE::CompositeCore::FResourceMetadata MaskMetadata = { .DebugName = TEXT("MaskTexture") };
-	MaskMetadata.Filter = (MaskTexture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
-
-	ResourceId TextureId = InContext.FindOrCreateExternalTexture(MaskTexture, MaskMetadata);
-
-	FPassInputDecl MaskingTextureInput;
-	MaskingTextureInput.Set<FPassExternalResourceDesc>({ TextureId });
-
-	FPassInputDeclArray Inputs = { InputDecl, MaskingTextureInput };
+	FPassInputDeclArray Inputs = { InputDecl, MaskInputDecl };
 	FMaskingPassProxy* Proxy = InFrameAllocator.Create<FMaskingPassProxy>(Inputs);
-	Proxy->MaskSourceChannel = static_cast<uint32>(MaskSource);
+	constexpr uint32 AlphaChannelIndex = static_cast<uint32>(ECompositeColorChannel::Alpha);
+	Proxy->MaskSourceChannel = (MaskingMode == ECompositeMaskingMode::Geometry) ? AlphaChannelIndex : static_cast<uint32>(MaskSource);
 	Proxy->bUnpremult = bUnpremult;
 	Proxy->bInvert = bInvert;
 

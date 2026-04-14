@@ -150,7 +150,7 @@ namespace UE
 			/* Gather render work (per frame) given the current composite actor properties. */
 			UE::CompositeCore::FRenderWork GatherFrameRenderWork(
 				const ACompositeActor& InCompositeActor,
-				const TMap<TWeakObjectPtr<const UCompositeLayerBase>, FSceneCaptureComponentArray>& InSceneCapturesPerLayer)
+				const TMap<TWeakObjectPtr<const UCompositePassBase>, FSceneCaptureComponentArray>& InSceneCapturesPerPass)
 			{
 				if (InCompositeActor.GetCompositeLayers().IsEmpty())
 				{
@@ -236,13 +236,13 @@ namespace UE
 				
 				RenderWork.AllowedViewModes = GetViewModeIndices(InCompositeActor.AllowedViewModes);
 
-				// Currently, each layer may use at most 2 scene captures, so we reserve the maximum case.
-				RenderWork.SceneCapturesUpdateQueue.Reserve(InSceneCapturesPerLayer.Num() * 2);
+				// Heuristic reservation; actual count per pass may vary.
+				RenderWork.SceneCapturesUpdateQueue.Reserve(InSceneCapturesPerPass.Num() * 2);
 
-				for (const auto& Pair : InSceneCapturesPerLayer)
+				for (const auto& Pair : InSceneCapturesPerPass)
 				{
-					const TWeakObjectPtr<const UCompositeLayerBase>& Layer = Pair.Key;
-					if (Layer.IsValid() && Layer->GetIsEnabled())
+					const TWeakObjectPtr<const UCompositePassBase>& Pass = Pair.Key;
+					if (Pass.IsValid() && Pass->GetIsEnabled())
 					{
 						for (const TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : Pair.Value.Components)
 						{
@@ -441,7 +441,7 @@ void ACompositeActor::Tick(float DeltaTime)
 
 	if (UCompositeWorldSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeWorldSubsystem>(GetWorld()))
 	{
-		Subsystem->SetRenderWork(UE::Composite::Private::GatherFrameRenderWork(*this, SceneCapturesPerLayer));
+		Subsystem->SetRenderWork(UE::Composite::Private::GatherFrameRenderWork(*this, SceneCapturesPerPass));
 
 		UE::CompositeCore::FBuiltInRenderPassOptions Options;
 		if (bOverridesViewUserFlags)
@@ -967,9 +967,9 @@ void ACompositeActor::SetVPRole(FGameplayTag Value)
 }
 
 template<>
-UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex, FName InBaseName)
+UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositePassBase* InPass, int32 InIndex, FName InBaseName)
 {
-	if (!ensureMsgf(InLayer, TEXT("Expected non-null composite layer.")))
+	if (!ensureMsgf(InPass, TEXT("Expected non-null composite pass.")))
 	{
 		return nullptr;
 	}
@@ -979,12 +979,12 @@ UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(con
 		return nullptr;
 	}
 
-	if (!SceneCapturesPerLayer.Contains(InLayer))
+	if (!SceneCapturesPerPass.Contains(InPass))
 	{
-		SceneCapturesPerLayer.Add(InLayer, FSceneCaptureComponentArray{});
+		SceneCapturesPerPass.Add(InPass, FSceneCaptureComponentArray{});
 	}
 
-	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptures = SceneCapturesPerLayer[InLayer].Components;
+	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptures = SceneCapturesPerPass[InPass].Components;
 
 	if (SceneCaptures.IsValidIndex(InIndex) && IsValid(SceneCaptures[InIndex]))
 	{
@@ -1013,9 +1013,9 @@ UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(con
 }
 
 template<>
-UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex, FName InBaseName)
+UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositePassBase* InPass, int32 InIndex, FName InBaseName)
 {
-	if (!ensureMsgf(InLayer, TEXT("Expected non-null composite layer.")))
+	if (!ensureMsgf(InPass, TEXT("Expected non-null composite pass.")))
 	{
 		return nullptr;
 	}
@@ -1025,12 +1025,12 @@ UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCa
 		return nullptr;
 	}
 
-	if (!SceneCapturesPerLayer.Contains(InLayer))
+	if (!SceneCapturesPerPass.Contains(InPass))
 	{
-		SceneCapturesPerLayer.Add(InLayer, {});
+		SceneCapturesPerPass.Add(InPass, {});
 	}
 
-	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptureArray = SceneCapturesPerLayer[InLayer].Components;
+	TArray<TObjectPtr<UCompositeSceneCapture2DComponent>>& SceneCaptureArray = SceneCapturesPerPass[InPass].Components;
 
 	if (SceneCaptureArray.IsValidIndex(InIndex))
 	{
@@ -1058,9 +1058,9 @@ UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCa
 	return Component;
 }
 
-void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
+void ACompositeActor::DestroySceneCaptures(const UCompositePassBase* InPass)
 {
-	if (!ensureMsgf(InLayer, TEXT("Expected non-null composite layer.")))
+	if (!ensureMsgf(InPass, TEXT("Expected non-null composite pass.")))
 	{
 		return;
 	}
@@ -1068,7 +1068,7 @@ void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
 	bool bComponentRemoved = false;
 
 	FSceneCaptureComponentArray RemovedArray;
-	if (SceneCapturesPerLayer.RemoveAndCopyValue(InLayer, RemovedArray))
+	if (SceneCapturesPerPass.RemoveAndCopyValue(InPass, RemovedArray))
 	{
 		for (TObjectPtr<UCompositeSceneCapture2DComponent>& RemovedComponent : RemovedArray.Components)
 		{
