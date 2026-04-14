@@ -2098,10 +2098,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 			.WholeRowContent()
 			[
 				SNew(SVerticalBox)
-					.IsEnabled_Lambda([this] 
-						{ 
-							return Tool.IsValid() ? Tool->HasSelection() : false; 
-						})
 					+ SVerticalBox::Slot()
 					.Padding(HorizontalPadding, VerticalPadding)
 					[
@@ -2116,6 +2112,10 @@ namespace UE::MeshVertexAttributePaintToolBase
 					.Padding(0.f, WeightEditVerticalPadding)
 					[
 						SNew(SBox)
+						.IsEnabled_Lambda([this]
+							{
+								return Tool.IsValid() ? Tool->HasSelection() : false;
+							})
 						[
 							MirrorButtonWidget
 						]

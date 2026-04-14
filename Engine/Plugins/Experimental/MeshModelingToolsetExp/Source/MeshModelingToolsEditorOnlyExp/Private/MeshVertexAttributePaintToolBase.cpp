@@ -673,8 +673,6 @@ void UMeshVertexAttributePaintToolBase::InitializeMirrorIndicator()
 	MirrorPlaneMesh->SetShadowsEnabled(false);
 	MirrorPlaneMesh->SetOverrideWireframeRenderMaterial(BrushIndicatorMaterial);
 
-	SetMirrorPlaneWidgetVisible(ToolProperties->EditingMode == EMeshVertexAttributePaintToolEditMode::Brush);
-	
 	UpdateMirrorPlaneMesh();
 }
 
@@ -936,26 +934,31 @@ bool UMeshVertexAttributePaintToolBase::IsValuePickerEnabled() const
 
 void UMeshVertexAttributePaintToolBase::EnableBrushMirroring(bool bEnable)
 {
-	bBrushMirroringEnabled = bEnable;
-	SetFocusInViewport();
+	if (ToolProperties)
+	{
+		ToolProperties->MirrorProperties.bEnableBrushMirroring = bEnable;
+		SetFocusInViewport();
+	}
 }
 
 bool UMeshVertexAttributePaintToolBase::IsBrushMirroringEnabled() const
 {
-	return bBrushMirroringEnabled;
+	return ToolProperties ? ToolProperties->MirrorProperties.bEnableBrushMirroring: false;
 }
 
 void UMeshVertexAttributePaintToolBase::SetMirrorPlaneWidgetVisible(bool bVisible)
 {
-	bMirrorPlaneWidgetVisible = bVisible;
-	UpdateMirrorPlaneMesh();
-
-	SetFocusInViewport();
+	if (ToolProperties)
+	{
+		ToolProperties->MirrorProperties.bMirrorPlaneWidgetVisible = bVisible;
+		UpdateMirrorPlaneMesh();
+		SetFocusInViewport();
+	}
 }
 
 bool UMeshVertexAttributePaintToolBase::IsMirrorPlaneWidgetVisible()
 {
-	return bMirrorPlaneWidgetVisible;
+	return ToolProperties ? ToolProperties->MirrorProperties.bMirrorPlaneWidgetVisible : true;
 }
 
 bool UMeshVertexAttributePaintToolBase::IsBrushMirroringInObjectSpace() const
@@ -1318,10 +1321,6 @@ void UMeshVertexAttributePaintToolBase::SetEditingMode(EMeshVertexAttributePaint
 	if (ToolProperties)
 	{
 		ToolProperties->EditingMode = Editmode;
-		if (Editmode == EMeshVertexAttributePaintToolEditMode::Mesh)
-		{
-			SetMirrorPlaneWidgetVisible(false);
-		}
 		SetFocusInViewport();
 	}
 }
@@ -2442,7 +2441,7 @@ void UMeshVertexAttributePaintToolBase::OnTick(float DeltaTime)
 			LastStamp.TimeStamp = FDateTime::Now();
 
 			// now mirror stamp 
-			if (bBrushMirroringEnabled)
+			if (IsBrushMirroringEnabled())
 			{
 				bWeightsModified = false;
 				// update sculpt ROI
