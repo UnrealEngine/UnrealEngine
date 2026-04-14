@@ -7,6 +7,7 @@
 #include "InsightsCore/Table/Widgets/STableTreeView.h"
 
 // TraceInsights
+#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByClassCategory.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByObjectName.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByOuter.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
@@ -46,15 +47,14 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateAssetViewPreset(
 			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
 			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
 
-			auto GroupingByClass = InAvailableGroupings.FindByPredicate(
+			auto GroupingByClassCategory = InAvailableGroupings.FindByPredicate(
 				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
 				{
-					return Grouping->Is<FTreeNodeGroupingByUniqueValue>() &&
-						Grouping->As<FTreeNodeGroupingByUniqueValue>().GetColumnId() == FObjectTableColumns::ClassNameColumnId;
+					return Grouping->Is<FObjectGroupingByClassCategory>();
 				});
-			if (GroupingByClass)
+			if (GroupingByClassCategory)
 			{
-				InOutCurrentGroupings.Add(*GroupingByClass);
+				InOutCurrentGroupings.Add(*GroupingByClassCategory);
 			}
 
 			auto GroupingByObjectName = InAvailableGroupings.FindByPredicate(
