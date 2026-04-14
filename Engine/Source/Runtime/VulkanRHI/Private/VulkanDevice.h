@@ -614,6 +614,11 @@ public:
 		return QueueFamilyProps;
 	}
 
+	bool NeedsQueueFamilyOwnershipTransfers() const
+	{
+		return bNeedsQueueFamilyOwnershipTransfers;
+	}
+
 	FVulkanTransientHeapCache& GetOrCreateTransientHeapCache();
 
 	const TArray<const ANSICHAR*>& GetDeviceExtensions() { return DeviceExtensions; }
@@ -694,6 +699,8 @@ private:
 	FVulkanPhysicalDeviceFeatures PhysicalDeviceFeatures;
 
 	TArray<VkQueueFamilyProperties> QueueFamilyProps;
+	bool bNeedsQueueFamilyOwnershipTransfers = true;
+
 	VkFormatProperties FormatProperties[VK_FORMAT_RANGE_SIZE];
 	// Info for formats that are not in the core Vulkan spec (i.e. extensions)
 	mutable TMap<VkFormat, VkFormatProperties> ExtensionFormatProperties;
