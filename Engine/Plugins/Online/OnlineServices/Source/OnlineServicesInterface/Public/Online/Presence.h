@@ -108,6 +108,8 @@ struct FUserPresence
 	EOnlinePlatformType PlatformType = EOnlinePlatformType::Unknown;
 	/** Session keys, and any platform specific presence properties */
 	FPresenceProperties Properties;
+
+	bool operator==(const FUserPresence& Other) const = default;
 };
 	
 struct FQueryPresence
