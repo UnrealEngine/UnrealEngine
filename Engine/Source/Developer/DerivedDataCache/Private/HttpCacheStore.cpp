@@ -3569,7 +3569,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner* Owner)
+ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
 {
 #if !WITH_HTTP_DDC_BACKEND
 	UE_LOGF(LogDerivedDataCache, Warning, "%ls: HTTP cache is not yet supported in the current build configuration.", NodeName);
