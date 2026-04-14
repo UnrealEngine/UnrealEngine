@@ -27,13 +27,7 @@
 #include "MediaTexture.h"
 #include "PlatformMediaSource.h"
 
-#include "AssetTools/FileMediaSourceActions.h"
-#include "AssetTools/MediaPlayerActions.h"
-#include "AssetTools/MediaPlaylistActions.h"
 #include "AssetTools/MediaSourceActions.h"
-#include "AssetTools/MediaTextureActions.h"
-#include "AssetTools/PlatformMediaSourceActions.h"
-#include "AssetTools/StreamMediaSourceActions.h"
 
 #include "Customizations/BaseMediaSourceCustomization.h"
 #include "Customizations/FileMediaSourceCustomization.h"
@@ -145,13 +139,9 @@ protected:
 	{
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FFileMediaSourceActions()));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FMediaPlayerActions(Style.ToSharedRef())));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FMediaPlaylistActions(Style.ToSharedRef())));
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		RegisterAssetTypeAction(AssetTools, MakeShareable(new FMediaSourceActions()));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FMediaTextureActions));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FPlatformMediaSourceActions()));
-		RegisterAssetTypeAction(AssetTools, MakeShareable(new FStreamMediaSourceActions()));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
