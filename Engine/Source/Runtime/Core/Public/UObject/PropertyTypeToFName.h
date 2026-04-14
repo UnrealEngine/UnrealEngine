@@ -34,7 +34,7 @@ template <> struct TPropertyTypeToFName<FStrProperty>                     { stat
 template <> struct TPropertyTypeToFName<FTextProperty>                    { static FName Get() { return NAME_TextProperty; } };
 template <> struct TPropertyTypeToFName<FArrayProperty>                   { static FName Get() { return NAME_ArrayProperty; } };
 template <> struct TPropertyTypeToFName<FDelegateProperty>                { static FName Get() { return NAME_DelegateProperty; } };
-template <> struct TPropertyTypeToFName<FMulticastDelegateProperty>       { static FName Get() { return NAME_MulticastDelegateProperty; } };
+template <> struct TPropertyTypeToFName<FMulticastInlineDelegateProperty> { static FName Get() { return NAME_MulticastInlineDelegateProperty; } };
 template <> struct TPropertyTypeToFName<FMulticastSparseDelegateProperty> { static FName Get() { return NAME_MulticastSparseDelegateProperty; } };
 template <> struct TPropertyTypeToFName<FMapProperty>                     { static FName Get() { return NAME_MapProperty; } };
 template <> struct TPropertyTypeToFName<FSetProperty>                     { static FName Get() { return NAME_SetProperty; } };
