@@ -22,6 +22,7 @@
 #include "Editor.h"
 #include "FileHelpers.h"
 #include "Framework/Commands/UIAction.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IDetailCustomization.h"
@@ -59,6 +60,7 @@
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 #include "SMetasoundFilterFrequencyResponsePlots.h"
+#include "SMetasoundInputBrowser.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
@@ -77,6 +79,7 @@
 #include "UObject/NoExportTypes.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 
@@ -1221,6 +1224,23 @@ namespace Metasound::Editor
 			{
 				Settings->OverrideTargetPageSettings(EditorSettings->GetPageForAudition());
 			}
+
+			// Register MetaSound Input Browser nomad tab
+			FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+				SMetasoundInputBrowser::TabId,
+				FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&) -> TSharedRef<SDockTab>
+				{
+					TSharedRef<SMetasoundInputBrowser> Browser = SNew(SMetasoundInputBrowser);
+					return SNew(SDockTab)
+						.TabRole(ETabRole::NomadTab)
+						.Label(LOCTEXT("MetaSoundInputBrowserTabTitle", "MetaSound Input Browser"))
+						[
+							Browser
+						];
+				}))
+				.SetDisplayName(LOCTEXT("MetaSoundInputBrowserDisplayName", "MetaSound Input Browser"))
+				.SetTooltipText(LOCTEXT("MetaSoundInputBrowserTooltip", "Bulk view and edit MetaSound input values across multiple assets"))
+				.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"));
 		}
 
 		virtual void ShutdownModule() override
@@ -1228,6 +1248,8 @@ namespace Metasound::Editor
 			using namespace ModulePrivate;
 
 			METASOUND_LLM_SCOPE;
+
+			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(SMetasoundInputBrowser::TabId);
 
 			if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 			{
