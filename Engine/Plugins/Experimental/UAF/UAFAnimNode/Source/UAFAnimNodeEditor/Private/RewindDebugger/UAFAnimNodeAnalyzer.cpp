@@ -67,8 +67,9 @@ bool FUAFAnimNodeAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			uint64 NodeId = EventData.GetValue<uint64>("NodeId");
 			uint32 NameId = EventData.GetValue<uint32>("NameId");
 			uint8 Type = EventData.GetValue<uint8>("Type");
+			uint64 StructType = EventData.GetValue<uint64>("StructType");
 			TArrayView<const uint8> Value = EventData.GetArrayView<uint8>("Value");
-			Provider.AppendAnimNodeValue(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, NodeId, Type, NameId, Value);
+			Provider.AppendAnimNodeValue(Context.EventTime.AsSeconds(Cycle), RecordingTime, RootGraphId, NodeId, Type, StructType, NameId, Value);
 			break;			
 		}
 
