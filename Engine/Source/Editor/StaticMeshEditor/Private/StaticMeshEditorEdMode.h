@@ -14,4 +14,7 @@ public:
 
 	virtual bool ShouldDrawWidget() const override { return true; }
 	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
+
+	// Explicitly handle duplication. Reconsider when sockets have TypedElement handlers.
+	virtual EEditAction::Type GetActionEditDuplicate() override { return EEditAction::Process; }
 };
