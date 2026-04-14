@@ -34,6 +34,7 @@
 #include "MetaHumanCommonDataUtils.h"
 #include "Misc/ITransaction.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
+#include "Subsystem/MetaHumanCharacterSkelmeshHelper.h"
 #include "DCC/MetaHumanCharacterDCCExport.h"
 #include "Verification/MetaHumanCharacterValidation.h"
 #include "Interfaces/IPluginManager.h"
@@ -4791,14 +4792,34 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh
 	check(CharacterDataMap.Contains(InCharacter));
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	USkeletalMesh* CombinedSkelMesh = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateAsset(
-		CharacterData->FaceMesh,
-		CharacterData->BodyMesh,
-		InAssetPathAndName
-	);
+	// InAssetPathAndName is a package path (e.g. /Game/Test), not an object path (e.g. /Game/Test.Test).
+	// Sanitize and ensure the name is unique to avoid overwriting existing assets.
+	const FString PackagePath = FPackageName::GetLongPackagePath(InAssetPathAndName);
+	const FString BaseAssetName = FPackageName::GetShortName(InAssetPathAndName);
+
+	IAssetTools& AssetTools = IAssetTools::Get();
+	FString UniquePackageName;
+	FString UniqueAssetName;
+	AssetTools.CreateUniqueAssetName(PackagePath / BaseAssetName, TEXT(""), UniquePackageName, UniqueAssetName);
+
+	UPackage* OuterPackage = CreatePackage(*UniquePackageName);
+
+	TArray<TNotNull<USkeletalMesh*>> SourceMeshes = { CharacterData->BodyMesh, CharacterData->FaceMesh };
+
+	const UE::MetaHuman::Build::FMergeSkeletalMeshesParams MergeParams
+	{
+		.SourceMeshes = SourceMeshes,
+		.Outer = OuterPackage,
+		.Name = FName(*UniqueAssetName),
+		.Flags = RF_Public | RF_Standalone
+	};
+
+	USkeletalMesh* CombinedSkelMesh = UE::MetaHuman::Build::MergeSkeletalMeshes(MergeParams);
 
 	if (CombinedSkelMesh)
 	{
+		OuterPackage->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(CombinedSkelMesh);
 		// Body data that we want to record as asset user data
 		UChaosOutfitAssetBodyUserData* BodyUserData = CombinedSkelMesh->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
 
