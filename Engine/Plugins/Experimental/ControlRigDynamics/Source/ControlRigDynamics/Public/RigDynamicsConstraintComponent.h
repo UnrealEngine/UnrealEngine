@@ -1,0 +1,68 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "RigParticleSimulation.h"
+
+#include "Rigs/RigHierarchyComponents.h"
+
+#include "RigDynamicsConstraintComponent.generated.h"
+
+#define UE_API CONTROLRIGDYNAMICS_API
+
+//======================================================================================================================
+// A component that can be added to a joint/element that defines a constraint between two particles. 
+//======================================================================================================================
+USTRUCT(BlueprintType)
+struct FRigDynamicsConstraintComponent : public FRigBaseComponent
+{
+public:
+	GENERATED_BODY()
+	DECLARE_RIG_COMPONENT_METHODS(FRigDynamicsConstraintComponent)
+
+	// The parent particle for the constraint
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Constraint)
+	FRigComponentKey ParentComponentKey;
+
+	// The child particle for the constraint
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Constraint)
+	FRigComponentKey ChildComponentKey;
+
+	// If the constraint is marked as "hard", then the system will try as hard as possible to
+	// enforce it. This will also be a little cheaper than making a soft constraint.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Constraint)
+	ERigParticleSimulationConstraintType ConstraintType = ERigParticleSimulationConstraintType::Hard;
+
+	// The strength which we drive towards the target length. This is the oscillation frequency, so
+	// low values will be soft and springy, but values significantly above 1/timestep will track
+	// the target very accurately.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	float Strength = 2.0f;
+
+	// DampingRatio for the constraint
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	float DampingRatio = 1.0f;
+
+	// Additional damping for the constraint
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	float ExtraDamping = 0.0f;
+
+	// The target length will be calculated automatically, multiplied by this
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	float LengthMultiplier = 1.0f;
+
+	// This will be added on to the target length after the automatic/multiplication
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	float ExtraLength = 0.0f;
+
+	UE_API virtual void Save(FArchive& Ar) override;
+	UE_API virtual void Load(FArchive& Ar) override;
+
+	virtual FName GetDefaultComponentName() const override { return GetDefaultName(); }
+	static FName GetDefaultName() { return TEXT("DynamicsConstraint"); }
+
+protected:
+	void Serialize(FArchive& Ar);
+};
+
+#undef UE_API

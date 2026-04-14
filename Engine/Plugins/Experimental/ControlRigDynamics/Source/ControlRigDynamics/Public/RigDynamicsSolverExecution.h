@@ -1,0 +1,345 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "RigDynamicsExecution.h"
+#include "RigDynamicsSolverComponent.h"
+
+#include "Rigs/RigHierarchyCache.h"
+
+#include "RigDynamicsSolverExecution.generated.h"
+
+#define UE_API CONTROLRIGDYNAMICS_API
+
+//======================================================================================================================
+// Spawns a new dynamics solver as a component on the owner element.
+// Note: This node only runs as part of the construction event.
+USTRUCT(meta = (DisplayName = "Spawn Dynamics Solver", Keywords = "Add,Construction,Create,New,Simulation", Varying))
+struct FRigUnit_SpawnDynamicsSolver : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The owner of the newly created component (must be set/valid)
+	UPROPERTY(meta = (Input, BoneName))
+	FRigElementKey Owner = FRigElementKey(FName(TEXT("Root")), ERigElementType::Bone);
+
+	// Particles to be included in the dynamics simulation (more can be added during construction)
+	UPROPERTY(meta = (Input))
+	TArray<FRigComponentKey> Particles;
+
+	// Colliders to be included in the dynamics simulation (more can be added during construction)
+	UPROPERTY(meta = (Input))
+	TArray<FRigComponentKey> Colliders;
+
+	// Solver settings
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSolverSettings Settings;
+
+	// Simulation space settings
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+
+	// The solver component key that was created
+	UPROPERTY(meta = (Output))
+	FRigComponentKey DynamicsSolverComponentKey;
+};
+
+//======================================================================================================================
+// Instantiates all the objects in the dynamics world. Some properties can't be modified after this happens.
+// Note that it will happen automatically during the first simulation step if it hasn't been explicitly
+// requested. Explicit instantiation allows the timing to be controlled, as allocations etc may cause some
+// delays.
+USTRUCT(meta = (DisplayName = "Instantiate dynamics"))
+struct FRigUnit_InstantiateDynamics : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The solver that should be instantiated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+};
+
+
+//======================================================================================================================
+// Steps the dynamics solver
+USTRUCT(meta = (DisplayName = "Step Dynamics Solver", Keywords = "Simulate"))
+struct FRigUnit_StepDynamicsSolver : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver that should be stepped
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// If this is zero, then the execute context time will be used. If this is positive then it will
+	// override the delta time. A negative value will prevent the solver from stepping.
+	UPROPERTY(meta = (Input))
+	float DeltaTimeOverride = 0.0f;
+
+	// How much of the simulation is combined with the input bone. This currently happens in
+	// component space. Note that the simulation will continue to run, even if alpha = 0
+	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 1.0f;
+
+	// Settings that specify how the solver state should be visualized during/after the step
+	UPROPERTY(meta = (Input))
+	FRigDynamicsVisualizationSettings VisualizationSettings;
+
+	// Doing a lookup to get the SolverComponent from the key is slow, so cache this. If it
+	// matches DynamicsSolverComponentKey we can use the cached value.
+	UPROPERTY()
+	FCachedRigComponent CachedSolverComponent;
+};
+
+//======================================================================================================================
+// Sets the complete settings of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Settings", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverSettings : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The solver settings
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSolverSettings Settings;
+};
+
+//======================================================================================================================
+// Gets the complete settings of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Settings", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverSettings : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The solver settings
+	UPROPERTY(meta = (Output))
+	FRigDynamicsSolverSettings Settings;
+};
+
+//======================================================================================================================
+// Sets the gravity of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Gravity", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverGravity : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Gravity in world space, can be scaled per particle
+	UPROPERTY(meta = (Input))
+	FVector Gravity = FVector(0, 0, -981.0);
+};
+
+//======================================================================================================================
+// Gets the gravity of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Gravity", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverGravity : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Gravity in world space, can be scaled per particle
+	UPROPERTY(meta = (Output))
+	FVector Gravity = FVector::ZeroVector;
+};
+
+//======================================================================================================================
+// Sets the max time step of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Max Time Step", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverMaxTimeStep : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The maximum timestep of any step
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float MaxTimeStep = 1.0f;
+};
+
+//======================================================================================================================
+// Gets the max time step of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Max Time Step", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverMaxTimeStep : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The maximum timestep of any step
+	UPROPERTY(meta = (Output))
+	float MaxTimeStep = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the max number of steps of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Max Num Steps", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverMaxNumSteps : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The maximum number of steps per update
+	UPROPERTY(meta = (Input, ClampMin = "0"))
+	int32 MaxNumSteps = 1;
+};
+
+//======================================================================================================================
+// Gets the max number of steps of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Max Num Steps", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverMaxNumSteps : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The maximum number of steps per update
+	UPROPERTY(meta = (Output))
+	int32 MaxNumSteps = 0;
+};
+
+//======================================================================================================================
+// Sets the number of iterations of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Num Iterations", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverNumIterations : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Total number of iterations including particle target tracking
+	UPROPERTY(meta = (Input, ClampMin = "0"))
+	int32 NumIterations = 1;
+};
+
+//======================================================================================================================
+// Gets the number of iterations of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Num Iterations", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverNumIterations : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Total number of iterations including particle target tracking
+	UPROPERTY(meta = (Output))
+	int32 NumIterations = 0;
+};
+
+//======================================================================================================================
+// Sets the number of constraint sub-iterations of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Num Constraint Sub-Iterations", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverNumConstraintSubIterations : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Number of constraint (distance and collision) sub-iterations
+	UPROPERTY(meta = (Input, ClampMin = "0"))
+	int32 NumConstraintSubIterations = 1;
+};
+
+//======================================================================================================================
+// Gets the number of constraint sub-iterations of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Num Constraint Sub-Iterations", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverNumConstraintSubIterations : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Number of constraint (distance and collision) sub-iterations
+	UPROPERTY(meta = (Output))
+	int32 NumConstraintSubIterations = 0;
+};
+
+#undef UE_API

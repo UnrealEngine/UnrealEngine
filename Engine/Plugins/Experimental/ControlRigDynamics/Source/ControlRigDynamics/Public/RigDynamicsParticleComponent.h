@@ -1,0 +1,96 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Rigs/RigHierarchyComponents.h"
+
+#include "RigParticleSimulation.h"
+
+#include "RigDynamicsParticleComponent.generated.h"
+
+#define UE_API CONTROLRIGDYNAMICS_API
+
+constexpr float RigDynamicsDefaultParticleRadius = 5.0f;
+constexpr float RigDynamicsDefaultParticleMass = 1.0f;
+//======================================================================================================================
+USTRUCT(BlueprintType)
+struct FRigDynamicsParticleProperties
+{
+	GENERATED_BODY()
+
+	friend FArchive& operator <<(FArchive& Ar, FRigDynamicsParticleProperties& Data);
+
+	// The radius of the particle, used for collision
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	float Radius = RigDynamicsDefaultParticleRadius;
+
+	// The mass of the particle, affecting how it will respond to constraints (and external forces etc)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0001"))
+	float Mass = RigDynamicsDefaultParticleMass;
+
+	// How the particle moves
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	ERigParticleSimulationMovementType MovementType = ERigParticleSimulationMovementType::Simulated;
+
+	// Scales the solver gravity
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	float GravityMultiplier = 1.0f;
+
+	// The strength which we drive towards the target (when simulated). This is the oscillation
+	// frequency, so low values will be soft and springy, but values significantly above
+	// 1/timestep will track the target very accurately.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	float Strength = 2.0f;
+
+	// DampingRatio for the particle
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	float DampingRatio = 0.5f;
+
+	// Additional damping for the particle
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	float ExtraDamping = 0.0f;
+
+	// If TargetVelocityInfluence = 1 then the target's velocity will be used for damping. If 0 then the
+	// damping is in simulation space.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	float TargetVelocityInfluence = 1.0f;
+
+	// 0 = SimSpace (child tracks absolute animation target), 1 = directional (child+parent track
+	// animation direction). Values between blend the two modes.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float TargetMode = 0.5f;
+
+	// A list of colliders we shouldn't collide with
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	TArray<FRigComponentKey> NoCollisionColliders;
+
+	// A list of other particles we should collide with
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	TArray<FRigComponentKey> CollisionParticles;
+};
+
+//======================================================================================================================
+// A component that can be added to a joint/element that defines how a dynamics particle can be
+// attached to it.
+//======================================================================================================================
+USTRUCT(BlueprintType)
+struct FRigDynamicsParticleComponent : public FRigBaseComponent
+{
+public:
+	GENERATED_BODY()
+	DECLARE_RIG_COMPONENT_METHODS(FRigDynamicsParticleComponent)
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ShowOnlyInnerProperties))
+	FRigDynamicsParticleProperties ParticleProperties;
+
+	UE_API virtual void Save(FArchive& Ar) override;
+	UE_API virtual void Load(FArchive& Ar) override;
+
+	virtual FName GetDefaultComponentName() const override { return GetDefaultName(); }
+	static FName GetDefaultName() { return TEXT("DynamicsParticle"); }
+
+protected:
+	void Serialize(FArchive& Ar);
+};
+
+#undef UE_API
