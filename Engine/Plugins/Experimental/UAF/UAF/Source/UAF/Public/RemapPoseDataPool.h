@@ -23,6 +23,15 @@ public:
 	static UE_API FRemapPoseDataPool& Get();
 
 	/**
+	 * Returns true if the source and target reference poses refer to different skeletons, meaning a copy between them requires remapping.
+	 * This is a cheap reference pose pointer comparison, no locking or pool access.
+	 */
+	[[nodiscard]] static bool NeedsRemapping(const FReferencePose& InSourceRefPose, const FReferencePose& InTargetRefPose)
+	{
+		return &InSourceRefPose != &InTargetRefPose;
+	}
+
+	/**
 	 * Get or create remap data for a source->target reference pose pair.
 	 * On first access for a given pair, FRemapPoseData::Reinit() is called to build the bone mapping. Subsequent calls with the same pair return the cached data.
 	 * If either reference pose's skeletal mesh has changed since the last Reinit, the data is refreshed.
