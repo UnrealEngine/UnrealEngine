@@ -108,6 +108,15 @@ APlayerController* UModularVehicleBaseComponent::GetPlayerController() const
 
 bool UModularVehicleBaseComponent::IsLocallyControlled() const
 {
+	// When using network physics prediction, the NetworkPhysicsComponent is the single source of truth
+	// for local control state. It tracks both the force-override (bIsRelayingLocalInputs)
+	// and the controller-based check.
+	if (bUsingNetworkPhysicsPrediction && NetworkPhysicsComponent)
+	{
+		return NetworkPhysicsComponent->IsLocallyControlled();
+	}
+
+	// Fallback for when NetworkPhysicsComponent is not available
 	if (bIsLocallyControlled)
 	{
 		return true;
@@ -200,7 +209,7 @@ void UModularVehicleBaseComponent::OnCreatePhysicsState()
 
 			if (bIsLocallyControlled)
 			{
-				NetworkPhysicsComponent->SetIsRelayingLocalInputs(bIsLocallyControlled);
+				NetworkPhysicsComponent->SetIsRelayingLocalInputs(true);
 			}
 
 		}
@@ -1545,21 +1554,29 @@ void UModularVehicleBaseComponent::RemoveComponentFromSimulationImpl(UPrimitiveC
 
 void UModularVehicleBaseComponent::SetLocallyControlled(bool bLocallyControlledIn)
 {
+	if (bUsingNetworkPhysicsPrediction && NetworkPhysicsComponent)
+	{
+		// NetworkPhysicsComponent is the single source of truth, guard against sim-proxy misuse
+		if (GetOwner() && GetOwner()->GetLocalRole() != ENetRole::ROLE_SimulatedProxy)
+		{
+			NetworkPhysicsComponent->SetIsRelayingLocalInputs(bLocallyControlledIn);
+		}
+		else
+		{
+			NetworkPhysicsComponent->SetIsRelayingLocalInputs(false);
+		}
+		return;
+	}
+
+	// Fallback for when NetworkPhysicsComponent is not available
 	bIsLocallyControlled = false;
 	if (UWorld* World = GetWorld())
 	{
-		// guard against invalid case that can lead to bad networking state
 		if (GetOwner() && GetOwner()->GetLocalRole() != ENetRole::ROLE_SimulatedProxy)
 		{
 			bIsLocallyControlled = bLocallyControlledIn;
 		}
 	}
-
-	if (bUsingNetworkPhysicsPrediction && NetworkPhysicsComponent)
-	{
-		NetworkPhysicsComponent->SetIsRelayingLocalInputs(bIsLocallyControlled);
-	}
-
 }
 
 void UModularVehicleBaseComponent::AssimilateComponentInputs(TArray<FModuleInputSetup>& OutCombinedInputs)
