@@ -268,6 +268,31 @@ UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 	BodySkeleton = FSoftObjectPath(FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath());
 }
 
+void UMetaHumanDefaultEditorPipelineBase::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		ResolveDefaultScalableNormalsType();
+	}
+}
+
+void UMetaHumanDefaultEditorPipelineBase::ResolveDefaultScalableNormalsType()
+{
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (!Settings || Settings->ScalableNormalsTypeMaterials.IsEmpty())
+	{
+		return;
+	}
+
+	if (ScalableNormalsType.IsNone() || !Settings->ScalableNormalsTypeMaterials.Contains(ScalableNormalsType))
+	{
+		// Assign the first available option from the settings map
+		ScalableNormalsType = Settings->ScalableNormalsTypeMaterials.CreateConstIterator()->Key;
+	}
+}
+
 void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
 {
 	const EMetaHumanCharacterPaletteBuildQuality Quality = Params.Collection->GetQuality();
