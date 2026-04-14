@@ -16,6 +16,7 @@
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "FogSeparateComposition.h"
 #include "PostProcess/TemporalAA.h"
+#include "SceneViewState.h"
 
 
 DECLARE_GPU_DRAWCALL_STAT(Fog);
