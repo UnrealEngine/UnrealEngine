@@ -24,6 +24,11 @@
 struct FDataflowConnection;
 struct FInstancedPropertyBag;
 
+namespace UE::Geometry
+{
+	class FDynamicMesh3;
+}
+
 namespace UE::Dataflow
 {
 	namespace Reflection
@@ -107,6 +112,47 @@ namespace UE::Dataflow
 	{
 		UE_API UMaterialInterface* GetDataflowColorMaterial(const bool bTwoSided = false);
 		UE_API UMaterialInterface* GetDataflowColorWireframeMaterial(const bool bTwoSided = false);
+		UE_API UMaterialInterface* GetDataflowCheckerBoardMaterial(const bool bUseVertexColor = false);
+		UE_API UMaterialInterface* GetDataflowVertexColorMaterial();
+	}
+
+	namespace Mesh
+	{
+		template <typename T>
+		T InterpolateAttribute(const FVector& InVertexA,
+			const FVector& InVertexB,
+			const FVector& InVertexC,
+			const FVector& InPointInTriangle,
+			const T& InAttributeAtVertexA,
+			const T& InAttributeAtVertexB,
+			const T& InAttributeAtVertexC,
+			const T& InDefaultValue)
+		{
+			double AreaTriangleABC = 0.5 * FVector::CrossProduct(InVertexB - InVertexA, InVertexC - InVertexA).Length();
+			double AreaTriangleABP = 0.5 * FVector::CrossProduct(InVertexA - InPointInTriangle, InVertexB - InPointInTriangle).Length();
+			double AreaTriangleACP = 0.5 * FVector::CrossProduct(InVertexA - InPointInTriangle, InVertexC - InPointInTriangle).Length();
+			double AreaTriangleBCP = 0.5 * FVector::CrossProduct(InVertexB - InPointInTriangle, InVertexC - InPointInTriangle).Length();
+
+			if (AreaTriangleABC > SMALL_NUMBER)
+			{
+				const double U = AreaTriangleBCP / AreaTriangleABC;
+				const double V = AreaTriangleACP / AreaTriangleABC;
+				const double W = AreaTriangleABP / AreaTriangleABC;
+
+				if (FMath::Abs(U + V + W - 1.0) < UE_SMALL_NUMBER)
+				{
+					return U * InAttributeAtVertexA + V * InAttributeAtVertexB + W * InAttributeAtVertexC;
+				}
+			}
+
+			return InDefaultValue;
+		}
+
+		UE_API bool GetMeshVertices(const UE::Geometry::FDynamicMesh3* InMeshPtr, TArray<FVector3f>& OutVertices);
+
+		UE_API bool GetMeshVertexNormals(const UE::Geometry::FDynamicMesh3* InMeshPtr, TArray<FVector3f>& OutVertexNormals);
+
+		UE_API bool GetMeshUVs(const UE::Geometry::FDynamicMesh3* InDynMeshPtr, TArray<FVector2f>& OutUVs, const int32 InUVLayer);
 	}
 }
 
