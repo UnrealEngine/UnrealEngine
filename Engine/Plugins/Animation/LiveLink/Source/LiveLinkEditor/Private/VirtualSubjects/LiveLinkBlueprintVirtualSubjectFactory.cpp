@@ -245,8 +245,16 @@ bool ULiveLinkBlueprintVirtualSubjectFactory::ShouldShowInNewMenu() const
 
 uint32 ULiveLinkBlueprintVirtualSubjectFactory::GetMenuCategories() const
 {
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	return AssetTools.RegisterAdvancedAssetCategory("LiveLink", LOCTEXT("AssetCategoryName", "Live Link"));
+	return EAssetTypeCategories::Misc;
+}
+
+TArray<FAssetCategoryPath> ULiveLinkBlueprintVirtualSubjectFactory::GetAssetMenuPathsForCategory(FName InCategory) const
+{
+	if (ParentClass)
+	{
+		return GetAssetMenuPaths(ParentClass, InCategory);
+	}
+	return Super::GetAssetMenuPathsForCategory(InCategory);
 }
 
 #undef  LOCTEXT_NAMESPACE

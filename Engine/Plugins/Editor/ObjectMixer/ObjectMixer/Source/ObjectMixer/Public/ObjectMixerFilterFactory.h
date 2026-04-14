@@ -26,6 +26,7 @@ public:
 	UE_API virtual uint32 GetMenuCategories() const override;
 	UE_API virtual FText GetToolTip() const override;
 	UE_API virtual FString GetToolTipDocumentationExcerpt() const override;
+	UE_API virtual TArray<FAssetCategoryPath> GetAssetMenuPathsForCategory(FName InCategory) const override;
 	//~ Begin UFactory Interface
 	
 };

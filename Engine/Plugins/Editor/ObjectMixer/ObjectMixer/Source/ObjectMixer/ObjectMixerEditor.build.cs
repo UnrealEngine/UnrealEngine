@@ -29,6 +29,7 @@ public class ObjectMixerEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetDefinition",
 				"AdvancedWidgets",
 				"ApplicationCore",
 				"AssetRegistry",
@@ -40,6 +41,7 @@ public class ObjectMixerEditor : ModuleRules
 				"EditorConfig",
 				"EditorStyle",
 				"EditorWidgets",
+				"EngineAssetDefinitions",
 				"InputCore",
 				"Kismet",
 				"LevelEditor",
@@ -55,7 +57,7 @@ public class ObjectMixerEditor : ModuleRules
 				"UMG",
 				"UnrealEd",
 				"WorkspaceMenuStructure",
-				"SourceControl"
+				"SourceControl",
 			}
 		);
 	}
