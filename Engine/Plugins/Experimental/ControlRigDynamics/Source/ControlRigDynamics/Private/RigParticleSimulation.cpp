@@ -1,0 +1,984 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RigParticleSimulation.h"
+
+//======================================================================================================================
+// This should be kept completely independent of control rig etc
+//======================================================================================================================
+
+namespace RigParticleSimulation
+{
+
+//======================================================================================================================
+void FParticleTarget::Update(
+	const FParticle&  InParticle,
+	const FParticle*  InParentParticle,
+	const float       InStrength,
+	const float       InDampingRatio,
+	const float       InExtraDamping,
+	const float       InTargetVelocityInfluence,
+	const float       InTargetMode)
+{
+	TargetVelocityInfluence = InTargetVelocityInfluence;
+	TargetMode = InTargetMode;
+
+	// Scale compliance by the effective inverse mass so the constraint frequency is
+	// mass-independent. Parent contribution is weighted by Alpha^2 (from the squared Jacobian).
+	const float Alpha = InParentParticle ? InTargetMode : 0.0f;
+	const float InvMass = InParticle.InvMass
+		+ Alpha * Alpha * (InParentParticle ? InParentParticle->InvMass : 0.0f);
+
+	// Angular frequency
+	const float W = InStrength * TWO_PI;
+	// Stiffness = W^2, and compliance is inverse stiffness (scaled by inverse mass)
+	Compliance = InvMass / FMath::Max(W * W, KINDA_SMALL_NUMBER);
+	Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMass, KINDA_SMALL_NUMBER);
+}
+
+//======================================================================================================================
+void FSoftDistanceConstraint::Update(
+	const FParticle& ParentParticle, 
+	const FParticle& ChildParticle,
+	const float      InTargetDistance,
+	const float      InStrength,
+	const float      InDampingRatio,
+	const float      InExtraDamping)
+{
+	TargetDistance = InTargetDistance;
+
+	// Scale compliance by effective inverse mass so the constraint frequency is
+	// mass-independent
+	const float W = InStrength * TWO_PI;
+	const float InvMassSum = ParentParticle.InvMass + ChildParticle.InvMass;
+	Compliance = InvMassSum / FMath::Max(W * W, KINDA_SMALL_NUMBER);
+	Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMassSum, KINDA_SMALL_NUMBER);
+}
+
+//======================================================================================================================
+static void StepParticleDynamic(
+	FParticle&                      Particle,
+	const FParticleInfo&            Info,
+	const float                     InDeltaTime,
+	const float                     InDtRatio,
+	const float                     InStepAlpha,
+	const FSimVector&               InGravity,
+	const FSimulationSpaceMotion&   InSpaceMotion)
+{
+	check(Particle.InvMass != 0.0f);
+
+	Particle.TargetPosition = FMath::Lerp(Info.PreviousTargetPosition, Info.TargetPosition, InStepAlpha);
+	Particle.TargetVelocity = FMath::Lerp(Info.PreviousTargetVelocity, Info.TargetVelocity, InStepAlpha);
+
+	// Time-corrected Verlet integration. Standard Verlet assumes constant dt:
+	//   NewPos = 2*Pos - PrevPos + Accel*dt^2
+	// which is equivalent to:
+	//   NewPos = Pos + (Pos - PrevPos) + Accel*dt^2
+	// The term (Pos - PrevPos) is the implicit velocity * dt_prev. When the timestep changes
+	// (e.g. at frame boundaries due to variable framerate or substepping changes), we scale the
+	// velocity term by (dt_current / dt_prev) to account for the different time interval.
+	FSimVector Acceleration = InGravity + Info.ExternalForce * Particle.InvMass;
+
+	// Non-inertial reference frame pseudo-forces. These are all mass-proportional (the
+	// acceleration is the same regardless of particle mass, like gravity).
+	const float SpaceMovementAmount = InSpaceMotion.SpaceMovementAmount;
+	if (SpaceMovementAmount > KINDA_SMALL_NUMBER)
+	{
+		const FSimVector R = Particle.Position;
+		const FSimVector& W = InSpaceMotion.AngularVelocity;
+
+		FSimVector PseudoAccel = FSimVector::ZeroVector;
+
+		if (InSpaceMotion.bAccelerationsValid)
+		{
+			// Fictitious force from linear acceleration: -a_frame
+			PseudoAccel -= InSpaceMotion.LinearAcceleration;
+			// Euler force from angular acceleration: -alpha x r
+			PseudoAccel -= FSimVector::CrossProduct(InSpaceMotion.AngularAcceleration, R);
+		}
+
+		// Centrifugal: -w x (w x r)
+		const FSimVector WxR = FSimVector::CrossProduct(W, R);
+		PseudoAccel -= FSimVector::CrossProduct(W, WxR);
+
+		// Coriolis: -2(w x v), using the implicit Verlet velocity
+		const FSimVector V = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
+		PseudoAccel -= 2.0f * FSimVector::CrossProduct(W, V);
+
+		Acceleration += PseudoAccel * SpaceMovementAmount;
+
+		// External drag force (e.g. wind), mass-dependent: lighter particles are more affected
+		Acceleration += InSpaceMotion.ExternalDragForce * Particle.InvMass;
+	}
+
+	const FSimVector OldPosition = Particle.Position;
+	Particle.Position += 
+		(Particle.Position - Particle.PrevPosition) * InDtRatio + Acceleration * FMath::Square(InDeltaTime);
+	Particle.PrevPosition = OldPosition;
+
+	// Ether drag: blend velocity toward the "ether" (world-at-rest) velocity.
+	// Mass-dependent: lighter particles couple more strongly to the ether, like wind
+	// affecting a feather more than a rock.
+	if (SpaceMovementAmount > KINDA_SMALL_NUMBER)
+	{
+		const float LinDrag = InSpaceMotion.LinearDragMultiplier;
+		const float AngDrag = InSpaceMotion.AngularDragMultiplier;
+
+		if (LinDrag > KINDA_SMALL_NUMBER || AngDrag > KINDA_SMALL_NUMBER)
+		{
+			const FSimVector R = Particle.Position;
+			const FSimVector& W = InSpaceMotion.AngularVelocity;
+			const FSimVector WxR = FSimVector::CrossProduct(W, R);
+
+			// Ether velocity: what the particle's velocity would be if at rest in the world, scaled
+			// by the linear and angular components
+			const FSimVector ScaledEtherVel = -InSpaceMotion.LinearVelocity * LinDrag - WxR * AngDrag;
+			const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
+
+			// Exponential blend: rate depends on InvMass (lighter = faster coupling)
+			// and timestep for frame-rate independence
+			const float DragRate = 1.0f - FMath::Exp(-SpaceMovementAmount * Particle.InvMass * InDeltaTime);
+
+			const FSimVector NewVel = FMath::Lerp(CurrentVel, ScaledEtherVel, DragRate);
+			Particle.PrevPosition = Particle.Position - NewVel * InDeltaTime;
+		}
+	}
+}
+
+//======================================================================================================================
+static void StepParticleKinematic(
+	FParticle&           Particle,
+	const FParticleInfo& Info,
+	const float          InDeltaTime,
+	const float          InStepAlpha)
+{
+	check(Particle.InvMass == 0.0f);
+
+	Particle.TargetPosition = FMath::Lerp(Info.PreviousTargetPosition, Info.TargetPosition, InStepAlpha);
+	Particle.TargetVelocity = FMath::Lerp(Info.PreviousTargetVelocity, Info.TargetVelocity, InStepAlpha);
+
+	// Kinematic - just track the target position
+	Particle.Position = Particle.TargetPosition;
+	Particle.PrevPosition = Particle.Position - Particle.TargetVelocity * InDeltaTime;
+}
+
+//======================================================================================================================
+static void StepParticleTarget(
+	FParticleTarget& ParticleTarget, const float InStepAlpha,
+	const FSimVector& InPrevTargetDirectionFromParent, const FSimVector& InTargetDirectionFromParent)
+{
+	// Lerp + normalize is a good approximation of Slerp for the small inter-substep angles
+	const FSimVector InterpDir =
+		FMath::Lerp(InPrevTargetDirectionFromParent, InTargetDirectionFromParent, InStepAlpha);
+	const float InterpLen = InterpDir.Size();
+	ParticleTarget.TargetDirectionFromParent =
+		(InterpLen > KINDA_SMALL_NUMBER) ? InterpDir * (1.0f / InterpLen) : FSimVector::ZeroVector;
+	ParticleTarget.Lambda = FSimVector::ZeroVector;
+}
+
+//======================================================================================================================
+static void StepSoftDistanceConstraint(FSoftDistanceConstraint& Constraint)
+{
+	Constraint.Lambda = 0.0f;
+}
+
+//======================================================================================================================
+static void StepCollider(FCollider& Collider, const float StepAlpha)
+{
+	Collider.TM.Blend(Collider.PreviousTM, Collider.TargetTM, StepAlpha);
+}
+
+//======================================================================================================================
+static void SolveTargetConstraint(
+	FParticle&        Particle,
+	FParticleTarget&  ParticleTarget,
+	FParticle*        ParentParticlePtr,
+	const bool        bOnlyMoveChild,
+	const float       DeltaTime,
+	const float       InvDeltaTime)
+{
+	// Note that we should never be called if InvMass = 0 (the caller should be sensible!)
+	check(Particle.InvMass > 0.0f);
+
+	// Alpha blends between SimSpace (0) and directional (1). If there's no parent, force
+	// SimSpace regardless of the setting.
+	const float Alpha = ParentParticlePtr ? ParticleTarget.TargetMode : 0.0f;
+
+	// SimSpace constraint error: drive child toward its absolute target position
+	const FSimVector C_sim = Particle.Position - Particle.TargetPosition;
+
+	// Directional constraint error: drive parent-child direction to match animation
+	FSimVector C_dir = FSimVector::ZeroVector;
+	if (Alpha > KINDA_SMALL_NUMBER && ParentParticlePtr)
+	{
+		const FSimVector Delta = Particle.Position - ParentParticlePtr->Position;
+		const float DeltaLen = Delta.Size();
+		if (DeltaLen > KINDA_SMALL_NUMBER
+			&& !ParticleTarget.TargetDirectionFromParent.IsNearlyZero(KINDA_SMALL_NUMBER))
+		{
+			C_dir = Delta - ParticleTarget.TargetDirectionFromParent * DeltaLen;
+		}
+	}
+
+	// Blended constraint error
+	const FSimVector C = FMath::Lerp(C_sim, C_dir, Alpha);
+
+	// Bilateral mass: w_child + Alpha^2 * w_parent
+	const float ParentInvMass = ParentParticlePtr ? ParentParticlePtr->InvMass : 0.0f;
+	const float InvMassForDenom =
+		bOnlyMoveChild ? Particle.InvMass : (Particle.InvMass + Alpha * Alpha * ParentInvMass);
+
+	// Blended velocity: child velocity minus Alpha-scaled parent velocity
+	const FSimVector ChildVel = (Particle.Position - Particle.PrevPosition) * InvDeltaTime;
+	FSimVector CurrentVelocity = ChildVel;
+	if (Alpha > KINDA_SMALL_NUMBER && ParentParticlePtr)
+	{
+		const FSimVector ParentVel =
+			(ParentParticlePtr->Position - ParentParticlePtr->PrevPosition) * InvDeltaTime;
+		CurrentVelocity -= Alpha * ParentVel;
+	}
+
+	FSimVector RefVelocity = Particle.TargetVelocity * ParticleTarget.TargetVelocityInfluence;
+	if (Alpha > KINDA_SMALL_NUMBER && ParentParticlePtr)
+	{
+		RefVelocity -= Alpha * ParentParticlePtr->TargetVelocity * ParticleTarget.TargetVelocityInfluence;
+	}
+
+	// A = alpha~ in the Mueller paper
+	const float A = ParticleTarget.Compliance * FMath::Square(InvDeltaTime);
+	// G = gamma in the Mueller paper = alpha~ * beta~ / dt
+	const float G = ParticleTarget.Compliance * ParticleTarget.Damping * InvDeltaTime;
+
+	const FSimVector RelVelocity = CurrentVelocity - RefVelocity;
+
+	// XPBD update (Jacobian = I for child, -Alpha*I for parent)
+	const float Denom = (1.0f + G) * InvMassForDenom + A;
+	const FSimVector DeltaLambda =
+		(-C - A * ParticleTarget.Lambda - G * RelVelocity * DeltaTime) / Denom;
+
+	ParticleTarget.Lambda += DeltaLambda;
+	Particle.Position += DeltaLambda * Particle.InvMass;
+
+	// Parent correction scaled by Alpha
+	if (Alpha > KINDA_SMALL_NUMBER && ParentParticlePtr && !bOnlyMoveChild)
+	{
+		ParentParticlePtr->Position -= Alpha * DeltaLambda * ParentParticlePtr->InvMass;
+	}
+}
+
+//======================================================================================================================
+static void SolveHardDistanceConstraint(
+	const FHardDistanceConstraint& Constraint,
+	FParticle&                     ParentParticle,
+	FParticle&                     ChildParticle,
+	const bool                     bOnlyMoveChild)
+{
+	if (bOnlyMoveChild)
+	{
+		if (ChildParticle.InvMass == 0)
+		{
+			return;
+		}
+
+		const FSimVector Delta = ChildParticle.Position - ParentParticle.Position;
+		const float DeltaLen = Delta.Size();
+		if (DeltaLen < KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
+
+		const FSimVector N = Delta * (1.0f / DeltaLen);
+		ChildParticle.Position += N * (Constraint.TargetDistance - DeltaLen);
+	}
+	else
+	{
+		const FSimVector Delta = ChildParticle.Position - ParentParticle.Position;
+		FSimScalar DeltaLen = Delta.Size();
+		if (DeltaLen < KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
+
+		const float InvMassParent = ParentParticle.InvMass;
+		const float InvMassChild = ChildParticle.InvMass;
+		const float InvMassSum = InvMassParent + InvMassChild;
+		if (InvMassSum == 0)
+		{
+			return;
+		}
+
+		const FSimVector N = Delta * (1.0f / DeltaLen);
+		const FSimVector Correction = N * ((Constraint.TargetDistance - DeltaLen) / InvMassSum);
+
+		ParentParticle.Position -= Correction * InvMassParent;
+		ChildParticle.Position += Correction * InvMassChild;
+	}
+}
+
+//======================================================================================================================
+static void SolveSoftDistanceConstraint(
+	FSoftDistanceConstraint& Constraint,
+	FParticle&               ParentParticle,
+	FParticle&               ChildParticle,
+	const float              DeltaTime,
+	const float              InvDeltaTime)
+{
+	const float InvMassParent = ParentParticle.InvMass;
+	const float InvMassChild = ChildParticle.InvMass;
+	const float InvMassSum = InvMassParent + InvMassChild;
+	if (InvMassSum == 0)
+	{
+		return;
+	}
+
+	const FSimVector Delta = ChildParticle.Position - ParentParticle.Position;
+	const float DeltaLen = Delta.Size();
+	if (DeltaLen < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const FSimVector N = Delta * (1.0f / DeltaLen);
+	const float C = DeltaLen - Constraint.TargetDistance; // constraint error
+
+	// A = alpha~ in the Mueller paper
+	const float A = Constraint.Compliance * FMath::Square(InvDeltaTime);
+	// The paper uses B = beta~ = FMath::Square(DeltaTime) * Constraint.Damping;
+	// G = gamma in the Mueller paper = alpha~ * beta~ / dt
+	const float G = Constraint.Compliance * Constraint.Damping * InvDeltaTime;
+
+	// Compute relative velocity from positions (no stored velocity field)
+	const FSimVector RelVelocity =
+		(ChildParticle.Position - ChildParticle.PrevPosition
+			- ParentParticle.Position + ParentParticle.PrevPosition) * InvDeltaTime;
+	const float dCdt = N.Dot(RelVelocity);
+
+	// Solve
+	const float Num = -C - A * Constraint.Lambda - G * dCdt * DeltaTime;
+	const float Denom = (1.0f + G) * InvMassSum + A;
+	const float DeltaLambda = Num / Denom;
+
+	Constraint.Lambda += DeltaLambda;
+
+	// Apply
+	FSimVector Correction = N * DeltaLambda;
+	ParentParticle.Position -= Correction * InvMassParent;
+	ChildParticle.Position += Correction * InvMassChild;
+}
+
+//======================================================================================================================
+// Note that the docs in the Collider Components note that scale is ignored
+static void SolveContactConstraint(
+	const FBoxCollider&       BoxCollider,
+	const FSimTransform&      ColliderTM,
+	FParticle&                Particle,
+	const FParticleCollider& ParticleCollider)
+{
+	const FSimTransform TM = BoxCollider.TM * ColliderTM;
+
+	const FSimVector HalfExtents = BoxCollider.Extents * 0.5f;
+	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
+
+	// Signed distance from particle center to each box face (positive = inside the box)
+	const float DPosX = HalfExtents.X - LocalPos.X;
+	const float DNegX = HalfExtents.X + LocalPos.X;
+	const float DPosY = HalfExtents.Y - LocalPos.Y;
+	const float DNegY = HalfExtents.Y + LocalPos.Y;
+	const float DPosZ = HalfExtents.Z - LocalPos.Z;
+	const float DNegZ = HalfExtents.Z + LocalPos.Z;
+
+	FSimVector N;
+	float C;
+
+	if (DPosX >= 0.0f && DNegX >= 0.0f &&
+		DPosY >= 0.0f && DNegY >= 0.0f &&
+		DPosZ >= 0.0f && DNegZ >= 0.0f)
+	{
+		// Particle center is inside (or on surface of) the box - push out through nearest face
+		float MinDist = DPosX;
+		FSimVector LocalNormal(1.0f, 0.0f, 0.0f);
+
+		if (DNegX < MinDist) {
+			MinDist = DNegX; 
+			LocalNormal = FSimVector(-1.0f, 0.0f, 0.0f); 
+		}
+		if (DPosY < MinDist)
+		{ 
+			MinDist = DPosY; 
+			LocalNormal = FSimVector(0.0f, 1.0f, 0.0f); 
+		}
+		if (DNegY < MinDist) 
+		{ 
+			MinDist = DNegY; 
+			LocalNormal = FSimVector(0.0f, -1.0f, 0.0f);
+		}
+		if (DPosZ < MinDist) 
+		{
+			MinDist = DPosZ; 
+			LocalNormal = FSimVector(0.0f, 0.0f, 1.0f); 
+		}
+		if (DNegZ < MinDist) 
+		{
+			MinDist = DNegZ; 
+			LocalNormal = FSimVector(0.0f, 0.0f, -1.0f); 
+		}
+
+		N = TM.TransformVectorNoScale(LocalNormal);
+		C = MinDist + ParticleCollider.Radius;
+	}
+	else
+	{
+		// Particle center is outside the box - find closest point on box surface
+		const FSimVector ClampedPos(
+			FMath::Clamp(LocalPos.X, -HalfExtents.X, HalfExtents.X),
+			FMath::Clamp(LocalPos.Y, -HalfExtents.Y, HalfExtents.Y),
+			FMath::Clamp(LocalPos.Z, -HalfExtents.Z, HalfExtents.Z));
+		const FSimVector ClosestPoint = TM.TransformPositionNoScale(ClampedPos);
+		const FSimVector Delta = Particle.Position - ClosestPoint;
+		const FSimScalar DeltaLen = Delta.Size();
+		if (DeltaLen > ParticleCollider.Radius || DeltaLen < KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
+
+		N = Delta * (1.0f / DeltaLen);
+		C = ParticleCollider.Radius - DeltaLen;
+	}
+
+	Particle.Position += N * C;
+}
+
+//======================================================================================================================
+// Note that the docs in the Collider Components note that scale is ignored
+static void SolveContactConstraint(
+	const FCapsuleCollider&   CapsuleCollider,
+	const FSimTransform&      ColliderTM,
+	FParticle&                Particle,
+	const FParticleCollider&  ParticleCollider)
+{
+	const FSimTransform TM = CapsuleCollider.TM * ColliderTM;
+
+	const float MinDistance = CapsuleCollider.Radius + ParticleCollider.Radius;
+	if (MinDistance <= 0.0f)
+	{
+		return;
+	}
+
+	FSimVector SegmentPoint;
+	if (CapsuleCollider.Length < KINDA_SMALL_NUMBER)
+	{
+		SegmentPoint = TM.GetLocation();
+	}
+	else
+	{
+		// Inline closest-point-on-segment to avoid potential FVector3f overload issues
+		const FSimVector SegA = TM.TransformPositionNoScale(FSimVector(0, 0, -CapsuleCollider.Length * 0.5f));
+		const FSimVector SegB = TM.TransformPositionNoScale(FSimVector(0, 0, CapsuleCollider.Length * 0.5f));
+		const FSimVector Seg = SegB - SegA;
+		const float T = FMath::Clamp(
+			FSimVector::DotProduct(Particle.Position - SegA, Seg) /
+			FMath::Max(FSimVector::DotProduct(Seg, Seg), KINDA_SMALL_NUMBER),
+			0.0f, 1.0f);
+		SegmentPoint = SegA + T * Seg;
+	}
+
+	const FSimVector Delta = Particle.Position - SegmentPoint;
+	const float DeltaLen = Delta.Size();
+	if (DeltaLen > MinDistance || DeltaLen < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const FSimVector N = Delta * (1.0f / DeltaLen);
+	const float C = MinDistance - DeltaLen;
+
+	Particle.Position += N * C;
+}
+
+//======================================================================================================================
+// Note that the docs in the Collider Components note that scale is ignored
+static void SolveContactConstraint(
+	const FPlaneCollider&     PlaneCollider,
+	const FSimTransform&      ColliderTM,
+	FParticle&                Particle,
+	const FParticleCollider&  ParticleCollider)
+{
+	const FSimTransform TM = PlaneCollider.TM * ColliderTM;
+
+	const FSimVector LocalPos = TM.InverseTransformPositionNoScale(Particle.Position);
+
+	// Plane normal is +Z in local space. Signed distance is positive on the normal side.
+	const float SignedDist = LocalPos.Z;
+	if (SignedDist >= ParticleCollider.Radius)
+	{
+		return;
+	}
+
+	// Reject if particle center is outside
+	const FSimVector2D HalfExtent = PlaneCollider.Extents * 0.5f;
+	if (FMath::Abs(LocalPos.X) > HalfExtent.X || FMath::Abs(LocalPos.Y) > HalfExtent.Y)
+	{
+		return;
+	}
+
+	// Push-out is in the plane normal direction
+	const FSimVector N = TM.TransformVectorNoScale(FSimVector(0, 0, 1));
+	const float C = ParticleCollider.Radius - SignedDist;
+
+	Particle.Position += N * C;
+}
+
+//======================================================================================================================
+static void SolveColliderContacts(
+	FParticle&                  Particle,
+	const FParticleCollider&    ParticleCollider,
+	const FParticleNoCollision& ParticleNoCollision,
+	TArrayView<const FCollider> Colliders)
+{
+	if (Particle.InvMass == 0.0f || !ParticleCollider.bCollideWithColliders)
+	{
+		return;
+	}
+	// Note that all the contact constraints here are hard and have no friction. This makes them
+	// very simple and fast, not requiring any per-contact state (i.e. no lambda for the normal and
+	// tangential force). We should anticipate adding a more fully-featured contact constraint that
+	// supports compliance and friction, enabled on a per-collider basis.
+	for (int32 ColliderIndex = 0; ColliderIndex < Colliders.Num(); ++ColliderIndex)
+	{
+		if (ParticleNoCollision.NoCollisionColliderIndices[ColliderIndex])
+		{
+			continue;
+		}
+
+		const FCollider& Collider = Colliders[ColliderIndex];
+
+		for (const FBoxCollider& BoxCollider : Collider.BoxColliders)
+		{
+			SolveContactConstraint(BoxCollider, Collider.TM, Particle, ParticleCollider);
+		}
+		for (const FCapsuleCollider& CapsuleCollider : Collider.CapsuleColliders)
+		{
+			SolveContactConstraint(CapsuleCollider, Collider.TM, Particle, ParticleCollider);
+		}
+		for (const FPlaneCollider& PlaneCollider : Collider.PlaneColliders)
+		{
+			SolveContactConstraint(PlaneCollider, Collider.TM, Particle, ParticleCollider);
+		}
+	}
+}
+
+//======================================================================================================================
+static void SolveParticleToParticleContact(
+	FParticle& ParticleA, const FParticleCollider& ParticleACollider, 
+	FParticle& ParticleB, const FParticleCollider& ParticleBCollider)
+{
+	const FSimScalar CombinedRadius = ParticleACollider.Radius + ParticleBCollider.Radius;
+
+	const FSimVector Delta = ParticleA.Position - ParticleB.Position;
+	FSimScalar DeltaLen = Delta.Size();
+	if (DeltaLen > CombinedRadius || DeltaLen < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const float InvMassA = ParticleA.InvMass;
+	const float InvMassB = ParticleB.InvMass;
+	const float InvMassSum = InvMassA + InvMassB;
+	if (InvMassSum == 0)
+	{
+		return;
+	}
+
+	const FSimVector N = Delta * (1.0f / DeltaLen);
+	const FSimVector Correction = N * ((CombinedRadius - DeltaLen) / InvMassSum);
+
+	ParticleA.Position += Correction * InvMassA;
+	ParticleB.Position -= Correction * InvMassB;
+}
+
+//======================================================================================================================
+// The functions above here should be generic, just dealing with individual components of a simulation.
+// 
+// The functions below here are directly related to FSimulationState which is a specific simulation
+// configuration, oriented towards animation/skeletal dynamics.
+//======================================================================================================================
+
+//======================================================================================================================
+void UpdateParticle(
+	FSimulationState& State,
+	const int32       Index,
+	const float       InMass,
+	const float       InGravityMultiplier,
+	const float       InRadius)
+{
+	FParticleInfo& Info = State.ParticleInfos[Index];
+	FParticle& Particle = State.Particles[Index];
+	FParticleCollider& ParticleCollider = State.ParticleColliders[Index];
+
+	Info.GravityMultiplier = InGravityMultiplier;
+
+	const float InvMass =
+		Info.MovementType == ERigParticleSimulationMovementType::Simulated
+		? 1.0f / FMath::Max(InMass, KINDA_SMALL_NUMBER)
+		: 0.0f;
+
+	Particle.Update(InvMass);
+	ParticleCollider.Update(InRadius);
+}
+
+//======================================================================================================================
+void UpdateParticleTarget(
+	FSimulationState&  State,
+	const int32        Index,
+	float              InvDeltaTime,
+	const FSimVector&  InTargetPosition,
+	const float        InStrength,
+	const float        InDampingRatio,
+	const float        InExtraDamping,
+	const float        InTargetVelocityInfluence,
+	const float        InTargetMode)
+{
+	FParticleInfo& Info = State.ParticleInfos[Index];
+	const FParticle& Particle = State.Particles[Index];
+	FParticleTarget& ParticleTarget = State.ParticleTargets[Index];
+
+	// Shift previous targets
+	Info.PreviousTargetPosition = Info.TargetPosition;
+	Info.PreviousTargetVelocity = Info.TargetVelocity;
+
+	// Set new target and compute velocity
+	Info.TargetPosition = InTargetPosition;
+	Info.TargetVelocity = (Info.TargetPosition - Info.PreviousTargetPosition) * InvDeltaTime;
+
+	// Compute and store the normalized direction from parent to this particle in the target pose.
+	// Only needed when TargetMode > 0 (directional contribution).
+	// It is intentional that both directions use the current ParentParticleTargetPosition.
+	if (InTargetMode > KINDA_SMALL_NUMBER
+		&& State.ParticleInfos.IsValidIndex(Info.ParentParticleIndex))
+	{
+		const FSimVector& ParentTargetPos = State.ParticleInfos[Info.ParentParticleIndex].TargetPosition;
+
+		auto SafeNormalize = [](const FSimVector& V) -> FSimVector
+		{
+			const float Len = V.Size();
+			return (Len > KINDA_SMALL_NUMBER) ? V * (1.0f / Len) : FSimVector::ZeroVector;
+		};
+		Info.PreviousTargetDirectionFromParent =
+			SafeNormalize(Info.PreviousTargetPosition - ParentTargetPos);
+		Info.TargetDirectionFromParent = SafeNormalize(Info.TargetPosition - ParentTargetPos);
+	}
+
+	const FParticle* ParentParticle =
+		State.Particles.IsValidIndex(Info.ParentParticleIndex)
+		? &State.Particles[Info.ParentParticleIndex] : nullptr;
+
+	ParticleTarget.Update(
+		Particle, ParentParticle, InStrength, InDampingRatio, InExtraDamping,
+		InTargetVelocityInfluence, InTargetMode);
+}
+
+//======================================================================================================================
+void UpdateDynamicsStep(
+	FSimulationState&              SimulationState,
+	const FSolverSettings&         SolverSettings,
+	const FSimulationSpaceMotion&  SimulationSpaceForces,
+	const float                    DeltaTime,
+	const int32                    StepIndex,
+	const int32                    NumSteps)
+{
+	if (DeltaTime < SMALL_NUMBER)
+	{
+		return;
+	}
+	const float StepAlpha = (float)(StepIndex + 1) / (float)NumSteps;
+	const float InvDeltaTime = 1.0f / DeltaTime;
+
+	// Time-corrected Verlet: scale the implicit velocity by dt_current / dt_prev
+	const float DtRatio =
+		(SimulationState.PrevStepTime > KINDA_SMALL_NUMBER) ? (DeltaTime / SimulationState.PrevStepTime) : 1.0f;
+
+	// Step all the things - this means to update them for the (sub) step, prior to solving constraints
+	for (FSoftDistanceConstraint& Constraint : SimulationState.SoftDistanceConstraints)
+	{
+		StepSoftDistanceConstraint(Constraint);
+	}
+
+	// Hard distance constraints don't have a step
+
+	for (FCollider& Collider : SimulationState.Colliders)
+	{
+		StepCollider(Collider, StepAlpha);
+	}
+
+	for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
+	{
+		const FParticleInfo& Info = SimulationState.ParticleInfos[Index];
+		FParticle& Particle = SimulationState.Particles[Index];
+		FParticleTarget& ParticleTarget = SimulationState.ParticleTargets[Index];
+
+		if (Particle.InvMass != 0.0f)
+		{
+			StepParticleDynamic(Particle, Info, DeltaTime, DtRatio, StepAlpha,
+				FSimVector(Info.GravityMultiplier * SolverSettings.Gravity), SimulationSpaceForces);
+			StepParticleTarget(ParticleTarget, StepAlpha, Info.PreviousTargetDirectionFromParent,
+				Info.TargetDirectionFromParent);
+		}
+		else
+		{
+			StepParticleKinematic(Particle, Info, DeltaTime, StepAlpha);
+		}
+	}
+
+	// Iteratively solve constraints
+
+	for (int32 Iter = 0; Iter != SolverSettings.NumIterations; ++Iter)
+	{
+		const bool bTargetOnlyMoveChild = (Iter == SolverSettings.NumIterations - 1);
+		for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
+		{
+			FParticle& Particle = SimulationState.Particles[Index];
+			if (Particle.InvMass != 0.0f)
+			{
+				FParticleTarget& ParticleTarget = SimulationState.ParticleTargets[Index];
+				const FParticleInfo& Info = SimulationState.ParticleInfos[Index];
+				FParticle* ParentParticlePtr =
+					SimulationState.Particles.IsValidIndex(Info.ParentParticleIndex)
+					? &SimulationState.Particles[Info.ParentParticleIndex] : nullptr;
+				SolveTargetConstraint(
+					Particle, ParticleTarget, ParentParticlePtr, bTargetOnlyMoveChild,
+					DeltaTime, InvDeltaTime);
+			}
+		}
+
+		// Distance constraints etc
+		for (int32 ConstraintIter = 0; ConstraintIter != SolverSettings.NumConstraintSubIterations; ++ConstraintIter)
+		{
+			// Soft constraints can be soft
+			for (int32 Index = 0; Index != SimulationState.SoftDistanceConstraints.Num(); ++Index)
+			{
+				const FSoftDistanceConstraintInfo& Info =
+					SimulationState.SoftDistanceConstraintInfos[Index];
+				FSoftDistanceConstraint& Constraint =
+					SimulationState.SoftDistanceConstraints[Index];
+
+				check(SimulationState.Particles.IsValidIndex(Info.ParentIndex) &&
+					SimulationState.Particles.IsValidIndex(Info.ChildIndex));
+				SolveSoftDistanceConstraint(
+					Constraint,
+					SimulationState.Particles[Info.ParentIndex],
+					SimulationState.Particles[Info.ChildIndex],
+					DeltaTime,
+					InvDeltaTime);
+			}
+
+			// Hard distance constraints come later to reduce stretching
+			for (int32 Index = 0; Index != SimulationState.HardDistanceConstraints.Num(); ++Index)
+			{
+				const FHardDistanceConstraintInfo& Info = SimulationState.HardDistanceConstraintInfos[Index];
+				const FHardDistanceConstraint& Constraint = SimulationState.HardDistanceConstraints[Index];
+
+				check(SimulationState.Particles.IsValidIndex(Info.ParentIndex) &&
+					SimulationState.Particles.IsValidIndex(Info.ChildIndex));
+				SolveHardDistanceConstraint(
+					Constraint,
+					SimulationState.Particles[Info.ParentIndex],
+					SimulationState.Particles[Info.ChildIndex],
+					false);
+			}
+
+			// Collisions between particles
+			for (int32 ParticleIndex = 0 ; ParticleIndex != SimulationState.Particles.Num() ; ++ParticleIndex)
+			{
+				FParticle& Particle = SimulationState.Particles[ParticleIndex];
+				const FParticleCollider& ParticleCollider = SimulationState.ParticleColliders[ParticleIndex];
+				const FParticleToParticleCollision& ParticleToParticleCollision =
+					SimulationState.ParticleToParticleCollision[ParticleIndex];
+				for (int32 OtherParticleIndex : ParticleToParticleCollision.CollisionParticleIndices)
+				{
+					check(SimulationState.Particles.IsValidIndex(OtherParticleIndex));
+					FParticle& OtherParticle = SimulationState.Particles[OtherParticleIndex];
+					const FParticleCollider& OtherParticleCollider = SimulationState.ParticleColliders[OtherParticleIndex];
+					SolveParticleToParticleContact(
+						Particle, ParticleCollider, OtherParticle, OtherParticleCollider);
+				}
+			}
+
+			// Collisions should be as hard as possible
+			for (int32 ParticleIndex = 0 ; ParticleIndex != SimulationState.Particles.Num() ; ++ParticleIndex)
+			{
+				FParticle& Particle = SimulationState.Particles[ParticleIndex];
+				const FParticleCollider& ParticleCollider = SimulationState.ParticleColliders[ParticleIndex];
+				const FParticleNoCollision& ParticleNoCollision = SimulationState.ParticleNoCollision[ParticleIndex];
+				SolveColliderContacts(Particle, ParticleCollider, ParticleNoCollision, SimulationState.Colliders);
+			}
+
+			// Skeletal distance constraints come last to eliminate stretching. We also make them
+			// one-way on the last iteration.
+			bool bOnlyMoveChild =
+				(Iter == SolverSettings.NumIterations - 1) &&
+				(ConstraintIter == SolverSettings.NumConstraintSubIterations - 1);
+			for (int32 Index = 0; Index != SimulationState.SkeletalConstraints.Num(); ++Index)
+			{
+				const FHardDistanceConstraintInfo& Info = SimulationState.SkeletalConstraintInfos[Index];
+				const FHardDistanceConstraint& Constraint = SimulationState.SkeletalConstraints[Index];
+
+				check(SimulationState.Particles.IsValidIndex(Info.ParentIndex) &&
+					SimulationState.Particles.IsValidIndex(Info.ChildIndex));
+				SolveHardDistanceConstraint(
+					Constraint,
+					SimulationState.Particles[Info.ParentIndex],
+					SimulationState.Particles[Info.ChildIndex],
+					bOnlyMoveChild);
+			}
+		}
+	}
+}
+
+//======================================================================================================================
+void Simulate(
+	FSimulationState&              SimulationState,
+	const FSolverSettings&         SolverSettings,
+	const FSimulationSpaceMotion&  SimulationSpaceForces,
+	const float                    DeltaTime)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigParticleSimulation_Simulate);
+
+	if (SolverSettings.MaxNumSteps < 1)
+	{
+		return;
+	}
+
+	int32 NumSteps = FMath::TruncToInt(DeltaTime / FMath::Max(SolverSettings.MaxTimeStep, KINDA_SMALL_NUMBER));
+	NumSteps = FMath::Clamp(NumSteps + 1, 1, SolverSettings.MaxNumSteps);
+
+	float StepTime = DeltaTime / NumSteps; // Safe as we clamp above
+	for (int32 StepIndex = 0; StepIndex != NumSteps; ++StepIndex)
+	{
+		UpdateDynamicsStep(SimulationState, SolverSettings, SimulationSpaceForces, StepTime, StepIndex, NumSteps);
+		SimulationState.PrevStepTime = StepTime;
+	}
+}
+
+//======================================================================================================================
+TArray<int32> SortParticlesRootToLeaf(FSimulationState& State)
+{
+	const int32 NumParticles = State.Particles.Num();
+	if (NumParticles <= 1)
+	{
+		TArray<int32> Identity;
+		if (NumParticles == 1)
+		{
+			Identity.Add(0);
+		}
+		return Identity;
+	}
+
+	// Build children-of adjacency lists from ParentParticleIndex
+	TArray<TArray<int32>> Children;
+	Children.SetNum(NumParticles);
+
+	TArray<int32> Queue;
+	Queue.Reserve(NumParticles);
+
+	for (int32 ParticleIndex = 0; ParticleIndex < NumParticles; ++ParticleIndex)
+	{
+		const int32 ParentIndex = State.ParticleInfos[ParticleIndex].ParentParticleIndex;
+		if (ParentIndex == INDEX_NONE)
+		{
+			Queue.Add(ParticleIndex); // Root - seed the BFS queue
+		}
+		else
+		{
+			check(State.ParticleInfos.IsValidIndex(ParentIndex));
+			Children[ParentIndex].Add(ParticleIndex);
+		}
+	}
+
+	// Breadth First Search (BFS) from all roots - visitation order gives root-to-leaf sorted order
+	TArray<int32> SortedOrder;
+	SortedOrder.Reserve(NumParticles);
+
+	int32 Head = 0;
+	while (Head < Queue.Num())
+	{
+		const int32 Current = Queue[Head++];
+		SortedOrder.Add(Current);
+		for (const int32 Child : Children[Current])
+		{
+			Queue.Add(Child);
+		}
+	}
+	// Cycles are impossible: ParentParticleIndex is derived from the skeleton hierarchy (a tree),
+	// so the particle parent graph is always a forest and all particles are reachable from roots.
+	check(SortedOrder.Num() == NumParticles);
+
+	// Compute inverse mapping: OldToNew[old_index] = new_index
+	TArray<int32> OldToNew;
+	OldToNew.SetNum(NumParticles);
+	for (int32 NewIndex = 0; NewIndex < NumParticles; ++NewIndex)
+	{
+		OldToNew[SortedOrder[NewIndex]] = NewIndex;
+	}
+
+	// Reorder all particle-parallel arrays using the gather pattern
+	{
+		TArray<FParticleInfo> TempInfos;                         TempInfos.SetNum(NumParticles);
+		TArray<FParticle> TempParticles;                         TempParticles.SetNum(NumParticles);
+		TArray<FParticleTarget> TempTargets;                     TempTargets.SetNum(NumParticles);
+		TArray<FParticleCollider> TempColliders;                 TempColliders.SetNum(NumParticles);
+		TArray<FParticleNoCollision> TempNoCollision;            TempNoCollision.SetNum(NumParticles);
+		TArray<FParticleToParticleCollision> TempP2PCollision;   TempP2PCollision.SetNum(NumParticles);
+
+		for (int32 NewIndex = 0; NewIndex < NumParticles; ++NewIndex)
+		{
+			const int32 OldIndex = SortedOrder[NewIndex];
+			TempInfos[NewIndex]        = MoveTemp(State.ParticleInfos[OldIndex]);
+			TempParticles[NewIndex]    = MoveTemp(State.Particles[OldIndex]);
+			TempTargets[NewIndex]      = MoveTemp(State.ParticleTargets[OldIndex]);
+			TempColliders[NewIndex]    = MoveTemp(State.ParticleColliders[OldIndex]);
+			TempNoCollision[NewIndex]  = MoveTemp(State.ParticleNoCollision[OldIndex]);
+			TempP2PCollision[NewIndex] = MoveTemp(State.ParticleToParticleCollision[OldIndex]);
+		}
+
+		State.ParticleInfos               = MoveTemp(TempInfos);
+		State.Particles                   = MoveTemp(TempParticles);
+		State.ParticleTargets             = MoveTemp(TempTargets);
+		State.ParticleColliders           = MoveTemp(TempColliders);
+		State.ParticleNoCollision         = MoveTemp(TempNoCollision);
+		State.ParticleToParticleCollision = MoveTemp(TempP2PCollision);
+	}
+
+	// Remap all stored particle indices using OldToNew. Note that at the current call site
+	// (Instantiate, before constraints are created), the constraint and collision-pair arrays
+	// are empty. We remap them anyway so the function is correct regardless of when it's called.
+	for (int32 I = 0; I < NumParticles; ++I)
+	{
+		int32& ParentIndex = State.ParticleInfos[I].ParentParticleIndex;
+		if (ParentIndex != INDEX_NONE)
+		{
+			ParentIndex = OldToNew[ParentIndex];
+		}
+		for (int32& OtherIndex : State.ParticleToParticleCollision[I].CollisionParticleIndices)
+		{
+			OtherIndex = OldToNew[OtherIndex];
+		}
+	}
+	for (FHardDistanceConstraintInfo& Info : State.SkeletalConstraintInfos)
+	{
+		Info.ParentIndex = OldToNew[Info.ParentIndex];
+		Info.ChildIndex = OldToNew[Info.ChildIndex];
+	}
+	for (FHardDistanceConstraintInfo& Info : State.HardDistanceConstraintInfos)
+	{
+		Info.ParentIndex = OldToNew[Info.ParentIndex];
+		Info.ChildIndex = OldToNew[Info.ChildIndex];
+	}
+	for (FSoftDistanceConstraintInfo& Info : State.SoftDistanceConstraintInfos)
+	{
+		Info.ParentIndex = OldToNew[Info.ParentIndex];
+		Info.ChildIndex = OldToNew[Info.ChildIndex];
+	}
+
+	return SortedOrder;
+}
+
+}

@@ -1,0 +1,502 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "RigParticleSimulation.generated.h"
+
+#define UE_API CONTROLRIGDYNAMICS_API
+
+// Uncomment to use single-precision (float) vectors/transforms in the simulation. By default the
+// simulation uses the engine's FVector/FTransform (double).
+//
+// However, note that profiling indicates only the tiniest improvement through using floats, even
+// when multiple iterations are used.
+
+// #define CONTROLRIGDYNAMICS_SINGLEPRECISION
+
+//======================================================================================================================
+// This should be kept completely independent of control rig etc
+//======================================================================================================================
+
+//======================================================================================================================
+UENUM(BlueprintType)
+enum class ERigParticleSimulationMovementType : uint8
+{
+	// Kinematic means that the particle will track animation
+	Kinematic,
+	// Simulated means that the particle will be controlled by dynamics
+	Simulated
+};
+
+//======================================================================================================================
+// TODO support min, max and ranged length constraints
+UENUM(BlueprintType)
+enum class ERigParticleSimulationConstraintType : uint8
+{
+	// The target distance will be enforced as hard as possible
+	Hard,
+	// The target distance will be enforced softly, based on the strengths
+	Soft
+};
+
+namespace RigParticleSimulation
+{
+
+#ifdef CONTROLRIGDYNAMICS_SINGLEPRECISION
+using FSimVector    = FVector3f;
+using FSimTransform = FTransform3f;
+using FSimVector2D  = FVector2f;
+using FSimScalar    = float;
+#else
+using FSimVector    = FVector;
+using FSimTransform = FTransform;
+using FSimVector2D  = FVector2D;
+using FSimScalar    = double;
+#endif
+
+//======================================================================================================================
+// Simulation data used in the central loops of the solve.
+// 
+// Note that each one of these has an Update function, which may need to be called before the
+// simulate call. The user should only modify things through this update (after instantiation).
+//======================================================================================================================
+
+//======================================================================================================================
+// We have an "Info" structure that accompanies the simulation structure. The Info contains data
+// that is "user-facing" (the user is control rig), and data that is helpful for updating the
+// simulation structures.
+struct FParticleInfo
+{
+	// Index into the Particles/ParticleInfos arrays to retrieve the parent particle
+	int32 ParentParticleIndex = INDEX_NONE;
+	int32 NumChildren = 0;
+
+	// True when the parent particle's bone is the direct skeleton parent
+	// of this particle's bone (no intermediate bones skipped). Allows
+	// computing child global position from parent transform + child local.
+	bool bParentParticleIsDirectParent = false;
+
+	// The previous/current update targets
+	FSimVector PreviousTargetPosition = FSimVector::ZeroVector;
+	FSimVector TargetPosition = FSimVector::ZeroVector;
+	FSimVector PreviousTargetVelocity = FSimVector::ZeroVector;
+	FSimVector TargetVelocity = FSimVector::ZeroVector;
+
+	// Normalized direction from parent particle to this particle in the target/animation pose
+	FSimVector TargetDirectionFromParent = FSimVector::ZeroVector;
+	FSimVector PreviousTargetDirectionFromParent = FSimVector::ZeroVector;
+
+	float GravityMultiplier = 1.0f;
+	FSimVector ExternalForce = FSimVector::ZeroVector;
+	ERigParticleSimulationMovementType MovementType = ERigParticleSimulationMovementType::Simulated;
+};
+
+//======================================================================================================================
+struct FParticle
+{
+	// Call once per update
+	void Update(float InInvMass) 
+	{ 
+		InvMass = InInvMass; 
+	}
+
+	float InvMass = 0.0f; // 0 means kinematic (and track the target)
+
+	FSimVector Position = FSimVector::ZeroVector;
+	FSimVector PrevPosition = FSimVector::ZeroVector;
+
+	// The target position is used for kinematic motion
+	FSimVector TargetPosition = FSimVector::ZeroVector;
+	FSimVector TargetVelocity = FSimVector::ZeroVector;
+};
+
+//======================================================================================================================
+struct FParticleTarget
+{
+	// Call once per update. InParentParticle is needed for bilateral compliance when TargetMode > 0.
+	void Update(
+		const FParticle& InParticle, const FParticle* InParentParticle,
+		float InStrength, float InDampingRatio, float InExtraDamping,
+		float InTargetVelocityInfluence, float InTargetMode);
+
+	// How we drive to the target
+	float Compliance = 0.0f; // alpha
+	float Damping = 0.0f;    // beta
+	float TargetVelocityInfluence = 0.0f;
+	// 0 = SimSpace (child tracks absolute target), 1 = directional (child+parent track
+	// animation direction). Values between blend the two modes.
+	float TargetMode = 0.5f;
+
+	// The current interpolated direction from parent to child (unit vector, per substep)
+	FSimVector TargetDirectionFromParent = FSimVector::ZeroVector;
+
+	// Accumulated
+	FSimVector Lambda = FSimVector::ZeroVector;
+};
+
+//======================================================================================================================
+struct FParticleCollider
+{
+	// Call once per update
+	void Update(float InRadius) 
+	{ 
+		Radius = InRadius; 
+	}
+
+	// Collision
+	float Radius = 0.0f;
+	bool bCollideWithColliders = true;
+};
+
+//======================================================================================================================
+struct FParticleNoCollision
+{
+	// Flag per simulation state colliders indicating whether they should collide with this particle
+	TBitArray<> NoCollisionColliderIndices;
+};
+
+//======================================================================================================================
+struct FParticleToParticleCollision
+{
+	// Indices (into the simulation state particles) which this particle will collide with
+	TArray<int32> CollisionParticleIndices;
+};
+
+//======================================================================================================================
+struct FHardDistanceConstraintInfo
+{
+	int32 ParentIndex = -1;
+	int32 ChildIndex = -1;
+};
+
+//======================================================================================================================
+struct FHardDistanceConstraint
+{
+	// Call once per update
+	void Update(float InTargetDistance) { TargetDistance = InTargetDistance; }
+
+	float TargetDistance = 0.0f;
+};
+
+//======================================================================================================================
+struct FSoftDistanceConstraintInfo
+{
+	int32 ParentIndex = -1;
+	int32 ChildIndex = -1;
+};
+
+//======================================================================================================================
+struct FSoftDistanceConstraint
+{
+	// Call once per update
+	void Update(
+		const FParticle& ParentParticle, const FParticle& ChildParticle, 
+		float InTargetDistance, float InStrength, float InDampingRatio, float InExtraDamping);
+
+	float TargetDistance = 0.0f;
+
+	float Compliance = 0.0f; // alpha
+	float Damping = 0.0f;    // beta
+
+	// Accumulated
+	float Lambda = 0.0f;
+};
+
+//======================================================================================================================
+// TODO investigate using the implicit shapes here (and for the others) - e.g. TBox/FImplicitBox3
+struct FBoxCollider
+{
+	// Call once per update
+	void Update(const FSimTransform& InTM, const FSimVector& InExtents)
+	{
+		TM = InTM;
+		Extents = InExtents;
+	}
+
+	FSimTransform TM;
+	FSimVector    Extents = FSimVector::ZeroVector; // Full extents
+};
+
+//======================================================================================================================
+struct FCapsuleCollider
+{
+	// Call once per update
+	void Update(const FSimTransform& InTM, float InLength, float InRadius)
+	{
+		TM = InTM;
+		Length = InLength;
+		Radius = InRadius;
+	}
+
+	// Axis is along +ve Z
+	FSimTransform TM;
+	float         Length = 0.0f; // Full length
+	float         Radius = 0.0f;
+};
+
+//======================================================================================================================
+struct FPlaneCollider
+{
+	// Call once per update
+	void Update(const FSimTransform& InTM, const FSimVector2D& InExtents)
+	{
+		TM = InTM;
+		Extents = InExtents;
+	}
+
+	// Plane points in +ve Z
+	FSimTransform TM;
+	FSimVector2D  Extents = FSimVector2D::ZeroVector;
+};
+
+//======================================================================================================================
+struct FCollider
+{
+	// Call once per update
+	void Update(const FSimTransform& InTM)
+	{
+		PreviousTM = TargetTM;
+		TargetTM = InTM;
+	}
+	FSimTransform PreviousTM;
+	FSimTransform TargetTM;
+
+	// This is the current/interpolated TM
+	FSimTransform TM;
+
+	TArray<FBoxCollider>     BoxColliders;
+	TArray<FCapsuleCollider> CapsuleColliders;
+	TArray<FPlaneCollider>   PlaneColliders;
+};
+
+//======================================================================================================================
+// The structs above here define the individual components that could go into a particle simulation
+// 
+// The structs/functions below here define what components are actually being used for a particular
+// particle simulation (at the moment, one based on skeletal animation/simulation).
+// 
+// In order to turn this into a more general-purpose solver (i.e. one that isn't 100% tailored to
+// our current implementation of control rig dynamics, we will want the simulation state, and the
+// functions that use it, to be more adaptable, and able to specify their own particular structs,
+// constraint types, and order of operations. At that point we can consider using
+// FManagedArrayCollection to store the data, and the Simulate call below can then be supplied with
+// a "recipe" for how the solve should proceed, and what it expects to find.
+//======================================================================================================================
+
+//======================================================================================================================
+// This contains all of the simulation state, customized for a particular simulation setup.
+// Currently, the "user" needs to make and hold this, and then call the functions below in a
+// specific order/way, starting with the Updates, and then calling Simulate.
+//
+// Each block of arrays must have matching sizes - they're separate so that data will be cached better
+//======================================================================================================================
+struct FSimulationState
+{
+	TArray<FParticleInfo>                ParticleInfos;
+	TArray<FParticle>                    Particles;
+	TArray<FParticleTarget>              ParticleTargets;
+	TArray<FParticleCollider>            ParticleColliders;
+	TArray<FParticleNoCollision>         ParticleNoCollision;  
+	TArray<FParticleToParticleCollision> ParticleToParticleCollision;
+
+	TArray<FHardDistanceConstraintInfo>  SkeletalConstraintInfos;     // Along the bones
+	TArray<FHardDistanceConstraint>      SkeletalConstraints;     
+
+	TArray<FHardDistanceConstraintInfo>  HardDistanceConstraintInfos; // User-specified
+	TArray<FHardDistanceConstraint>      HardDistanceConstraints; 
+
+	TArray<FSoftDistanceConstraintInfo>  SoftDistanceConstraintInfos; // User-specified
+	TArray<FSoftDistanceConstraint>      SoftDistanceConstraints; 
+
+	TArray<FCollider>                    Colliders;
+
+	// Previous substep time, used for time-corrected Verlet integration at frame boundaries
+	float PrevStepTime = 0.0f;
+};
+
+//======================================================================================================================
+struct FSolverSettings
+{
+	FSimVector Gravity = FSimVector::ZeroVector;
+	// The total number of iterations, which includes the target solving and the constraint solving
+	int32      NumIterations = 1;
+	// The number of constraint (sub) iterations, processed for every one of the main iterations
+	int32      NumConstraintSubIterations = 1;
+	// The maximum timestep that will be applied, so if the desired step time is greater than this,
+	// substeps will be taken.
+	float      MaxTimeStep = 1.0f;
+	// The maximum number of steps. If this is not enough, then the simulation will run slow.
+	int32      MaxNumSteps = 1;
+};
+
+//======================================================================================================================
+// Describes the motion of the simulation's reference frame, so the simulation can apply
+// inertial pseudo-forces and ether drag. All quantities are in simulation space (the same
+// space as the particles). Populated by the solver before calling Simulate().
+//======================================================================================================================
+struct FSimulationSpaceMotion
+{
+	FSimVector LinearVelocity = FSimVector::ZeroVector;
+	FSimVector AngularVelocity = FSimVector::ZeroVector;      // rad/s
+	FSimVector LinearAcceleration = FSimVector::ZeroVector;
+	FSimVector AngularAcceleration = FSimVector::ZeroVector;   // rad/s^2
+
+	// Wind-like drag force, applied as mass-dependent acceleration (multiplied by InvMass)
+	FSimVector ExternalDragForce = FSimVector::ZeroVector;
+
+	float LinearDragMultiplier = 0.0f;   // Ether coupling for linear frame motion [0,1]
+	float AngularDragMultiplier = 0.0f;  // Ether coupling for angular frame motion [0,1]
+	float SpaceMovementAmount = 0.0f;    // Overall multiplier on all effects [0,1]
+
+	bool bAccelerationsValid = false;
+};
+
+//======================================================================================================================
+// Optionally updates a single particle's simulation properties for the current frame. If the values
+// have changed, it should be called once per particle, before simulation.
+//
+// Index                     - particle index into the simulation state arrays
+// InMass                    - particle mass (used with movement type to compute InvMass)
+// InGravityMultiplier       - scales solver gravity for this particle
+// InRadius                  - collision radius
+//======================================================================================================================
+UE_API void UpdateParticle(
+	FSimulationState&                  State,
+	int32                              Index,
+	float                              InMass,
+	float                              InGravityMultiplier,
+	float                              InRadius);
+
+//======================================================================================================================
+// Updates a single particle's target position and properties for the current frame. Should be
+// called once per particle per update, unless the values and target position haven't changed 
+// for two updates (since velocity is calculated)
+//
+// Index                     - particle index into the simulation state arrays
+// InvDeltaTime              - 1 / DeltaTime (or 0 if DeltaTime is near zero)
+// InTargetPosition          - world-space target position from animation
+// InStrength                - target tracking oscillation frequency
+// InDampingRatio            - target tracking damping ratio
+// InExtraDamping            - additional damping
+// InTargetVelocityInfluence - how much target velocity contributes to damping
+// InTargetMode              - 0 = SimSpace, 1 = directional, blend in between
+//======================================================================================================================
+UE_API void UpdateParticleTarget(
+	FSimulationState&                  State,
+	int32                              Index,
+	float                              InvDeltaTime,
+	const FSimVector&                  InTargetPosition,
+	float                              InStrength,
+	float                              InDampingRatio,
+	float                              InExtraDamping,
+	float                              InTargetVelocityInfluence,
+	float                              InTargetMode);
+
+//======================================================================================================================
+// Updates a single skeletal (bone-chain) distance constraint's target distance from the current
+// particle target positions. Call once per constraint per update when bone lengths may change (but skip if they can't).
+//======================================================================================================================
+UE_API void UpdateSkeletalConstraint(FSimulationState& State, int32 Index);
+
+//======================================================================================================================
+// Updates a single user-defined hard distance constraint for the current frame. Recomputes the
+// target distance from particle target positions, scaled by InLengthMultiplier and offset by
+// InExtraLength. Call once per constraint per update when values have changed.
+//======================================================================================================================
+UE_API void UpdateHardDistanceConstraint(
+	FSimulationState& State, int32 Index, float InLengthMultiplier, float InExtraLength);
+
+//======================================================================================================================
+// Updates a single user-defined soft distance constraint for the current frame. Recomputes the
+// target distance and compliance/damping from the given parameters. Call once per constraint per 
+// update when values have changed.
+//======================================================================================================================
+UE_API void UpdateSoftDistanceConstraint(
+	FSimulationState& State, int32 Index, float InLengthMultiplier, float InExtraLength,
+	float InStrength, float InDampingRatio, float InExtraDamping);
+
+//======================================================================================================================
+// Updates a single collider for the current frame. Call once per collider per update when the
+// properties have changed.
+//======================================================================================================================
+UE_API void UpdateCollider(FSimulationState& State, int32 Index, const FSimTransform& TM);
+
+//======================================================================================================================
+// Runs the simulation for one frame. Internally substeps according to MaxTimeStep/MaxNumSteps.
+// The caller should have called the Update functions above to set particle targets, constraint
+// distances, and collider transforms for the current frame before calling this.
+// Particles should be in root-to-leaf order (see SortParticlesRootToLeaf) so that parent
+// particles are processed before their children during constraint solving and readback.
+// SimulationSpaceMotion is used to pass information about movement of the simulation space itself
+// so that effects of non-inertial motion etc can be applied to the simulated particles.
+//======================================================================================================================
+UE_API void Simulate(
+	FSimulationState&              SimulationState,
+	const FSolverSettings&         SolverSettings,
+	const FSimulationSpaceMotion&  SimulationSpaceMotion,
+	float                          DeltaTime);
+
+//======================================================================================================================
+// Sorts all particle-parallel arrays in the simulation state into root-to-leaf (BFS) order.
+// After sorting, ParticleInfos[i].ParentParticleIndex < i for all non-root particles.
+// All stored particle index references are remapped (ParentParticleIndex, constraint
+// ParentIndex/ChildIndex, and particle-to-particle collision indices), so this can be called
+// at any point after particles and their parent indices have been set up.
+// Returns the permutation: Result[new_index] = old_index, so the caller can reorder any
+// additional parallel arrays it owns outside FSimulationState.
+//======================================================================================================================
+UE_API TArray<int32> SortParticlesRootToLeaf(FSimulationState& State);
+
+//======================================================================================================================
+// Trivial/inline implementations
+//======================================================================================================================
+
+//======================================================================================================================
+inline void UpdateSkeletalConstraint(FSimulationState& State, const int32 Index)
+{
+	const FHardDistanceConstraintInfo& Info = State.SkeletalConstraintInfos[Index];
+	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
+	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
+	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
+	State.SkeletalConstraints[Index].Update(FSimVector::Dist(ParentPos, ChildPos));
+}
+
+//======================================================================================================================
+inline void UpdateHardDistanceConstraint(
+	FSimulationState& State, const int32 Index, const float InLengthMultiplier, const float InExtraLength)
+{
+	const FHardDistanceConstraintInfo& Info = State.HardDistanceConstraintInfos[Index];
+	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
+	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
+	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
+	const float Distance = FSimVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
+	State.HardDistanceConstraints[Index].Update(Distance);
+}
+
+//======================================================================================================================
+inline void UpdateSoftDistanceConstraint(
+	FSimulationState& State, const int32 Index, const float InLengthMultiplier, const float InExtraLength,
+	const float InStrength, const float InDampingRatio, const float InExtraDamping)
+{
+	const FSoftDistanceConstraintInfo& Info = State.SoftDistanceConstraintInfos[Index];
+	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
+	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
+	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
+	const float Distance = FSimVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
+	State.SoftDistanceConstraints[Index].Update(State.Particles[Info.ParentIndex], State.Particles[Info.ChildIndex],
+		Distance, InStrength, InDampingRatio, InExtraDamping);
+}
+
+//======================================================================================================================
+inline void UpdateCollider(FSimulationState& State, int32 Index, const FSimTransform& TM)
+{
+	check(State.Colliders.IsValidIndex(Index));
+	RigParticleSimulation::FCollider& Collider = State.Colliders[Index];
+	Collider.Update(TM);
+}
+
+}
+
+#undef UE_API
