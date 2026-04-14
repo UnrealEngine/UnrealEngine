@@ -22,6 +22,17 @@ struct FMassNavigationRelevantParameters : public FMassConstSharedFragment
 };
 
 /**
+ * Tag indicating that the entity has been evaluated for navigation relevance.
+ * Added to all entities after initial evaluation regardless of relevance outcome,
+ * so that non-relevant entities are not re-evaluated every frame.
+ */
+USTRUCT()
+struct FMassNavigationEvaluatedTag : public FMassTag
+{
+	GENERATED_BODY()
+};
+
+/**
  * Fragment holding the registration handle to the navigation element created from a Mass entity.
  * The fragment is added to indicate that a Mass entity is relevant to the AI navigation system.
  */
