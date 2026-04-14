@@ -120,6 +120,9 @@ namespace UE::TraceBasedDebuggers
 			CurrentPendingBunch = CreateBunch();
 		}
 
+		++TotalWriteCalls;
+		TotalBytesWritten += Size;
+
 		uint32 RemainingSizeToCopy = Size;
 
 		while (RemainingSizeToCopy > 0)
@@ -131,6 +134,7 @@ namespace UE::TraceBasedDebuggers
 				QueuedBytesNum += CurrentPendingBunch->Num();
 				PendingBunchesToRelay.Enqueue(MoveTemp(CurrentPendingBunch));
 				++PendingBunchesCount;
+				++TotalBunchesCompleted;
 				CurrentPendingBunch = CreateBunch();
 				AvailableSpaceInCurrentBunch = MaxPendingBytesPerBunch;
 
@@ -185,13 +189,21 @@ namespace UE::TraceBasedDebuggers
 
 	void FRelayTraceDataWriter::Close()
 	{
-		int64 PendingBytes = QueuedBytesNum;
-		if (PendingBytes > 0)
+		// Flush the current incomplete bunch so it is available for the relay transport to send
+		const int32 CurrentBunchBytes = CurrentPendingBunch ? CurrentPendingBunch->Num() : 0;
+		if (CurrentPendingBunch && CurrentBunchBytes > 0)
 		{
-			// TODO: We should handle the case where we close the trace session but we still have data pending in the send queue (UE-320563).
-			// We can ignore it for now as it is not a critical failure
-			UE_LOG_REF(LogCategory, Warning, TEXT("Closing Trace Session with [%lld] bytes in the send queue. This data will be discarded"), PendingBytes);
+			QueuedBytesNum += CurrentBunchBytes;
+			PendingBunchesToRelay.Enqueue(MoveTemp(CurrentPendingBunch));
+			++PendingBunchesCount;
+			++TotalBunchesCompleted;
+
+			NewDataAvailableDelegate.ExecuteIfBound();
 		}
+		CurrentPendingBunch.Reset();
+
+		UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Closing relay writer | WriteCalls [%d] | TotalBytesWritten [%lld] | BunchesCompleted [%d] | PendingQueueBytes [%lld] | FlushedIncompleteBunch [%d bytes]"),
+			__func__, TotalWriteCalls, TotalBytesWritten, TotalBunchesCompleted, static_cast<int64>(QueuedBytesNum), CurrentBunchBytes);
 
 		bClosed = true;
 	}
