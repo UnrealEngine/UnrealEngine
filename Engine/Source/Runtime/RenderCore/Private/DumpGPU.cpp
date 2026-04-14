@@ -90,6 +90,12 @@ static TAutoConsoleVariable<int32> GDumpGPUPassParameters(
 	TEXT("Whether to dump the pass parameters."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> GDumpGPURedumpInputs(
+	TEXT("r.DumpGPU.RedumpInputs"), 0,
+	TEXT("Re-capture input resources at the point they are read, breaking linkage to any prior (stale) version.\n")
+	TEXT("Useful when r.DumpGPU.Root excludes intermediate passes that modify a resource in-place. This would increase dumped memory footage.\n"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<float> GDumpGPUDelay(
 	TEXT("r.DumpGPU.Delay"), 0.0f,
 	TEXT("Delay in seconds before dumping the frame."),
@@ -1382,7 +1388,8 @@ public:
 
 		// Dump the resource's binary to a .bin file.
 		{
-			FString DumpFilePath = kResourcesDir / FString::Printf(TEXT("%s.v%s.bin"), *UniqueResourceSubResourceName, *PtrToString(bIsOutputResource ? Pass : nullptr));
+			const FRDGPass* VersionPass = bIsOutputResource ? Pass : LastResourceVersion.FindRef(SubresourceDesc.Texture);
+			FString DumpFilePath = kResourcesDir / FString::Printf(TEXT("%s.v%s.bin"), *UniqueResourceSubResourceName, *PtrToString(VersionPass));
 
 			FDumpTexturePass* PassParameters = GraphBuilder.AllocParameters<FDumpTexturePass>();
 			if (SubresourceDumpDesc.bPreprocessForStaging)
@@ -1578,8 +1585,17 @@ public:
 		}
 		else
 		{
-			// The texture has already been dumped, so can early return given it is not being modified by this Pass.
-			bAllowDumpBinary = false;
+			if (GDumpGPURedumpInputs.GetValueOnRenderThread() != 0)
+			{
+				// Re-dump under a unique version key (the consuming pass pointer). So if this texture has been dumped 
+				// previously but modified by intermeddiate passes between then and now, We can still get the correct copy.
+				UpdateResourceLastModifyingPass(SubresourceRangeDesc.Texture, Pass);
+			}
+			else
+			{
+				// The texture has already been dumped, so can early return given it is not being modified by this Pass.
+				bAllowDumpBinary = false;
+			}
 		}
 
 		return AddDumpTextureAllSubResourcesPasses(
