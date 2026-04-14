@@ -332,7 +332,8 @@ namespace PCGAttributeTestsCommonHelper
 	{
 		auto GenerateRandom = [](FRandomStream& RandomStream, EPCGMetadataTypes& OutValue)
 			{
-				OutValue = static_cast<EPCGMetadataTypes>(RandomStream.RandRange(0, static_cast<int32>(EPCGMetadataTypes::Count)));
+				// Make sure to not generate a 0, to differentiate from an unset value.
+				OutValue = static_cast<EPCGMetadataTypes>(RandomStream.RandRange(1, static_cast<int32>(EPCGMetadataTypes::Count)));
 			};
 		
 		auto Verify = [](const EPCGMetadataTypes& LHS, const EPCGMetadataTypes& RHS) { return LHS == RHS; };

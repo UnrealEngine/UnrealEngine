@@ -39,9 +39,9 @@ namespace PCGPropertyAccessor
 	}
 
 	template <typename T>
-	void AddressOffset(const TArray<const FProperty*>& InProperties, TArrayView<T> InContainerKeys)
+	void AddressOffset(const TArray<const FProperty*>& InProperties, TArrayView<T> InContainerKeys, bool bIgnoreLastProperty = false)
 	{
-		for (int32 j = 0; j < InProperties.Num(); ++j)
+		for (int32 j = 0; j < (bIgnoreLastProperty ? InProperties.Num() - 1 : InProperties.Num()); ++j)
 		{
 			const FProperty* Property = InProperties[j];
 			check(Property);
@@ -596,4 +596,23 @@ public:
 
 private:
 	const FStructProperty* Property = nullptr;
+};
+
+/**
+* Generic accessor class for properties.
+* Do not instantiate it manually, use PCGAttributeAccessorHelpers::CreatePropertyAccessor.
+* Key supported: Generic object
+*/
+class FPCGPropertyGenericAccessor : public IPCGAttributeAccessor, IPCGPropertyChain
+{
+public:
+	using Super = IPCGAttributeAccessor;
+
+	PCG_API FPCGPropertyGenericAccessor(const FProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {});
+
+	PCG_API virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const override;
+	PCG_API virtual bool SetRangeVirtual(PCG::Private::FInValues InValues, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) override;
+
+private:
+	const FProperty* Property = nullptr;
 };
