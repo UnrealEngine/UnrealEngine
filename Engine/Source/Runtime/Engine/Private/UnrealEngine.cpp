@@ -819,8 +819,8 @@ void CalculateFPSTimings()
 		}
 	}
 	
-	// A 3/4, 1/4 split gets close to a simple 10 frame moving average
-	GAverageMS = GAverageMS * 0.75f + FrameTimeMS * 0.25f;
+	// Exponential moving average with a 0.1 smoothing factor.
+	GAverageMS = GAverageMS * 0.9f + FrameTimeMS * 0.1f;
 
 	LastTime = CurrentTime;
 
