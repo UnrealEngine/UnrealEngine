@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Framework/Commands/InputChord.h"
 #include "Kismet2/EnumEditorUtils.h"
+#include "Misc/NamePermissionList.h"
 #include "UObject/StrongObjectPtr.h"
 #include "PythonScriptPluginSettings.h"
 
@@ -127,6 +128,9 @@ public:
 	virtual void PreChange(const UUserDefinedEnum* Enum, FEnumEditorUtils::EEnumEditorChangeInfo Info) override;
 	virtual void PostChange(const UUserDefinedEnum* Enum, FEnumEditorUtils::EEnumEditorChangeInfo Info) override;
 
+	virtual void AddStartupScriptAllowPath(FName Owner, const FString& Path) override;
+	virtual void RemoveStartupScriptAllowPath(FName Owner) override;
+
 #if WITH_PYTHON
 	void RunStartupScripts();
 
@@ -242,4 +246,6 @@ private:
 	FSimpleMulticastDelegate OnPythonConfiguredDelegate;
 	FSimpleMulticastDelegate OnPythonInitializedDelegate;
 	FSimpleMulticastDelegate OnPythonShutdownDelegate;
+
+	FPathPermissionList StartupScriptAllowedPaths;
 };
