@@ -1475,10 +1475,6 @@ void FIKRetargetRelativeIKOp::ApplyIntersectPushOut(
 		int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
 		if (PinPropIdx != INDEX_NONE && CachePropId2PinBoneDataId[PinPropIdx] != INDEX_NONE)
 		{
-			if (!Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset || !Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset->GetPhysicsAsset())
-			{
-				continue;
-			}
 			IKGoalMap.Add(EffectIdx);
 			IKGoalSourceNames.Add(SourceBoneName);
 			IKGoalCollisionIdx.Add(INDEX_NONE);
@@ -1556,6 +1552,10 @@ void FIKRetargetRelativeIKOp::ApplyIntersectPushOut(
 			if (CollisionProxyIndex == INDEX_NONE) // Props
 			{
 				int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
+				if (!Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset || !Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset->GetPhysicsAsset())
+				{
+					continue;
+				}
 				FTransform CollisionProxyTfm = CachePinTargetPropTransforms[PinPropIdx];
 				CollisionProxyTfm.SetTranslation(CollisionProxyTfm.GetTranslation()+IntersectDelta);
 				const UPhysicsAsset* PropPhysicsAsset = Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset->GetPhysicsAsset();
