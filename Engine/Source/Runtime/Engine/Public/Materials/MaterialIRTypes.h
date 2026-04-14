@@ -26,6 +26,7 @@ enum class ETypeKind : uint8
 	Texture2DArray,			// A 2D texture array object.
 	TextureCubeArray,		// A cube texture array object.
 	Texture3D,				// A 3D (volume) texture object.
+	TextureExternal,		// An external texture
 	VirtualTexture,			// A virtual texture object (UTexture - MCT_TextureVirtual).
 	RuntimeVirtualTexture,	// A runtime virtual texture object (URuntimeVirtualTexture).
 	ParameterCollection,	// Material parameter collection object.
@@ -209,6 +210,9 @@ struct FType
 	// Returns the Texture3D object type.
 	static FType MakeTexture3D();
 
+	// Returns the texture external object type.
+	static FType MakeTextureExternal();
+
 	// Returns the VirtualTexture object type (for MCT_TextureVirtual, backed by UTexture).
 	static FType MakeVirtualTexture();
 
@@ -276,7 +280,7 @@ struct FType
 	bool IsMatrix() const { return Is(ETypeKind::Primitive) && Primitive.IsMatrix(); }
 
 	// Returns whether this type is any texture object stored in FTextureUniform (includes virtual textures, excludes RuntimeVirtualTexture).
-	bool IsTexture() const { return Kind == ETypeKind::Texture2D || Kind == ETypeKind::TextureCube || Kind == ETypeKind::Texture2DArray || Kind == ETypeKind::TextureCubeArray || Kind == ETypeKind::Texture3D || Kind == ETypeKind::VirtualTexture; }
+	bool IsTexture() const { return Kind == ETypeKind::Texture2D || Kind == ETypeKind::TextureCube || Kind == ETypeKind::Texture2DArray || Kind == ETypeKind::TextureCubeArray || Kind == ETypeKind::Texture3D || Kind == ETypeKind::VirtualTexture || Kind == ETypeKind::TextureExternal; }
 
 	// Returns whether this type is a VirtualTexture object (MCT_TextureVirtual, backed by UTexture).
 	bool IsVirtualTexture() const { return Kind == ETypeKind::VirtualTexture; }
