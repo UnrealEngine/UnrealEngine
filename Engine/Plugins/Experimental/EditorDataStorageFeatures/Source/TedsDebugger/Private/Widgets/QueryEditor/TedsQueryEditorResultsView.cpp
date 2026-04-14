@@ -103,7 +103,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 					FQueryResult QueryResult = TedsInterface.RunQuery(CountQueryHandle);
 					if (QueryResult.Completed == FQueryResult::ECompletion::Fully)
 					{
-						FString String = FString::Printf(TEXT("Element Count: %u"), QueryResult.Count);
+						FString String = FString::Printf(TEXT("Element Count: %u"), QueryResult.Count.load());
 						return FText::FromString(String);
 					}
 					else

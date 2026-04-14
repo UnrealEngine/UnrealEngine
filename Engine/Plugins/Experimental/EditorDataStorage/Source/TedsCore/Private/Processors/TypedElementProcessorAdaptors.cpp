@@ -1927,8 +1927,10 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	if (!QueryContext_ProcessorApi::SupportsCapabilities(Callback.CapabilityMask))
 	{
 		QueryContext_ProcessorApi::StaticReportCompatibility(Callback.CapabilityMask);
-		return FQueryResult{ .Completed = FQueryResult::ECompletion::Unsupported };
-	}	
+		FQueryResult UnsupportedResult;
+		UnsupportedResult.Completed = FQueryResult::ECompletion::Unsupported;
+		return UnsupportedResult;
+	}
 
 	if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::AllowBoundQueries) || !Description.Callback.Function)
 	{
@@ -1979,7 +1981,9 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	if (!QueryContext_ProcessorApi::SupportsCapabilities(Callback.CapabilityMask))
 	{
 		QueryContext_ProcessorApi::StaticReportCompatibility(Callback.CapabilityMask);
-		return FQueryResult{ .Completed = FQueryResult::ECompletion::Unsupported };
+		FQueryResult UnsupportedResult;
+		UnsupportedResult.Completed = FQueryResult::ECompletion::Unsupported;
+		return UnsupportedResult;
 	}
 
 	FQueryResult Result;
