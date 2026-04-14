@@ -295,7 +295,7 @@ void FSpatialHashStreamingGrid::DumpStateLog(FHierarchicalLogArchive& Ar) const
 }
 #endif
 
-void FSpatialHashStreamingGrid::GetCells(const FWorldPartitionStreamingQuerySource& QuerySource, TSet<const UWorldPartitionRuntimeCell*>& OutCells, bool bEnableZCulling, FWorldPartitionQueryCache* QueryCache) const
+void FSpatialHashStreamingGrid::GetCells(const FWorldPartitionStreamingQuerySource& QuerySource, TSet<const UWorldPartitionRuntimeCell*>& OutCells, bool bEnableZCulling, FWorldPartitionQueryCache* QueryCache, bool bQueryNonSpatialCells) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSpatialHashStreamingGrid::GetCells_QuerySource);
 
@@ -352,26 +352,29 @@ void FSpatialHashStreamingGrid::GetCells(const FWorldPartitionStreamingQuerySour
 		});
 	}
 
-	// Non Spatial (always included)
-	auto ForEachGridLevelCells = [&QuerySource, &OutCells, ShouldAddCell](const FSpatialHashStreamingGridLevel& InGridLevel)
+	// Non Spatial (LayersCells is the array containing non-spatial cells)
+	if (bQueryNonSpatialCells)
 	{
-		for (const FSpatialHashStreamingGridLayerCell& LayerCell : InGridLevel.LayerCells)
+		auto ForEachGridLevelCells = [&QuerySource, &OutCells, ShouldAddCell](const FSpatialHashStreamingGridLevel& InGridLevel)
 		{
-			for (const UWorldPartitionRuntimeCell* Cell : LayerCell.GridCells)
+			for (const FSpatialHashStreamingGridLayerCell& LayerCell : InGridLevel.LayerCells)
 			{
-				if (ShouldAddCell(Cell, QuerySource))
+				for (const UWorldPartitionRuntimeCell* Cell : LayerCell.GridCells)
 				{
-					OutCells.Add(Cell);
+					if (ShouldAddCell(Cell, QuerySource))
+					{
+						OutCells.Add(Cell);
+					}
 				}
 			}
-		}
-	};
+		};
 
-	const int32 TopLevel = GridLevels.Num() - 1;
-	ForEachGridLevelCells(GridLevels[TopLevel]);
-	if (InjectedGridLevels.IsValidIndex(TopLevel))
-	{
-		ForEachGridLevelCells(InjectedGridLevels[TopLevel]);
+		const int32 TopLevel = GridLevels.Num() - 1;
+		ForEachGridLevelCells(GridLevels[TopLevel]);
+		if (InjectedGridLevels.IsValidIndex(TopLevel))
+		{
+			ForEachGridLevelCells(InjectedGridLevels[TopLevel]);
+		}
 	}
 }
 
@@ -1792,7 +1795,7 @@ void UWorldPartitionRuntimeSpatialHash::ForEachStreamingCellsQuery(const FWorldP
 		if (IsCellRelevantFor(StreamingGrid.bClientOnlyVisible))
 		{
 			TSet<const UWorldPartitionRuntimeCell*> Cells;
-			StreamingGrid.GetCells(QuerySource, Cells, GetEffectiveEnableZCulling(bEnableZCulling), QueryCache);
+			StreamingGrid.GetCells(QuerySource, Cells, GetEffectiveEnableZCulling(bEnableZCulling), QueryCache, bQueryNonSpatialCells);
 
 			for (const UWorldPartitionRuntimeCell* Cell : Cells)
 			{

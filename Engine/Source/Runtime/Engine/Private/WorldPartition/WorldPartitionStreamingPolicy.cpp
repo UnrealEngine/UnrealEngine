@@ -1088,6 +1088,9 @@ bool UWorldPartitionStreamingPolicy::IsStreamingCompleted(const TArray<FWorldPar
 	}
 
 	// Test spatially loaded cells using streaming sources (or provided streaming source)
+	// Non-spatial cells were already queried above; skip them for each per-source spatial query.
+	check(WorldPartition->RuntimeHash->bQueryNonSpatialCells); // Flag future re-entrancy issues
+	TGuardValue<bool> QueryNonSpatialCells(WorldPartition->RuntimeHash->bQueryNonSpatialCells, false);
 	TArrayView<const FWorldPartitionStreamingSource> QueriedStreamingSources = bTestProvidedStreamingSource ? *InStreamingSources : CurrentState.StreamingSources;
 	for (const FWorldPartitionStreamingSource& StreamingSource : QueriedStreamingSources)
 	{
