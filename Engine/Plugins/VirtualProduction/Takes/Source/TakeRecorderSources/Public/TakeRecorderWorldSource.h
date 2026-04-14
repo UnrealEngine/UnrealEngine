@@ -23,7 +23,9 @@ public:
 
 	UE_API UTakeRecorderWorldSourceSettings(const FObjectInitializer& ObjInit);
 
+#if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 
 	/** Record world settings */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Source")

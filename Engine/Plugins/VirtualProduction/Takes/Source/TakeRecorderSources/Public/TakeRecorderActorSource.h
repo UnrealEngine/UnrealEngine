@@ -303,11 +303,13 @@ protected:
 	
 	
 public:
+#if WITH_EDITOR
 	// UObject Interface
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void PostEditUndo() override;
 	// ~UObject Interface
+#endif // WITH_EDITOR
 private:
 
 	UE_API virtual const FSlateBrush* GetDisplayIconImpl() const override;
