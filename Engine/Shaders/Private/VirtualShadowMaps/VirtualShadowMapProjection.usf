@@ -468,9 +468,9 @@ FVirtualShadowMapSampleResult ProjectLight(
 					}
 					else
 					{
-						// Merge the result, picking the most-shadowed value & nearest occluder distance
+						// Merge the result, picking the most-shadowed value and the associated occluder distance
 						Result.ShadowFactor = min(Result.ShadowFactor, FPResult.ShadowFactor);
-						Result.OccluderDistance = min(Result.OccluderDistance, FPResult.OccluderDistance);
+						Result.OccluderDistance = Result.ShadowFactor < FPResult.ShadowFactor ? Result.OccluderDistance : FPResult.OccluderDistance;
 					}
 				}
 			}
