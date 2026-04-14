@@ -14,8 +14,8 @@
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
-#include "Misc/HashBuilder.h"
 #include "Misc/ArchiveMD5.h"
+#include "Misc/HashBuilder.h"
 #include "UObject/UObjectGlobalsInternal.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeHashSet)
@@ -610,9 +610,13 @@ void UWorldPartitionRuntimeHashSet::ForEachStreamingCellsQuery(const FWorldParti
 		return true;
 	};
 
-	auto ForEachNonSpatiallyLoadedCells = [&ShouldAddCell, &QuerySource, &Func](TArray<TObjectPtr<UWorldPartitionRuntimeCell>> InNonSpatiallyLoadedCells)
+	auto ForEachNonSpatiallyLoadedCells = [this, &ShouldAddCell, &QuerySource, &Func](const TArray<TObjectPtr<UWorldPartitionRuntimeCell>>& InNonSpatiallyLoadedCells)
 	{
-		for (UWorldPartitionRuntimeCell* Cell : InNonSpatiallyLoadedCells)
+		if (!bQueryNonSpatialCells)
+		{
+			return true;
+		}
+		for (const UWorldPartitionRuntimeCell* Cell : InNonSpatiallyLoadedCells)
 		{
 			if (ShouldAddCell(Cell, QuerySource))
 			{
