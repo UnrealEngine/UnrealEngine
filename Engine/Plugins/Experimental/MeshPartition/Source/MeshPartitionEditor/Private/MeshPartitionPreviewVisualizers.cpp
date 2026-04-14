@@ -337,6 +337,11 @@ namespace MegaMeshPreviewVisualizersLocals
 		
 		if (Click.GetKey() == EKeys::RightMouseButton)
 		{
+			// Only summon the custom right click menu if Ctrl is pressed.
+			if (!Click.IsControlDown())
+			{
+				return false;
+			}
 			return SummonRightClickMenu(Visualizer, ViewportClient, Click, 
 				PreviewSectionComponent,
 				*ElementSelectionSet, 
