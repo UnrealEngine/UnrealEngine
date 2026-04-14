@@ -211,7 +211,7 @@ void TWaterVertexFactory<bWithWaterSelectionSupport, DrawMode>::ModifyCompilatio
 		OutEnvironment.CompilerFlags.Add(CFLAG_IndirectDraw);
 	}
 
-	OutEnvironment.SetDefine(TEXT("RAY_TRACING_DYNAMIC_MESH_IN_LOCAL_SPACE"), TEXT("1"));
+	OutEnvironment.SetDefine(TEXT("RAY_TRACING_DYNAMIC_MESH_IN_WORLD_SPACE"), TEXT("1"));
 }
 
 template <bool bWithWaterSelectionSupport, EWaterVertexFactoryDrawMode DrawMode>
