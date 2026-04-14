@@ -46,7 +46,7 @@ namespace UE::RigVMEditor
 		}
 		else
 		{
-			const TSharedRef<FRigVMEdGraphNodeRegistry> NewRegistry = MakeShared<FRigVMEdGraphNodeRegistry>(InRigVMAssetInterface, InRigVMNodeClass);
+			const TSharedRef<FRigVMEdGraphNodeRegistry> NewRegistry = MakeShared<FRigVMEdGraphNodeRegistry>(InRigVMAssetInterface, InRigVMNodeClass, FRigVMEdGraphNodeRegistry::FPrivateToken());
 			NewRegistry->Initialize();
 			
 			if (bForceUpdate)
@@ -64,7 +64,7 @@ namespace UE::RigVMEditor
 		}
 	}
 
-	FRigVMEdGraphNodeRegistry::FRigVMEdGraphNodeRegistry(const TScriptInterface<IRigVMEditorAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass)
+	FRigVMEdGraphNodeRegistry::FRigVMEdGraphNodeRegistry(const TScriptInterface<IRigVMEditorAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass, FRigVMEdGraphNodeRegistry::FPrivateToken)
 		: WeakAssetInterface(InRigVMAssetInterface)
 		, RigVMNodeClass(InRigVMNodeClass)
 	{}
