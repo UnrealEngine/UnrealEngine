@@ -463,7 +463,7 @@ void FAvaOutliner::Refresh()
 	});
 
 	// Save so that the Tree is updated to the latest Outliner State
-	SaveState->SaveSceneTree(*this, /*bInResetTree*/false);
+	SaveState->SaveSceneTree(*this, /*bInResetTree*/true);
 }
 
 TSharedRef<FAvaOutlinerItem> FAvaOutliner::GetTreeRoot() const
