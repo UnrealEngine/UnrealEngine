@@ -674,8 +674,6 @@ void UAsyncNavWalkingMode::CaptureOutputState(const FMoverDefaultSyncState& Star
 {
 	UMoverBlackboard* SimBlackboard = GetMoverComponent()->GetSimBlackboard_Mutable();
 
-	// If we're on a dynamic base and we're not trying to move, keep using the same relative actor location. This prevents slow relative 
-	//  drifting that can occur from repeated floor sampling as the base moves through the world.
 	SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
 
 	OutputSyncState.SetTransforms_WorldSpace(FinalLocation,

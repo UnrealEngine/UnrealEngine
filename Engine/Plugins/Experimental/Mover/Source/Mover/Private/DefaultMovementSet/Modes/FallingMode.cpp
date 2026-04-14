@@ -280,10 +280,12 @@ void UFallingMode::OnUnregistered(const FMoverSimContext& SimContext)
 	Super::OnUnregistered(SimContext);
 }
 
-void UFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const
+void UFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVector Location, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
+
+	const FVector UpDir = MoverComp->GetUpDirection();
 
 	FName NextMovementMode = NAME_None; 
 	// if we can walk on the floor we landed on
@@ -291,7 +293,7 @@ void UFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVector& 
 	{
 		if (bCancelVerticalSpeedOnLanding)
 		{
-			const FPlane MovementPlane(FVector::ZeroVector, MoverComp->GetUpDirection());
+			const FPlane MovementPlane(FVector::ZeroVector, UpDir);
 			Velocity = UMovementUtils::ConstrainToPlane(Velocity, MovementPlane, false);
 		}
 		else
@@ -306,7 +308,7 @@ void UFallingMode::ProcessLanded(const FFloorCheckResult& FloorResult, FVector& 
 
 		if (UBasedMovementUtils::IsADynamicBase(FloorResult.HitResult.GetComponent()))
 		{
-			BaseInfo.SetFromFloorResult(FloorResult);
+			BaseInfo.SetFromFloorResult(FloorResult, Location, UpDir);
 		}
 	}
 	// we could check for other surfaces here (i.e. when swimming is implemented we can check the floor hit here and see if we need to go into swimming)
@@ -347,7 +349,7 @@ void UFallingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FM
 	// TODO: Update Main/large movement record with substeps from our local record
 
 	FRelativeBaseInfo MovementBaseInfo;
-	ProcessLanded(FloorResult, EffectiveVelocity, MovementBaseInfo, TickEndData);
+	ProcessLanded(FloorResult, FinalLocation, EffectiveVelocity, MovementBaseInfo, TickEndData);
 
 	if (MovementBaseInfo.HasRelativeInfo())
 	{
