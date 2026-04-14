@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutomationControllerManager.h"
+#include "IAutomationControllerModule.h"
+#include "Misc/AutomationEvent.h"
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -44,6 +46,42 @@
 #define EndEventsFormat				TEXT("EndEvents: %s")
 
 DEFINE_LOG_CATEGORY_STATIC(LogAutomationController, Log, All)
+
+void FAutomationResultEmitter::EmitTestStarted(const FString& Name, const FString& Path)
+{
+	UE_LOG(LogAutomationController, Display, AutomationTestStarting, *Name, *Path);
+}
+
+void FAutomationResultEmitter::EmitTestCompleted(const FString& State, const FString& Name, const FString& Path)
+{
+	UE_LOG(LogAutomationController, Display, AutomationStateFormat, *State, *Name, *Path);
+}
+
+void FAutomationResultEmitter::EmitBeginEvents(const FString& Path)
+{
+	UE_LOG(LogAutomationController, Log, BeginEventsFormat, *Path);
+}
+
+void FAutomationResultEmitter::EmitEndEvents(const FString& Path)
+{
+	UE_LOG(LogAutomationController, Log, EndEventsFormat, *Path);
+}
+
+void FAutomationResultEmitter::EmitEntry(const FAutomationExecutionEntry& Entry)
+{
+	switch (Entry.Event.Type)
+	{
+	case EAutomationEventType::Error:
+		UE_LOG(LogAutomationController, Error, TEXT("%s"), *Entry.ToString());
+		break;
+	case EAutomationEventType::Warning:
+		UE_LOG(LogAutomationController, Warning, TEXT("%s"), *Entry.ToString());
+		break;
+	default:
+		UE_LOG(LogAutomationController, Log, TEXT("%s"), *Entry.ToString());
+		break;
+	}
+}
 
 #define LOCTEXT_NAMESPACE "AutomationTesting"
 
