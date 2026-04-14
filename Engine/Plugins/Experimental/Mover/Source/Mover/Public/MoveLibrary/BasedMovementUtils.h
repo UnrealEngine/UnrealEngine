@@ -38,6 +38,11 @@ struct FRelativeBaseInfo
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
 	FVector ContactLocalPosition = FVector::ZeroVector;
 
+	/** Last captured offset of the Mover actor from contact location, in world space. */
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadWrite, Category = "Mover")
+	FVector WorldspaceOffsetFromContactPos = FVector::ZeroVector;
+
+
 public:
 
 	UE_API void Clear();
@@ -46,8 +51,9 @@ public:
 	UE_API bool UsesSameBase(const FRelativeBaseInfo& Other) const;
 	UE_API bool UsesSameBase(const UPrimitiveComponent* OtherComp, FName OtherBoneName=NAME_None) const;
 
-	UE_API void SetFromFloorResult(const FFloorCheckResult& FloorTestResult);
-	UE_API void SetFromComponent(UPrimitiveComponent* InRelativeComp, FName InBoneName=NAME_None);
+	UE_API void SetFromFloorResult(const FFloorCheckResult& FloorTestResult, const FVector ObjectWorldLocation, const FVector UpDir);
+
+	UE_API void UpdateToLatestBaseTransform();
 
 	UE_API FString ToString() const;
 };
@@ -121,6 +127,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Mover/MovementBases")
 	static UE_API void TransformRotatorToLocal(FQuat BaseQuat, FRotator WorldSpaceRotator, FRotator& OutLocalRotator);
 
+	/** Apply a sweeping movement to attempt to follow a movement base that we're moving relative to. This is typically called during movement simulation. */
+	static UE_API FRelativeBaseInfo ApplyMovementBaseChange(UMoverComponent* TargetMoverComp, const FRelativeBaseInfo& RelativeBaseInfo, bool bIgnoreBaseRotation);
 
 	/** Makes it so BasedObjectTick ticks after NewBase's actor ticking */
 	static UE_API void AddTickDependency(FTickFunction& BasedObjectTick, UPrimitiveComponent* NewBase);

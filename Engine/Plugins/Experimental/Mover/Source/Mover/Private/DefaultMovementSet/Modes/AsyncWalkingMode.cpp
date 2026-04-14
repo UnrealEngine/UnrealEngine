@@ -376,7 +376,7 @@ void UAsyncWalkingMode::CaptureFinalState(const FVector FinalLocation, const FRo
 
 	const bool bHasPriorBaseInfo = SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, PriorBaseInfo);
 
-	FRelativeBaseInfo CurrentBaseInfo = UpdateFloorAndBaseInfo(FloorResult);
+	FRelativeBaseInfo CurrentBaseInfo = UpdateFloorAndBaseInfo(FloorResult, FinalLocation);
 
 	// If we're on a dynamic base and we're not trying to move, keep using the same relative actor location. This prevents slow relative 
 	//  drifting that can occur from repeated floor sampling as the base moves through the world.
@@ -385,6 +385,7 @@ void UAsyncWalkingMode::CaptureFinalState(const FVector FinalLocation, const FRo
 		&& PriorBaseInfo.UsesSameBase(CurrentBaseInfo))
 	{
 		CurrentBaseInfo.ContactLocalPosition = PriorBaseInfo.ContactLocalPosition;
+		CurrentBaseInfo.WorldspaceOffsetFromContactPos = PriorBaseInfo.WorldspaceOffsetFromContactPos;
 	}
 	
 	if (CurrentBaseInfo.HasRelativeInfo())
@@ -410,7 +411,7 @@ void UAsyncWalkingMode::CaptureFinalState(const FVector FinalLocation, const FRo
 }
 
 
-FRelativeBaseInfo UAsyncWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const
+FRelativeBaseInfo UAsyncWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult, FVector CurrentLocation) const
 {
 	FRelativeBaseInfo ReturnBaseInfo;
 
@@ -421,7 +422,7 @@ FRelativeBaseInfo UAsyncWalkingMode::UpdateFloorAndBaseInfo(const FFloorCheckRes
 
 	if (FloorResult.IsWalkableFloor() && UBasedMovementUtils::IsADynamicBase(FloorResult.HitResult.GetComponent()))
 	{
-		ReturnBaseInfo.SetFromFloorResult(FloorResult);
+		ReturnBaseInfo.SetFromFloorResult(FloorResult, CurrentLocation, MoverComp->GetUpDirection());
 	}
 
 	return ReturnBaseInfo;

@@ -1200,7 +1200,6 @@ void UMoverComponent::UpdateBasedMovementScheduling(const FMoverTickEndData& Sim
 		MovementBaseDependency = nullptr;
 
 		SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
-		SimBlackboard->Invalidate(CommonBlackboard::LastAppliedDynamicMovementBase);
 	}
 }
 
