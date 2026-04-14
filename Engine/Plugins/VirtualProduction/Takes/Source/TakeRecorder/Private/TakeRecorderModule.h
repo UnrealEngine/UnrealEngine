@@ -47,6 +47,7 @@ public:
 	
 private:
 	void RegisterSettings();
+	void UnregisterSettings();
 
 	void RegisterSerializedRecorder();
 	void UnregisterSerializedRecorder() const;
