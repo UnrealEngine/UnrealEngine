@@ -6,6 +6,7 @@
 #include "JsonObjectConverter.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
+#include "IConcertSession.h"
 
 #include <type_traits>
 
