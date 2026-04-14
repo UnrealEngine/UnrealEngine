@@ -46,14 +46,14 @@ namespace UE::MoviePipeline::BasicConfig
 		const FProperty* Property = FindFProperty<FProperty>(InObject->GetClass(), PropertyName);
 		if (!Property)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("UMoviePipelineBasicConfig: Could not find property '%s' on '%s'"), *PropertyName.ToString(), *InObject->GetClass()->GetName());
+			UE_LOGF(LogMovieRenderPipeline, Warning, "UMoviePipelineBasicConfig: Could not find property '%ls' on '%ls'", *PropertyName.ToString(), *InObject->GetClass()->GetName());
 			return;
 		}
 
 		void* ValuePtr = Property->ContainerPtrToValuePtr<void>(InObject);
 		if (Property->ImportText_Direct(*Value, ValuePtr, InObject, PPF_None) == nullptr)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("UMoviePipelineBasicConfig: Failed to set property '%s' on '%s' from value '%s'"),
+			UE_LOGF(LogMovieRenderPipeline, Warning, "UMoviePipelineBasicConfig: Failed to set property '%ls' on '%ls' from value '%ls'",
 				*PropertyName.ToString(), *InObject->GetClass()->GetName(), *Value);
 		}
 	}
@@ -252,7 +252,7 @@ UMovieGraphConfig* UMoviePipelineBasicConfig::GenerateGraph(UMoviePipelineBasicC
 
 	if (!InConfig)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("UMoviePipelineBasicConfig::GenerateGraph called with null config."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "UMoviePipelineBasicConfig::GenerateGraph called with null config.");
 		return nullptr;
 	}
 
@@ -264,14 +264,14 @@ UMovieGraphConfig* UMoviePipelineBasicConfig::GenerateGraph(UMoviePipelineBasicC
 	const UMovieGraphConfig* TemplateGraph = Cast<UMovieGraphConfig>(TemplateGraphPath.TryLoad());
 	if (!TemplateGraph)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("UMoviePipelineBasicConfig::GenerateGraph: Failed to load the template graph."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "UMoviePipelineBasicConfig::GenerateGraph: Failed to load the template graph.");
 		return nullptr;
 	}
 
 	UMovieGraphConfig* Graph = DuplicateObject<UMovieGraphConfig>(TemplateGraph, InOuter);
 	if (!Graph)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("UMoviePipelineBasicConfig::GenerateGraph: Failed to duplicate the template graph."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "UMoviePipelineBasicConfig::GenerateGraph: Failed to duplicate the template graph.");
 		return nullptr;
 	}
 
@@ -398,8 +398,8 @@ UMovieGraphConfig* UMoviePipelineBasicConfig::GenerateGraph(UMoviePipelineBasicC
 			UClass* OutputClass = OutputClassPtr.LoadSynchronous();
 			if (!OutputClass || OutputClass->HasAnyClassFlags(CLASS_Abstract))
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning,
-					TEXT("UMoviePipelineBasicConfig::GenerateGraph: Skipping invalid/abstract output type '%s'."),
+				UE_LOGF(LogMovieRenderPipeline, Warning,
+					"UMoviePipelineBasicConfig::GenerateGraph: Skipping invalid/abstract output type '%ls'.",
 					*OutputClassPtr.ToString());
 				continue;
 			}
@@ -499,8 +499,8 @@ void UMoviePipelineBasicConfig::SaveAsDefault(const UMoviePipelineBasicConfig* I
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning,
-			TEXT("UMoviePipelineBasicConfig::SaveAsDefault: Failed to save default config to '%s'."), *PackageFileName);
+		UE_LOGF(LogMovieRenderPipeline, Warning,
+			"UMoviePipelineBasicConfig::SaveAsDefault: Failed to save default config to '%ls'.", *PackageFileName);
 	}
 }
 #endif // WITH_EDITOR

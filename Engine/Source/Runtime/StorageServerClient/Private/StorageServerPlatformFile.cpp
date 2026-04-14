@@ -208,7 +208,7 @@ bool FStorageServerFileSystemTOC::GetFileData(const FString& Path, FIoChunkId& O
 
 bool FStorageServerFileSystemTOC::IterateDirectory(const FString& Path, TFunctionRef<bool(const FIoChunkId&, const TCHAR*, int64 RawSize)> Callback)
 {
-	UE_LOG(LogStorageServerPlatformFile, Verbose, TEXT("IterateDirectory '%s'"), *Path);
+	UE_LOGF(LogStorageServerPlatformFile, Verbose, "IterateDirectory '%ls'", *Path);
 
 	FReadScopeLock _(TocLock);
 
@@ -237,7 +237,7 @@ bool FStorageServerFileSystemTOC::IterateDirectory(const FString& Path, TFunctio
 
 bool FStorageServerFileSystemTOC::IterateDirectoryRecursively(const FString& Path, TFunctionRef<bool(const FIoChunkId&, const TCHAR*, int64)> Callback)
 {
-	UE_LOG(LogStorageServerPlatformFile, Verbose, TEXT("IterateDirectoryRecursively '%s'"), *Path);
+	UE_LOGF(LogStorageServerPlatformFile, Verbose, "IterateDirectoryRecursively '%ls'", *Path);
 
 	FReadScopeLock _(TocLock);
 	FDirectory* Directory = Directories.FindRef(Path);
@@ -308,7 +308,7 @@ public:
 		IsCompleted.Reset();
 
 #if STORAGE_SERVER_START_CACHE_REPORT
-		UE_CLOG(Cache.Num() > 0, LogStorageServerPlatformFile, Log, TEXT("Engine startup precache size was %llu bytes, %d items. %d items actually retrieved (%d%%). %d cache misses (%d%%)"), CacheSize.load(), Cache.Num(), AccessedChunks.Num(), (AccessedChunks.Num()*100) / Cache.Num(), UncachedChunks.Num(), (UncachedChunks.Num()*100) / (AccessedChunks.Num()+UncachedChunks.Num()) );
+		UE_CLOGF(Cache.Num() > 0, LogStorageServerPlatformFile, Log, "Engine startup precache size was %llu bytes, %d items. %d items actually retrieved (%d%%). %d cache misses (%d%%)", CacheSize.load(), Cache.Num(), AccessedChunks.Num(), (AccessedChunks.Num()*100) / Cache.Num(), UncachedChunks.Num(), (UncachedChunks.Num()*100) / (AccessedChunks.Num()+UncachedChunks.Num()) );
 #endif
 	}
 
@@ -794,7 +794,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Failed to obtain size of file '%s'"), *Filename);
+				UE_LOGF(LogStorageServerPlatformFile, Warning, "Failed to obtain size of file '%ls'", *Filename);
 				FileSize = 0;
 			}
 		}
@@ -982,7 +982,7 @@ TUniquePtr<FArchive> FStorageServerPlatformFile::TryFindProjectStoreMarkerFile(I
 		FString ProjectMarkerPath = ProjectStorePath / TEXT("ue.projectstore");
 		if (IFileHandle* ProjectStoreMarkerHandle = Inner->OpenRead(*ProjectMarkerPath); ProjectStoreMarkerHandle != nullptr)
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Found '%s'"), *ProjectMarkerPath);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Found '%ls'", *ProjectMarkerPath);
 			return TUniquePtr<FArchive>(new FArchiveFileReaderGeneric(ProjectStoreMarkerHandle, *ProjectMarkerPath, ProjectStoreMarkerHandle->Size()));
 		}
 	}
@@ -1085,16 +1085,16 @@ FAnsiString FStorageServerPlatformFile::MakeBaseURI()
 				{
 					return NewShareURI;
 				}
-				UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to to resolve or create workspace share path '%s' from %s"), *WorkspaceSharePath, *FString(QueryConnection.GetHostAddr()));
+				UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to to resolve or create workspace share path '%ls' from %ls", *WorkspaceSharePath, *FString(QueryConnection.GetHostAddr()));
 			}
 			else
 			{
-				UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to get list of workspaces from %s. Status: %s"), *FString(QueryConnection.GetHostAddr()), *WorkspacesResponse.Status().ToString());
+				UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to get list of workspaces from %ls. Status: %ls", *FString(QueryConnection.GetHostAddr()), *WorkspacesResponse.Status().ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to connect to %s to get list of workspace shares"), *FString(QueryConnection.GetHostAddr()));
+			UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to connect to %ls to get list of workspace shares", *FString(QueryConnection.GetHostAddr()));
 		}
 	}
 	if (!BaseURI.IsEmpty())
@@ -1212,19 +1212,19 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 				{
 					HostPort = SerializedHostPort;
 				}
-				UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using connection settings from ue.projectstore: HostAddrs='%s' and HostPort='%d'"), *FString::Join(HostAddrs, TEXT("+")), HostPort);
+				UE_LOGF(LogStorageServerPlatformFile, Display, "Using connection settings from ue.projectstore: HostAddrs='%ls' and HostPort='%d'", *FString::Join(HostAddrs, TEXT("+")), HostPort);
 			}
 		}
 		else
 		{
-			UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to Deserialize ue.projectstore!'"));
+			UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to Deserialize ue.projectstore!'");
 		}
 	}
 
 	FString Host;
 	if (FParse::Value(CmdLine, TEXT("-ZenStoreHost="), Host))
 	{
-		UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Adding connection settings from command line: -ZenStoreHost='%s'"), *Host);
+		UE_LOGF(LogStorageServerPlatformFile, Display, "Adding connection settings from command line: -ZenStoreHost='%ls'", *Host);
 		if (!Host.ParseIntoArray(HostAddrs, TEXT("+"), true))
 		{
 			HostAddrs.Add(Host);
@@ -1232,7 +1232,7 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 	}
 	if (FParse::Value(CmdLine, TEXT("-ZenStorePort="), HostPort))
 	{
-		UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using connection settings from command line: -ZenStorePort='%d'"), HostPort);
+		UE_LOGF(LogStorageServerPlatformFile, Display, "Using connection settings from command line: -ZenStorePort='%d'", HostPort);
 	}
 	// add hostnames as last resort
 	HostAddrs.Append(HostNames);
@@ -1317,12 +1317,12 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 								FString Credentials = FString::Printf(TEXT("%s:%s"), *Username, *Password);
 								FString Encoded = FBase64::Encode(Credentials);
 								AuthHeaders.Add(FAnsiString::Printf("Authorization: Basic %s", TCHAR_TO_ANSI(*Encoded)));
-								UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using password authentication from ue.projectstore"));
+								UE_LOGF(LogStorageServerPlatformFile, Display, "Using password authentication from ue.projectstore");
 							}
 						}
 					}
 
-					UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from ue.projectstore: ServerProject='%s' and ServerPlatform='%s'"), *ServerProject, *ServerPlatform);
+					UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from ue.projectstore: ServerProject='%ls' and ServerPlatform='%ls'", *ServerProject, *ServerPlatform);
 				}
 
 				const TArray<TSharedPtr<FJsonValue>>* RemapDirectoriesArrayPtr = nullptr;
@@ -1342,19 +1342,19 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 	
 		if (FParse::Value(CmdLine, TEXT("-ZenStoreProject="), ServerProject))
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenStoreProject='%s'"), *ServerProject);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStoreProject='%ls'", *ServerProject);
 		}
 		if (FParse::Value(CmdLine, TEXT("-ZenStorePlatform="), ServerPlatform))
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenStorePlatform='%s'"), *ServerPlatform);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStorePlatform='%ls'", *ServerPlatform);
 		}
 		if (FParse::Value(CmdLine, TEXT("-ZenStoreBaseURI="), BaseURI))
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenStoreBaseURI='%s'"), *BaseURI);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenStoreBaseURI='%ls'", *BaseURI);
 		}
 		if (FParse::Value(CmdLine, TEXT("-ZenWorkspaceSharePath="), WorkspaceSharePath))
 		{
-			UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from command line: -ZenWorkspaceSharePath='%s'"), *WorkspaceSharePath);
+			UE_LOGF(LogStorageServerPlatformFile, Display, "Using settings from command line: -ZenWorkspaceSharePath='%ls'", *WorkspaceSharePath);
 		}
 
 		if (UE::IsUsingZenPakFileStreaming())
@@ -1431,7 +1431,7 @@ void FStorageServerPlatformFile::InitializeConnection()
 		else
 		{
 			FStringView HostAddr = Connection->GetHostAddr();
-			UE_LOG(LogStorageServerPlatformFile, Fatal, TEXT("Failed to get file list from Zen at '%.*s'"), HostAddr.Len(), HostAddr.GetData());
+			UE_LOGF(LogStorageServerPlatformFile, Fatal, "Failed to get file list from Zen at '%.*ls'", HostAddr.Len(), HostAddr.GetData());
 		}
 	}
 	else if (bAbortOnConnectionFailure)
@@ -1451,7 +1451,7 @@ void FStorageServerPlatformFile::InitializeConnection()
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *FailedConnectionText, *FailedConnectionTitle);
 		}
 
-		UE_LOG(LogStorageServerPlatformFile, Error, TEXT("Failed to initialize connection to any of [ %s ]"),
+		UE_LOGF(LogStorageServerPlatformFile, Error, "Failed to initialize connection to any of [ %ls ]",
 			*FString::Join(HostAddrs, TEXT(", ")));
 		Connection.Reset();
 		FPlatformMisc::RequestExit(true);
@@ -1460,7 +1460,7 @@ void FStorageServerPlatformFile::InitializeConnection()
 	{
 		// One reason the connection can fail is if the oplog has not yet been created during a new cook:
 		// we will get the message "oplog <PlatformName> not found in project <ProjectName>".
-		UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Failed to initialize connection to any of [ %s ]"),
+		UE_LOGF(LogStorageServerPlatformFile, Display, "Failed to initialize connection to any of [ %ls ]",
 			*FString::Join(HostAddrs, TEXT(", ")));
 		Connection.Reset();
 	}
@@ -1477,7 +1477,7 @@ void FStorageServerPlatformFile::UpdateFileList()
 	if (!SendGetFileListMessage())
 	{
 		FStringView HostAddr = Connection->GetHostAddr();
-		UE_LOG(LogStorageServerPlatformFile, Fatal, TEXT("Failed to get file list from Zen at '%.*s'"), HostAddr.Len(), HostAddr.GetData());
+		UE_LOGF(LogStorageServerPlatformFile, Fatal, "Failed to get file list from Zen at '%.*ls'", HostAddr.Len(), HostAddr.GetData());
 	}
 }
 
@@ -1852,7 +1852,7 @@ FString FStorageServerPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 	TStringBuilder<1024> StorageServerFilename;
 	if (MakeStorageServerPath(Filename, StorageServerFilename) && ServerToc.FileExists(*StorageServerFilename))
 	{
-		UE_LOG(LogStorageServerPlatformFile, Warning, TEXT("Attempting to get disk filename of remote file '%s'"), Filename);
+		UE_LOGF(LogStorageServerPlatformFile, Warning, "Attempting to get disk filename of remote file '%ls'", Filename);
 		return Filename;
 	}
 	return (LowerLevel && IsNonServerFilenameAllowed(Filename)) ? LowerLevel->GetFilenameOnDisk(Filename) : Filename;
@@ -2074,8 +2074,8 @@ bool FStorageServerPlatformFile::IsNonServerFilenameAllowed(FStringView InFilena
 				}
 			}
 
-			UE_CLOG(!bAllowed, LogStorageServerPlatformFile, VeryVerbose,
-				TEXT("Access to file '%.*s' is limited to server contents due to file extension being listed in ExcludedNonServerExtensions."),
+			UE_CLOGF(!bAllowed, LogStorageServerPlatformFile, VeryVerbose,
+				"Access to file '%.*ls' is limited to server contents due to file extension being listed in ExcludedNonServerExtensions.",
 				InFilename.Len(), InFilename.GetData())
 		}
 	}
@@ -2265,7 +2265,7 @@ void FStorageServerPlatformFile::OnCookOnTheFlyMessage(const UE::Cook::FCookOnTh
 	{
 		case UE::Cook::ECookOnTheFlyMessage::FilesAdded:
 		{
-			UE_LOG(LogCookOnTheFly, Verbose, TEXT("Received '%s' message"), LexToString(Message.GetHeader().MessageType));
+			UE_LOGF(LogCookOnTheFly, Verbose, "Received '%ls' message", LexToString(Message.GetHeader().MessageType));
 
 			TArray<FString> Filenames;
 			TArray<FIoChunkId> ChunkIds;
@@ -2280,7 +2280,7 @@ void FStorageServerPlatformFile::OnCookOnTheFlyMessage(const UE::Cook::FCookOnTh
 
 			for (int32 Idx = 0, Num = Filenames.Num(); Idx < Num; ++Idx)
 			{
-				UE_LOG(LogCookOnTheFly, Verbose, TEXT("Adding file '%s'"), *Filenames[Idx]);
+				UE_LOGF(LogCookOnTheFly, Verbose, "Adding file '%ls'", *Filenames[Idx]);
 				ServerToc.AddFile(ChunkIds[Idx], Filenames[Idx], STORAGE_SERVER_FILE_UNKOWN_SIZE);
 			}
 

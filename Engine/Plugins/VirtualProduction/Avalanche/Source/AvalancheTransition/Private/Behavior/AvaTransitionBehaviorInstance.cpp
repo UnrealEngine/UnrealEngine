@@ -181,8 +181,8 @@ bool FAvaTransitionBehaviorInstance::ValidateTransitionScene()
 	if (!TransitionSceneOwner.IsValid())
 	{
 		//todo: support having a behavior instance run without a Transition Scene instanced
-		UE_LOG(LogAvaTransition, Error
-			, TEXT("SetContextRequirements failed for '%s'. Transition Scene Owner is invalid!")
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. Transition Scene Owner is invalid!"
 			, *LogContext);
 		return false;
 	}
@@ -190,8 +190,8 @@ bool FAvaTransitionBehaviorInstance::ValidateTransitionScene()
 	FAvaTransitionScene* TransitionScene = TransitionContext.GetTransitionScene();
 	if (!TransitionScene)
 	{
-		UE_LOG(LogAvaTransition, Error
-			, TEXT("SetContextRequirements failed for '%s'. Transition Scene is null")
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. Transition Scene is null"
 			, *LogContext);
 		return false;
 	}
@@ -235,8 +235,8 @@ bool FAvaTransitionBehaviorInstance::MakeContext(IAvaTransitionBehavior* InBehav
 
 	if (!IsValid(World))
 	{
-		UE_LOG(LogAvaTransition, Error
-			, TEXT("SetContextRequirements failed for '%s'. World is invalid")
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. World is invalid"
 			, *LogContext);
 		return false;
 	}
@@ -244,8 +244,8 @@ bool FAvaTransitionBehaviorInstance::MakeContext(IAvaTransitionBehavior* InBehav
 	const FStateTreeReference& StateTreeReference = InBehavior->GetStateTreeReference();
 	if (!StateTreeReference.GetStateTree())
 	{
-		UE_LOG(LogAvaTransition, Error
-			, TEXT("SetContextRequirements failed for '%s'. StateTree is invalid")
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. StateTree is invalid"
 			, *LogContext);
 		return false;
 	}
@@ -286,8 +286,8 @@ bool FAvaTransitionBehaviorInstance::MakeContext(IAvaTransitionBehavior* InBehav
 
 	if (!Context.AreContextDataViewsValid())
 	{
-		UE_LOG(LogAvaTransition, Error
-			, TEXT("SetContextRequirements failed for '%s'. Missing external data requirements. StateTree will not update.")
+		UE_LOGF(LogAvaTransition, Error
+			, "SetContextRequirements failed for '%ls'. Missing external data requirements. StateTree will not update."
 			, *LogContext);
 
 		return false;

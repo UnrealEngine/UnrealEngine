@@ -109,7 +109,7 @@ UMoviePipelineQueue* UMoviePipelineQueue::CopyFrom(UMoviePipelineQueue* InQueue)
 {
 	if (!InQueue)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot copy the contents of a null queue."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot copy the contents of a null queue.");
 		return nullptr;
 	}
 
@@ -244,8 +244,8 @@ void UMoviePipelineExecutorJob::PostLoad()
 	// based on !GraphPreset.IsNull() (non-empty path), but the referenced asset may have been deleted.
 	if (ConfigMode == EMoviePipelineConfigMode::Graph && GetGraphPreset() == nullptr)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning,
-			TEXT("Job '%s' was in Graph mode but the graph preset could not be loaded. Falling back to Preset mode."),
+		UE_LOGF(LogMovieRenderPipeline, Warning,
+			"Job '%ls' was in Graph mode but the graph preset could not be loaded. Falling back to Preset mode.",
 			*GetName());
 		ConfigMode = EMoviePipelineConfigMode::Preset;
 	}

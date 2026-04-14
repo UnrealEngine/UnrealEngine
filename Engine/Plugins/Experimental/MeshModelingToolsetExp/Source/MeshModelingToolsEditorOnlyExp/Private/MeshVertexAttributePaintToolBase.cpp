@@ -70,11 +70,11 @@ namespace UE::MeshVertexAttributePaintToolBase::Private
 		switch (InMessageType)
 		{
 		case ELogVerbosity::Warning:
-			UE_LOG(LogMeshVertexAttributePaintToolBase, Warning, TEXT("%s"), *InMessage.ToString());
+			UE_LOGF(LogMeshVertexAttributePaintToolBase, Warning, "%ls", *InMessage.ToString());
 			break;
 		case ELogVerbosity::Error:
 			State = SNotificationItem::CS_Fail;
-			UE_LOG(LogMeshVertexAttributePaintToolBase, Error, TEXT("%s"), *InMessage.ToString());
+			UE_LOGF(LogMeshVertexAttributePaintToolBase, Error, "%ls", *InMessage.ToString());
 			break;
 		default:
 			break; // don't log anything unless a warning or error

@@ -1696,7 +1696,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 				if (!ProjectionTarget2D.IsTriangle(NearestTriangle))
 				{
-					UE_LOG(LogChaosClothAssetDataflowNodes, Verbose, TEXT("UE::Chaos::ClothAsset::RemeshNode: Failed to find a nearest triangle on the input 2D Sim mesh. Ensure the 2D sim mesh has no empty or degenerate triangles before remeshing"));
+					UE_LOGF(LogChaosClothAssetDataflowNodes, Verbose, "UE::Chaos::ClothAsset::RemeshNode: Failed to find a nearest triangle on the input 2D Sim mesh. Ensure the 2D sim mesh has no empty or degenerate triangles before remeshing");
 					continue;
 				}
 
@@ -1705,14 +1705,14 @@ namespace UE::Chaos::ClothAsset::Private
 
 				if (!ProjectionTarget3D.IsTriangle(NearestTriangle))
 				{
-					UE_LOG(LogChaosClothAssetDataflowNodes, Verbose, TEXT("UE::Chaos::ClothAsset::RemeshNode: A triangle ID that is valid on the 2D Sim mesh was not found on the 3D sim mesh. Check Simulation faces"));
+					UE_LOGF(LogChaosClothAssetDataflowNodes, Verbose, "UE::Chaos::ClothAsset::RemeshNode: A triangle ID that is valid on the 2D Sim mesh was not found on the 3D sim mesh. Check Simulation faces");
 					continue;
 				}
 
 				const FIndex3i Triangle3D = ProjectionTarget3D.GetTriangle(NearestTriangle);
 				if (!ProjectionTarget3D.IsVertex(Triangle3D[0]) || !ProjectionTarget3D.IsVertex(Triangle3D[1]) || !ProjectionTarget3D.IsVertex(Triangle3D[2]))
 				{
-					UE_LOG(LogChaosClothAssetDataflowNodes, Verbose, TEXT("UE::Chaos::ClothAsset::RemeshNode: A triangle ID is valid on the 3D Sim mesh has vertex indices that are not valid. Check Simulation faces"));
+					UE_LOGF(LogChaosClothAssetDataflowNodes, Verbose, "UE::Chaos::ClothAsset::RemeshNode: A triangle ID is valid on the 3D Sim mesh has vertex indices that are not valid. Check Simulation faces");
 					continue;
 				}
 

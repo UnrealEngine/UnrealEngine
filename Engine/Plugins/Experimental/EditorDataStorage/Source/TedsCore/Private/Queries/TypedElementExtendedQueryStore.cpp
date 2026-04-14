@@ -83,7 +83,7 @@ namespace UE::Editor::DataStorage
 			}
 			StringBuilder.Append(TEXT("}"));
 		}
-		UE_LOG(LogEditorDataStorage, Error, TEXT("%s"), StringBuilder.ToString());
+		UE_LOGF(LogEditorDataStorage, Error, "%ls", StringBuilder.ToString());
 	}
 	
 	bool FTedsQueryArchetypeMatchOverride::Match(const FMassArchetypeCompositionDescriptor& CompositionDescriptor) const

@@ -79,7 +79,7 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 	UMoviePipelineQueue* DuplicatedQueue = UMoviePipelineEditorBlueprintLibrary::SaveQueueToManifestFile(InPipelineQueue, ManifestFilePath);
 	if (!DuplicatedQueue)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Could not save manifest package to disk. Path: %s"), *ManifestFilePath);
+		UE_LOGF(LogMovieRenderPipeline, Error, "Could not save manifest package to disk. Path: %ls", *ManifestFilePath);
 		OnExecutorFinishedImpl();
 		return;
 	}
@@ -227,8 +227,8 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 	const bool bLaunchWindowHidden = false;
 	const uint32 PriorityModifier = 0;
 
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Launching a new process to render with the following command line:"));
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("%s %s"), *ExecutablePath, *FinalCommandLine);
+	UE_LOGF(LogMovieRenderPipeline, Log, "Launching a new process to render with the following command line:");
+	UE_LOGF(LogMovieRenderPipeline, Log, "%ls %ls", *ExecutablePath, *FinalCommandLine);
 	
 	ProcessHandle = FPlatformProcess::CreateProc(
 		*ExecutablePath, *FinalCommandLine, bLaunchDetatched,
@@ -237,7 +237,7 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 
 	if (!ProcessHandle.IsValid())
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to launch executable for new process render. Executable Path: \"%s\" Command Line: \"%s\""), FPlatformProcess::ExecutablePath(), *FinalCommandLine);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to launch executable for new process render. Executable Path: \"%ls\" Command Line: \"%ls\"", FPlatformProcess::ExecutablePath(), *FinalCommandLine);
 		// OnPipelineErrored(nullptr, true, LOCTEXT("ProcessFailedToLaunch", "New Process failed to launch. See log for command line argument used."));
 		// OnIndividualPipelineFinished(nullptr);
 	}
@@ -271,7 +271,7 @@ void UMoviePipelineNewProcessExecutor::CheckForProcessFinished()
 		// Log an error for now
 		if (ReturnCode != 0)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Process exited with non-success return code. Return Code; %d"), ReturnCode);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Process exited with non-success return code. Return Code; %d", ReturnCode);
 			// OnPipelineErrored(nullptr, true, LOCTEXT("ProcessNonZeroReturn", "Non-success return code returned. See log for Return Code."));
 		}
 
@@ -297,7 +297,7 @@ void UMoviePipelineNewProcessExecutor::CancelAllJobs_Implementation()
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Attempting to cancel UMoviePipelineNewProcessExecutor job but process has already exited."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Attempting to cancel UMoviePipelineNewProcessExecutor job but process has already exited.");
 	}
 }
 

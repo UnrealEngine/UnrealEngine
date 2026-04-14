@@ -599,7 +599,7 @@ namespace UE::MeshPartition::Collision
 				Settings.SimplificationSettings.bCutMeshAlongMaterialBoundaries, Settings.SimplificationSettings.MaterialBoundaryCutSnapTolerance);
 			
 			Timer.Stop();
-			UE_LOG(LogMegaMeshEditor, Verbose, TEXT("CutConvertMeshToComplexCollision: Prepared collision data, %.2f seconds, %d verts / %d tris"), Time, MeshCollisionData.Vertices.Num(), MeshCollisionData.Indices.Num());
+			UE_LOGF(LogMegaMeshEditor, Verbose, "CutConvertMeshToComplexCollision: Prepared collision data, %.2f seconds, %d verts / %d tris", Time, MeshCollisionData.Vertices.Num(), MeshCollisionData.Indices.Num());
 		}
 
 		if (bApplyQEMSimplify)
@@ -618,7 +618,7 @@ namespace UE::MeshPartition::Collision
 			Timer.Stop();
 			float ReducedVertPct = Mesh.VertexCount() ? 100.0f * (float)MeshCollisionData.Vertices.Num() / (float)Mesh.VertexCount() : 0.f;
 			float ReducedTriPct = Mesh.TriangleCount() ? 100.0f * (float)MeshCollisionData.Indices.Num() / (float)Mesh.TriangleCount() : 0.f;
-			UE_LOG(LogMegaMeshEditor, Display, TEXT("ConvertMeshToComplexCollision: QEM simplified collision data, %.2f seconds, Initial: %d verts / %d tris, Simplified: %d (%.1f%%) verts / %d (%.1f%%) tris"),
+			UE_LOGF(LogMegaMeshEditor, Display, "ConvertMeshToComplexCollision: QEM simplified collision data, %.2f seconds, Initial: %d verts / %d tris, Simplified: %d (%.1f%%) verts / %d (%.1f%%) tris",
 				Time, Mesh.VertexCount(), Mesh.TriangleCount(), MeshCollisionData.Vertices.Num(), ReducedVertPct, MeshCollisionData.Indices.Num(), ReducedTriPct);
 		}
 		else if (bApplyClusterSimplify)
@@ -698,14 +698,14 @@ namespace UE::MeshPartition::Collision
 			Timer.Stop();
 			float ReducedVertPct = Mesh.VertexCount() ? 100.0f * (float)MeshCollisionData.Vertices.Num() / (float)Mesh.VertexCount() : 0.f;
 			float ReducedTriPct = Mesh.TriangleCount() ? 100.0f * (float)MeshCollisionData.Indices.Num() / (float)Mesh.TriangleCount() : 0.f;
-			UE_LOG(LogMegaMeshEditor, Display, TEXT("ConvertMeshToComplexCollision: Prepared simplified collision data with edge length %f, %.2f seconds, Initial: %d verts / %d tris, Simplified: %d (%.1f%%) verts / %d (%.1f%%) tris"),
+			UE_LOGF(LogMegaMeshEditor, Display, "ConvertMeshToComplexCollision: Prepared simplified collision data with edge length %f, %.2f seconds, Initial: %d verts / %d tris, Simplified: %d (%.1f%%) verts / %d (%.1f%%) tris",
 				SimplifyOptions.TargetEdgeLength, Time, Mesh.VertexCount(), Mesh.TriangleCount(), MeshCollisionData.Vertices.Num(), ReducedVertPct, MeshCollisionData.Indices.Num(), ReducedTriPct);
 		}
 		else
 		{
 			// No simplification to apply
 
-			UE_LOG(LogMegaMeshEditor, Verbose, TEXT("ConvertMeshToComplexCollision: Prepared collision data. %d verts / %d tris"), MeshCollisionData.Vertices.Num(), MeshCollisionData.Indices.Num());
+			UE_LOGF(LogMegaMeshEditor, Verbose, "ConvertMeshToComplexCollision: Prepared collision data. %d verts / %d tris", MeshCollisionData.Vertices.Num(), MeshCollisionData.Indices.Num());
 		}
 		// Compact the material IDs, transferring any used physical materials to the result
 		CompactMaterialIndices(MeshCollisionData, ReferencePhysicalMaterials, CollisionData.PhysicalMaterials);

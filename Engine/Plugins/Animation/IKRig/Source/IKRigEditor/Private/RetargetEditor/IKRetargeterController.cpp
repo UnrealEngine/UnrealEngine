@@ -199,7 +199,7 @@ int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) c
 	UScriptStruct* OpType = FindObject<UScriptStruct>(nullptr, *InIKRetargetOpType);
 	if (!OpType)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Specified retarget op type was not found, %s."), *InIKRetargetOpType);
+		UE_LOGF(LogIKRigEditor, Warning, "Specified retarget op type was not found, %ls.", *InIKRetargetOpType);
 		return INDEX_NONE;
 	}
 
@@ -211,7 +211,7 @@ bool UIKRetargeterController::RemoveRetargetOp(const int32 InOpIndex) const
 	FIKRetargetOpBase* Op = GetRetargetOpByIndex(InOpIndex);
 	if (!Op)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not removed. Invalid index, %d."), InOpIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not removed. Invalid index, %d.", InOpIndex);
 		return false;
 	}
 
@@ -400,7 +400,7 @@ void UIKRetargeterController::RunOpInitialSetup(const int32 InOpIndex) const
 	FIKRetargetOpBase* Op = GetRetargetOpByIndex(InOpIndex);
 	if (!Op)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op initial setup skipped. Invalid index, %d."), InOpIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op initial setup skipped. Invalid index, %d.", InOpIndex);
 		return;
 	}
 	
@@ -602,19 +602,19 @@ bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 T
 	
 	if (!Asset->RetargetOps.IsValidIndex(OpToMoveIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not moved. Invalid source index, %d."), OpToMoveIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not moved. Invalid source index, %d.", OpToMoveIndex);
 		return false;
 	}
 
 	if (!Asset->RetargetOps.IsValidIndex(TargetIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not moved. Invalid target index, %d."), TargetIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not moved. Invalid target index, %d.", TargetIndex);
 		return false;
 	}
 
 	if (OpToMoveIndex == TargetIndex)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not moved. Source and target index cannot be the same."));
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget Op not moved. Source and target index cannot be the same.");
 		return false;
 	}
 
@@ -639,7 +639,7 @@ bool UIKRetargeterController::SetRetargetOpEnabled(int32 RetargetOpIndex, bool b
 {
 	if (!Asset->RetargetOps.IsValidIndex(RetargetOpIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget op not found. Invalid index, %d."), RetargetOpIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget op not found. Invalid index, %d.", RetargetOpIndex);
 		return false;
 	}
 	
@@ -654,7 +654,7 @@ bool UIKRetargeterController::GetRetargetOpEnabled(int32 RetargetOpIndex) const
 {
 	if (!Asset->RetargetOps.IsValidIndex(RetargetOpIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Invalid retarget op index, %d."), RetargetOpIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Invalid retarget op index, %d.", RetargetOpIndex);
 		return false;
 	}
 
@@ -781,13 +781,13 @@ int32 UIKRetargeterController::AddRetargetOp(const UScriptStruct* InRetargetOpTy
 {
 	if (!InRetargetOpType)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add retarget operation. No type specified."));
+		UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operation. No type specified.");
 		return INDEX_NONE;
 	}
 
 	if (!InRetargetOpType->IsChildOf(FIKRetargetOpBase::StaticStruct()))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add retarget operations. Invalid op-type specified. Must be child of FIKRetargetOpBase."));
+		UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operations. Invalid op-type specified. Must be child of FIKRetargetOpBase.");
 		return INDEX_NONE;
 	}
 	
@@ -800,7 +800,7 @@ int32 UIKRetargeterController::AddRetargetOp(const UScriptStruct* InRetargetOpTy
 			const FInstancedStruct& Op = Asset->RetargetOps[OpIndex];
 			if (Op.GetScriptStruct() == InRetargetOpType)
 			{
-				UE_LOG(LogIKRigEditor, Warning, TEXT("Op not added. It is a singleton and the stack already contains an op of that type."));
+				UE_LOGF(LogIKRigEditor, Warning, "Op not added. It is a singleton and the stack already contains an op of that type.");
 				return INDEX_NONE;
 			}
 		}
@@ -1208,7 +1208,7 @@ FName UIKRetargeterController::DuplicateRetargetPose( const FName PoseToDuplicat
 	TMap<FName, FIKRetargetPose>& Poses = GetRetargetPoses(SourceOrTarget);
 	if (!Poses.Contains(PoseToDuplicate))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to duplicate pose that does not exist, %s."), *PoseToDuplicate.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to duplicate pose that does not exist, %ls.", *PoseToDuplicate.ToString());
 		return NAME_None; // cannot duplicate pose that doesn't exist
 	}
 
@@ -1237,14 +1237,14 @@ bool UIKRetargeterController::RenameRetargetPose(const FName OldPoseName, const 
 	// does the old pose exist?
 	if (!GetRetargetPoses(SourceOrTarget).Contains(OldPoseName))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to rename pose that does not exist, %s."), *OldPoseName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to rename pose that does not exist, %ls.", *OldPoseName.ToString());
 		return false;
 	}
 
 	// do not allow renaming the default pose (this is disallowed from the UI, but must be done here as well for API usage)
 	if (OldPoseName == UIKRetargeter::GetDefaultPoseName())
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to rename the default pose. This is not allowed."));
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to rename the default pose. This is not allowed.");
     	return false;
 	}
 
@@ -1332,7 +1332,7 @@ bool UIKRetargeterController::SetCurrentRetargetPose(FName NewCurrentPose, const
 	const TMap<FName, FIKRetargetPose>& Poses = GetRetargetPoses(SourceOrTarget);
 	if (!Poses.Contains(NewCurrentPose))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to set current pose to a pose that does not exist, %s."), *NewCurrentPose.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to set current pose to a pose that does not exist, %ls.", *NewCurrentPose.ToString());
 		return false;
 	}
 	
