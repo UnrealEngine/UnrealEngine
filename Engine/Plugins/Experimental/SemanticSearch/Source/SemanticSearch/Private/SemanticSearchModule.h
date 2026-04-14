@@ -33,13 +33,13 @@ public:
 	virtual void IndexAsset(const FAssetData& AssetData) override;
 	virtual FSemanticSearchIndexStats GetIndexStats() const override;
 	virtual void SwitchIndexType(ESemanticSearchIndexType NewType) override;
+	virtual void IndexAllAssets(bool bForceBuild = false) override;
 	virtual void RetrainIndex() override;
 
 private:
 	void SwitchToFlatIndex();
 	void SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain = false);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
-	void IndexAllAssets();
 
 	void OnAssetAdded(const FAssetData& AssetData);
 	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
@@ -49,9 +49,10 @@ private:
 	void OnFilesLoaded();
 
 	void OnIndexingStarted();
-	void OnIndexingFinished(bool bSuccess);
+	void OnIndexingFinished(bool bSuccess, uint32 Epoch);
 	void UpdateProgressNotification();
 	void DismissProgressNotification();
+	void ResetProgressState();
 	void SaveIndex();
 
 	static FString GetSavedIndexPath();
@@ -68,6 +69,7 @@ private:
 	int32 IndexingTotal = 0;
 	int32 IndexingCompleted = 0;
 	int32 IndexingFailed = 0;
+	uint32 IndexingEpoch = 0;
 	FTimerHandle DismissTimerHandle;
 	FTimerHandle PeriodicSaveTimerHandle;
 

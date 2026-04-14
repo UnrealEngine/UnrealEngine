@@ -408,6 +408,15 @@ int64 FBM25Index::EstimateMemoryBytes() const
 	return Bytes;
 }
 
+void FBM25Index::Clear()
+{
+	FWriteScopeLock WriteLock(IndexLock);
+	PostingLists.Empty();
+	DocLengths.Empty();
+	DocTokens.Empty();
+	TotalTokenCount = 0;
+}
+
 bool FBM25Index::Contains(int64 ID) const
 {
 	FReadScopeLock ReadLock(IndexLock);

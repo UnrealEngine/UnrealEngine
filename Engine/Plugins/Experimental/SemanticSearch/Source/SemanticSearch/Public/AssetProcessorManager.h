@@ -58,6 +58,12 @@ public:
 	/** Returns the total number of supported assets in indexed folders. Cached; invalidated on asset registry changes. */
 	SEMANTICSEARCH_API int32 GetSupportedAssetCount() const;
 
+	/** Force-invalidate the supported asset count cache (e.g. when IndexedPaths changes). */
+	SEMANTICSEARCH_API void InvalidateSupportedAssetCount();
+
+	/** Clear all cached build tasks. Necessary before re-indexing to ensure fresh DDC lookups. */
+	SEMANTICSEARCH_API void ClearBuildCache();
+
 	template<typename FAssetProcessor>
 	void RegisterAssetProcessor();
 

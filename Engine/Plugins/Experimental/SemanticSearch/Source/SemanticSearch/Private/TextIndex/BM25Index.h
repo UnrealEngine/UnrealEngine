@@ -54,6 +54,9 @@ public:
 	/** Estimate the memory footprint of this index in bytes. */
 	int64 EstimateMemoryBytes() const;
 
+	/** Clear all documents from the index. */
+	void Clear();
+
 private:
 	struct FPostingEntry
 	{
