@@ -6,7 +6,6 @@
 #include "IMovieSceneSectionRecorder.h"
 #include "IMovieSceneSectionRecorderFactory.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/LazyObjectPtr.h"
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -42,7 +41,7 @@ public:
 
 private:
 	/** Object to record from */
-	TLazyObjectPtr<UObject> ObjectToRecord;
+	TWeakObjectPtr<UObject> ObjectToRecord;
 
 	/** Section to record to */
 	TWeakObjectPtr<class UMovieSceneBoolSection> MovieSceneSection;

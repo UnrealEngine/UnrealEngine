@@ -172,7 +172,7 @@ public:
 
 	/** Sequence actors to trigger playback on when recording starts (e.g. for recording synchronized sequences) */
 	UPROPERTY(Transient, EditAnywhere, Category = "Sequence Recording")
-	TArray<TLazyObjectPtr<class ALevelSequenceActor>> LevelSequenceActorsToTrigger;
+	TArray<TWeakObjectPtr<class ALevelSequenceActor>> LevelSequenceActorsToTrigger;
 
 	/** Default animation settings which are used to initialize all new actor recording's animation settings */
 	UPROPERTY(Config, EditAnywhere, Category = "Sequence Recording")

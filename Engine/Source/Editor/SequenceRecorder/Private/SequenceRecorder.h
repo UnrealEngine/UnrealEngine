@@ -174,7 +174,7 @@ private:
 	TWeakObjectPtr<class ULevelSequence> CurrentSequence;
 
 	/** World we are recording a replay for, if any. Is only valid if we're recording from Replay network drivers.*/
-	TLazyObjectPtr<class UWorld> CurrentReplayWorld;
+	TWeakObjectPtr<class UWorld> CurrentReplayWorld;
 
 	/** Actor World that our last started recording was. Null if there is not a recording in progress. */
 	TWeakObjectPtr<class UWorld> CurrentRecordingWorld;

@@ -81,7 +81,7 @@ private:
 
 private:
 	/** Object to record from */
-	TLazyObjectPtr<UObject> ObjectToRecord;
+	TWeakObjectPtr<UObject> ObjectToRecord;
 
 	/** MovieScene to record to */
 	TWeakObjectPtr<class UMovieScene> MovieScene;
