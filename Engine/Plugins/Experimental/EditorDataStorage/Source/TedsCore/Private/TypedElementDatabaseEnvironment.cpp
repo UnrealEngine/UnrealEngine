@@ -109,6 +109,26 @@ namespace UE::Editor::DataStorage
 		return HierarchyInterface;
 	}
 
+	FTedsRelationAdapter& FEnvironment::GetRelationAdapter()
+	{
+		return RelationAdapter;
+	}
+
+	const FTedsRelationAdapter& FEnvironment::GetRelationAdapter() const
+	{
+		return RelationAdapter;
+	}
+
+	FTedsHierarchicalRelationManager& FEnvironment::GetHierarchicalRelationManager()
+	{
+		return HierarchicalRelationManager;
+	}
+
+	const FTedsHierarchicalRelationManager& FEnvironment::GetHierarchicalRelationManager() const
+	{
+		return HierarchicalRelationManager;
+	}
+
 	FMassProcessingPhaseManager& FEnvironment::GetMassPhaseManager()
 	{
 		return MassPhaseManager;

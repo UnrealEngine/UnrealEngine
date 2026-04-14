@@ -12,6 +12,7 @@
 #include "TypedElementDatabaseScratchBuffer.h"
 #include "TypedElementDatabaseIndexTable.h"
 #include "Hierarchy/EditorDataStorageHierarchyImplementation.h"
+#include "Relations/EditorDataStorageRelationsImplementation.h"
 #include "Memento/TypedElementMementoSystem.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "Scope/TypedElementScopeSystem.h"
@@ -52,6 +53,12 @@ namespace UE::Editor::DataStorage
 
 		FTedsHierarchyRegistrar& GetHierarchyRegistrar();
 		const FTedsHierarchyRegistrar& GetHierarchyRegistrar() const;
+
+		FTedsRelationAdapter& GetRelationAdapter();
+		const FTedsRelationAdapter& GetRelationAdapter() const;
+
+		FTedsHierarchicalRelationManager& GetHierarchicalRelationManager();
+		const FTedsHierarchicalRelationManager& GetHierarchicalRelationManager() const;
 
 		FMassProcessingPhaseManager& GetMassPhaseManager();
 		const FMassProcessingPhaseManager& GetMassPhaseManager() const;
@@ -103,7 +110,9 @@ namespace UE::Editor::DataStorage
 		FScopeSystem ScopeSystem;
 		FValueTagManager ValueTagManager;
 		FTedsHierarchyRegistrar HierarchyInterface;
-		
+		FTedsRelationAdapter RelationAdapter;
+		FTedsHierarchicalRelationManager HierarchicalRelationManager;
+
 		FMutex CommandQueueMutex;
 		TArray<FEnvironmentCommand> CommandQueues[2];
 		TArray<FEnvironmentCommand>* ActiveCommandQueue;

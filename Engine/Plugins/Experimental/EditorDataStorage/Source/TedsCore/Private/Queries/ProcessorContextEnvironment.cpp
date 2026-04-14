@@ -29,6 +29,10 @@ namespace UE::Editor::DataStorage::Queries
 	FRowHandleArrayView FProcessorContextEnvironment::GetBatchRows() const
 	{
 		TConstArrayView<RowHandle> Rows = MassEntitiesToRowsConversion(MassContext.GetEntities());
+		if (HasSubRange())
+		{
+			Rows = Rows.Mid(SubRangeStart, SubRangeLength);
+		}
 		return FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::IsUnique);
 	}
 
@@ -43,7 +47,8 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			checkfSlow(UE::Mass::IsA<FMassFragment>(ColumnType),
 				TEXT("Unable to retrieve const column data for a column type without data: %s"), *ColumnType->GetFullName());
-			*ColumnsDataIt++ = MassContext.GetFragmentView(ColumnType).GetData();
+			const uint8* Base = reinterpret_cast<const uint8*>(MassContext.GetFragmentView(ColumnType).GetData());
+			*ColumnsDataIt++ = HasSubRange() ? Base + SubRangeStart * ColumnType->GetStructureSize() : Base;
 		}
 	}
 
@@ -58,7 +63,8 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			checkfSlow(UE::Mass::IsA<FMassFragment>(ColumnType),
 				TEXT("Unable to retrieve mutable column data for a column type without data: %s"), *ColumnType->GetFullName());
-			*ColumnsDataIt++ = MassContext.GetMutableFragmentView(ColumnType).GetData();
+			uint8* Base = reinterpret_cast<uint8*>(MassContext.GetMutableFragmentView(ColumnType).GetData());
+			*ColumnsDataIt++ = HasSubRange() ? Base + SubRangeStart * ColumnType->GetStructureSize() : Base;
 		}
 	}
 
@@ -93,6 +99,10 @@ namespace UE::Editor::DataStorage::Queries
 	FRowHandleArrayView FConstProcessorContextEnvironment::GetBatchRows() const
 	{
 		TConstArrayView<RowHandle> Rows = MassEntitiesToRowsConversion(MassContext.GetEntities());
+		if (HasSubRange())
+		{
+			Rows = Rows.Mid(SubRangeStart, SubRangeLength);
+		}
 		return FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::IsUnique);
 	}
 
@@ -107,7 +117,8 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			checkfSlow(UE::Mass::IsA<FMassFragment>(ColumnType),
 				TEXT("Unable to retrieve const column data for a column type without data: %s"), *ColumnType->GetFullName());
-			*ColumnsDataIt++ = MassContext.GetFragmentView(ColumnType).GetData();
+			const uint8* Base = reinterpret_cast<const uint8*>(MassContext.GetFragmentView(ColumnType).GetData());
+			*ColumnsDataIt++ = HasSubRange() ? Base + SubRangeStart * ColumnType->GetStructureSize() : Base;
 		}
 	}
 

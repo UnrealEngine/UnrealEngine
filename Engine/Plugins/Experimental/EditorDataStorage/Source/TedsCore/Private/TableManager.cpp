@@ -8,6 +8,7 @@
 #include "EditorDataStorageSettings.h"
 #include "Elements/Framework/TypedElementQueryContract.h"
 #include "MassEntityManager.h"
+#include "MassEntityRelations.h"
 #include "MassEntityTypes.h"
 #include "TypedElementUtils.h"
 
@@ -306,18 +307,48 @@ namespace UE::Editor::DataStorage
 		if (!bRegisteringNewTable)
 		{
 			const UScriptStruct* TableTag = nullptr;
+			const UScriptStruct* RelationTag = nullptr;
 
 			FMassArchetypeCompositionDescriptor Composition = MassEntityManager.GetArchetypeComposition(Archetype);
 			const FMassElementBitSet& Columns = Composition.GetElementsBitSet();
-			Columns.ExportTypes([&TableTag](const UScriptStruct* TagType)
+			Columns.ExportTypes([&TableTag, &RelationTag](const UScriptStruct* Type)
 				{
-					if (TagType->IsChildOf(FTableDynamicTag::StaticStruct()))
+					if (Type->IsChildOf(FTableDynamicTag::StaticStruct()))
 					{
-						TableTag = TagType;
+						TableTag = Type;
 						return false;
+					}
+					if (Type->IsChildOf(FMassRelation::StaticStruct()))
+					{
+						RelationTag = Type;
 					}
 					return true;
 				});
+
+			// Relation entity archetypes are created by Mass's FRelationManager and
+			// don't carry TEDS table tags. Look up the parent table using the per-
+			// relation-type tag name -- both the tag and the registered table share the
+			// same "TedsRelation_{name}" name, so no transformation is needed.
+			if (!TableTag && RelationTag)
+			{
+				FName ParentFName = FName(RelationTag->GetName());
+				TableHandle Parent = Find(ParentFName);
+				if (IsTableValid(Parent))
+				{
+					int32 NewTable = Tables.Emplace(FTableInfo
+						{
+							.Archetype = Archetype,
+							.Name = ParentFName,
+							.Type = ETableType::Variant,
+							.Tag = RelationTag,
+							.Parent = Parent
+						});
+					MassLookup.Add(Archetype, NewTable);
+					Tables[ConvertTableHandleToIndex(Parent)].Variants.Add(NewTable);
+					UE_LOG(LogEditorDataStorage, VeryVerbose, TEXT("New relation table variant for '%s'"), *ParentFName.ToString());
+				}
+				return;
+			}
 
 			checkf(TableTag, TEXT("Expected a table tag to be on a variant archetype. This function shouldn't be called on new archetypes."));
 			const FString& ParentName = TableTag->GetMetaData(TEXT("EditorDataStorage_DerivedFromDynamicTemplate"));

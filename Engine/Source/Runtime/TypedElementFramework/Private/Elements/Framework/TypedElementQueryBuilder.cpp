@@ -244,6 +244,256 @@ namespace UE::Editor::DataStorage::Queries
 		return *this;
 	}
 
+	// ============================================================================
+	// Relation Conditions
+	// ============================================================================
+
+	FSimpleQuery& FSimpleQuery::IsSubjectOf(RelationTypeHandle RelationType)
+	{
+		FQueryDescription::FRelationCondition Condition;
+		Condition.RelationType = RelationType;
+		Condition.Role = FQueryDescription::ERelationRole::Subject;
+		Condition.TargetRow = InvalidRowHandle;
+		Query->RelationConditions.Add(Condition);
+		return *this;
+	}
+
+	FSimpleQuery& FSimpleQuery::IsSubjectOf(RelationTypeHandle RelationType, RowHandle Object)
+	{
+		FQueryDescription::FRelationCondition Condition;
+		Condition.RelationType = RelationType;
+		Condition.Role = FQueryDescription::ERelationRole::Subject;
+		Condition.TargetRow = Object;
+		Query->RelationConditions.Add(Condition);
+		return *this;
+	}
+
+	FSimpleQuery& FSimpleQuery::IsObjectOf(RelationTypeHandle RelationType)
+	{
+		FQueryDescription::FRelationCondition Condition;
+		Condition.RelationType = RelationType;
+		Condition.Role = FQueryDescription::ERelationRole::Object;
+		Condition.TargetRow = InvalidRowHandle;
+		Query->RelationConditions.Add(Condition);
+		return *this;
+	}
+
+	FSimpleQuery& FSimpleQuery::IsObjectOf(RelationTypeHandle RelationType, RowHandle Subject)
+	{
+		FQueryDescription::FRelationCondition Condition;
+		Condition.RelationType = RelationType;
+		Condition.Role = FQueryDescription::ERelationRole::Object;
+		Condition.TargetRow = Subject;
+		Query->RelationConditions.Add(Condition);
+		return *this;
+	}
+
+	// ============================================================================
+	// Hierarchy Conditions
+	// ============================================================================
+
+	FSimpleQuery& FSimpleQuery::IsDescendantOf(RelationTypeHandle RelationType, RowHandle Ancestor, bool bIncludeSelf)
+	{
+		FQueryDescription::FHierarchyCondition Condition;
+		Condition.RelationType = RelationType;
+		Condition.ReferenceRow = Ancestor;
+		Condition.bIncludeSelf = bIncludeSelf;
+		Query->DescendantOfConditions.Add(Condition);
+		return *this;
+	}
+
+	FSimpleQuery& FSimpleQuery::IsAncestorOf(RelationTypeHandle RelationType, RowHandle Descendant, bool bIncludeSelf)
+	{
+		FQueryDescription::FHierarchyCondition Condition;
+		Condition.RelationType = RelationType;
+		Condition.ReferenceRow = Descendant;
+		Condition.bIncludeSelf = bIncludeSelf;
+		Query->AncestorOfConditions.Add(Condition);
+		return *this;
+	}
+
+	// ============================================================================
+	// Relation Predicate Factory Functions
+	// ============================================================================
+
+	FQueryDescription::FRelationPredicate IsSubjectOf(RelationTypeHandle RelationType)
+	{
+		FQueryDescription::FRelationPredicate Pred;
+		Pred.Type = FQueryDescription::FRelationPredicate::EType::SubjectOf;
+		Pred.RelationType = RelationType;
+		return Pred;
+	}
+
+	FQueryDescription::FRelationPredicate IsSubjectOf(RelationTypeHandle RelationType, RowHandle Object)
+	{
+		FQueryDescription::FRelationPredicate Pred;
+		Pred.Type = FQueryDescription::FRelationPredicate::EType::SubjectOf;
+		Pred.RelationType = RelationType;
+		Pred.ReferenceRow = Object;
+		return Pred;
+	}
+
+	FQueryDescription::FRelationPredicate IsObjectOf(RelationTypeHandle RelationType)
+	{
+		FQueryDescription::FRelationPredicate Pred;
+		Pred.Type = FQueryDescription::FRelationPredicate::EType::ObjectOf;
+		Pred.RelationType = RelationType;
+		return Pred;
+	}
+
+	FQueryDescription::FRelationPredicate IsObjectOf(RelationTypeHandle RelationType, RowHandle Subject)
+	{
+		FQueryDescription::FRelationPredicate Pred;
+		Pred.Type = FQueryDescription::FRelationPredicate::EType::ObjectOf;
+		Pred.RelationType = RelationType;
+		Pred.ReferenceRow = Subject;
+		return Pred;
+	}
+
+	FQueryDescription::FRelationPredicate IsDescendantOf(RelationTypeHandle RelationType, RowHandle Ancestor, bool bIncludeSelf)
+	{
+		FQueryDescription::FRelationPredicate Pred;
+		Pred.Type = FQueryDescription::FRelationPredicate::EType::DescendantOf;
+		Pred.RelationType = RelationType;
+		Pred.ReferenceRow = Ancestor;
+		Pred.bIncludeSelf = bIncludeSelf;
+		return Pred;
+	}
+
+	FQueryDescription::FRelationPredicate IsAncestorOf(RelationTypeHandle RelationType, RowHandle Descendant, bool bIncludeSelf)
+	{
+		FQueryDescription::FRelationPredicate Pred;
+		Pred.Type = FQueryDescription::FRelationPredicate::EType::AncestorOf;
+		Pred.RelationType = RelationType;
+		Pred.ReferenceRow = Descendant;
+		Pred.bIncludeSelf = bIncludeSelf;
+		return Pred;
+	}
+
+	// ============================================================================
+	// FQueryExpression operator implementations
+	// ============================================================================
+
+	namespace
+	{
+		/** Dispatch a FRelationPredicate to the appropriate FQueryDescription condition array. */
+		static void AddPredicateToDescription(FQueryDescription& Desc, const FQueryDescription::FRelationPredicate& Pred)
+		{
+			using EType = FQueryDescription::FRelationPredicate::EType;
+			switch (Pred.Type)
+			{
+				case EType::SubjectOf:
+				{
+					FQueryDescription::FRelationCondition Cond;
+					Cond.RelationType = Pred.RelationType;
+					Cond.Role = FQueryDescription::ERelationRole::Subject;
+					Cond.TargetRow = Pred.ReferenceRow;
+					Desc.RelationConditions.Add(Cond);
+					break;
+				}
+				case EType::ObjectOf:
+				{
+					FQueryDescription::FRelationCondition Cond;
+					Cond.RelationType = Pred.RelationType;
+					Cond.Role = FQueryDescription::ERelationRole::Object;
+					Cond.TargetRow = Pred.ReferenceRow;
+					Desc.RelationConditions.Add(Cond);
+					break;
+				}
+				case EType::DescendantOf:
+				{
+					FQueryDescription::FHierarchyCondition Cond;
+					Cond.RelationType = Pred.RelationType;
+					Cond.ReferenceRow = Pred.ReferenceRow;
+					Cond.bIncludeSelf = Pred.bIncludeSelf;
+					Desc.DescendantOfConditions.Add(Cond);
+					break;
+				}
+				case EType::AncestorOf:
+				{
+					FQueryDescription::FHierarchyCondition Cond;
+					Cond.RelationType = Pred.RelationType;
+					Cond.ReferenceRow = Pred.ReferenceRow;
+					Cond.bIncludeSelf = Pred.bIncludeSelf;
+					Desc.AncestorOfConditions.Add(Cond);
+					break;
+				}
+			}
+		}
+	}
+
+	FQueryExpression operator&&(FColumnBase Lhs, const FQueryDescription::FRelationPredicate& Rhs)
+	{
+		FQueryExpression Result;
+		Result.ColumnConditions = FConditions(Lhs);
+		Result.RelationAtoms.Add(Rhs);
+		return Result;
+	}
+
+	FQueryExpression operator&&(const FQueryDescription::FRelationPredicate& Lhs, FColumnBase Rhs)
+	{
+		FQueryExpression Result;
+		Result.RelationAtoms.Add(Lhs);
+		Result.ColumnConditions = FConditions(Rhs);
+		return Result;
+	}
+
+	FQueryExpression operator&&(const FConditions& Lhs, const FQueryDescription::FRelationPredicate& Rhs)
+	{
+		FQueryExpression Result;
+		Result.ColumnConditions = Lhs;
+		Result.RelationAtoms.Add(Rhs);
+		return Result;
+	}
+
+	FQueryExpression operator&&(const FQueryDescription::FRelationPredicate& Lhs, const FConditions& Rhs)
+	{
+		FQueryExpression Result;
+		Result.RelationAtoms.Add(Lhs);
+		Result.ColumnConditions = Rhs;
+		return Result;
+	}
+
+	FQueryExpression operator&&(const FQueryDescription::FRelationPredicate& Lhs, const FQueryDescription::FRelationPredicate& Rhs)
+	{
+		FQueryExpression Result;
+		Result.RelationAtoms.Add(Lhs);
+		Result.RelationAtoms.Add(Rhs);
+		return Result;
+	}
+
+	FQueryExpression operator&&(FQueryExpression Lhs, const FQueryDescription::FRelationPredicate& Rhs)
+	{
+		Lhs.RelationAtoms.Add(Rhs);
+		return Lhs;
+	}
+
+	FQueryExpression operator&&(FQueryExpression Lhs, FColumnBase Rhs)
+	{
+		if (Lhs.ColumnConditions.IsSet())
+		{
+			Lhs.ColumnConditions = Lhs.ColumnConditions.GetValue() && Rhs;
+		}
+		else
+		{
+			Lhs.ColumnConditions = FConditions(Rhs);
+		}
+		return Lhs;
+	}
+
+	FQueryExpression operator&&(FQueryExpression Lhs, const FConditions& Rhs)
+	{
+		if (Lhs.ColumnConditions.IsSet())
+		{
+			Lhs.ColumnConditions = Lhs.ColumnConditions.GetValue() && Rhs;
+		}
+		else
+		{
+			Lhs.ColumnConditions = Rhs;
+		}
+		return Lhs;
+	}
+
 	FDependency FSimpleQuery::DependsOn()
 	{
 		return FDependency{ Query };
@@ -272,6 +522,9 @@ namespace UE::Editor::DataStorage::Queries
 		Query->CachedDependencies.Shrink();
 		Query->Subqueries.Shrink();
 		Query->MetaData.Shrink();
+		Query->RelationConditions.Shrink();
+		Query->DescendantOfConditions.Shrink();
+		Query->AncestorOfConditions.Shrink();
 		return MoveTemp(*Query);
 	}
 
@@ -530,6 +783,19 @@ namespace UE::Editor::DataStorage::Queries
 	FQueryConditionQuery Select::Where(Queries::FConditions Condition)
 	{
 		Query.Conditions.Emplace(MoveTemp(Condition));
+		return FQueryConditionQuery(&Query);
+	}
+
+	FQueryConditionQuery Select::Where(Queries::FQueryExpression Expression)
+	{
+		if (Expression.ColumnConditions.IsSet())
+		{
+			Query.Conditions.Emplace(MoveTemp(Expression.ColumnConditions.GetValue()));
+		}
+		for (FQueryDescription::FRelationPredicate& Pred : Expression.RelationAtoms)
+		{
+			AddPredicateToDescription(Query, Pred);
+		}
 		return FQueryConditionQuery(&Query);
 	}
 

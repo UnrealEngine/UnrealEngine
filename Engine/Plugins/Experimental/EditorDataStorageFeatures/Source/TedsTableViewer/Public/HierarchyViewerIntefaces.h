@@ -64,12 +64,27 @@ namespace UE::Editor::DataStorage
 		// Does a DFS of each hierarchy one-by-one. If a child is encountered multiple times in different hierarchies, it is only reported in the first instance
 		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
 			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
-		
+
 		// Iterate over each contained hierarchy data. The callback can return false to terminate iteration early
 		UE_API void ForEachHierarchyData(TFunctionRef<bool(const TSharedRef<FHierarchyViewerData>&)> VisitFn) const;
-		
+
 	protected:
 		TArray<TSharedPtr<FHierarchyViewerData>> Hierarchies;
+	};
+
+	// Data interface for a hierarchical relation registered directly via RegisterRelationType (HierarchyMode != Disabled).
+	// These relations are not registered in FTedsHierarchyRegistrar and have no FHierarchyHandle, but still support
+	// parent/child traversal via the RelationTypeHandle API on ICoreProvider.
+	class FRelationTypeHierarchyViewerData : public IHierarchyViewerDataInterface
+	{
+	public:
+		UE_API explicit FRelationTypeHierarchyViewerData(RelationTypeHandle InRelationType);
+		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
+
+	private:
+		RelationTypeHandle RelationType;
 	};
 }
 

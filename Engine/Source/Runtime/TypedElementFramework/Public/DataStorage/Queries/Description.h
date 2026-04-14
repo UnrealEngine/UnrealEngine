@@ -69,6 +69,75 @@ namespace UE::Editor::DataStorage
 			FName MatchValue;
 		};
 
+		/**
+		 * Specifies the role a row plays in a relation.
+		 */
+		enum class ERelationRole : uint8
+		{
+			/** The "from" / "child" side of a relation */
+			Subject,
+			/** The "to" / "parent" side of a relation */
+			Object
+		};
+
+		/**
+		 * Condition for filtering rows by their participation in relations.
+		 * If TargetRow is set, only matches relations with that specific counterpart.
+		 */
+		struct FRelationCondition
+		{
+			/** The relation type to filter by */
+			RelationTypeHandle RelationType = InvalidRelationTypeHandle;
+
+			/** Whether we're looking for rows as subjects or objects of the relation */
+			ERelationRole Role = ERelationRole::Subject;
+
+			/** Optional: If set, only match relations where the counterpart is this specific row */
+			RowHandle TargetRow = InvalidRowHandle;
+		};
+
+		/**
+		 * Condition for filtering rows by their position in a hierarchical relation.
+		 * Used for IsDescendantOf/IsAncestorOf queries.
+		 */
+		struct FHierarchyCondition
+		{
+			/** The hierarchical relation type to traverse */
+			RelationTypeHandle RelationType = InvalidRelationTypeHandle;
+
+			/** The reference row to check ancestry/descendancy against */
+			RowHandle ReferenceRow = InvalidRowHandle;
+
+			/** Whether to include the reference row itself in the results */
+			bool bIncludeSelf = false;
+		};
+
+		/**
+		 * A single atomic relation predicate. Multiple predicates are AND-composed.
+		 * Unifies the four existing condition types into one value type.
+		 */
+		struct FRelationPredicate
+		{
+			enum class EType : uint8
+			{
+				SubjectOf,      //< Row must be a subject of the relation (optionally with a specific object)
+				ObjectOf,       //< Row must be an object of the relation (optionally with a specific subject)
+				DescendantOf,   //< Row must be a descendant of ReferenceRow in a hierarchical relation
+				AncestorOf,     //< Row must be an ancestor of ReferenceRow in a hierarchical relation
+			};
+
+			EType              Type         = EType::SubjectOf;
+			RelationTypeHandle RelationType = InvalidRelationTypeHandle;
+
+			/** For SubjectOf/ObjectOf: the specific counterpart row, or InvalidRowHandle to match any.
+			 *  For DescendantOf: the ancestor to test against.
+			 *  For AncestorOf: the descendant to test against. */
+			RowHandle          ReferenceRow = InvalidRowHandle;
+
+			/** For DescendantOf/AncestorOf: if true, the reference row itself also passes. */
+			bool               bIncludeSelf = false;
+		};
+
 		struct FCallbackData
 		{
 			// Necessary to avoid deprecation warnings in clang when using compiler generated copy and move ctors. Can
@@ -132,6 +201,15 @@ namespace UE::Editor::DataStorage
 		FMetaData MetaData;
 
 		FName Hierarchy;
+
+		/** Relation conditions for filtering rows by relation participation */
+		TArray<FRelationCondition, TInlineAllocator<2>> RelationConditions;
+
+		/** Descendant-of conditions for hierarchical filtering */
+		TArray<FHierarchyCondition, TInlineAllocator<1>> DescendantOfConditions;
+
+		/** Ancestor-of conditions for hierarchical filtering */
+		TArray<FHierarchyCondition, TInlineAllocator<1>> AncestorOfConditions;
 
 		EActionType Action;
 		bool bShouldBatchModifications = false;

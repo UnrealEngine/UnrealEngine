@@ -133,4 +133,27 @@ namespace UE::Editor::DataStorage
 			}
 		}
 	}
+
+	FRelationTypeHierarchyViewerData::FRelationTypeHierarchyViewerData(RelationTypeHandle InRelationType)
+		: RelationType(InRelationType)
+	{
+	}
+
+	RowHandle FRelationTypeHierarchyViewerData::GetParent(const ICoreProvider& Storage, RowHandle InRow) const
+	{
+		return Storage.GetRelationObject(RelationType, InRow);
+	}
+
+	void FRelationTypeHierarchyViewerData::WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow,
+		ICoreProvider::FHierarchyIterationCallback VisitFn, ICoreProvider::ETraversalOrder TraversalOrder) const
+	{
+		// TraverseDescendants callback: (Current, Parent, Depth)
+		// FHierarchyIterationCallback:  (Context, Owner, Target) where Owner=Parent, Target=Current
+		Storage.TraverseDescendants(RelationType, InRow,
+			[&Storage, &VisitFn](RowHandle Current, RowHandle Parent, int32 /*Depth*/)
+			{
+				VisitFn(Storage, Parent, Current);
+			},
+			TraversalOrder);
+	}
 }

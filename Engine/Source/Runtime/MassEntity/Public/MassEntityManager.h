@@ -1263,7 +1263,7 @@ public:
 	//-----------------------------------------------------------------------------
 	// Type management
 	//-----------------------------------------------------------------------------
-	void OnNewTypeRegistered(UE::Mass::FTypeHandle RegisteredTypeHandle);
+	UE_API void OnNewTypeRegistered(UE::Mass::FTypeHandle RegisteredTypeHandle);
 
 protected:
 	void OnRelationTypeRegistered(UE::Mass::FTypeHandle RegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& RelationTypeTraits);

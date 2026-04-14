@@ -11,6 +11,7 @@
 #include "Queries/ProcessorContextEnvironment.h"
 #include "Processors/QueryCapabilityImplementationForwarder.h"
 #include "StructUtils/StructTypeBitSet.h"
+#include "Relations/EditorDataStorageRelationsImplementation.h"
 #include "TypedElementDatabase.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "TypedElementUtils.h"
@@ -20,36 +21,262 @@
 
 namespace UE::Editor::DataStorage
 {
+	namespace Private
+	{
+		/** Check whether a query has any relation or hierarchy conditions that need per-entity filtering. */
+		static bool HasRelationConditions(const FQueryDescription& Description)
+		{
+			return !Description.RelationConditions.IsEmpty()
+				|| !Description.DescendantOfConditions.IsEmpty()
+				|| !Description.AncestorOfConditions.IsEmpty();
+		}
+
+		/** Evaluate all relation/hierarchy conditions for a single row. Returns true if the row passes all conditions. */
+		static bool PassesRelationConditions(RowHandle Row, const FQueryDescription& Description,
+			FMassEntityManager& EntityManager, const FTedsRelationAdapter& RelationAdapter,
+			const FTedsHierarchicalRelationManager* HierarchyManager)
+		{
+			// Check relation conditions (IsSubjectOf / IsObjectOf)
+			for (const FQueryDescription::FRelationCondition& Condition : Description.RelationConditions)
+			{
+				if (Condition.RelationType == InvalidRelationTypeHandle)
+				{
+					continue;
+				}
+
+				if (Condition.Role == FQueryDescription::ERelationRole::Subject)
+				{
+					if (Condition.TargetRow != InvalidRowHandle)
+					{
+						// IsSubjectOf(Type, TargetObject) — check if this row is subject with that specific object
+						if (!RelationAdapter.HasMassRelationData(Condition.RelationType) ||
+								!EntityManager.GetRelationManager().IsSubjectOfRelation(
+									RelationAdapter.GetMassHandle(Condition.RelationType),
+									FMassEntityHandle::FromNumber(Row),
+									FMassEntityHandle::FromNumber(Condition.TargetRow)))
+						{
+							return false;
+						}
+					}
+					else
+					{
+						// IsSubjectOf(Type) — check if this row is a subject of any relation of this type
+						if (!RelationAdapter.HasMassRelationData(Condition.RelationType) ||
+							!EntityManager.GetRelationManager().HasRelationObjects(
+								RelationAdapter.GetMassHandle(Condition.RelationType),
+								FMassEntityHandle::FromNumber(Row)))
+						{
+							return false;
+						}
+					}
+				}
+				else // ERelationRole::Object
+				{
+					if (Condition.TargetRow != InvalidRowHandle)
+					{
+						// IsObjectOf(Type, TargetSubject) — check if this row is object with that specific subject
+						if (!RelationAdapter.HasMassRelationData(Condition.RelationType) ||
+								!EntityManager.GetRelationManager().IsSubjectOfRelation(
+									RelationAdapter.GetMassHandle(Condition.RelationType),
+									FMassEntityHandle::FromNumber(Condition.TargetRow),
+									FMassEntityHandle::FromNumber(Row)))
+						{
+							return false;
+						}
+					}
+					else
+					{
+						// IsObjectOf(Type) — check if this row is an object of any relation of this type
+						if (!RelationAdapter.HasMassRelationData(Condition.RelationType) ||
+							!EntityManager.GetRelationManager().HasRelationSubjects(
+								RelationAdapter.GetMassHandle(Condition.RelationType),
+								FMassEntityHandle::FromNumber(Row)))
+						{
+							return false;
+						}
+					}
+				}
+			}
+
+			// Check descendant-of conditions
+			if (!Description.DescendantOfConditions.IsEmpty())
+			{
+				if (!HierarchyManager)
+				{
+					return false;
+				}
+				for (const FQueryDescription::FHierarchyCondition& Condition : Description.DescendantOfConditions)
+				{
+					if (Condition.RelationType == InvalidRelationTypeHandle || Condition.ReferenceRow == InvalidRowHandle)
+					{
+						continue;
+					}
+					if (Condition.bIncludeSelf && Row == Condition.ReferenceRow)
+					{
+						continue; // Passes — self-inclusion
+					}
+					if (!HierarchyManager->IsDescendantOf(EntityManager, RelationAdapter, Condition.RelationType, Row, Condition.ReferenceRow))
+					{
+						return false;
+					}
+				}
+			}
+
+			// Check ancestor-of conditions
+			if (!Description.AncestorOfConditions.IsEmpty())
+			{
+				if (!HierarchyManager)
+				{
+					return false;
+				}
+				for (const FQueryDescription::FHierarchyCondition& Condition : Description.AncestorOfConditions)
+				{
+					if (Condition.RelationType == InvalidRelationTypeHandle || Condition.ReferenceRow == InvalidRowHandle)
+					{
+						continue;
+					}
+					if (Condition.bIncludeSelf && Row == Condition.ReferenceRow)
+					{
+						continue; // Passes — self-inclusion
+					}
+					// IsAncestorOf(Type, Descendant) means: is Descendant a descendant of Row?
+					if (!HierarchyManager->IsDescendantOf(EntityManager, RelationAdapter, Condition.RelationType, Condition.ReferenceRow, Row))
+					{
+						return false;
+					}
+				}
+			}
+
+
+
+			return true;
+		}
+
+		/**
+		 * Evaluate relation conditions for all entities in the current chunk and invoke the callback
+		 * once per contiguous sub-range of passing entities. This performs entity-level relation filtering
+		 * entirely within the TEDS adaptor layer, without requiring Mass-level EntityCondition support.
+		 */
+		static void ForEachRelationFilteredSubrange(
+			FMassExecutionContext& Context,
+			const FQueryDescription& Description,
+			FMassEntityManager& EntityManager,
+			const FTedsRelationAdapter& RelationAdapter,
+			const FTedsHierarchicalRelationManager* HierarchyManager,
+			TFunctionRef<void(int32 SubRangeStart, int32 SubRangeLength)> Callback)
+		{
+			TConstArrayView<FMassEntityHandle> Entities = Context.GetEntities();
+			const int32 Num = Entities.Num();
+
+			FMemMark Mark(FMemStack::Get());
+			TArray<bool, TMemStackAllocator<>> Passes;
+			Passes.SetNumUninitialized(Num);
+			for (int32 i = 0; i < Num; ++i)
+			{
+				Passes[i] = PassesRelationConditions(
+					Entities[i].AsNumber(), Description, EntityManager, RelationAdapter, HierarchyManager);
+			}
+
+			int32 RangeStart = INDEX_NONE;
+			for (int32 i = 0; i <= Num; ++i)
+			{
+				const bool bPasses = (i < Num) && Passes[i];
+				if (bPasses && RangeStart == INDEX_NONE)
+				{
+					RangeStart = i;
+				}
+				else if (!bPasses && RangeStart != INDEX_NONE)
+				{
+					Callback(RangeStart, i - RangeStart);
+					RangeStart = INDEX_NONE;
+				}
+			}
+		}
+	} // namespace Private
+
 	namespace Processors::Private
 	{
+		/**
+		 * Deferred command to change a row's relation object.
+		 * Removes the existing relation (if any) then optionally creates a new one.
+		 * Executes after the processor chunk loop, under ICoreProvider's normal write path.
+		 */
+		struct FSetRelationObjectCommand
+		{
+			RelationTypeHandle Type = InvalidRelationTypeHandle;
+			RowHandle Target        = InvalidRowHandle;
+			RowHandle NewObject     = InvalidRowHandle;   // InvalidRowHandle = remove only
+			ICoreProvider* CoreProvider = nullptr;
+
+			void operator()()
+			{
+				if (!CoreProvider || !CoreProvider->IsRowAssigned(Target))
+				{
+					return;
+				}
+
+				// Remove existing relation, if any
+				const RowHandle OldObject = CoreProvider->GetRelationObject(Type, Target);
+				if (OldObject != InvalidRowHandle)
+				{
+					CoreProvider->DestroyRelation(Type, Target, OldObject);
+				}
+
+				// Create new relation, if requested
+				if (NewObject != InvalidRowHandle && CoreProvider->IsRowAssigned(NewObject))
+				{
+					CoreProvider->CreateRelation(Type, Target, NewObject);
+				}
+			}
+		};
+
 		struct FMassContextCommon
 		{
 			FMassExecutionContext& Context;
 			FEnvironment& Environment;
-	
+			int32 SubRangeStart = 0;
+			int32 SubRangeLength = -1;
+
 			FMassContextCommon(FMassExecutionContext& InContext, FEnvironment& InEnvironment)
 				: Context(InContext)
 				, Environment(InEnvironment)
 			{}
-	
+
+			void SetSubRange(int32 InStart, int32 InLength)
+			{
+				SubRangeStart = InStart;
+				SubRangeLength = InLength;
+			}
+
+			void ClearSubRange()
+			{
+				SubRangeStart = 0;
+				SubRangeLength = -1;
+			}
+
+			bool HasSubRange() const { return SubRangeLength >= 0; }
+
 			uint32 GetRowCount() const
 			{
-				return Context.GetNumEntities();
+				return HasSubRange() ? static_cast<uint32>(SubRangeLength) : Context.GetNumEntities();
 			}
 
 			TConstArrayView<RowHandle> GetRowHandles() const
 			{
-				return MassEntitiesToRowsConversion(Context.GetEntities());
+				TConstArrayView<RowHandle> All = MassEntitiesToRowsConversion(Context.GetEntities());
+				return HasSubRange() ? All.Mid(SubRangeStart, SubRangeLength) : All;
 			}
-	
+
 			const void* GetColumn(const UScriptStruct* ColumnType) const
 			{
-				return Context.GetFragmentView(ColumnType).GetData();
+				const uint8* Base = reinterpret_cast<const uint8*>(Context.GetFragmentView(ColumnType).GetData());
+				return HasSubRange() ? Base + SubRangeStart * ColumnType->GetStructureSize() : Base;
 			}
 
 			void* GetMutableColumn(const UScriptStruct* ColumnType)
 			{
-				return Context.GetMutableFragmentView(ColumnType).GetData();
+				uint8* Base = reinterpret_cast<uint8*>(Context.GetMutableFragmentView(ColumnType).GetData());
+				return HasSubRange() ? Base + SubRangeStart * ColumnType->GetStructureSize() : Base;
 			}
 
 			void GetColumns(TArrayView<char*> RetrievedAddresses,
@@ -63,7 +290,7 @@ namespace UE::Editor::DataStorage
 
 				GetColumnsUnguarded(ColumnTypes.Num(), RetrievedAddresses.GetData(), ColumnTypes.GetData(), AccessTypes.GetData());
 			}
-	
+
 			void GetColumnsUnguarded(
 				int32 TypeCount,
 				char** RetrievedAddresses,
@@ -73,9 +300,16 @@ namespace UE::Editor::DataStorage
 				for (int32 Index = 0; Index < TypeCount; ++Index)
 				{
 					checkf(ColumnTypes->IsValid(), TEXT("Attempting to retrieve a column that is not available."));
-					*RetrievedAddresses = *AccessTypes == EQueryAccessType::ReadWrite
-						? reinterpret_cast<char*>(Context.GetMutableFragmentView(ColumnTypes->Get()).GetData())
-						: const_cast<char*>(reinterpret_cast<const char*>(Context.GetFragmentView(ColumnTypes->Get()).GetData()));
+					if (*AccessTypes == EQueryAccessType::ReadWrite)
+					{
+						uint8* Base = reinterpret_cast<uint8*>(Context.GetMutableFragmentView(ColumnTypes->Get()).GetData());
+						*RetrievedAddresses = reinterpret_cast<char*>(HasSubRange() ? Base + SubRangeStart * ColumnTypes->Get()->GetStructureSize() : Base);
+					}
+					else
+					{
+						const uint8* Base = reinterpret_cast<const uint8*>(Context.GetFragmentView(ColumnTypes->Get()).GetData());
+						*RetrievedAddresses = const_cast<char*>(reinterpret_cast<const char*>(HasSubRange() ? Base + SubRangeStart * ColumnTypes->Get()->GetStructureSize() : Base));
+					}
 
 					++RetrievedAddresses;
 					++ColumnTypes;
@@ -1107,6 +1341,15 @@ namespace UE::Editor::DataStorage
 			bool HasColumn(RowHandle Row, const UScriptStruct* ColumnType) const override { return Implementation.HasColumn(Row, ColumnType); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
 			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { if (HierarchyAccessInterface) { HierarchyAccessInterface->SetParentRow(*static_cast<IDirectQueryContext*>(this), Target, Parent); } }
+			virtual void SetRelation(RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) override
+			{
+				FSetRelationObjectCommand Command;
+				Command.Type = Type;
+				Command.Target = Target;
+				Command.NewObject = NewObject;
+				Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				ICommonQueryContext::PushCommand(MoveTemp(Command));
+			}
 			virtual void SetUnresolvedParent(RowHandle Target, FMapKey ParentId, FName MappingDomain) override
 			{
 				if (HierarchyAccessInterface)
@@ -1172,6 +1415,15 @@ namespace UE::Editor::DataStorage
 			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Rows, ColumnTypes); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
 			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { Implementation.SetParent(*static_cast<ISubqueryContext*>(this), Target, Parent); }
+			virtual void SetRelation(RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) override
+			{
+				FSetRelationObjectCommand Command;
+				Command.Type = Type;
+				Command.Target = Target;
+				Command.NewObject = NewObject;
+				Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				ICommonQueryContext::PushCommand(MoveTemp(Command));
+			}
 			virtual void SetUnresolvedParent(RowHandle Target, FMapKey ParentId, FName MappingDomain) override { Implementation.SetUnresolvedParent(*static_cast<ISubqueryContext*>(this), Target, ParentId, MappingDomain); }
 			virtual RowHandle GetParentRow(RowHandle Target) const override { return Implementation.GetParent(*static_cast<const ISubqueryContext*>(this), Target); }
 			void PushCommand(void (*CommandFunction)(void*), void* CommandData) override { return Implementation.PushCommand(CommandFunction, CommandData); }
@@ -1331,6 +1583,15 @@ namespace UE::Editor::DataStorage
 			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) override { Implementation.RemoveColumns(Rows, ColumnTypes); }
 			float GetDeltaTimeSeconds() const override { return Implementation.GetDeltaTimeSeconds(); }
 			virtual void SetParentRow(RowHandle Target, RowHandle Parent) override { Implementation.SetParent(*static_cast<IQueryContext*>(this), Target, Parent); }
+			virtual void SetRelation(RelationTypeHandle Type, RowHandle Target, RowHandle NewObject) override
+			{
+				FSetRelationObjectCommand Command;
+				Command.Type = Type;
+				Command.Target = Target;
+				Command.NewObject = NewObject;
+				Command.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				ICommonQueryContext::PushCommand(MoveTemp(Command));
+			}
 			virtual void SetUnresolvedParent(RowHandle Target, FMapKey ParentId, FName MappingDomain) override { Implementation.SetUnresolvedParent(*static_cast<IQueryContext*>(this), Target, ParentId, MappingDomain); }
 			virtual RowHandle GetParentRow(RowHandle Target) const override { return Implementation.GetParent(*static_cast<const IQueryContext*>(this), Target); }
 			void PushCommand(void (*CommandFunction)(void*), void* Context) override { return Implementation.PushCommand(CommandFunction, Context); }
@@ -1342,6 +1603,9 @@ namespace UE::Editor::DataStorage
 			FQueryResult RunSubquery(int32 SubqueryIndex) override { return Implementation.RunSubquery(SubqueryIndex); }
 			FQueryResult RunSubquery(int32 SubqueryIndex, UE::Editor::DataStorage::SubqueryCallbackRef Callback) override { return Implementation.RunSubquery(SubqueryIndex, Callback); }
 			FQueryResult RunSubquery(int32 SubqueryIndex, RowHandle Row, UE::Editor::DataStorage::SubqueryCallbackRef Callback) override { return Implementation.RunSubquery(SubqueryIndex, Row, Callback); }
+
+			void SetSubRange(int32 InStart, int32 InLength) { Implementation.SetSubRange(InStart, InLength); }
+			void ClearSubRange() { Implementation.ClearSubRange(); }
 
 		protected:
 			void* EmplaceObjectInScratch(const FEmplaceObjectParams& Params) override { return Implementation.EmplaceObjectInScratch(Params.ObjectSize, Params.Alignment, Params.Construct, Params.Destroy, Params.SourceObject); }
@@ -1580,7 +1844,7 @@ bool FTypedElementQueryProcessorData::PrepareCachedDependenciesOnQuery(
 UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	UE::Editor::DataStorage::DirectQueryCallbackRef& Callback,
 	UE::Editor::DataStorage::FQueryDescription& Description,
-	FMassEntityQuery& NativeQuery, 
+	FMassEntityQuery& NativeQuery,
 	FMassEntityManager& EntityManager,
 	UE::Editor::DataStorage::FEnvironment& Environment,
 	UE::Editor::DataStorage::EDirectQueryExecutionFlags ExecutionFlags)
@@ -1589,23 +1853,45 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 
 	FQueryResult Result;
 	Result.Completed = FQueryResult::ECompletion::Fully;
-	
+
 	if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AllowBoundQueries) || !Description.Callback.Function)
 	{
+		const bool bHasRelationConditions = UE::Editor::DataStorage::Private::HasRelationConditions(Description);
+		const FTedsRelationAdapter* RelationAdapter = bHasRelationConditions ? &Environment.GetRelationAdapter() : nullptr;
+		const FTedsHierarchicalRelationManager* HierarchyManager = bHasRelationConditions ? &Environment.GetHierarchicalRelationManager() : nullptr;
+
+		auto ExecuteFunction = [&Result, &Callback, &Description, &Environment, &EntityManager,
+			bHasRelationConditions, RelationAdapter, HierarchyManager](FMassExecutionContext& Context)
+			{
+				using namespace Processors::Private;
+				FMassDirectContextForwarder QueryContext(Context, Environment, Description);
+
+				if (bHasRelationConditions)
+				{
+					UE::Editor::DataStorage::Private::ForEachRelationFilteredSubrange(
+						Context, Description, EntityManager, *RelationAdapter, HierarchyManager,
+						[&](int32 SubStart, int32 SubLength)
+						{
+							QueryContext.Implementation.SetSubRange(SubStart, SubLength);
+							Callback(Description, QueryContext);
+							Result.Count += SubLength;
+						});
+					QueryContext.Implementation.ClearSubRange();
+				}
+				else
+				{
+					Callback(Description, QueryContext);
+					Result.Count += Context.GetNumEntities();
+				}
+			};
+
 		FMassExecutionContext Context(EntityManager);
 		Context.SetDeferredCommandBuffer(Environment.GetSharedMassCommandBuffer());
 		Context.SetFlushDeferredCommands(false);
-		auto ExecuteFunction = [&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
-			{
-				using namespace Processors::Private;
-				// No need to cache any subsystem dependencies as these are not accessible from a direct query.
-				FMassDirectContextForwarder QueryContext(Context, Environment, Description);
-				Callback(Description, QueryContext);
-				Result.Count += Context.GetNumEntities();
-			};
+
 		if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::ParallelizeChunks))
 		{
-			FMassEntityQuery::EParallelExecutionFlags Mode =
+			const FMassEntityQuery::EParallelExecutionFlags Mode =
 				EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AutoBalanceParallelChunkProcessing)
 				? FMassEntityQuery::EParallelExecutionFlags::AutoBalance
 				: FMassEntityQuery::EParallelExecutionFlags::Default;
@@ -1701,21 +1987,43 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 
 	if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::AllowBoundQueries) || !Description.Callback.Function)
 	{
-		FMassExecutionContext Context(EntityManager);
-		Context.SetDeferredCommandBuffer(Environment.GetSharedMassCommandBuffer());
-		Context.SetFlushDeferredCommands(false);
-		auto ExecuteFunction = [&Result, &Callback, &Environment](FMassExecutionContext& Context)
+		const bool bHasRelationConditions = UE::Editor::DataStorage::Private::HasRelationConditions(Description);
+		const FTedsRelationAdapter* RelationAdapter = bHasRelationConditions ? &Environment.GetRelationAdapter() : nullptr;
+		const FTedsHierarchicalRelationManager* HierarchyManager = bHasRelationConditions ? &Environment.GetHierarchicalRelationManager() : nullptr;
+
+		auto ExecuteFunction = [&Result, &Callback, &Environment, &Description, &EntityManager,
+			bHasRelationConditions, RelationAdapter, HierarchyManager](FMassExecutionContext& Context)
 			{
 				using namespace Processors::Private;
 				FConstProcessorContextEnvironment MassContextEnvironment(Environment, Context);
 				QueryContext_ConstProcessorApi QueryContext(MassContextEnvironment);
-				// This assumes that there already has been a check that the provided function is compatible with the query.
-				Callback.Call(QueryContext, MassContextEnvironment);
-				Result.Count += Context.GetNumEntities();
+
+				if (bHasRelationConditions)
+				{
+					UE::Editor::DataStorage::Private::ForEachRelationFilteredSubrange(
+						Context, Description, EntityManager, *RelationAdapter, HierarchyManager,
+						[&](int32 SubStart, int32 SubLength)
+						{
+							MassContextEnvironment.SetSubRange(SubStart, SubLength);
+							Callback.Call(QueryContext, MassContextEnvironment);
+							Result.Count += SubLength;
+						});
+					MassContextEnvironment.ClearSubRange();
+				}
+				else
+				{
+					Callback.Call(QueryContext, MassContextEnvironment);
+					Result.Count += Context.GetNumEntities();
+				}
 			};
+
+		FMassExecutionContext Context(EntityManager);
+		Context.SetDeferredCommandBuffer(Environment.GetSharedMassCommandBuffer());
+		Context.SetFlushDeferredCommands(false);
+
 		if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::ParallelizeChunks))
 		{
-			FMassEntityQuery::EParallelExecutionFlags Mode =
+			const FMassEntityQuery::EParallelExecutionFlags Mode =
 				EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::AutoBalanceParallelChunkProcessing)
 				? FMassEntityQuery::EParallelExecutionFlags::AutoBalance
 				: FMassEntityQuery::EParallelExecutionFlags::Default;
@@ -1820,28 +2128,49 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 void FTypedElementQueryProcessorData::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	using namespace UE::Editor::DataStorage;
-	
+
 	FExtendedQuery* StoredQuery = QueryStore->GetMutable(ParentQuery);
 
 	checkf(StoredQuery, TEXT("A query callback was registered for execution without an associated query. Processor: [%s]"), *GetProcessorName());
-	
+
 	FQueryDescription& Description = StoredQuery->Description;
-	auto ExecuteFunction = [this, &Description](FMassExecutionContext& Context)
+
+	const bool bHasRelationConditions = UE::Editor::DataStorage::Private::HasRelationConditions(Description);
+	const FTedsRelationAdapter* RelationAdapter = bHasRelationConditions ? &Environment->GetRelationAdapter() : nullptr;
+	const FTedsHierarchicalRelationManager* HierarchyManager = bHasRelationConditions ? &Environment->GetHierarchicalRelationManager() : nullptr;
+
+	auto ExecuteFunction = [this, &Description, &EntityManager,
+		bHasRelationConditions, RelationAdapter, HierarchyManager](FMassExecutionContext& Context)
 		{
 			if (PrepareCachedDependenciesOnQuery(Description, Context))
 			{
 				Processors::Private::FMassContextForwarder QueryContext(Description, Context, *QueryStore, *Environment);
-				Description.Callback.Function(Description, QueryContext);
+
+				if (bHasRelationConditions)
+				{
+					UE::Editor::DataStorage::Private::ForEachRelationFilteredSubrange(
+						Context, Description, EntityManager, *RelationAdapter, HierarchyManager,
+						[&](int32 SubStart, int32 SubLength)
+						{
+							QueryContext.SetSubRange(SubStart, SubLength);
+							Description.Callback.Function(Description, QueryContext);
+						});
+					QueryContext.ClearSubRange();
+				}
+				else
+				{
+					Description.Callback.Function(Description, QueryContext);
+				}
 			}
 		};
 
-	if (StoredQuery->Description.Callback.ExecutionMode != EExecutionMode::ThreadedChunks)
+	if (StoredQuery->Description.Callback.ExecutionMode == EExecutionMode::ThreadedChunks)
 	{
-		NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
+		NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction);
 	}
 	else
 	{
-		NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction);
+		NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
 	}
 }
 

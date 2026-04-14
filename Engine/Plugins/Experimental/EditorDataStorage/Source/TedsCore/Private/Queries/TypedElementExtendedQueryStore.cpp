@@ -757,15 +757,18 @@ namespace UE::Editor::DataStorage
 				*Query.Hierarchy.ToString());
 			if (HierarchyAccessInterface)
 			{
-				// Must bind the HierarchyDataColumn for Read to allow for GetParent
-				// Note: It would be better to do late binding to avoid the order dependency on query creation and hierarchy registration
-				// but this would require resetting a query's requirements after it has been bound to Mass or swapping out a new query
-				// when the hierarchy is registered
+				// Must bind the HierarchyDataColumn for Read to allow for GetParent.
+				// Relations-backed hierarchies store data on relation rows rather than
+				// participant rows, so GetHierarchyDataColumnType() returns null for them.
+				// Skip adding a null type -- the query still works for those backends.
 				// Note: Optional used to allow a query to match rows that are not currently participating in a relationship (ie. childless root objects)
 				const UScriptStruct* DataColumnType = HierarchyAccessInterface->GetHierarchyDataColumnType();
-				Query.SelectionTypes.Emplace(DataColumnType);
-				Query.SelectionAccessTypes.Emplace(EQueryAccessType::OptionalReadOnly);
-				Query.SelectionMetaData.Emplace(FColumnMetaData(DataColumnType, FColumnMetaData::EFlags::None));
+				if (DataColumnType)
+				{
+					Query.SelectionTypes.Emplace(DataColumnType);
+					Query.SelectionAccessTypes.Emplace(EQueryAccessType::OptionalReadOnly);
+					Query.SelectionMetaData.Emplace(FColumnMetaData(DataColumnType, FColumnMetaData::EFlags::None));
+				}
 			}
 		}
 		return true;
