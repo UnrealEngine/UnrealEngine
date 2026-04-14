@@ -3486,17 +3486,7 @@ public:
 
 	ENGINE_API virtual bool LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetGame* Pending, FString& Error );
 
-	/** Register a viewport to be drawn each frame. */
-	ENGINE_API void RegisterViewport(TSharedRef<FViewport> Viewport);
-
-	/** Unregister a viewport to stop drawing to it. */
-	ENGINE_API void UnregisterViewport(TSharedRef<FViewport> Viewport);
-
-	/**
-	 * Redraws all viewports.
-	 * @param	bShouldPresent	Whether we want this frame to be presented
-	 */
-	ENGINE_API virtual void RedrawViewports(bool bShouldPresent = true);
+	virtual void RedrawViewports( bool bShouldPresent = true ) { }
 
 	virtual void TriggerStreamingDataRebuild() { }
 
@@ -4074,11 +4064,6 @@ private:
 public:
 	/** Set priority and affinity on game thread either from ini file or from FPlatformAffinity::GetGameThreadPriority()*/
 	ENGINE_API void SetPriorityAndAffinityOnGameThread();
-
-protected:
-	/** Viewports to draw each frame. */
-	TArray<TSharedRef<FViewport>> ActiveViewports;
-	UE::FMutex ActiveViewportsMutex;
 };
 
 /** Global engine pointer. Can be 0 so don't use without checking. */
