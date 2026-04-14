@@ -6,13 +6,15 @@
 #include "TedsColumnsSearchNode.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SRowDetails;
+namespace UE::Editor::DataStorage { class SRowDetails; }
 class SSearchBox;
 class STedsTableViewer;
 class FTedsTableViewerColumn;
 
 namespace UE::Editor::DataStorage::Debug
 {
+	using UE::Editor::DataStorage::SRowDetails;
+
 	enum class ESearchMode : uint8
 	{
 		// Search for a specific RowHandle for specific debugging

@@ -425,7 +425,25 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	void FTedsQueryEditorModel::SetHierarchy(const FName& InHierarchy)
 	{
 		CurrentHierarchy = InHierarchy;
+		CurrentRelationType.Reset();
 		HierarchyChangedDelegate.Broadcast();
+	}
+
+	void FTedsQueryEditorModel::SetRelationType(RelationTypeHandle InRelationType)
+	{
+		CurrentRelationType = InRelationType;
+		CurrentHierarchy = NAME_None;
+		HierarchyChangedDelegate.Broadcast();
+	}
+
+	bool FTedsQueryEditorModel::HasRelationType() const
+	{
+		return CurrentRelationType.IsSet();
+	}
+
+	RelationTypeHandle FTedsQueryEditorModel::GetRelationType() const
+	{
+		return CurrentRelationType.Get(InvalidRelationTypeHandle);
 	}
 
 	FName FTedsQueryEditorModel::GetHierarchyName() const

@@ -101,6 +101,11 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		void SetHierarchy(const FName& InHierarchy);
 		FName GetHierarchyName() const;
 		FHierarchyHandle GetHierarchy() const;
+
+		// Relation-type hierarchy selection (mutually exclusive with SetHierarchy)
+		void SetRelationType(RelationTypeHandle InRelationType);
+		bool HasRelationType() const;
+		RelationTypeHandle GetRelationType() const;
 	
 	private:
 		
@@ -127,8 +132,10 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		uint64 GeneratedVersion = 0;
 		QueryHandle QueryHandle;
 
-		// The current hierarchy being viewed (only applicable for hierarchy based widgets)
+		// The current hierarchy being viewed (only applicable for hierarchy based widgets).
+		// CurrentHierarchy and CurrentRelationType are mutually exclusive — only one is active at a time.
 		FName CurrentHierarchy;
+		TOptional<RelationTypeHandle> CurrentRelationType;
 		FTedsQueryEditorModel_ModelChanged HierarchyChangedDelegate;
 	};
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor

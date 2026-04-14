@@ -199,6 +199,105 @@ public:
 	UE_API virtual UE::Editor::DataStorage::RowHandle GetRootScope() const override;
 	UE_API virtual UE::Editor::DataStorage::FHierarchyHandle GetScopeHierarchy() override;
 
+	// Relations Interface - Relation Type Management
+	UE_API virtual UE::Editor::DataStorage::RelationTypeHandle RegisterRelationType(
+		const UE::Editor::DataStorage::FRelationRegistrationParams& Params) override;
+	UE_API virtual UE::Editor::DataStorage::RelationTypeHandle FindRelationType(
+		const FName& InName) const override;
+	UE_API virtual bool IsValidRelationType(
+		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
+	UE_API virtual const UE::Editor::DataStorage::FTedsRelationTraits* GetRelationTypeTraits(
+		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
+	UE_API virtual void ListRelationTypes(
+		TFunctionRef<void(UE::Editor::DataStorage::RelationTypeHandle, const FName&)> Callback) const override;
+	UE_API virtual const UScriptStruct* GetRelationSubjectChangedColumn(
+		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
+	UE_API virtual const UScriptStruct* GetRelationObjectChangedColumn(
+		UE::Editor::DataStorage::RelationTypeHandle Type) const override;
+
+	// Relations Interface - Relation Instance Management
+	UE_API virtual UE::Editor::DataStorage::RowHandle CreateRelation(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		UE::Editor::DataStorage::RowHandle Object) override;
+	UE_API virtual void BatchCreateRelations(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		TConstArrayView<UE::Editor::DataStorage::RowHandle> Subjects,
+		TConstArrayView<UE::Editor::DataStorage::RowHandle> Objects,
+		TArray<UE::Editor::DataStorage::RowHandle>* OutRelationRows = nullptr) override;
+	UE_API virtual bool DestroyRelation(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		UE::Editor::DataStorage::RowHandle Object) override;
+	UE_API virtual bool HasRelation(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		UE::Editor::DataStorage::RowHandle Object) const override;
+	UE_API virtual bool HasRelationObject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject) const override;
+	UE_API virtual bool HasRelationSubject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object) const override;
+
+	// Relations Interface - Relation Queries
+	UE_API virtual void GetRelationObjects(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		TArray<UE::Editor::DataStorage::RowHandle>& OutObjects) const override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetRelationObject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject) const override;
+	UE_API virtual void GetRelationSubjects(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object,
+		TArray<UE::Editor::DataStorage::RowHandle>& OutSubjects) const override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetRelationSubject(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object) const override;
+
+	// Relations Interface - Hierarchical Queries
+	UE_API virtual bool IsDescendantOf(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Descendant,
+		UE::Editor::DataStorage::RowHandle Ancestor,
+		bool bIncludeSelf = false) const override;
+	UE_API virtual UE::Editor::DataStorage::RowHandle GetHierarchyRoot(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Row) const override;
+	UE_API virtual int32 GetHierarchyDepth(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Row) const override;
+	UE_API virtual void GetDescendants(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Ancestor,
+		TArray<UE::Editor::DataStorage::RowHandle>& OutDescendants) const override;
+	UE_API virtual void GetAncestors(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Descendant,
+		TArray<UE::Editor::DataStorage::RowHandle>& OutAncestors) const override;
+	UE_API virtual void TraverseDescendants(
+		UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle StartRow,
+		FRelationTraversalCallback Callback,
+		ETraversalOrder Order = ETraversalOrder::PreOrder,
+		int32 MaxDepth = TNumericLimits<int32>::Max()) const override;
+
+	// Relations Interface - Callback-Based Enumeration
+	UE_API virtual void ForEachRelationObject(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Subject,
+		TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> Callback) const override;
+	UE_API virtual void ForEachRelationSubject(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object,
+		TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> Callback) const override;
+	UE_API virtual void TraverseAncestors(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Descendant,
+		TFunctionRef<bool(UE::Editor::DataStorage::RowHandle, int32)> Callback) const override;
+	UE_API virtual int32 ComputeDescendantCount(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Ancestor) const override;
+	UE_API virtual bool HasRelationSubjects(UE::Editor::DataStorage::RelationTypeHandle Type,
+		UE::Editor::DataStorage::RowHandle Object) const override;
+
 	UE_API void RegisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode);
 	UE_API void UnregisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase);
 

@@ -20,15 +20,21 @@ namespace UE::Editor::DataStorage::Queries
 
 		virtual FEnvironment* GetEnvironment() override;
 		virtual const FEnvironment* GetEnvironment() const override;
-		
+
 		virtual FRowHandleArrayView GetBatchRows() const override;
 		virtual void GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) const override;
 		virtual void GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
 		virtual void SetCurrentRow(RowHandle Row) override;
-		
+
+		void SetSubRange(int32 InStart, int32 InLength) { SubRangeStart = InStart; SubRangeLength = InLength; }
+		void ClearSubRange() { SubRangeStart = 0; SubRangeLength = -1; }
+		bool HasSubRange() const { return SubRangeLength >= 0; }
+
 		FEnvironment& Environment;
 		FMassExecutionContext& MassContext;
 		RowHandle CurrentRow = InvalidRowHandle;
+		int32 SubRangeStart = 0;
+		int32 SubRangeLength = -1;
 	};
 
 	struct FConstProcessorContextEnvironment final : IContextEnvironment
@@ -43,9 +49,15 @@ namespace UE::Editor::DataStorage::Queries
 		virtual void GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
 		virtual void SetCurrentRow(RowHandle Row) override;
 
+		void SetSubRange(int32 InStart, int32 InLength) { SubRangeStart = InStart; SubRangeLength = InLength; }
+		void ClearSubRange() { SubRangeStart = 0; SubRangeLength = -1; }
+		bool HasSubRange() const { return SubRangeLength >= 0; }
+
 		const FEnvironment& Environment;
 		const FMassExecutionContext& MassContext;
 		RowHandle CurrentRow = InvalidRowHandle;
+		int32 SubRangeStart = 0;
+		int32 SubRangeLength = -1;
 	};
 
 	using QueryContext_ProcessorApi = TQueryContextImpl<false, FProcessorContextEnvironment,

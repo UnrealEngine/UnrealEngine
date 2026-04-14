@@ -18,6 +18,13 @@ namespace UE::Editor::DataStorage
 	using QueryHandle = uint64;
 	static constexpr QueryHandle InvalidQueryHandle = TNumericLimits<QueryHandle>::Max();
 
+	/**
+	 * Handle to a registered relation type.
+	 * Relation types define how two rows can be connected (e.g., SubclassOf, ImplementsInterface).
+	 */
+	using RelationTypeHandle = uint64;
+	static constexpr RelationTypeHandle InvalidRelationTypeHandle = TNumericLimits<RelationTypeHandle>::Max();
+
 	struct FHierarchyHandle
 	{
 		uint64 Reserved = 0;

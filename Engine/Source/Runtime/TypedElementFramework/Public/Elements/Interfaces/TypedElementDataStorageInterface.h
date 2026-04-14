@@ -58,13 +58,112 @@ struct FHierarchyRegistrationParams
 	FName Name;
 
 	// Optionally add a column to any row participating in the hierarchy if its parent changes (useful for change detection).
-	// This behaves similar to the sync tags and is removed at the end of the frame
+	// This behaves similar to the sync tags and is removed at the end of the frame.
+	// For the Relations backend this maps to bEnableSubjectChangedColumn on the underlying relation type.
 	bool bEnableParentChangedColumn = false;
-	
+
 	UE_DEPRECATED(5.8, "Providing an explicit column has been deprecated, use the bool argument + ICoreProvider::GetParentChangedColumn()")
 	const UScriptStruct* ParentChangedColumn = nullptr;
+
+	/** Selects which storage backend implements this hierarchy. */
+	enum class EBackend : uint8
+	{
+		/** Column-on-row storage (FTedsHierarchyRegistrar). Existing behavior. */
+		Legacy,
+		/** Relation-row storage with interval encoding for O(1) descendant queries. */
+		Relations
+	};
+	EBackend Backend = EBackend::Legacy;
 };
-	
+
+/**
+ * Configuration for a role (Subject or Object) in a relation type.
+ */
+struct FTedsRelationRoleTraits
+{
+	/**
+	 * Whether only one entity can hold this role per relation.
+	 * For hierarchies: Object (parent) is typically exclusive (one parent per child).
+	 */
+	bool bExclusive = false;
+
+	/**
+	 * Policy for what happens when the entity in this role is destroyed.
+	 */
+	enum class EDestructionPolicy : uint8
+	{
+		/** Just remove the relation row, leave other participant unchanged */
+		CleanUp,
+		/** Destroy the entity in the other role (e.g., destroy child when parent is deleted) */
+		Cascade,
+		/** Leave the other participant without relation (orphan it) */
+		Orphan
+	};
+	EDestructionPolicy DestructionPolicy = EDestructionPolicy::CleanUp;
+};
+
+/** Controls how hierarchical queries (IsDescendantOf, etc.) are implemented for a relation type. */
+enum class EHierarchyMode : uint8
+{
+	/** Not a hierarchy. Hierarchical APIs are not available. */
+	Disabled,
+	/** IsDescendantOf walks the parent chain. Always correct, O(depth). */
+	WalkOnly,
+	/** IsDescendantOf uses interval encoding for O(1) checks. Falls back to walk when intervals
+	 *  are stale; intervals are automatically refreshed at frame end. Recommended for dynamic hierarchies. */
+	IntervalEncoded,
+};
+
+/**
+ * Configuration for registering a new relation type.
+ * Relation types define how two rows can be connected.
+ */
+struct FTedsRelationTraits
+{
+	/** Configuration for the Subject role (the "from" / "child" side) */
+	FTedsRelationRoleTraits Subject;
+
+	/** Configuration for the Object role (the "to" / "parent" side) */
+	FTedsRelationRoleTraits Object;
+
+	/** Selects how hierarchical descendant queries are implemented for this relation type. */
+	EHierarchyMode HierarchyMode = EHierarchyMode::Disabled;
+
+	/**
+	 * Initial gap between interval values for new nodes.
+	 * Larger gaps allow more insertions before rebalancing is needed.
+	 * Only used when HierarchyMode is IntervalEncoded.
+	 */
+	int64 IntervalGap = 1000;
+};
+
+/**
+ * Parameters for registering a relation type.
+ */
+struct FRelationRegistrationParams
+{
+	/** Unique name for this relation type */
+	FName Name;
+
+	/** Relation type configuration */
+	FTedsRelationTraits Traits;
+
+	/**
+	 * When true, a tag column is stamped on the Subject row whenever a relation of this type
+	 * is created or destroyed with that row as Subject. The column is removed at FrameEnd.
+	 * Retrieve the column type via ICoreProvider::GetRelationSubjectChangedColumn.
+	 * Use with FObserver::OnAdd or a FProcessor Where().All(col) for change detection.
+	 */
+	bool bEnableSubjectChangedColumn = false;
+
+	/**
+	 * When true, a tag column is stamped on the Object row whenever a relation of this type
+	 * is created or destroyed with that row as Object. The column is removed at FrameEnd.
+	 * Retrieve the column type via ICoreProvider::GetRelationObjectChangedColumn.
+	 */
+	bool bEnableObjectChangedColumn = false;
+};
+
 class ICoreProvider : public 
 	Queries::ITableInfo<
 	Queries::ITableManagement<
@@ -444,7 +543,224 @@ public:
 	 * Outputs the registered query callbacks to the given output device for debugging purposes.
 	 */
 	virtual void DebugPrintQueryCallbacks(FOutputDevice& Output) = 0;
-	
+
+	// Relations Interface
+	// ===================
+	// Relations provide a way to connect two rows together. Unlike the hierarchy system which stores
+	// parent-child data on participating rows, relations are stored as separate rows containing
+	// Subject (from) and Object (to) handles. This allows:
+	// - Zero archetype changes on participating entity rows
+	// - Unlimited participation in different relation types
+	// - Per-relation metadata (timestamps, weights, etc.)
+	// - O(1) hierarchical queries via interval encoding
+
+	/**
+	 * @section Relation Type Management
+	 */
+
+	/**
+	 * Registers a new relation type with the given configuration.
+	 * Returns InvalidRelationTypeHandle if registration fails (e.g., name already exists).
+	 */
+	virtual RelationTypeHandle RegisterRelationType(const FRelationRegistrationParams& Params) = 0;
+
+	/** Finds a previously registered relation type by name. Returns InvalidRelationTypeHandle if not found. */
+	virtual RelationTypeHandle FindRelationType(const FName& Name) const = 0;
+
+	/** Checks if a relation type handle is valid. */
+	virtual bool IsValidRelationType(RelationTypeHandle Type) const = 0;
+
+	/** Gets the traits for a registered relation type. Returns nullptr if handle is invalid. */
+	virtual const FTedsRelationTraits* GetRelationTypeTraits(RelationTypeHandle Type) const = 0;
+
+	/** Lists all registered relation types by calling the callback for each. */
+	virtual void ListRelationTypes(TFunctionRef<void(RelationTypeHandle, const FName&)> Callback) const = 0;
+
+	/**
+	 * Returns the tag column type stamped on Subject rows when a relation of this type changes.
+	 * Only non-null when the relation was registered with bEnableSubjectChangedColumn=true.
+	 * Returns nullptr for an invalid handle or when the column was not enabled.
+	 */
+	virtual const UScriptStruct* GetRelationSubjectChangedColumn(RelationTypeHandle Type) const = 0;
+
+	/**
+	 * Returns the tag column type stamped on Object rows when a relation of this type changes.
+	 * Only non-null when the relation was registered with bEnableObjectChangedColumn=true.
+	 * Returns nullptr for an invalid handle or when the column was not enabled.
+	 */
+	virtual const UScriptStruct* GetRelationObjectChangedColumn(RelationTypeHandle Type) const = 0;
+
+	/**
+	 * @section Relation Instance Management
+	 */
+
+	/**
+	 * Creates a relation between two rows.
+	 * Returns the handle of the newly created relation row, or InvalidRowHandle if creation fails.
+	 *
+	 * For hierarchical relations, this also:
+	 * - Computes and stores depth, root, and interval values
+	 * - Updates indexes for efficient queries
+	 */
+	virtual RowHandle CreateRelation(RelationTypeHandle Type, RowHandle Subject, RowHandle Object) = 0;
+
+	/**
+	 * Creates multiple relations at once (more efficient than individual calls).
+	 * Subjects and Objects arrays must have the same length, or Objects can have length 1
+	 * (in which case all subjects relate to the same object).
+	 *
+	 * @param OutRelationRows Optional output array to receive the created relation row handles.
+	 */
+	virtual void BatchCreateRelations(
+		RelationTypeHandle Type,
+		TConstArrayView<RowHandle> Subjects,
+		TConstArrayView<RowHandle> Objects,
+		TArray<RowHandle>* OutRelationRows = nullptr) = 0;
+
+	/**
+	 * Destroys a specific relation between two rows.
+	 * Returns true if a relation was found and destroyed.
+	 */
+	virtual bool DestroyRelation(RelationTypeHandle Type, RowHandle Subject, RowHandle Object) = 0;
+
+	/**
+	 * Checks if a specific relation exists between two rows.
+	 */
+	virtual bool HasRelation(RelationTypeHandle Type, RowHandle Subject, RowHandle Object) const = 0;
+
+	/** Returns true if Subject has at least one Object in this relation type. */
+	virtual bool HasRelationObject(RelationTypeHandle Type, RowHandle Subject) const = 0;
+
+	/** Returns true if Object has at least one Subject in this relation type. */
+	virtual bool HasRelationSubject(RelationTypeHandle Type, RowHandle Object) const = 0;
+
+	/**
+	 * @section Relation Queries
+	 */
+
+	/**
+	 * Gets all Objects that the given Subject has relations to.
+	 * For a "ChildOf" relation, this returns the parent(s) of the given row.
+	 */
+	virtual void GetRelationObjects(
+		RelationTypeHandle Type,
+		RowHandle Subject,
+		TArray<RowHandle>& OutObjects) const = 0;
+
+	/**
+	 * Gets the single Object for a given Subject. Use this for exclusive-object relations
+	 * (bExclusiveObject=true), where a subject has at most one object.
+	 * Returns InvalidRowHandle if the subject has no object in this relation.
+	 */
+	virtual RowHandle GetRelationObject(RelationTypeHandle Type, RowHandle Subject) const = 0;
+
+	/**
+	 * Gets all Subjects that have relations to the given Object.
+	 * For a "ChildOf" relation, this returns the children of the given row.
+	 */
+	virtual void GetRelationSubjects(
+		RelationTypeHandle Type,
+		RowHandle Object,
+		TArray<RowHandle>& OutSubjects) const = 0;
+
+	/**
+	 * Gets the single Subject for a given Object. Use this for exclusive-subject relations
+	 * (bExclusiveSubject=true), where an object has at most one subject.
+	 * Returns InvalidRowHandle if the object has no subject in this relation.
+	 */
+	virtual RowHandle GetRelationSubject(RelationTypeHandle Type, RowHandle Object) const = 0;
+
+	/**
+	 * @section Hierarchical Relation Queries (requires HierarchyMode != EHierarchyMode::Disabled)
+	 */
+
+	/**
+	 * Checks if Descendant is anywhere below Ancestor in the hierarchy.
+	 * @param bIncludeSelf If true, returns true when Descendant == Ancestor.
+	 */
+	virtual bool IsDescendantOf(
+		RelationTypeHandle Type,
+		RowHandle Descendant,
+		RowHandle Ancestor,
+		bool bIncludeSelf = false) const = 0;
+
+	/**
+	 * Checks if Ancestor is anywhere above Descendant in the hierarchy.
+	 * Equivalent to IsDescendantOf with arguments swapped.
+	 * @param bIncludeSelf If true, returns true when Ancestor == Descendant.
+	 */
+	inline bool IsAncestorOf(
+		RelationTypeHandle Type,
+		RowHandle Ancestor,
+		RowHandle Descendant,
+		bool bIncludeSelf = false) const
+	{
+		return IsDescendantOf(Type, Descendant, Ancestor, bIncludeSelf);
+	}
+
+	/**
+	 * Gets the root of the hierarchy containing this row.
+	 * Returns the row itself if it has no parent (is a root).
+	 */
+	virtual RowHandle GetHierarchyRoot(RelationTypeHandle Type, RowHandle Row) const = 0;
+
+	/**
+	 * Gets the depth of a row in the hierarchy.
+	 * Roots return 0, their direct children return 1, etc.
+	 */
+	virtual int32 GetHierarchyDepth(RelationTypeHandle Type, RowHandle Row) const = 0;
+
+	/** Gets all descendants of a row in the hierarchy. */
+	virtual void GetDescendants(
+		RelationTypeHandle Type,
+		RowHandle Ancestor,
+		TArray<RowHandle>& OutDescendants) const = 0;
+
+	/**
+	 * Gets all ancestors of a row in the hierarchy (parent, grandparent, etc.).
+	 */
+	virtual void GetAncestors(
+		RelationTypeHandle Type,
+		RowHandle Descendant,
+		TArray<RowHandle>& OutAncestors) const = 0;
+
+	/** Callback for TraverseDescendants. Receives the current row, its object, and depth relative to StartRow. */
+	using FRelationTraversalCallback = TFunctionRef<void(RowHandle Current, RowHandle Object, int32 Depth)>;
+
+	/** Traverses descendants of StartRow depth-first, calling Callback for each. */
+	virtual void TraverseDescendants(
+		RelationTypeHandle Type,
+		RowHandle StartRow,
+		FRelationTraversalCallback Callback,
+		ETraversalOrder Order = ETraversalOrder::PreOrder,
+		int32 MaxDepth = TNumericLimits<int32>::Max()) const = 0;
+
+	/**
+	 * @section Callback-Based Relation Enumeration
+	 * Prefer these over the TArray variants when you only need iteration.
+	 */
+
+	/** Calls Callback for each Object related to Subject. */
+	virtual void ForEachRelationObject(RelationTypeHandle Type, RowHandle Subject,
+		TFunctionRef<void(RowHandle Object)> Callback) const = 0;
+
+	/** Calls Callback for each Subject related to Object. */
+	virtual void ForEachRelationSubject(RelationTypeHandle Type, RowHandle Object,
+		TFunctionRef<void(RowHandle Subject)> Callback) const = 0;
+
+	/**
+	 * Walks ancestors (parent, grandparent, ...) calling Callback for each.
+	 * Return false from Callback to stop early.
+	 */
+	virtual void TraverseAncestors(RelationTypeHandle Type, RowHandle Descendant,
+		TFunctionRef<bool(RowHandle Ancestor, int32 Depth)> Callback) const = 0;
+
+	/** Counts descendants by walking the subtree. Not cached. */
+	virtual int32 ComputeDescendantCount(RelationTypeHandle Type, RowHandle Ancestor) const = 0;
+
+	/** Returns true if Object has at least one Subject in this relation type. */
+	virtual bool HasRelationSubjects(RelationTypeHandle Type, RowHandle Object) const = 0;
+
 	/**
 	 * @section Query
 	 * @description
