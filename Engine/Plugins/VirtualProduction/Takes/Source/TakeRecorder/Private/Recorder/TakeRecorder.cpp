@@ -30,6 +30,7 @@
 
 // Engine includes
 #include "GameFramework/WorldSettings.h"
+#include "Framework/Application/SlateApplication.h"
 
 #if WITH_EDITOR
 #include "ISequencer.h"

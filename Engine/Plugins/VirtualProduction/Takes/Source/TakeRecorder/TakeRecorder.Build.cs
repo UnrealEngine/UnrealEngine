@@ -19,13 +19,11 @@ public class TakeRecorder : ModuleRules
 				"TakesCore",
 				"TakeMovieScene",
 				"TimeManagement",
-				"Settings",
 				"Slate",
 				"SlateCore",
 				"Analytics",
-				"ToolMenus",
-				"ToolWidgets",
 				"NamingTokens",
+				"Json"
 			}
 		);
 
@@ -62,6 +60,8 @@ public class TakeRecorder : ModuleRules
 					"WorkspaceMenuStructure",
 					"SequencerCore",
 					"NamingTokensUI",
+					"ToolMenus",
+					"ToolWidgets",
 				}
 			);
 
