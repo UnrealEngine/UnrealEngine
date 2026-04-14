@@ -798,6 +798,38 @@ bool UMaterialEditingLibrary::ConnectMaterialExpressions(UMaterialExpression* Fr
 	return bResult;
 }
 
+bool UMaterialEditingLibrary::DisconnectMaterialExpressions(UMaterialExpression* ToExpression, FString ToInputName)
+{
+	if (!ToExpression)
+	{
+		return false;
+	}
+	FExpressionInput* Input = GetExpressionInputByName(ToExpression, *ToInputName);
+	if (!Input || !Input->IsConnected())
+	{
+		return false;
+	}
+	Input->Expression = nullptr;
+	Input->OutputIndex = 0;
+	return true;
+}
+
+bool UMaterialEditingLibrary::DisconnectMaterialProperty(UMaterial* Material, EMaterialProperty Property)
+{
+	if (!Material)
+	{
+		return false;
+	}
+	FExpressionInput* Input = Material->GetExpressionInputForProperty(Property);
+	if (!Input || !Input->IsConnected())
+	{
+		return false;
+	}
+	Input->Expression = nullptr;
+	Input->OutputIndex = 0;
+	return true;
+}
+
 
 void UMaterialEditingLibrary::RecompileMaterialInternal(const TArray<UMaterial*>& Materials, const FOnItemComplete* OnItemComplete)
 {
