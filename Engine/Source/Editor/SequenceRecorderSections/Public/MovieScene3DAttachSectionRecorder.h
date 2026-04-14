@@ -10,7 +10,6 @@
 #include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/LazyObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -46,7 +45,7 @@ public:
 
 private:
 	/** Object to record from */
-	TLazyObjectPtr<class AActor> ActorToRecord;
+	TWeakObjectPtr<class AActor> ActorToRecord;
 
 	/** Section to record to */
 	TWeakObjectPtr<class UMovieScene3DAttachSection> MovieSceneSection;
@@ -58,7 +57,7 @@ private:
 	TWeakObjectPtr<class UMovieScene> MovieScene;
 
 	/** Track the actor we are attached to */
-	TLazyObjectPtr<class AActor> ActorAttachedTo;
+	TWeakObjectPtr<class AActor> ActorAttachedTo;
 
 	/** Identifier of the object we are recording */
 	FGuid ObjectGuid;

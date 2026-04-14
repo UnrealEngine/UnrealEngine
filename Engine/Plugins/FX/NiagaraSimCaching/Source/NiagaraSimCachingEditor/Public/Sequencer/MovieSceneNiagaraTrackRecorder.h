@@ -66,7 +66,7 @@ private:
 	TWeakObjectPtr<UMovieSceneNiagaraCacheSection> NiagaraCacheSection;
 
 	/** Object to record from */
-	TLazyObjectPtr<UNiagaraComponent> SystemToRecord;
+	TWeakObjectPtr<UNiagaraComponent> SystemToRecord;
 
 	TOptional<FFrameNumberRange> RecordRange;
 
