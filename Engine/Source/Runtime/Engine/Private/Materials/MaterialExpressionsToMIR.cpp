@@ -3075,6 +3075,7 @@ void UMaterialExpressionNamedRerouteUsage::Build(MIR::FEmitter& Em)
 	if (!IsDeclarationValid())
 	{
 		Em.Error(TEXT("Named reroute expression does not have a valid declaration."));
+		return;
 	}
 	Em.Output(0, Em.TryInput(&Declaration->Input));
 }
