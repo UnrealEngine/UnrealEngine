@@ -294,8 +294,10 @@ public:
 	UE_API void SetLinkCurveEditorTimeRange(bool InbLinkCurveEditorTimeRange);
 
 	/** Gets whether or not to link sequence filters with the curve editor tree */
+	UE_DEPRECATED(5.8, "Linked filtering replaces this feature")
 	UE_API bool GetLinkFiltersWithCurveEditor() const;
 	/** Sets whether or not to link sequence filters with the curve editor tree */
+	UE_DEPRECATED(5.8, "Linked filtering replaces this feature")
 	UE_API void SetLinkFiltersWithCurveEditor(bool bInLinkFiltersWithCurveEditor);
 
 	/** Return true whether changing the sequencer tree selection will also select the relevant nodes in the curve editor tree if possible */
@@ -759,8 +761,9 @@ protected:
 	bool bLinkCurveEditorTimeRange;
 
 	/** Enable or disable linking sequence filters with the curve editor tree */
-	UPROPERTY(config, EditAnywhere, Category = CurveEditor)
-	bool bLinkFiltersWithCurveEditor;
+	UE_DEPRECATED(5.8, "Linked filtering replaces this feature")
+	UPROPERTY(config)
+	bool bLinkFiltersWithCurveEditor_DEPRECATED;
 
 	/** When enabled, changing the sequencer tree selection will also select the relevant nodes in the curve editor tree if possible. */
 	UPROPERTY(config, EditAnywhere, Category=CurveEditor, meta = (DisplayName = "Synchronize Curve Editor Selection to Outliner"))

@@ -12,7 +12,4 @@ class ILinkedFilterViewModel;
 void ToggleLinkedFiltering(TWeakPtr<ILinkedFilterViewModel> InWeakViewModel);
 /** Utility for binding ToggleLinkedFiltering to FIsActionChecked. */
 bool IsLinkedFilteringActionChecked(TWeakPtr<ILinkedFilterViewModel> InWeakViewModel);
-
-/** @return Whether Sequencer should use linked filtering. */
-bool IsLinkedFilteringFeatureEnabled();
 }

@@ -40,8 +40,6 @@ static FCurveEditorWidgets MakePresenterWidgets(
 	const TSharedPtr<FTabManager> InTabManager
 	)
 {
-	const TSharedRef<SOldCurveTreeContent> OldContent = SNew(SOldCurveTreeContent, InArgs.Sequencer, InArgs.CurveEditor)
-		.TabManager(InTabManager);
 	const TSharedRef<SCurveTreeContent> TreeContent = SNew(SCurveTreeContent)
 		.TabManager(InTabManager)
 		.Sequencer(InArgs.Sequencer)
@@ -57,12 +55,6 @@ static FCurveEditorWidgets MakePresenterWidgets(
 			.LinkedFilterViewModel(InArgs.FilteringViewModel)
 		];
 	
-	const TSharedRef<SWidgetSwitcher> Content = 
-		SNew(SWidgetSwitcher)
-		.WidgetIndex_Lambda([]{ return UseLinkedFilteringUI() ? 1 : 0; })
-		+SWidgetSwitcher::Slot()[ OldContent ]
-		+SWidgetSwitcher::Slot()[ TreeContent ];
-	
 	const TSharedRef<SCurveEditorPanel> CurveEditorPanel = SNew(SCurveEditorPanel, InArgs.CurveEditor)
 		// Grid lines match the color specified in FSequencerTimeSliderController::OnPaintViewArea
 		.GridLineTint(FLinearColor(0.f, 0.f, 0.f, 0.3f))
@@ -72,17 +64,12 @@ static FCurveEditorWidgets MakePresenterWidgets(
 		.DisabledTimeSnapTooltip(LOCTEXT("CurveEditorTimeSnapDisabledTooltip", "Time Snapping is currently driven by Sequencer."))
 		.TreeContent()
 		[
-			Content
+			TreeContent
 		];
 	
 	const TSharedRef<SSequencerCurveEditor> RootWidget = SNew(SSequencerCurveEditor, CurveEditorPanel, InArgs.Sequencer);
-	return FCurveEditorWidgets(RootWidget, CurveEditorPanel, OldContent, TreeContent);
+	return FCurveEditorWidgets(RootWidget, CurveEditorPanel, TreeContent);
 }
-}
-
-bool UseLinkedFilteringUI()
-{
-	return PresenterDetail::CVarUseLinkedFilterUI.GetValueOnAnyThread();
 }
 
 FCurveEditorWidgetOwner::FCurveEditorWidgetOwner(const FCurveEditorWidgetOwnerArgs& InArgs)
@@ -150,21 +137,12 @@ void FCurveEditorWidgetOwner::CloseCurveEditor()
 
 void FCurveEditorWidgetOwner::SyncSelection() const
 {
-	if (UseLinkedFilteringUI())
-	{
-		Widgets.TreeContent->SyncSelection();
-	}
-	else
-	{
-		Widgets.OldTreeContent->SyncSelection();
-	}
+	Widgets.TreeContent->SyncSelection();
 }
 
 TSharedPtr<SCurveEditorTree> FCurveEditorWidgetOwner::GetTreeView() const
 {
-	return UseLinkedFilteringUI() 
-		? Widgets.TreeContent->GetCurveEditorTreeView()
-		: Widgets.OldTreeContent->GetCurveEditorTreeView();
+	return Widgets.TreeContent->GetCurveEditorTreeView();
 }
 
 USequencerSettings* FCurveEditorWidgetOwner::GetSequencerSettings() const
@@ -200,26 +178,12 @@ void FCurveEditorWidgetOwner::BindCommands()
 
 void FCurveEditorWidgetOwner::HandleQuickTreeSearch()
 {
-	if (UseLinkedFilteringUI())
-	{
-		Widgets.TreeContent->FocusSearchBox();
-	}
-	else
-	{
-		Widgets.OldTreeContent->FocusSearchBox();
-	}
+	Widgets.TreeContent->FocusSearchBox();
 }
 
 void FCurveEditorWidgetOwner::HandleToggleShowGotoBox()
 {
-	if (UseLinkedFilteringUI())
-	{
-		Widgets.TreeContent->FocusPlayTimeDisplay();
-	}
-	else
-	{
-		Widgets.OldTreeContent->FocusPlayTimeDisplay();
-	}
+	Widgets.TreeContent->FocusPlayTimeDisplay();
 }
 
 void FCurveEditorWidgetOwner::InitFrameNumberPropertyLayout(const TSharedRef<FSequencer>& InSequencer)

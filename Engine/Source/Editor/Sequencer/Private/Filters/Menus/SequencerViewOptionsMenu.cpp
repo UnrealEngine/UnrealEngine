@@ -27,11 +27,6 @@ static void AddFilterBarSection(UToolMenu& InMenu)
 		);
 	
 	FilterBarSection.AddMenuEntry(TrackFilterCommands.ToggleFilterBarVisibility);
-	
-	if (IsLinkedFilteringFeatureEnabled() && UseLinkedFilteringUI())
-	{
-		FilterBarSection.AddMenuEntry(TrackFilterCommands.TogglePreserveFiltersOnUnlink);
-	}
 }
 
 static TSharedRef<SWidget> CreateMenu(FName InMenuName, FOnPopulateFilterBarMenu InPopulateMenu, const TSharedRef<FUICommandList>& InCommandList)
@@ -197,21 +192,6 @@ void FSequencerViewOptionsMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 		),
 		EUserInterfaceActionType::ToggleButton);
 
-	// TODO UE-364008: Remove this once we decide to permanently support linked filtering in Curve Editor
-	if (!UseLinkedFilteringUI())
-	{
-		OptionsSection.AddMenuEntry(TEXT("LinkFiltersWithCurveEditor"),
-			LOCTEXT("LinkFiltersWithCurveEditor", "Link Filters with Curve Editor"),
-			LOCTEXT("LinkFiltersWithCurveEditorToolTip", "Toggle linking filters with the curve editor tree"),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateRaw(this, &FSequencerViewOptionsMenu::ToggleLinkFiltersWithCurveEditor),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateRaw(this, &FSequencerViewOptionsMenu::IsLinkFiltersWithCurveEditor)
-			),
-			EUserInterfaceActionType::ToggleButton);
-	}
-
 	ViewOptionsDetail::AddFilterBarSection(InMenu);
 }
 
@@ -291,42 +271,6 @@ void FSequencerViewOptionsMenu::ToggleAutoExpandPassedFilterNodes()
 	}
 
 	SequencerSettings->SetAutoExpandNodesOnFilterPass(!SequencerSettings->GetAutoExpandNodesOnFilterPass());
-
-	Sequencer->GetFilterInterface()->RequestFilterUpdate();
-}
-
-bool FSequencerViewOptionsMenu::IsLinkFiltersWithCurveEditor() const
-{
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return false;
-	}
-
-	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!SequencerSettings)
-	{
-		return false;
-	}
-
-	return SequencerSettings->GetLinkFiltersWithCurveEditor();
-}
-
-void FSequencerViewOptionsMenu::ToggleLinkFiltersWithCurveEditor()
-{
-	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!SequencerSettings)
-	{
-		return;
-	}
-
-	SequencerSettings->SetLinkFiltersWithCurveEditor(!SequencerSettings->GetLinkFiltersWithCurveEditor());
 
 	Sequencer->GetFilterInterface()->RequestFilterUpdate();
 }

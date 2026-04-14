@@ -216,14 +216,10 @@ void FCurveModelSyncer::SyncSequencerToCurveEditor(FSequencer& InSequencer, FCur
 	// Guard against multiple broadcasts here and defer them until the end of this function
 	const FScopedCurveEditorTreeEventGuard ScopedEventGuard = InTree.ScopedEventGuard();
 	
-	// TODO UE-364008: In the future, we can remove the paths with bUseFilteredOut.
-	const bool bUseFilteredOut = InSequencer.GetSequencerSettings()->GetLinkFiltersWithCurveEditor();
-	const auto IsFilteredOut = [this, bUseFilteredOut](const TViewModelPtr<IOutlinerExtension>& InItem)
-		{
-			return UseLinkedFilteringUI()
-				? LinkedFilterViewModel->IsFilteredOut(InItem)
-				: bUseFilteredOut && InItem && InItem->IsFilteredOut();
-		};
+	const auto IsFilteredOut = [this](const TViewModelPtr<IOutlinerExtension>& InItem)
+	{
+		return LinkedFilterViewModel->IsFilteredOut(InItem);
+	};
 	
 	for (auto It = ViewModelToTreeItemIDMap.CreateIterator(); It; ++It)
 	{
