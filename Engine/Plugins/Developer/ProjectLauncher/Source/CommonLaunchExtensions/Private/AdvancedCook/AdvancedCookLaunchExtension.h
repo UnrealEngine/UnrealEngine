@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Extension/BuildCookRunCommandExtension.h"
+#include "Widgets/Shared/SCustomLaunchMapListView.h"
 
 
 class SCustomLaunchMapListView;
@@ -49,6 +50,12 @@ protected:
 
 		float MapListHeight = 300.0f;
 		TSharedPtr<SCustomLaunchMapListView> MapListView;
+
+		// Map filter state
+		EMapSourceFlags MapSourceFlags = EMapSourceFlags::None;
+		void OnMapFilterChanged(EMapSourceFlags NewFlags);
+		void LoadMapFilterState();
+		void SaveMapFilterState();
 
 
 		TArray<FString> CachedCulturesToCook;

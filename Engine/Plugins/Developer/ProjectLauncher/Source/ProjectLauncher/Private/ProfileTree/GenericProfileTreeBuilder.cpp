@@ -904,6 +904,8 @@ namespace ProjectLauncher
 		}
 
 		TreeData->OnPropertyChanged();
+
+		bStartupMapCacheDirty = true;
 	}
 
 
@@ -917,11 +919,36 @@ namespace ProjectLauncher
 
 		CachedStartupMaps.Reset();
 		CachedStartupMaps.Add(MakeShared<FString>());
-		for ( const FString& Map : Model->GetAvailableProjectMapNames(Profile->GetProjectBasePath()))
+
+		TSet<FString> AddedMaps;
+		for (const FString& Map : Model->GetAvailableProjectMapNames(Profile->GetProjectBasePath()))
 		{
 			CachedStartupMaps.Add(MakeShared<FString>(Map));
+			AddedMaps.Add(Map);
 		}
 
+		// Append any maps selected for cooking that aren't project maps
+		// (e.g. plugin maps), so they can be set as the Initial Map
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
+		{
+			for (const FString& CookedMap : BuildCookRun->GetCookedMaps())
+			{
+				if (!AddedMaps.Contains(CookedMap))
+				{
+					CachedStartupMaps.Add(MakeShared<FString>(CookedMap));
+					AddedMaps.Add(CookedMap);
+				}
+			}
+		}
+
+		// Refresh the combo box's internal filtered list to match the new options
+		for (const TPair<ILauncherProfileBuildCookRunRef,TSharedRef<FBuildCookRun>>& Pair : BuildCookRunData)
+		{
+			if (Pair.Value->InitalMapCombo.IsValid())
+			{
+				Pair.Value->InitalMapCombo->RefreshOptions();
+			}
+		}
 	}
 
 	void FGenericProfileTreeBuilder::FBuildCookRun::CacheArchitectures()
@@ -1070,8 +1097,6 @@ namespace ProjectLauncher
 		}
 
 		OnPropertyChanged();
-
-		bStartupMapCacheDirty = true;
 	}
 
 	bool FGenericProfileTreeBuilder::HasProject() const

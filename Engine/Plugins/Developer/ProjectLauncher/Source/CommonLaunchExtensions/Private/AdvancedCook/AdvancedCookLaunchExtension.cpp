@@ -51,6 +51,8 @@ FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::FBuildCookRunInstan
 
 	CachedCulturesToCook = GetBuildCookRun()->GetCookedCultures();
 	CultureOption = (CachedCulturesToCook.Num() == 1 && CachedCulturesToCook.Contains(TEXT("en"))) ? ECultureOption::Default : ECultureOption::Custom;
+
+	LoadMapFilterState();
 }
 
 
@@ -105,6 +107,8 @@ TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance:
 		.OnSelectionChanged(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetMapsToCook)
 		.SelectedMaps(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetMapsToCook)
 		.ProjectPath_Lambda( [this]() { return GetModel()->GetProjectPath(GetProfile()); })
+		.OnMapFilterChanged(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::OnMapFilterChanged)
+		.MapSourceFlags(MapSourceFlags)
 	;
 
 	return SNew(SVerticalBox)
@@ -268,7 +272,7 @@ void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetMapsToCook(
 		GetBuildCookRun()->AddCookedMap(Map);
 	}
 
-	OnPropertyChanged();
+	GetExtensionInstance()->BroadcastPropertyChanged();
 }
 
 TArray<FString> FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetMapsToCook() const
@@ -317,7 +321,7 @@ void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetMapOption( 
 		SetMapsToCook(TArray<FString>());
 	}
 
-	OnPropertyChanged();
+	GetExtensionInstance()->BroadcastPropertyChanged();
 
 	MapListView->RefreshMapList();
 }
@@ -333,7 +337,7 @@ void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetCulturesToC
 		GetBuildCookRun()->AddCookedCulture(Culture);
 	}
 
-	OnPropertyChanged();
+	GetExtensionInstance()->BroadcastPropertyChanged();
 }
 
 TArray<FString> FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetCulturesToCook() const
@@ -379,7 +383,7 @@ void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetCultureOpti
 		SetCulturesToCook(TArray<FString>{TEXT("en")});
 	}
 
-	OnPropertyChanged();
+	GetExtensionInstance()->BroadcastPropertyChanged();
 
 	CultureListView->RefreshCultureList();
 }
@@ -393,7 +397,54 @@ void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::OnProjectChang
 	}
 }
 
+struct FMapFilterEntry 
+{
+	EMapSourceFlags Flag = EMapSourceFlags::None;
+	const TCHAR* Key = nullptr;
+};
+static const FMapFilterEntry MapFilterEntries[] =
+{
+	{ EMapSourceFlags::MyDeveloperContent,    TEXT("MapFilter_MyDeveloperContent") },
+	{ EMapSourceFlags::OtherDeveloperContent, TEXT("MapFilter_OtherDeveloperContent") },
+	{ EMapSourceFlags::ProjectPlugins,        TEXT("MapFilter_ProjectPluginMaps") },
+	{ EMapSourceFlags::EngineContent,         TEXT("MapFilter_EngineContent") },
+	{ EMapSourceFlags::EnginePlugins,         TEXT("MapFilter_EnginePluginMaps") },
+};
 
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::OnMapFilterChanged(EMapSourceFlags NewFlags)
+{
+	MapSourceFlags = NewFlags;
+	SaveMapFilterState();
+	GetExtensionInstance()->BroadcastPropertyChanged();
+}
+
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::LoadMapFilterState()
+{
+	const TMap<FString, bool>& CustomBools = GetProfile()->GetCustomBoolProperties();
+	for (const FMapFilterEntry& Entry : MapFilterEntries)
+	{
+		if (const bool* ValuePtr = CustomBools.Find(Entry.Key))
+		{
+			if (*ValuePtr)
+			{
+				MapSourceFlags |= Entry.Flag;
+			}
+			else
+			{
+				MapSourceFlags &= ~Entry.Flag;
+			}
+		}
+	}
+}
+
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SaveMapFilterState()
+{
+	TMap<FString, bool>& CustomBools = GetProfile()->GetCustomBoolProperties();
+	for (const FMapFilterEntry& Entry : MapFilterEntries)
+	{
+		CustomBools.Add(Entry.Key, EnumHasAnyFlags(MapSourceFlags, Entry.Flag));
+	}
+}
 
 TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> FAdvancedCookLaunchExtension::CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs )
 {
