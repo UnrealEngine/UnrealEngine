@@ -587,16 +587,34 @@ bool FBindableValueBase::Serialize(FArchive& Ar)
 
 static const TCHAR* BindingPropertyName = TEXT("__Binding");
 
+// IMPORTANT: __Binding must ALWAYS be exported, even when no binding is set.
+//
+// The RigVM controller's SetPinDefaultValue (RigVMController.cpp) compares the new text
+// against the pin's stored default value. For FBindable types with native import/export,
+// the pin has no sub-pins and the comparison happens on the full struct text. When the
+// editor customization modifies a binding (via direct raw data mutation + NotifyPostChange),
+// the notification chain exports the struct to text and calls SetPinDefaultValue. The
+// exported text must DIFFER from the pin's stored text so the controller detects the change:
+//     if(InPin->GetDefaultValue() != ClampedDefaultValue)  // RigVMController.cpp
+//
+// Without __Binding=(), clearing a binding produces the same text as the stored (pre-binding)
+// value, and the change is silently lost -- the pin default is never updated.
+//
+// DO NOT remove this always-export behavior without updating the editor binding customization
+// (UAFBindableValueCustomization.cpp) to use a different change-detection mechanism.
 void FBindableValueBase::ExportBindingText(FString& ValueStr, const FUAFPropertyBinding* InBinding, int32 PortFlags)
 {
-	if (!InBinding)
+	FString BindingText;
+	if (InBinding)
 	{
-		return;
+		FUAFPropertyBinding::StaticStruct()->ExportText(BindingText, InBinding, nullptr, nullptr, PortFlags, nullptr, true);
+	}
+	else
+	{
+		BindingText = TEXT("()");
 	}
 
-	FString BindingText;
-	FUAFPropertyBinding::StaticStruct()->ExportText(BindingText, InBinding, nullptr, nullptr, PortFlags, nullptr, true);
-	// Insert __Binding=(...) before the closing )
+	// Insert __Binding=(...) or __Binding=() before the closing )
 	if (ValueStr.Len() > 0 && ValueStr[ValueStr.Len() - 1] == TCHAR(')'))
 	{
 		// Only add comma separator if there are existing properties between the parens (more than just "()")
@@ -750,14 +768,23 @@ bool FBindableValueBase::ImportBindingText(const TCHAR*& Buffer, TUniquePtr<FUAF
 		if (*ValueStart == TCHAR('='))
 		{
 			ValueStart++;
-			OutBinding = MakeUnique<FUAFPropertyBinding>();
-			FUAFPropertyBinding::StaticStruct()->ImportText(ValueStart,
-				OutBinding.Get(),
-				nullptr,
-				PortFlags,
-				GLog,
-				TEXT("FUAFPropertyBinding"),
-				/*bAllowNativeOverride=*/false);
+			// __Binding=() is the empty marker emitted by ExportBindingText when no binding is set.
+			// Treat it as no-binding rather than importing a default-constructed FUAFPropertyBinding.
+			if (ValueStart[0] == TCHAR('(') && ValueStart[1] == TCHAR(')'))
+			{
+				OutBinding.Reset();
+			}
+			else
+			{
+				OutBinding = MakeUnique<FUAFPropertyBinding>();
+				FUAFPropertyBinding::StaticStruct()->ImportText(ValueStart,
+					OutBinding.Get(),
+					nullptr,
+					PortFlags,
+					GLog,
+					TEXT("FUAFPropertyBinding"),
+					/*bAllowNativeOverride=*/false);
+			}
 		}
 	}
 	else
