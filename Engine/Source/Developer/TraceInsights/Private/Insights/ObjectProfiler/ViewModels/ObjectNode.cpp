@@ -112,7 +112,7 @@ FLinearColor FObjectNode::GetIconColor() const
 
 FLinearColor FObjectNode::GetColor() const
 {
-	if (ObjectId == uint32(-1))
+	if (ObjectId == InvalidObjectId)
 	{
 		return GetDefaultIconColor(true);
 	}
