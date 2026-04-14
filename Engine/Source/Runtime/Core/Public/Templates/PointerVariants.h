@@ -147,6 +147,12 @@ namespace UE::Core::Private
 				}, PtrVariant);
 		}
 
+		/** Returns true if this variant holds a UObject pointer (as opposed to a TSharedPtr). */
+		bool IsUObject() const
+		{
+			return PtrVariant.template IsType<FObjectPtrWrapper>();
+		}
+
 	private:
 		template <typename LhsType, bool bLhsStrength, typename RhsType, bool bRhsStrength
 			UE_REQUIRES_FRIEND(UE_REQUIRES_EXPR((LhsType*)nullptr == (RhsType*)nullptr))

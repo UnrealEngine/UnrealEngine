@@ -882,6 +882,7 @@ public:
 	UNREALED_API virtual void PreExit() override;
 	UNREALED_API virtual float GetMaxTickRate(float DeltaTime, bool bAllowFrameRateSmoothing = true) const override;
 	UNREALED_API virtual void Tick(float DeltaSeconds, bool bIdleMode) override;
+	UNREALED_API virtual void RedrawViewports(bool bShouldPresent = true) override;
 	UNREALED_API virtual bool ShouldDrawBrushWireframe(AActor* InActor) override;
 	UNREALED_API virtual void NotifyToolsOfObjectReplacement(const TMap<UObject*, UObject*>& OldToNewInstanceMap) override;
 	UNREALED_API virtual bool ShouldThrottleCPUUsage() const override;
