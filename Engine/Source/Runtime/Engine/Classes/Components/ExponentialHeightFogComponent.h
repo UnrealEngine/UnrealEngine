@@ -202,7 +202,7 @@ class UExponentialHeightFogComponent : public USceneComponent
 	 * When 0, only the fog luminance will be scattered.
 	 * When 1, fog and scene luminance will be scattered.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Scene Color Scattering Amount Scale", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Scene Color Scattering Amount Scale", UIMin = "0", UIMax = "1", ClampMin = "0"))
 	float FSSSSceneColorScatteringAmountScale;
 
 	/**
@@ -210,7 +210,7 @@ class UExponentialHeightFogComponent : public USceneComponent
 	 * Increasing will make scene and thicker fog look fuzzier.
 	 * But too high values can cause artifacts such as halos around depth discontinuities.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Spread Scale", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Spread Scale", UIMin = "0", UIMax = "1", ClampMin = "0"))
 	float FSSSSpreadScale;
 
 	/**

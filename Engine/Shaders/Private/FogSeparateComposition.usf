@@ -34,15 +34,20 @@ void DownsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 	}
 
 	float4 Accumulator = 0.0f;
-	float2 InvSrcMipResolution = 1.0f / float2(SrcMipResolution);
-	int2 SourceCoord = int2(ThreadId.xy) * 2;
+	float2 UVScale = 1.0f / (DstMipResolution * 2);
+	float2 SourceCoord = (float2(ThreadId.xy) + 0.5f) * 2.0f;
 
+#if 0
+	// Debug 2x2 downsample
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, SourceCoord * UVScale, 0); 
+#else
 	// 4x4 box filter with destination texel at the center with only 4 filtered taps.
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (float2(SourceCoord) + float2(0, 0)) * InvSrcMipResolution, 0);
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (float2(SourceCoord) + float2(0, 2)) * InvSrcMipResolution, 0);
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (float2(SourceCoord) + float2(2, 2)) * InvSrcMipResolution, 0);
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (float2(SourceCoord) + float2(2, 0)) * InvSrcMipResolution, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2(-1.0f,-1.0f)) * UVScale, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2(-1.0f, 1.0f)) * UVScale, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2( 1.0f, 1.0f)) * UVScale, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2( 1.0f,-1.0f)) * UVScale, 0);
 	Accumulator  = Accumulator * 0.25f;
+#endif
 
 	OutTextureMipColor[uint2(ThreadId.xy)] = Accumulator;
 }
@@ -75,14 +80,15 @@ void UpsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 	}
 
 	float4 Accumulator = 0.0f;
-	float2 InvSrcMipResolution = 1.0f / float2(SrcMipResolution);
-	float2 SourceCoord = float2(ThreadId.xy) / 2;
+	float2 UVScale = 1.0f / (DstMipResolution  * 0.5f);
+	float2 SourceCoord = (float2(ThreadId.xy) + 0.5f) * 0.5f;
 
 	// 2x2 box filter
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2(-0.5,-0.5)) * InvSrcMipResolution, 0);
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2( 0.5,-0.5)) * InvSrcMipResolution, 0);
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2( 0.5, 0.5)) * InvSrcMipResolution, 0);
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + float2(-0.5, 0.5)) * InvSrcMipResolution, 0);
+	const float UpsampleScale = 0.5f;
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + (float2(-1.0f,-1.0f) * UpsampleScale)) * UVScale, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + (float2(-1.0f, 1.0f) * UpsampleScale)) * UVScale, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + (float2( 1.0f, 1.0f) * UpsampleScale)) * UVScale, 0);
+	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + (float2( 1.0f,-1.0f) * UpsampleScale)) * UVScale, 0);
 	Accumulator *= 0.25;
 
 	// This is a UAV typed load on OutTextureMipColor. See DoesPlatformSupportFSSS for details.
@@ -98,7 +104,7 @@ void UpsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 #ifdef HALFRESOLUTIONUPSAMPLERPS
 
 int4 HalfResDepthMinMaxCoord;			// min and max of depth inside the hald res buffer were many views lives.
-float4 HalfResSourceResolutionAndInv;	// Resolution of buffer to upsample, isolated containing a single view
+float2 TexelCoordToUVs;					// Convert a texel to UVs according to view resolution and texture resolution.
 
 float FSSSSpreadScale;
 float FullResToFogResScale; // either 1 for full or 0.5 for half resolution
@@ -155,7 +161,7 @@ void HalfResolutionUpsamplerPS(
 		// This is a custom fade based on W for the clip above to note cause discontinuity.
 		const float FadeBasedOnW = saturate(W);
 
-		SourceTextureColor = HalfResolutionSourceTexture.SampleLevel(HalfResolutionSourceSampler, FullResLocalCoord * HalfResSourceResolutionAndInv.zw, Mip).rgba * FadeBasedOnW;
+		SourceTextureColor = HalfResolutionSourceTexture.SampleLevel(HalfResolutionSourceSampler, FullResLocalCoord * TexelCoordToUVs, Mip).rgba * FadeBasedOnW;
 		OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
 	}
 
@@ -235,8 +241,8 @@ void HalfResolutionUpsamplerPS(
 
 
 
-	SourceTextureColor = HalfResolutionSourceTexture.SampleLevel(HalfResolutionSourceSampler, HalfResLocalCoord * HalfResSourceResolutionAndInv.zw, 0).rgba;
-	SourceTextureColor2 = HalfResolutionSource2Texture.SampleLevel(HalfResolutionSource2Sampler, HalfResLocalCoord * HalfResSourceResolutionAndInv.zw, 0).r;
+	SourceTextureColor = HalfResolutionSourceTexture.SampleLevel(HalfResolutionSourceSampler, HalfResLocalCoord * TexelCoordToUVs, 0).rgba;
+	SourceTextureColor2 = HalfResolutionSource2Texture.SampleLevel(HalfResolutionSource2Sampler, HalfResLocalCoord * TexelCoordToUVs, 0).r;
 	OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
 
 
