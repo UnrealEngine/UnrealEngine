@@ -55,8 +55,6 @@ void FMetaHumanCharacterEditorDebugCommands::RegisterCommands()
 	UI_COMMAND(SaveFaceStateToDNA, "Save Face State to DNA", "Saves the internal state of the edited face to a DNA file", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(DumpFaceStateDataForAR, "Dump Face Data for AR", "Dumps Auto Rigging debug data for the face state to a folder", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(SaveBodyState, "Save Body State", "Saves the internal state of the edited body to a file", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(SaveFaceDNA, "Save Face DNA", "Saves the DNA of the edited face (if any) to a file", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(SaveBodyDNA, "Save Body DNA", "Saves the DNA of the edited body to a file", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(SaveFaceTextures, "Save Face Textures", "Saves all the synthesized textures of the face (if any) to a target folder", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(SaveEyePreset, "Save Eye Preset", "Saves the current eye settings as a preset", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(TakeHighResScreenshot, "Take High Res Screenshot", "Takes a high resolution screenshot of the MetaHuman Character viewport", EUserInterfaceActionType::Button, FInputChord{});
