@@ -46,16 +46,41 @@ template <uint32 Flags>
 UE_AUTORTFM_ALWAYS_OPEN
 inline auto FLogScope::EnterImpl(uint32 Uid, uint32 Size)
 {
-	TLogScope<(Flags & FEventInfo::Flag_MaybeHasAux) != 0> Ret;
-	if ((Flags & FEventInfo::Flag_NoSync) != 0)
+	constexpr bool bMaybeHasAux = (Flags & FEventInfo::Flag_MaybeHasAux) != 0;
+
+	if constexpr ((Flags & FEventInfo::Flag_MaybeImportant) != 0)
 	{
-		Ret.EnterNoSync(Uid, Size);
+		// If a on connect buffer queue is active this scope
+		// will redirect the event to this separate queue. If not
+		// it will act exactly like TLogScope.
+		TOnConnectLogScope<bMaybeHasAux> Ret;
+		if ((Flags & FEventInfo::Flag_NoSync) != 0)
+		{
+			Ret.EnterNoSync(Uid, Size);
+		}
+		else
+		{
+			// When the TOnConnectLogScope is active we're in an OnConnect
+			// callback and this event moved ahead of the tail which means 
+			// we don't set the serial number for synchronized events. 
+			const bool bSetSerial = Ret.bActive ? false : true;
+			Ret.Enter(Uid, Size, bSetSerial);
+		}
+		return Ret;
 	}
 	else
 	{
-		Ret.Enter(Uid, Size);
+		TLogScope<bMaybeHasAux> Ret;
+		if ((Flags & FEventInfo::Flag_NoSync) != 0)
+		{
+			Ret.EnterNoSync(Uid, Size);
+		}
+		else
+		{
+			Ret.Enter(Uid, Size);
+		}
+		return Ret;
 	}
-	return Ret;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -68,7 +93,7 @@ inline void FLogScope::EnterPrelude(uint32 Size)
 	Buffer = Writer_GetBuffer();
 	if (UNLIKELY(Buffer->ReadCursor() + AllocSize > (uint8*)Buffer))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
@@ -87,12 +112,12 @@ inline void FLogScope::EnterPrelude(uint32 Size)
 
 ////////////////////////////////////////////////////////////////////////////////
 UE_AUTORTFM_ALWAYS_OPEN
-inline void FLogScope::Enter(uint32 Uid, uint32 Size)
+inline void FLogScope::Enter(uint32 Uid, uint32 Size, bool bSetSerial /* = true */)
 {
 	EnterPrelude<FEventHeaderSync>(Size);
 
 	uint16 Uid16 = uint16(Uid) | int32(EKnownEventUids::Flag_TwoByteUid);
-	uint32 Serial = uint32(AtomicAddRelaxed(&GLogSerial, 1u));
+	uint32 Serial = bSetSerial ? uint32(AtomicAddRelaxed(&GLogSerial, 1u)) : 0u;
 
 	// Event header FEventHeaderSync
 	memcpy(Ptr - 3, &Serial, sizeof(Serial)); /* FEventHeaderSync::SerialHigh,SerialLow */
@@ -154,7 +179,7 @@ inline void FScopedLogScope::Deinit()
 	FWriteBuffer* Buffer = Writer_GetBuffer();
 	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < int32(sizeof(LeaveUid))))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
 	*Buffer->ReadCursor() = LeaveUid;
@@ -214,7 +239,7 @@ inline void FScopedStampedLogScope::Deinit()
 	FWriteBuffer* Buffer = Writer_GetBuffer();
 	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < int32(sizeof(Stamp))))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
 	Stamp <<= 8;
@@ -275,7 +300,7 @@ FORCENOINLINE auto FLogScope::ScopedEnter()
 	constexpr int32 RequiredSize = sizeof(EnterUid) + EventHeaderSize + EventType::GetSize();
 	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < RequiredSize))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
 	*Buffer->ReadCursor() = EnterUid;
@@ -298,7 +323,7 @@ FORCENOINLINE auto FLogScope::ScopedStampedEnter()
 	constexpr int32 RequiredSize = sizeof(Stamp) + EventHeaderSize + EventType::GetSize();
 	if (UNLIKELY(int32((uint8*)Buffer - Buffer->ReadCursor()) < RequiredSize))
 	{
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 	}
 
 	Stamp = TimeGetTimestamp() - GStartCycle;
@@ -406,6 +431,26 @@ struct FLogScope::FFieldSet<FieldMeta, TEventRef<DefinitionType>>
 		FFieldSet<FieldMeta, DefinitionType>::Impl(Scope, Reference.Id);
 	}
 };
+
+////////////////////////////////////////////////////////////////////////////////
+template <bool bMaybeHasAux>
+TOnConnectLogScope<bMaybeHasAux>::TOnConnectLogScope()
+{
+	bActive = Writer_OnConnectActivate(PrevState);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+template <bool bMaybeHasAux>
+TOnConnectLogScope<bMaybeHasAux>::~TOnConnectLogScope()
+{
+	if (bActive)
+	{
+		Writer_OnConnectDeactivate(PrevState);
+	}
+}
+
+
+
 
 } // namespace Private
 } // namespace Trace

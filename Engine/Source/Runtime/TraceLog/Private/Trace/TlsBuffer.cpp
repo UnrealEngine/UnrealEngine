@@ -9,6 +9,7 @@
 #include "Platform.h"
 #include "Trace/Detail/Atomic.h"
 #include "Trace/Detail/Writer.inl"
+#include "Trace/Detail/Transport.h"
 #include "Trace/Trace.inl"
 #include "WriteBufferRedirect.h"
 
@@ -23,17 +24,15 @@ uint32				Writer_GetThreadId();
 void				Writer_FreeBlockListToPool(FWriteBuffer*, FWriteBuffer*);
 void				Writer_MemoryFree(void* Address, uint32 Size);
 void*				Writer_MemoryAllocate(SIZE_T Size, uint32 Alignment);
+void				Writer_SendData(uint32, uint8 *__restrict, uint32);
+FWriteBuffer*		Writer_NextBuffer(FWriteBuffer* CurrentBuffer);
 extern uint64		GStartCycle;
 extern FStatistics	GTraceStatistics;
-
-
 
 ////////////////////////////////////////////////////////////////////////////////
 UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadTiming, NoSync)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, BaseTimestamp)
 UE_TRACE_MINIMAL_EVENT_END()
-
-
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FThreadBuffer
@@ -43,10 +42,11 @@ struct FThreadBuffer
 	uint32 Padding;
 };
 
+
 ////////////////////////////////////////////////////////////////////////////////
 #define T_ALIGN alignas(PLATFORM_CACHE_LINE_SIZE)
 static FWriteBuffer						GNullWriteBuffer	= { {}, static_cast<uint16>(~0u), 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, (uint8*)&GNullWriteBuffer };
-thread_local FWriteBuffer*				GTlsWriteBuffer		= &GNullWriteBuffer;
+thread_local FTlsState					GTlsState = {&GNullWriteBuffer, nullptr};
 static FWriteBuffer* __restrict			GActiveThreadList;	// = nullptr;
 T_ALIGN static FWriteBuffer* volatile	GNewThreadList;		// = nullptr;
 static FThreadBuffer*					GThreadBufferArray;	// = nullptr;
@@ -59,9 +59,29 @@ TRACELOG_API FWriteBuffer* Writer_GetBuffer()
 {
 	// Thread locals and DLLs don't mix so for modular builds we are forced to
 	// export this function to access thread-local variables.
-	return GTlsWriteBuffer;
+	return GTlsState.WriteBuffer;
 }
 #endif
+
+////////////////////////////////////////////////////////////////////////////////
+TRACELOG_API bool Writer_OnConnectActivate(FTlsState& OutPrevState)
+{
+	FWriteBuffer* OnConnectBuffer = FOnConnectRedirectScope::GetBuffer();
+	if (OnConnectBuffer == nullptr)
+	{
+		return false;
+	}
+	OutPrevState = GTlsState;
+	GTlsState.WriteBuffer = OnConnectBuffer;
+	GTlsState.NextBufferFn = &FOnConnectRedirectScope::NextBuffer;
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+TRACELOG_API void Writer_OnConnectDeactivate(const FTlsState& PrevState)
+{
+	GTlsState = PrevState;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
@@ -70,7 +90,7 @@ static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
 	// memory. Such events should be tightly controlled and kept to a minimum.
 	// There is not a lot of buffer space available in TraceData to avoid
 	// exhausting available stack and leave usable space in the new buffer.
-	TWriteBufferRedirect<2048> TraceData;
+	TBoundedRedirectScope<2048> TraceData;
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	if (CurrentBuffer->ThreadId == decltype(TraceData)::ActiveRedirection)
@@ -99,7 +119,7 @@ static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
 
 	TraceData.Abandon();
 
-	GTlsWriteBuffer = NextBuffer;
+	GTlsState.WriteBuffer = NextBuffer;
 
 	NextBuffer->Committed = NextBuffer->ReadCursor();
 
@@ -143,9 +163,14 @@ static FWriteBuffer* Writer_NextBufferInternal(FWriteBuffer* CurrentBuffer)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-TRACELOG_API FWriteBuffer* Writer_NextBuffer()
+TRACELOG_API FWriteBuffer* Writer_NextBuffer(FWriteBuffer* CurrentBuffer)
 {
-	FWriteBuffer* CurrentBuffer = GTlsWriteBuffer;
+	// Allow us to redirect next buffer function (e.g. growable redirects). If
+	// not set fall back to the default implementation.
+	if (GTlsState.NextBufferFn)
+	{
+		return GTlsState.NextBufferFn(CurrentBuffer);
+	}
 	return Writer_NextBufferInternal(CurrentBuffer);
 }
 
@@ -311,12 +336,12 @@ void Writer_DrainBuffers()
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_DrainLocalBuffers()
 {
-	if (GTlsWriteBuffer == &GNullWriteBuffer)
+	if (GTlsState.WriteBuffer == &GNullWriteBuffer)
 	{
 		return;
 	}
 
-	const uint32 LocalThreadId = GTlsWriteBuffer->ThreadId;
+	const uint32 LocalThreadId = GTlsState.WriteBuffer->ThreadId;
 
 	struct FRetireList
 	{
@@ -381,16 +406,36 @@ void Writer_DrainLocalBuffers()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+void Writer_DrainBufferList(uint32 ThreadId, FWriteBuffer* List)
+{
+	FWriteBuffer* Buffer = List;
+	do {
+		uint8 *Committed = AtomicLoadAcquire((uint8 **)&Buffer->Committed);
+
+		// Send as much as we can.
+		if (uint32 SizeToReap = uint32(Committed - Buffer->Reaped))
+		{
+#if TRACE_PRIVATE_STATISTICS
+			AtomicAddRelaxed(&GTraceStatistics.BytesTraced, uint64(SizeToReap));
+#endif
+
+			Writer_SendData(ThreadId, Buffer->Reaped, SizeToReap);
+			Buffer->Reaped = Committed;
+		}
+	} while ((Buffer = Buffer->NextBuffer));
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void Writer_EndThreadBuffer()
 {
-	if (GTlsWriteBuffer == &GNullWriteBuffer)
+	if (GTlsState.WriteBuffer == &GNullWriteBuffer)
 	{
 		return;
 	}
 
-	const PTRINT CurrentCursor = (PTRINT)GTlsWriteBuffer->ReadCursor();
-	int32 EtxOffset = int32(PTRINT((uint8*)GTlsWriteBuffer - CurrentCursor));
-	AtomicStoreRelease(&(GTlsWriteBuffer->EtxOffset), EtxOffset);
+	const PTRINT CurrentCursor = (PTRINT)GTlsState.WriteBuffer->ReadCursor();
+	int32 EtxOffset = int32(PTRINT((uint8*)GTlsState.WriteBuffer - CurrentCursor));
+	AtomicStoreRelease(&(GTlsState.WriteBuffer->EtxOffset), EtxOffset);
 }
 
 } // namespace Private

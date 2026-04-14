@@ -7,6 +7,7 @@
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
 #include "Writer.inl" // IWYU pragma: export
+#include <utility>
 
 namespace UE {
 namespace Trace {
@@ -41,12 +42,13 @@ private:
 	template <uint32 Flags>
 	static auto				EnterImpl(uint32 Uid, uint32 Size);
 	template <class T> inline void	EnterPrelude(uint32 Size);
-	inline void				Enter(uint32 Uid, uint32 Size);
+	inline void				Enter(uint32 Uid, uint32 Size, bool bSetSerial = true);
 	inline void				EnterNoSync(uint32 Uid, uint32 Size);
 	uint8*					Ptr;
 	FWriteBuffer*			Buffer;
 };
 
+////////////////////////////////////////////////////////////////////////////////
 template <bool bMaybeHasAux>
 class TLogScope
 	: public FLogScope
@@ -55,6 +57,24 @@ public:
 	inline void				operator += (const FLogScope&) const;
 };
 
+////////////////////////////////////////////////////////////////////////////////
+template <bool bMaybeHasAux>
+class TOnConnectLogScope : public TLogScope<bMaybeHasAux>
+{
+	friend class FLogScope;
+public:
+	TOnConnectLogScope();
+	TOnConnectLogScope(TOnConnectLogScope&& Other)
+		: TLogScope<bMaybeHasAux>(std::move(Other))
+		, PrevState(Other.PrevState)
+		, bActive(Other.bActive)
+	{ Other.bActive = false; };
+	~TOnConnectLogScope();
+
+private:
+	FTlsState PrevState;
+	bool bActive;
+};
 
 
 ////////////////////////////////////////////////////////////////////////////////
