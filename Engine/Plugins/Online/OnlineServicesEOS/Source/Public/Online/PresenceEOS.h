@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "EOSSharedTypes.h"
 #include "Online/OnlineServicesEOSGSTypes.h"
 #include "Online/PresenceCommon.h"
@@ -64,6 +65,47 @@ protected:
 	FEOSEventRegistrationPtr OnPresenceChanged;
 
 	double AsyncOpEnqueueDelay = 0.0;
+
+	// Optimistic cache + Presence Update Retries
+
+	/**
+	 * Apply partial presence mutations to the local cache and broadcast OnPresenceUpdatedEvent if there was a change.
+	 */
+	void ApplyMutationsToCache(FAccountId LocalAccountId, const FPartialUpdatePresence::Params::FMutations& Mutations);
+
+	/**
+	 * Apply a full presence replacement to the local cache and broadcast OnPresenceUpdatedEvent if there was a change.
+	 */
+	void ApplyFullPresenceToCache(FAccountId LocalAccountId, const FUserPresence& NewPresence);
+
+	/** Build a FMutations representing the delta between the EOS SDK's presence state and a desired presence. */
+	FPartialUpdatePresence::Params::FMutations BuildPresenceDelta(const EOS_Presence_Info* EOSPresenceInfo, const FUserPresence& DesiredPresence);
+
+	/** Mark a user's presence as needing a retry push to the EOS backend. */
+	void SchedulePresenceRetry(FAccountId LocalAccountId);
+
+	/** Execute pending presence retries by pushing the current cache state to EOS. */
+	void StartPresenceRetry();
+
+	/** Cancel the next scheduled retry for a user without resetting the retry counter. */
+	void CancelPresenceRetry(FAccountId LocalAccountId);
+
+	/** Fully remove pending retry state for a user. Called on success, max retries exceeded, or logout. */
+	void ClearPresenceRetry(FAccountId LocalAccountId);
+
+	/** Pending retry state for a user whose presence failed to push to EOS. */
+	struct FPendingPresenceRetry
+	{
+		int32 RetryCount = 0;
+
+		/** Whether this entry should fire on the next ticker tick. Set to false when a presence update method is called; RetryCount is preserved so any later failure in the same operation continues counting. */
+		bool bPendingRetry = true;
+	};
+
+	TMap<FAccountId, FPendingPresenceRetry> PendingRetries;
+	FTSTicker::FDelegateHandle RetryTickerHandle;
+	double PresenceRetryDelaySec = 5.0;
+	int32 MaxPresenceRetries = 3;
 };
 
 /* UE::Online */ }
