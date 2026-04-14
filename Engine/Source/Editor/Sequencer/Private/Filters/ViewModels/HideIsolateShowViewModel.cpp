@@ -33,7 +33,7 @@ void FHideIsolateShowViewModel::EmptyIsolatedTracks()
 
 void FHideIsolateShowViewModel::IsolateSelectedTracks(bool bAddToExisting)
 {
-	IsolateFilter->IsolateTracks(GetSelectedTracksOrAll(), bAddToExisting);
+	IsolateFilter->IsolateTracks(GetSelectedTracks(), bAddToExisting);
 }
 
 void FHideIsolateShowViewModel::EmptyHiddenTracks()
@@ -44,7 +44,7 @@ void FHideIsolateShowViewModel::EmptyHiddenTracks()
 
 void FHideIsolateShowViewModel::HideSelectedTracks(const bool bAddToExisting)
 {
-	IsolateFilter->HideTracks(GetSelectedTracksOrAll(), bAddToExisting);
+	IsolateFilter->HideTracks(GetSelectedTracks(), bAddToExisting);
 }
 
 void FHideIsolateShowViewModel::ShowAllTracks()
@@ -149,14 +149,6 @@ FText FHideIsolateShowViewModel::GetShowAllTracksButtonTooltipText() const
 		);
 
 	return TooltipText;
-}
-
-TSet<TWeakViewModelPtr<IOutlinerExtension>> FHideIsolateShowViewModel::GetSelectedTracksOrAll() const
-{
-	const TSet<TWeakViewModelPtr<IOutlinerExtension>> Selection = SelectedTracksAttr.Get();
-	return Selection.IsEmpty()
-		? AllTracksAttr.Get()
-		: Selection;
 }
 
 TSet<TWeakViewModelPtr<IOutlinerExtension>> FHideIsolateShowViewModel::GetSelectedTracks() const
