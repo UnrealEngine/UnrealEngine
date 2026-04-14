@@ -31,6 +31,7 @@ FLayeredMove_AnimRootMotion::FLayeredMove_AnimRootMotion()
 
 bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
 {
+	float MeshMontagePos = -1.f;
 	// Stop this move if the montage is no longer playing on the mesh
 	if (!TimeStep.bIsResimulating)
 	{
@@ -41,6 +42,10 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 			if (const UAnimInstance* MeshAnimInstance = MeshComp->GetAnimInstance())
 			{
 				bIsMontageStillPlaying = MontageState.Montage && MeshAnimInstance->Montage_IsPlaying(MontageState.Montage);
+				if (bIsMontageStillPlaying)
+				{
+					MeshMontagePos = MeshAnimInstance->Montage_GetPosition(MontageState.Montage);
+				}
 			}
 		}
 
@@ -100,9 +105,9 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 	MontageState.CurrentPosition = ExtractionStartPosition;
 
 #if !UE_BUILD_SHIPPING
-	UE_CLOGF(CVarLogAnimRootMotionSteps->GetBool(), LogMover, Log, "AnimRootMotion. SimF %i (dt %.3f) Range [%.3f, %.3f] => LocalT: %ls (WST: %ls)  Vel: %.3f",
-	        TimeStep.ServerFrame, DeltaSeconds, ExtractionStartPosition, ExtractionEndPosition, 
-	        *LocalRootMotion.GetTranslation().ToString(), *WorldSpaceRootMotion.GetTranslation().ToString(), OutProposedMove.LinearVelocity.Length());
+	UE_CLOGF(CVarLogAnimRootMotionSteps->GetBool(), LogMover, Log, "AnimRootMotion. SimF %i / SimT %.1f (Resim? %i) (dt %.3f) Range [%.3f, %.3f] => LocalT: %ls (WST: %ls)  Vel: %.3f  MntPos: %.3f",
+	        TimeStep.ServerFrame, TimeStep.BaseSimTimeMs, TimeStep.bIsResimulating, DeltaSeconds, ExtractionStartPosition, ExtractionEndPosition,
+	        *LocalRootMotion.GetTranslation().ToString(), *WorldSpaceRootMotion.GetTranslation().ToString(), OutProposedMove.LinearVelocity.Length(), MeshMontagePos);
 #endif // !UE_BUILD_SHIPPING
 
 	return true;

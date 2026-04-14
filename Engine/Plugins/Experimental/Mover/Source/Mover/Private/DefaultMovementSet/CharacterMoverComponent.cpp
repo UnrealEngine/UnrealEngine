@@ -252,6 +252,29 @@ void UCharacterMoverComponent::UpdateSyncedMontageState(const FMoverTimeStep& Ti
 					bShouldStartNewMontage = true;
 					bShouldStopSyncedMontage = true;
 				}
+				else
+				{
+					// We are continuing a montage. Check for the local mesh's montage drifting and subtly adjust playback rate to keep it close to the movement state.
+					const USkeletalMeshComponent* MeshComp = Cast<USkeletalMeshComponent>(GetPrimaryVisualComponent());
+					if (UAnimInstance* MeshAnimInstance = MeshComp ? MeshComp->GetAnimInstance() : nullptr)
+					{
+						const float LocalMontagePos = MeshAnimInstance->Montage_GetPosition(SyncedMontageState.Montage);
+
+						const float MontagePosError = NewMontageState.CurrentPosition - LocalMontagePos;
+
+						constexpr float MaxDriftCorrectionPct = 0.1f;	// +- 10% play rate adjustment
+						constexpr float DriftSecsForMaxCorrection = 0.010f;	// if more than 10 ms away, apply full drift correction
+
+						const float CorrectivePlayRate = NewMontageState.PlayRate + (MaxDriftCorrectionPct * (FMath::Clamp(MontagePosError, -DriftSecsForMaxCorrection, DriftSecsForMaxCorrection) / DriftSecsForMaxCorrection));
+					
+						MeshAnimInstance->Montage_SetPlayRate(SyncedMontageState.Montage, CorrectivePlayRate);
+
+						#if !UE_BUILD_SHIPPING
+						UE_CLOG(CVarLogSimProxyMontageReplication->GetBool(), LogMover, Log, TEXT("Mover SP montage continued (SimF %i SimT: %.3f) LocalMontagePos %.3f (Drift %.3f) => corrective playrate: %.2f"),
+							TimeStep.ServerFrame, TimeStep.BaseSimTimeMs, LocalMontagePos, MontagePosError, CorrectivePlayRate);
+						#endif // !UE_BUILD_SHIPPING
+					}
+				}
 			}
 			else
 			{
