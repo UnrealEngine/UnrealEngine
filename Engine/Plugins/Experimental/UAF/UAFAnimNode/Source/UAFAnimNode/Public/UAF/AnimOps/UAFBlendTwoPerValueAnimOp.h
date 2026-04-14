@@ -14,11 +14,6 @@ class UUAFBlendProfile;
 
 namespace UE::UAF
 {
-	class FValueBundle;
-}
-
-namespace UE::UAF
-{
 	USTRUCT()
 	struct FUAFBlendTwoPerValueAnimOp : public FUAFAnimOp
 	{

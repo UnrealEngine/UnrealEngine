@@ -13,13 +13,16 @@ namespace UE::UAF
 	 * animation pose data (bone transforms, float curves, etc.).
 	 *
 	 * This class is not meant to be constructed directly. It adds no data members and
-	 * FValueBundle has no vtable, so it can be safely reinterpret-cast from any FValueBundle
+	 * FValueBundle has no v-table, so it can be safely reinterpret-cast from any FValueBundle
 	 * regardless of allocator (stack or heap). Use the static From(), AsMutable(), or AsConst()
 	 * helpers to obtain a FPoseValueBundle reference from an existing FValueBundle.
 	 */
 	class FPoseValueBundle : public FValueBundle
 	{
 	public:
+		// A helper which forwards the arguments to FValueBundle
+		FPoseValueBundle(const FAttributeNamedSetPtr& NamedSet, FReallocFun ReallocFun);
+
 		using FValueBundle::operator=;
 
 		// -------------------------------------------------------------------
@@ -118,22 +121,10 @@ namespace UE::UAF
 		 * Reinterpret a FValueBundle reference as a FPoseValueBundle.
 		 * Safe because FPoseValueBundle adds no data members and FValueBundle has no vtable.
 		 */
-		[[nodiscard]] static FPoseValueBundle& From(FValueBundle& Bundle)
-		{
-			return static_cast<FPoseValueBundle&>(Bundle);
-		}
+		[[nodiscard]] static FPoseValueBundle& From(FValueBundle& Bundle);
 
 		/** @copydoc From(FValueBundle&) */
-		[[nodiscard]] static const FPoseValueBundle& From(const FValueBundle& Bundle)
-		{
-			return static_cast<const FPoseValueBundle&>(Bundle);
-		}
-
-		/** Cast a mutable FValueBundle to FPoseValueBundle. */
-		[[nodiscard]] static FPoseValueBundle* AsMutable(FValueBundle& Bundle)
-		{
-			return &From(Bundle);
-		}
+		[[nodiscard]] static const FPoseValueBundle& From(const FValueBundle& Bundle);
 
 		/**
 		 * Cast a CoW reference to a mutable FPoseValueBundle, returning nullptr if the bundle is empty.
@@ -146,24 +137,52 @@ namespace UE::UAF
 		 * @endcode
 		 */
 		template<typename CoWRefType>
-		[[nodiscard]] static FPoseValueBundle* AsMutable(CoWRefType& Ref)
-		{
-			check(Ref.IsMutable());
-			return &From(Ref.GetMutable());
-		}
+		[[nodiscard]] static FPoseValueBundle* AsMutable(CoWRefType& Ref);
 
 		/**
 		 * Cast a CoW reference to a const FPoseValueBundle, returning nullptr if the bundle is empty.
 		 */
 		template<typename CoWRefType>
-		[[nodiscard]] static const FPoseValueBundle* AsConst(const CoWRefType& Ref)
-		{
-			return &From(Ref.Get());
-		}
+		[[nodiscard]] static const FPoseValueBundle* AsConst(const CoWRefType& Ref);
 	};
+
+	static_assert(sizeof(FPoseValueBundle) == sizeof(FValueBundle), "Types must have the same size to allow casting usage in From(..)");
+
+	// A heap allocated pose value bundle
+	class FPoseValueBundleHeap : public FPoseValueBundle
+	{
+	public:
+		// Constructs an empty pose bundle
+		FPoseValueBundleHeap();
+
+		// Constructs an empty pose bundle based on the specified named set
+		explicit FPoseValueBundleHeap(const FAttributeNamedSetPtr& NamedSet);
+
+		using FPoseValueBundle::operator=;
+	};
+
+	// A Mem-Stack allocated pose value bundle
+	class FPoseValueBundleStack : public FPoseValueBundle
+	{
+	public:
+		// Constructs an empty pose bundle
+		FPoseValueBundleStack();
+
+		// Constructs an empty pose bundle based on the specified named set
+		explicit FPoseValueBundleStack(const FAttributeNamedSetPtr& NamedSet);
+
+		using FPoseValueBundle::operator=;
+	};
+
+	using FPoseValueBundlePtr = TSharedPtr<FPoseValueBundle, ESPMode::ThreadSafe>;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
+
+	inline FPoseValueBundle::FPoseValueBundle(const FAttributeNamedSetPtr& InNamedSet, FReallocFun InReallocFun)
+		: FValueBundle(InNamedSet, InReallocFun)
+	{
+	}
 
 	inline TBoundValueMap<FBoneTransformAnimationAttribute>* FPoseValueBundle::FindBoneTransforms()
 	{
@@ -197,5 +216,48 @@ namespace UE::UAF
 	inline bool FPoseValueBundle::HasFloatCurves() const
 	{
 		return FindFloatCurves() != nullptr;
+	}
+
+	inline FPoseValueBundle& FPoseValueBundle::From(FValueBundle& Bundle)
+	{
+		return static_cast<FPoseValueBundle&>(Bundle);
+	}
+
+	inline const FPoseValueBundle& FPoseValueBundle::From(const FValueBundle& Bundle)
+	{
+		return static_cast<const FPoseValueBundle&>(Bundle);
+	}
+
+	template<typename CoWRefType>
+	inline FPoseValueBundle* FPoseValueBundle::AsMutable(CoWRefType& Ref)
+	{
+		check(Ref.IsMutable());
+		return &From(Ref.GetMutable());
+	}
+
+	template<typename CoWRefType>
+	inline const FPoseValueBundle* FPoseValueBundle::AsConst(const CoWRefType& Ref)
+	{
+		return &From(Ref.Get());
+	}
+
+	inline FPoseValueBundleHeap::FPoseValueBundleHeap()
+		: FPoseValueBundle(nullptr, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
+	{
+	}
+
+	inline FPoseValueBundleHeap::FPoseValueBundleHeap(const FAttributeNamedSetPtr& NamedSet)
+		: FPoseValueBundle(NamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
+	{
+	}
+
+	inline FPoseValueBundleStack::FPoseValueBundleStack()
+		: FPoseValueBundle(nullptr, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
+	{
+	}
+
+	inline FPoseValueBundleStack::FPoseValueBundleStack(const FAttributeNamedSetPtr& NamedSet)
+		: FPoseValueBundle(NamedSet, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
+	{
 	}
 } // namespace UE::UAF

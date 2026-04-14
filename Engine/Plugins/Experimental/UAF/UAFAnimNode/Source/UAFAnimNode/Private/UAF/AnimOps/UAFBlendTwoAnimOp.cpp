@@ -38,11 +38,11 @@ namespace UE::UAF
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 		// Pop our inputs
-		FValueBundleCoWRef InputRefB = Evaluator.GetEvaluationStack().Pop();
-		FValueBundleCoWRef InputRefA = Evaluator.GetEvaluationStack().Pop();
+		FPoseValueBundleCoWRef InputRefB = Evaluator.GetEvaluationStack().Pop();
+		FPoseValueBundleCoWRef InputRefA = Evaluator.GetEvaluationStack().Pop();
 
-		const FValueBundle& InputA = InputRefA.Get();
-		const FValueBundle& InputB = InputRefB.Get();
+		const FPoseValueBundle& InputA = InputRefA.Get();
+		const FPoseValueBundle& InputB = InputRefB.Get();
 
 		const float WeightOfPoseB = GetInterpolationAlpha(InputA, InputB);
 		ActualInterpolationAlpha = WeightOfPoseB;
@@ -89,7 +89,7 @@ namespace UE::UAF
 			// Named sets must match as it ensures that our inputs have the same sizes/shapes
 			check(InputA.GetNamedSet() == InputB.GetNamedSet());
 
-			FValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
+			FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
 
 			Transformers::FInterpolate::Apply(Evaluator.GetTransformerMap(), InputA, InputB, WeightOfPoseB, OutputRef.GetMutable());
 			Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), OutputRef.GetMutable());
@@ -98,15 +98,14 @@ namespace UE::UAF
 		}
 	}
 
-	float FUAFBlendTwoAnimOp::GetInterpolationAlpha(const FValueBundle& InputA, const FValueBundle& InputB) const
+	float FUAFBlendTwoAnimOp::GetInterpolationAlpha(const FPoseValueBundle& InputA, const FPoseValueBundle& InputB) const
 	{
 		float Alpha = DesiredInterpolationAlpha;
 
 		if (AlphaSourceCurveName != NAME_None && AlphaCurveInputIndex != INDEX_NONE)
 		{
-			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
-			const FValueBundle& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? InputA : InputB;
-			if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.GetBoundValueMaps().Find<FFloatAnimationAttribute>(MappingKey))
+			const FPoseValueBundle& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? InputA : InputB;
+			if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.FindFloatCurves())
 			{
 				const FAttributeTypedSetPtr& TypedSet = FloatMap->GetTypedSet();
 				if (FAttributeSetIndex CurveIndex = TypedSet->FindIndex(AlphaSourceCurveName))

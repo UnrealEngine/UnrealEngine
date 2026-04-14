@@ -36,11 +36,11 @@ namespace UE::UAF
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 		// Pop our inputs
-		FValueBundleCoWRef InputRefB = Evaluator.GetEvaluationStack().Pop();
-		FValueBundleCoWRef InputRefA = Evaluator.GetEvaluationStack().Pop();
+		FPoseValueBundleCoWRef InputRefB = Evaluator.GetEvaluationStack().Pop();
+		FPoseValueBundleCoWRef InputRefA = Evaluator.GetEvaluationStack().Pop();
 
-		const FValueBundle& InputA = InputRefA.Get();
-		const FValueBundle& InputB = InputRefB.Get();
+		const FPoseValueBundle& InputA = InputRefA.Get();
+		const FPoseValueBundle& InputB = InputRefB.Get();
 
 		const float GlobalWeightB = FAlphaBlend::AlphaToBlendOption(LinearGlobalWeightB, BlendOption);
 		const float GlobalWeightA = 1.0 - GlobalWeightB;
@@ -87,7 +87,7 @@ namespace UE::UAF
 			// Named sets must match as it ensures that our inputs have the same sizes/shapes
 			check(InputA.GetNamedSet() == InputB.GetNamedSet());
 
-			FValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
+			FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
 
 			FValueBundleStack PerValueWeights(Evaluator.GetActiveNamedSet());
 			PerValueWeights.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));

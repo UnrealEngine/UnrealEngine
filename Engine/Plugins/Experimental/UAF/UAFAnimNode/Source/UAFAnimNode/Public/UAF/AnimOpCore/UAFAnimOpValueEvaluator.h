@@ -7,7 +7,7 @@
 #include "UAF/Attributes/AttributeBindingData.h"
 #include "UAF/UAFCoWRef.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/PoseValueBundle.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -16,11 +16,11 @@ class USkeleton;
 
 namespace UE::UAF
 {
-	// A stack of FValueBundle instances used when sampling sequences and blending their results
+	// A stack of FPoseValueBundle instances used when sampling sequences and blending their results
 	// Their container instances will use the MemStack but internally they can use any allocator
-	using FValueBundleCoWRef = TUAFCoWRef<FValueBundle, TMemStackAllocator<>>;
+	using FPoseValueBundleCoWRef = TUAFCoWRef<FPoseValueBundle, TMemStackAllocator<>>;
 	extern UE_API const FUAFStackName VALUE_STACK_NAME;
-	UE_UAF_REGISTER_STACK_TYPE(FValueBundleCoWRef);
+	UE_UAF_REGISTER_STACK_TYPE(FPoseValueBundleCoWRef);
 
 	/*
 	 * FUAFAnimOpValueEvaluationContext
@@ -53,7 +53,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API bool SetNamedSet(FName SetName);
 
 		// Returns the default attribute values for the current named set (or nullptr if we aren't valid)
-		[[nodiscard]] const FValueBundlePtr& GetDefaultAttributeValues() const;
+		[[nodiscard]] const FPoseValueBundlePtr& GetDefaultAttributeValues() const;
 
 	private:
 		// The set binding we are evaluating with
@@ -72,7 +72,7 @@ namespace UE::UAF
 		FAttributeNamedSetPtr NamedSet;
 
 		// Default values as specified by the current set binding and named set
-		FValueBundlePtr DefaultAttributeValues;
+		FPoseValueBundlePtr DefaultAttributeValues;
 	};
 
 	/*
@@ -86,8 +86,8 @@ namespace UE::UAF
 		UE_API FUAFAnimOpValueEvaluator(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 CurrentLOD);
 
 		// Returns the evaluation stack for value bundles
-		[[nodiscard]] TUAFStack<FValueBundleCoWRef>& GetEvaluationStack();
-		[[nodiscard]] const TUAFStack<FValueBundleCoWRef>& GetEvaluationStack() const;
+		[[nodiscard]] TUAFStack<FPoseValueBundleCoWRef>& GetEvaluationStack();
+		[[nodiscard]] const TUAFStack<FPoseValueBundleCoWRef>& GetEvaluationStack() const;
 
 		// Returns the evaluation context that controls what values we produce
 		[[nodiscard]] UE_API const FUAFAnimOpValueEvaluationContext& GetActiveEvaluationContext() const;
@@ -115,7 +115,7 @@ namespace UE::UAF
 
 	private:
 		// The main evaluation stack for values
-		TUAFStack<FValueBundleCoWRef> EvaluationStack;
+		TUAFStack<FPoseValueBundleCoWRef> EvaluationStack;
 
 		// The internal context that controls what values we are producing
 		TArray<FUAFAnimOpValueEvaluationContext> EvaluationContextStack;
@@ -150,7 +150,7 @@ namespace UE::UAF
 		return NamedSet;
 	}
 
-	inline const FValueBundlePtr& FUAFAnimOpValueEvaluationContext::GetDefaultAttributeValues() const
+	inline const FPoseValueBundlePtr& FUAFAnimOpValueEvaluationContext::GetDefaultAttributeValues() const
 	{
 		return DefaultAttributeValues;
 	}
@@ -160,12 +160,12 @@ namespace UE::UAF
 		return SetBinding != nullptr;
 	}
 
-	inline TUAFStack<FValueBundleCoWRef>& FUAFAnimOpValueEvaluator::GetEvaluationStack()
+	inline TUAFStack<FPoseValueBundleCoWRef>& FUAFAnimOpValueEvaluator::GetEvaluationStack()
 	{
 		return EvaluationStack;
 	}
 
-	inline const TUAFStack<FValueBundleCoWRef>& FUAFAnimOpValueEvaluator::GetEvaluationStack() const
+	inline const TUAFStack<FPoseValueBundleCoWRef>& FUAFAnimOpValueEvaluator::GetEvaluationStack() const
 	{
 		return EvaluationStack;
 	}

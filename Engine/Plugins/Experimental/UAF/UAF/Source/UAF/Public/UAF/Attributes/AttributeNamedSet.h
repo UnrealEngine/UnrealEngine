@@ -13,7 +13,7 @@ namespace UE::UAF
 	class FAttributeBindingData;
 
 	using FAttributeBindingDataPtr = TRefCountPtr<const class FAttributeBindingData>;
-	using FValueBundlePtr = TSharedPtr<class FValueBundle, ESPMode::ThreadSafe>;
+	using FPoseValueBundlePtr = TSharedPtr<class FPoseValueBundle, ESPMode::ThreadSafe>;
 	using FAttributeNamedSetPtr = TRefCountPtr<const class FAttributeNamedSet>;
 
 	class FAttributeNamedSet
@@ -97,7 +97,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_FORCEINLINE_HINT FTypedSetIterator CreateTypedSetIterator() const { return FTypedSetIterator(TypedSetMap); }
 
 		// Returns a collection of the default attribute values for this named set
-		[[nodiscard]] UE_API FValueBundlePtr GetDefaultAttributeValues() const;
+		[[nodiscard]] UE_API FPoseValueBundlePtr GetDefaultAttributeValues() const;
 
 		// Reference counting API
 		UE_API void AddRef() const;

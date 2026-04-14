@@ -84,14 +84,14 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 		// Modify our base input in-place
 		if (bConvertBaseToMeshSpace)
 		{
-			Transformers::FBoneSpace::LocalToMeshRotation(*BaseCollection, *BaseCollection);
+			Transformers::FBoneSpace::LocalToMeshRotation(FPoseValueBundle::From(*BaseCollection), FPoseValueBundle::From(*BaseCollection));
 		}
 
 		Transformers::FApplyAdditiveSpace::Apply(VM.GetTransformerMap(), *BaseCollection, *AdditiveCollection, AdditiveWeight, *BaseCollection);
 
 		if (bConvertBaseToMeshSpace)
 		{
-			Transformers::FBoneSpace::MeshRotationToLocal(*BaseCollection, *BaseCollection);
+			Transformers::FBoneSpace::MeshRotationToLocal(FPoseValueBundle::From(*BaseCollection), FPoseValueBundle::From(*BaseCollection));
 		}
 
 		VM.PushValue(ATTRIBUTE_STACK_NAME, MoveTemp(BaseCollection));

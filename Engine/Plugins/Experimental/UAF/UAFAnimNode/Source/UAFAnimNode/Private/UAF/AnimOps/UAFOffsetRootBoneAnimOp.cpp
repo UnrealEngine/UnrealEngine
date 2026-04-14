@@ -80,7 +80,7 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 
 	// Access the value bundle from the evaluation context
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
-	FValueBundleCoWRef* ValueBundle = Evaluator.GetEvaluationStack().PeekMutable();
+	FPoseValueBundleCoWRef* ValueBundle = Evaluator.GetEvaluationStack().PeekMutable();
 	check (ValueBundle);
 	
 	FAttributeNamedSetPtr NamedSet = ValueBundle->Get().GetNamedSet();
@@ -103,8 +103,7 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 		return;
 	}
 
-	FAttributeMappingKey BoneMappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
-	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = ValueBundle->GetMutable().GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(BoneMappingKey);
+	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = ValueBundle->GetMutable().FindBoneTransforms();
 	if (!BoneMap)
 	{
 		return;

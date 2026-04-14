@@ -6,6 +6,7 @@
 #include "Templates/RefCounting.h"
 #include "UAF/Attributes/AttributeNamedSet.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "UObject/WeakObjectPtr.h"
 
 #define UE_API UAF_API
@@ -15,7 +16,6 @@ class UAbstractSkeletonSetBinding;
 
 namespace UE::UAF
 {
-	using FValueBundlePtr = TSharedPtr<class FValueBundle, ESPMode::ThreadSafe>;
 	using FAttributeBindingDataPtr = TRefCountPtr<const class FAttributeBindingData>;
 
 	// Our baked abstract skeleton binding data
@@ -93,7 +93,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API FAttributeBindingIndex FindBindingIndex(FName AttributeName, UScriptStruct* AttributeType) const;
 
 		// Returns a collection of the default attribute values for the specified named set
-		[[nodiscard]] UE_API FValueBundlePtr GetDefaultAttributeValues(FName SetName) const;
+		[[nodiscard]] UE_API FPoseValueBundlePtr GetDefaultAttributeValues(FName SetName) const;
 
 		// UE::Private::FQueryableRefCountedObject API
 		UE_API uint32 Release() const;
@@ -124,7 +124,7 @@ namespace UE::UAF
 		TMap<UScriptStruct*, TArray<FName>> AttributeNamesByType;
 
 		// Default attribute values for each named set
-		TMap<FName, FValueBundlePtr> DefaultAttributeValuesByName;
+		TMap<FName, FPoseValueBundlePtr> DefaultAttributeValuesByName;
 
 		// Only filled when executing with a skeletal mesh
 		TMap<FSkeletonPoseBoneIndex, FMeshPoseBoneIndex> SkeletonToMeshIndicesMap;
