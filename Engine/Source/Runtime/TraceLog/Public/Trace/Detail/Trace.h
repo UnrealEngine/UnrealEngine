@@ -93,6 +93,7 @@ class FChannel;
 		{ \
 			Important			= UE::Trace::Private::FEventInfo::Flag_Important, \
 			NoSync				= UE::Trace::Private::FEventInfo::Flag_NoSync, \
+			MaybeImportant		= UE::Trace::Private::FEventInfo::Flag_MaybeImportant, \
 			Definition8bit		= UE::Trace::Private::FEventInfo::Flag_Definition8, \
 			Definition16bit		= UE::Trace::Private::FEventInfo::Flag_Definition16, \
 			Definition32bit		= UE::Trace::Private::FEventInfo::Flag_Definition32, \
