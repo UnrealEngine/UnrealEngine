@@ -78,6 +78,9 @@ namespace UE
 		UE_API FSdfPath GetAbsoluteRootOrPrimPath() const;
 
 		UE_API FSdfPath ReplaceName(const TCHAR* NewLeafName) const;
+		UE_API FSdfPath ReplacePrefix(const UE::FSdfPath& OldPrefix, 
+			                          const UE::FSdfPath& NewPrefix, 
+			                          bool FixTargetPaths = true) const;
 
 		UE_API FSdfPath GetParentPath() const;
 		UE_API FSdfPath GetPrimPath() const;
@@ -90,6 +93,7 @@ namespace UE
 		UE_API FString GetString() const;
 
 		UE_API TArray<FSdfPath> GetPrefixes() const;
+		UE_API int32 GetPathElementCount() const;
 
 		UE_API bool HasPrefix(const UE::FSdfPath& Prefix) const;
 
