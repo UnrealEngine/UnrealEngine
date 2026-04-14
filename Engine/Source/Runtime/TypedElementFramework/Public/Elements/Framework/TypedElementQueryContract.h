@@ -159,10 +159,11 @@ namespace UE::Editor::DataStorage::Queries
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3)
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
 
+#define DeprecatedFunction(Version, Msg)
 #define CapabilityStart(Capability, Flags) , I##Capability
 #define CapabilityEnd(Capability)
 
-	/** 
+	/**
 	 * Contract between context and implementation to be able to communicate.
 	 * The contract contains all functions for all capabilities that are available. Based on the supported capabilities
 	 * an implementation may opt to only partially implement the contract, with the remaining functions asserting. On 
@@ -195,6 +196,7 @@ namespace UE::Editor::DataStorage::Queries
 		virtual TConstArrayView<FName> GetSupportedCapabilities() const = 0;
 	};
 
+#undef DeprecatedFunction
 #undef Function0
 #undef Function1
 #undef Function2
