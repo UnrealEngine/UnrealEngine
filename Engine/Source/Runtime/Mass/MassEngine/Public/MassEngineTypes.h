@@ -24,4 +24,7 @@ namespace UE::Mass::ProcessorGroupNames
 {
 	const FName SetupRenderState = FName(TEXT("SetupRenderState"));
 	const FName CreateRenderState = FName(TEXT("CreateRenderState"));
+
+	const FName SetupBatchedInitializations = FName(TEXT("SetupBatchedInitializations"));
+	const FName ProcessBatchedInitializations = FName(TEXT("ProcessBatchedInitializations"));
 }
