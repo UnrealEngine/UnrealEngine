@@ -16,6 +16,12 @@ namespace UE::UAF
 		InitializeModifier(Context, Data);
 	}
 
+	void FUAFScalePlayRate::SetPlayRate(float PlayRate)
+	{
+		PlayRateMultiplier.ClearBinding();
+		PlayRateMultiplier.SetConstantValue(PlayRate);
+	}
+
 	void FUAFScalePlayRate::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		float Multiplier = PlayRateMultiplier.GetValue(Context.GetVariablesOwner());
