@@ -334,6 +334,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	const FString DataLabel = bIsTextureArray ? FString::Format(TEXT("{0}_{1}"), { Settings->Texture.GetAssetName(), TextureArrayIndex }) : Settings->Texture.GetAssetName();
 	OutTaggedData.Tags.Add(PCGComputeHelpers::GetPrefixedDataLabel(DataLabel));
 
+	BaseTextureData->bKeepZeroDensityPoints = Settings->bKeepZeroDensityPoints;
 	BaseTextureData->bUseDensitySourceChannel = Settings->bUseDensitySourceChannel;
 	BaseTextureData->ColorChannel = Settings->ColorChannel;
 	BaseTextureData->Filter = Settings->Filter;
