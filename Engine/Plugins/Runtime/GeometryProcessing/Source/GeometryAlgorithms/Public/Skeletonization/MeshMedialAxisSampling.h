@@ -410,6 +410,26 @@ namespace MedialAxis
 		}
 	};
 
+	struct FSkeletonSubdivider
+	{
+		// Function to compute a new target edge length from the medial spheres on the current edge
+		TFunction<double(const FSphere& A, const FSphere& B)> GetTargetEdgeLength;
+
+		// If true, allow subdividing edges that have associated triangles (also splitting these triangles)
+		bool bSubdivideOnSurfaces = false;
+
+		// When re-clustering for subdivided edges, weight to use for the position error term. Equivalent in meaning to PosErrorWt in FSkeletonViaSampling.
+		double ReassignClusterPosErrorWt = .2;
+
+
+
+		template<typename MeshType>
+		GEOMETRYALGORITHMS_API void Subdivide(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<FVector3d(int32)> GetVertexNormal, TFunctionRef<int32(int32)> VIDtoWeldVIDFn);
+
+		// Subdivide a skeleton without referencing an associated mesh. Will clear the medial skeleton's VIDtoClusterIndex map.
+		GEOMETRYALGORITHMS_API void Subdivide(FMedialSkeleton& Skeleton);
+	};
+
 	struct FSkeletonSimplifier
 	{
 
