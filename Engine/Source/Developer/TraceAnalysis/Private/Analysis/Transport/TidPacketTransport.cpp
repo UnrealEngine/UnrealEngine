@@ -232,7 +232,7 @@ FTidPacketTransport::ETransportResult FTidPacketTransport::Update()
 
 	Threads.RemoveAll([] (const FThreadStream& Thread)
 	{
-		return (Thread.ThreadId <= ETransportTid::Importants) ? false : Thread.Buffer.IsEmpty();
+		return (Thread.ThreadId < (uint32)FTidPacketTransport::EThreadStreamIndex::RealThreadsStart) ? false : Thread.Buffer.IsEmpty();
 	});
 
 #if UE_TRACE_ANALYSIS_DEBUG
@@ -360,6 +360,13 @@ uint32 FTidPacketTransport::GetThreadCount() const
 FStreamReader* FTidPacketTransport::GetThreadStream(uint32 Index)
 {
 	return &(Threads[Index].Buffer);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FStreamReader* FTidPacketTransport::GetKnownStream(EThreadStreamIndex KnownThread)
+{
+	check(KnownThread < EThreadStreamIndex::RealThreadsStart);
+	return GetThreadStream((uint32)KnownThread);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
