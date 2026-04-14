@@ -97,6 +97,7 @@ class FFractureEditorCommands : public TCommands<FFractureEditorCommands>
 		TSharedPtr< FUICommandInfo > MakeConvex;
 		TSharedPtr< FUICommandInfo > Proximity;
 		TSharedPtr< FUICommandInfo > FixTinyGeo;
+		TSharedPtr< FUICommandInfo > SplitIslands;
 
 		// Property Commands
 		TSharedPtr< FUICommandInfo > SetInitialDynamicState;

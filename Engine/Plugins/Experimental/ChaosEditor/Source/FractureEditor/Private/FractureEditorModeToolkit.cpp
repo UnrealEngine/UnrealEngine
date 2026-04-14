@@ -1336,6 +1336,7 @@ void FFractureEditorModeToolkit::BuildToolPalette(FName PaletteIndex, class FToo
 		ToolbarBuilder.AddToolBarButton(Commands.MakeConvex);
 		ToolbarBuilder.AddToolBarButton(Commands.Proximity);
 		ToolbarBuilder.AddToolBarButton(Commands.FixTinyGeo);
+		ToolbarBuilder.AddToolBarButton(Commands.SplitIslands);
 		ToolbarBuilder.AddToolBarButton(Commands.SetInitialDynamicState);
 		ToolbarBuilder.AddToolBarButton(Commands.SetRemoveOnBreak);
 	}
