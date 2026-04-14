@@ -42,6 +42,7 @@ constexpr bool UseExponentialHeightFogStateStream = true;
 	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , SkyLightCaptureAffectsHeightFogRoughness) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, EnableFSSS) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FSSSSceneColorScatteringAmountScale) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FSSSSceneColorScatteringAmountPower) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FSSSSpreadScale) \
 	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FSSSBlurControl) \
 	UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION
@@ -113,6 +114,7 @@ UExponentialHeightFogComponent::UExponentialHeightFogComponent(const FObjectInit
 
 	bEnableFSSS = false;
 	FSSSSceneColorScatteringAmountScale = 1.0f;
+	FSSSSceneColorScatteringAmountPower = 1.0f;
 	FSSSSpreadScale = 0.1f;
 	FSSSBlurControl = 0.5f;
 }

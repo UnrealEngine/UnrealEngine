@@ -201,9 +201,17 @@ class UExponentialHeightFogComponent : public USceneComponent
 	 * The amount of scene color injected into the fog screen space scattering technique.
 	 * When 0, only the fog luminance will be scattered.
 	 * When 1, fog and scene luminance will be scattered.
+	 * When above 1, more scene color can be injected to increase the brightness of the multiple scattering effect, even when the fog is not too intense. We cannot scatter more than the scene color however.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Scene Color Scattering Amount Scale", UIMin = "0", UIMax = "1", ClampMin = "0"))
 	float FSSSSceneColorScatteringAmountScale;
+
+	/**
+	 * Apply a power over the amount of scattered scene luminance after it is evaluated using Scene Color Scattering Amount Scale.
+	 * A value smaller than 1 can show more scattering where the fog is less intense.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Scene Color Scattering Amount Power", UIMin = "0.01", UIMax = "2", ClampMin = "0"))
+	float FSSSSceneColorScatteringAmountPower;
 
 	/**
 	 * The scale of the spread for the fog multiple scattering. This basically scales mip level sampled from the blurred screen space FSSS texture.
