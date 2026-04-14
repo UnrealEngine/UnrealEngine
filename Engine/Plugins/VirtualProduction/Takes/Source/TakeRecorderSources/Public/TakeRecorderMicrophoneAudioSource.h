@@ -28,7 +28,9 @@ public:
 
 	UE_API UTakeRecorderMicrophoneAudioSourceSettings(const FObjectInitializer& ObjInit);
 
+#if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 	
 	// UTakeRecorderSource Interface
 	UE_API virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
@@ -81,9 +83,11 @@ public:
 
 	UE_API UTakeRecorderMicrophoneAudioSource(const FObjectInitializer& ObjInit);
 
+#if WITH_EDITOR
 	// Begin UObject Interface
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End UObject Interface
+#endif // WITH_EDITOR
 
 	/** Gain in decibels to apply to recorded audio */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "20.0", ClampMax = "40.0"))

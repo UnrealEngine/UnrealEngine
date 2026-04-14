@@ -2,10 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Modules/ModuleManager.h"
-#include "UObject/UObjectGlobals.h"
-
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderSources.h"
 #include "TakesUtils.h"
@@ -13,10 +9,8 @@
 #include "TrackRecorders/MovieSceneTrackRecorder.h"
 #include "TrackRecorders/MovieSceneAnimationTrackRecorder.h"
 
-#include "LevelSequence.h"
-#include "MovieScene.h"
 #include "MovieSceneSequenceID.h"
-#include "Compilation/MovieSceneCompiledDataManager.h"
+#include "LevelSequence.h"
 
 #include "ITakeRecorderSourcesManager.h"
 
@@ -226,12 +220,8 @@ namespace TakeRecorderSourcesUtils
 		UTakeRecorderSources* Sources = ITakeRecorderSourcesManager::GetChecked().FindOrAddSources(InLevelSequence);
 
 		UTakeRecorderActorSource* ActorSource = Sources->AddSource<UTakeRecorderActorSource>();
-		ActorSource->Target = InActor;
-
-		// Send a PropertyChangedEvent so the class catches the callback and rebuilds the property map. We can't rely on the Actor rebuilding the map on PreRecording
-		// because that would wipe out any user adjustments from one added natively.
-		FPropertyChangedEvent PropertyChangedEvent(UTakeRecorderActorSource::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTakeRecorderActorSource, Target)), EPropertyChangeType::ValueSet);
-		ActorSource->PostEditChangeProperty(PropertyChangedEvent);
+		// Setting the source actor through the function ensures internal property maps are also updated.
+		ActorSource->SetSourceActor(InActor);
 
 		// This has to be called after setting the Target and propagating the change event so that it has a chance to know what to record
 		// about the actor.

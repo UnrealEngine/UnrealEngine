@@ -18,7 +18,9 @@ public:
 
 	UE_API UTakeRecorderLevelVisibilitySourceSettings(const FObjectInitializer& ObjInit);
 
+#if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 
 	// UTakeRecorderSource Interface
 	UE_API virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;

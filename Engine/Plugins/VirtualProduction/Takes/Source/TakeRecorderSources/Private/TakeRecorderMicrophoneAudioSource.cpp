@@ -9,24 +9,24 @@
 #include "TakeRecorderSources.h"
 #include "TakesUtils.h"
 
-#include "AudioCaptureEditorTypes.h"
-#include "Editor.h"
 #include "LevelSequence.h"
 #include "Modules/ModuleManager.h"
 #include "MovieSceneFolder.h"
 #include "Recorder/TakeRecorderParameters.h"
 #include "Sections/MovieSceneAudioSection.h"
 #include "Sound/SoundWave.h"
-#include "Styling/SlateIconFinder.h"
 #include "Tracks/MovieSceneAudioTrack.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/PackageName.h"
-#include "ObjectEditorUtils.h"
-#include "ObjectTools.h"
-#include "PackageTools.h"
 #include "UObject/UObjectBaseUtility.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#include "AudioCaptureEditorTypes.h"
+#include "ObjectTools.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderMicrophoneAudioSource)
 
@@ -41,6 +41,7 @@ UTakeRecorderMicrophoneAudioSourceSettings::UTakeRecorderMicrophoneAudioSourceSe
 	AudioSourceName = FText::Format(FText::FromString(TEXT("{0} {1}")), AudioSourceName, FText::FromString(TEXT("{channel}")));
 }
 
+#if WITH_EDITOR
 void UTakeRecorderMicrophoneAudioSourceSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -50,9 +51,11 @@ void UTakeRecorderMicrophoneAudioSourceSettings::PostEditChangeProperty(FPropert
 		SaveConfig();
 	}
 }
+#endif // WITH_EDITOR
 
 FString UTakeRecorderMicrophoneAudioSourceSettings::GetSubsceneTrackName(ULevelSequence* InSequence) const
 {
+#if WITH_EDITOR
 	if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
 	{
 		// Before Naming Tokens we were always evaluating AudioTrackName_{slate}.
@@ -60,15 +63,18 @@ FString UTakeRecorderMicrophoneAudioSourceSettings::GetSubsceneTrackName(ULevelS
 		const FString SubSceneTrackName = FString::Printf(TEXT("%s_%s"), *AudioTrackName.ToString(), *TakeMetaData->GenerateAssetPath("{slate}"));
 		return *TakeMetaData->GenerateAssetPath(SubSceneTrackName);
 	}
+#endif // WITH_EDITOR
 	return TEXT("MicrophoneAudio");
 }
 
 FString UTakeRecorderMicrophoneAudioSourceSettings::GetSubsceneAssetName(ULevelSequence* InSequence) const
 {
+#if WITH_EDITOR
 	if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
 	{
 		return TakeMetaData->GenerateAssetPath(AudioAssetName);
 	}
+#endif // WITH_EDITOR
 	return TEXT("MicrophoneAudio");
 }
 
@@ -114,11 +120,13 @@ void UTakeRecorderMicrophoneAudioSource::Initialize()
 	DoAudioSetup();
 }
 
+#if WITH_EDITOR
 void UTakeRecorderMicrophoneAudioSource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	DoAudioSetup();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
+#endif // WITH_EDITOR
 
 UTakeRecorderMicrophoneAudioManager* UTakeRecorderMicrophoneAudioSource::GetAudioInputManager()
 {
@@ -184,7 +192,7 @@ FString UTakeRecorderMicrophoneAudioSource::GetAudioAssetName(ULevelSequence* In
 	FString EvaluatedAudioAssetName;
 	if (TryEvaluateTokenString(AudioAssetName, InSequence, EvaluatedAudioAssetName))
 	{
-		return UPackageTools::SanitizePackageName(EvaluatedAudioAssetName);
+		return TakesUtils::SanitizePackageName(EvaluatedAudioAssetName);
 	}
 
 	return TEXT("MicrophoneAudio");
@@ -245,6 +253,9 @@ TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PreRecording(UL
 		FString TrackName = GetAudioTrackName(InSequence);
 		UMovieScene* MovieScene = InSequence->GetMovieScene();
 		
+		// To review this. Ultimately currently we do not support microphone audio recording in runtime, but theres no reason this shouldnt work better
+		// without using the display name.
+	#if WITH_EDITOR
 		for (auto Track : ReverseIterate(MovieScene->GetTracks()))
 		{
 			if (Track->IsA(UMovieSceneAudioTrack::StaticClass()) && Track->GetDisplayName().EqualTo(FText::FromString(TrackName)))
@@ -257,11 +268,14 @@ TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PreRecording(UL
 				}
 			}
 		}
+	#endif // WITH_EDITOR
 
 		if (!CachedAudioTrack.IsValid())
 		{
 			CachedAudioTrack = MovieScene->AddTrack<UMovieSceneAudioTrack>();
+		#if WITH_EDITOR
 			CachedAudioTrack->SetDisplayName(FText::FromString(TrackName));
+		#endif // WITH_EDITOR
 		}
 
 		if (bReplaceRecordedAudio)
@@ -291,7 +305,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PreRecording(UL
 			FString TempStr = AudioSubDirectory;
 			if (TryEvaluateTokenString(TempStr, InSequence, TempStr))
 			{
-				TempStr = UPackageTools::SanitizePackageName(TempStr);
+				TempStr = TakesUtils::SanitizePackageName(TempStr);
 			}
 			AudioDirectory.Path /= TempStr;
 		}
@@ -422,7 +436,13 @@ TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PostRecording(U
 					AudioSection->TimecodeSource = StartTimecode;
 				}
 
-				if ((Sources->GetSettings().bSaveRecordedAssets) || GEditor == nullptr)
+			#if WITH_EDITOR
+				const bool bEditorNotAvailable = GEditor == nullptr;
+			#else // WITH_EDITOR
+				const bool bEditorNotAvailable = true;
+			#endif // WITH_EDITOR
+
+				if ((Sources->GetSettings().bSaveRecordedAssets) || bEditorNotAvailable)
 				{
 					const bool bIsPossessable = TakesUtils::IsSourcePossessable(this);
 					TakesUtils::SaveAsset(SoundWave, bIsPossessable);
@@ -437,10 +457,12 @@ TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PostRecording(U
 	// Reset our sound wave pointer
 	RecordedSoundWave.Reset();
 	
+#if WITH_EDITOR
 	if (GEditor && AssetsToCleanUp.Num() > 0)
 	{
 		ObjectTools::ForceDeleteObjects(AssetsToCleanUp, false);
 	}
+#endif // WITH_EDITOR
 
 	return TArray<UTakeRecorderSource*>();
 }
@@ -483,6 +505,7 @@ void UTakeRecorderMicrophoneAudioSource::GetRecordedSoundWave(ULevelSequence* In
 		UMovieScene* MovieScene = InSequence->GetMovieScene();
 		FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 
+	#if WITH_EDITOR
 		FTakeRecorderAudioSourceSettings AudioSettings;
 		AudioSettings.Directory = AudioDirectory;
 		AudioSettings.AssetName = AssetFileName;
@@ -502,6 +525,7 @@ void UTakeRecorderMicrophoneAudioSource::GetRecordedSoundWave(ULevelSequence* In
 			
 			RecordedSoundWave = SoundWave;
 		}
+	#endif // WITH_EDITOR
 	}
 }
 
@@ -588,6 +612,7 @@ FString UTakeRecorderMicrophoneAudioSource::CreateUniqueAudioAssetName(ULevelSeq
 
 bool UTakeRecorderMicrophoneAudioSource::TryEvaluateTokenString(const FString& InString, const ULevelSequence* InSequence, FString& OutString) const
 {
+#if WITH_EDITOR
 	if (const UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
 	{
 		UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
@@ -595,5 +620,6 @@ bool UTakeRecorderMicrophoneAudioSource::TryEvaluateTokenString(const FString& I
 		OutString = TakeMetaData->GenerateAssetPath(InString, Context);
 		return true;
 	}
+#endif // WITH_EDITOR
 	return false;
 }

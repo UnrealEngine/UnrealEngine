@@ -1,15 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakeRecorderLevelSequenceSource.h"
-#include "AssetRegistry/AssetData.h"
 #include "TakesCoreLog.h"
 #include "TakesUtils.h"
-#include "Editor.h"
 #include "GameFramework/Actor.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
-#include "Styling/SlateIconFinder.h"
-#include "ClassIconFinder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderLevelSequenceSource)
 
@@ -103,7 +99,11 @@ FText UTakeRecorderLevelSequenceSource::GetDisplayTextImpl() const
 {
 	if (ActorsToTrigger.Num() == 1 && ActorsToTrigger[0].IsValid())
 	{
+	#if WITH_EDITOR
 		return FText::FromString(ActorsToTrigger[0].Get()->GetActorLabel());
+	#else // WITH_EDITOR
+		return FText::FromString(ActorsToTrigger[0].Get()->GetName());
+	#endif // WITH_EDITOR
 	}
 
 	uint32 NumValid = 0;

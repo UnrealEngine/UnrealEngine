@@ -2,22 +2,23 @@
 
 #include "TakeRecorderCameraCutSource.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "TakeRecorderSources.h"
 #include "TakeRecorderSource.h"
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderSourcesUtils.h"
 #include "TakesUtils.h"
-#include "TakesCoreLog.h"
 
 #include "LevelSequence.h"
-#include "LevelEditorViewport.h"
 #include "Engine/Engine.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 
 #include "Tracks/MovieSceneCameraCutTrack.h"
 #include "Sections/MovieSceneCameraCutSection.h"
+
+#if WITH_EDITOR
+#include "LevelEditorViewport.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderCameraCutSource)
 
@@ -45,6 +46,7 @@ void UTakeRecorderCameraCutSource::TickRecording(const FQualifiedFrameTime& Curr
 		return;
 	}
 
+#if WITH_EDITOR
 	if (World->WorldType == EWorldType::Editor)
 	{
 		if (GCurrentLevelEditingViewportClient)
@@ -56,7 +58,8 @@ void UTakeRecorderCameraCutSource::TickRecording(const FQualifiedFrameTime& Curr
 			}
 		}
 	}
-	else 
+	else
+#endif // WITH_EDITOR
 	{
 		APlayerController* PC = World->GetGameInstance() ? World->GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
 		APlayerCameraManager* PlayerCameraManager = PC ? ToRawPtr(PC->PlayerCameraManager) : nullptr;
@@ -76,12 +79,8 @@ void UTakeRecorderCameraCutSource::TickRecording(const FQualifiedFrameTime& Curr
 		UTakeRecorderSources* OwningSources = CastChecked<UTakeRecorderSources>(GetOuter());
 
 		UTakeRecorderActorSource* ActorSource = OwningSources->AddSource<UTakeRecorderActorSource>();
-		ActorSource->Target = Target;
-
-		// Send a PropertyChangedEvent so the class catches the callback and rebuilds the property map. We can't rely on the Actor rebuilding the map on PreRecording
-		// because that would wipe out any user adjustments from one added natively.
-		FPropertyChangedEvent PropertyChangedEvent(UTakeRecorderActorSource::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTakeRecorderActorSource, Target)), EPropertyChangeType::ValueSet);
-		ActorSource->PostEditChangeProperty(PropertyChangedEvent);
+		// Setting the source actor through the function ensures internal property maps are also updated.
+		ActorSource->SetSourceActor(Target);
 
 		// This has to be called after setting the Target and propagating the change event so that it has a chance to know what to record
 		// about the actor.
