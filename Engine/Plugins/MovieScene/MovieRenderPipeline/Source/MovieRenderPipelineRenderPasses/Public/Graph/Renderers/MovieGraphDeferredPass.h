@@ -27,6 +27,7 @@ namespace UE::MovieGraph::Rendering
 		UE_API virtual FName GetBranchName() const override;
 		UE_API virtual UMovieGraphImagePassBaseNode* GetParentNode(UMovieGraphEvaluatedConfig* InConfig) const override;
 		UE_API virtual bool ShouldDiscardOutput(const TSharedRef<FSceneViewFamilyContext>& InFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const override;
+		UE_API virtual int32 GetRenderCameraIndex() const override;
 		// End FMovieGraphImagePassBase
 
 	protected:
@@ -60,6 +61,9 @@ namespace UE::MovieGraph::Rendering
 
 		/** Provides the resolution and camera information that should be used for the next render. */
 		UE_API FResolutionAndCameraInfo GetResolutionAndCameraInfo(UMovieGraphEvaluatedConfig* InEvaluatedConfig) const;
+
+		/** Called after per-sample metadata is populated. Override to inject pass-specific metadata into the output. */
+		UE_API virtual void GetMetadataFromRenderPass(TMap<FString, FString>& InOutMetadataMap) const { };
 
 		/**
 		 * Encapsulates the shared view creation pipeline: GetSceneViewState -> CreateSceneViewFamily ->

@@ -78,6 +78,11 @@ namespace UE::MovieGraph::Rendering
 		}
 	}
 
+int32 FMovieGraphDeferredPass::GetRenderCameraIndex() const
+{
+	return LayerData.CameraIndex;
+}
+
 FSceneViewStateInterface* FMovieGraphDeferredPass::GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY)
 {
 	check(ParentNodeThisFrame);
@@ -103,12 +108,12 @@ FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetRe
 	constexpr bool bIncludeCDOs = false;
 	const UMovieGraphCameraSettingNode* CameraNode = InEvaluatedConfig->GetSettingForBranch<UMovieGraphCameraSettingNode>(LayerData.BranchName, bIncludeCDOs);
 
-	Info.CameraInfo = GetRenderer()->GetCameraInfo(LayerData.CameraIndex);
+	Info.CameraInfo = GetRenderCameraInfo();
 
 	// Get the overscan fraction and if all cameras should be rendered
 	{
 		// By default, use the overscan fraction specified directly on the camera actor
-		Info.OverscanFraction = GetRenderer()->GetCameraOverscan(LayerData.CameraIndex);
+		Info.OverscanFraction = GetRenderCameraOverscan();
 
 		// The Camera Settings node in the graph may specify an overscan override
 		if (CameraNode)
@@ -133,6 +138,16 @@ FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetRe
 
 	// Specifies a crop within the AccumulatorResolution for us to take center-out crops later where needed.
 	Info.AccumulatorResolutionCropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InEvaluatedConfig, Info.OverscanFraction, Info.CameraAspectRatio);
+
+	// If a custom camera source is active, let it override the accumulator resolution and crop rect
+	// computed above with per-camera values.
+	const TSharedPtr<const FMovieGraphRenderCameraSource> CameraSource = GetRenderCameraSource();
+	if (CameraSource && CameraSource->GetCameraOverscannedResolution(GetRenderCameraIndex(), Info.AccumulatorResolution, Info.AccumulatorResolutionCropRect))
+	{
+		// A custom camera source provides multiple cameras, so bRenderAllCameras must be
+		// set to override the default single-camera path and render all of them.
+		Info.bRenderAllCameras = true;
+	}
 
 	// This is what the actual renders would be at, without overlap.
 	const FIntPoint TileCount = ParentNodeThisFrame->GetTileCount();
@@ -200,7 +215,7 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 		}
 
 		// ToDo: This doesn't take into account blended post-process values from the world, but we don't have a way to do the blending without having a FSceneView which doesn't exist until render time.
-		const UE::MovieGraph::DefaultRenderer::FCameraInfo& CameraInfo = InRenderer->GetCameraInfo(InLayer.CameraIndex);
+		const UE::MovieGraph::DefaultRenderer::FCameraInfo& CameraInfo = GetRenderCameraInfo();
 		const bool bUsesAutoExposure = CameraInfo.ViewInfo.PostProcessSettings.bOverride_AutoExposureMethod && CameraInfo.ViewInfo.PostProcessSettings.AutoExposureMethod != EAutoExposureMethod::AEM_Manual;
 
 		const bool bHighRes = ParentNode->GetEnableHighResolutionTiling();
@@ -291,6 +306,8 @@ void FMovieGraphDeferredPass::GatherOutputPasses(UMovieGraphEvaluatedConfig* InC
 
 void FMovieGraphDeferredPass::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	FMovieGraphImagePassBase::AddReferencedObjects(Collector);
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSceneViewStateInterface* SceneViewRef = SceneViewState.GetReference();
 	if (SceneViewRef)
@@ -491,7 +508,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				}
 
 				// These are the parameters of our camera 
-				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderer()->GetCameraInfo(LayerData.CameraIndex);
+				UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 
 				FIntPoint TileSize = ResolutionAndCameraInfo.TileSize;
 				FIntPoint OverlappedPad = FIntPoint(FMath::CeilToInt(TileSize.X * TileOverlapFraction), FMath::CeilToInt(TileSize.Y * TileOverlapFraction));
@@ -590,7 +607,10 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				);
 				
 				// ToDo: If an actor had multiple cine camera components this could be wrong, but Sequencer also can't disambiguate between multiple camera components on a single actor.
-				UE::MoviePipeline::GetMetadataFromCineCamera(CameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>(), MetadataPrefix, SampleState.AdditionalFileMetadata);
+				UE::MoviePipeline::GetMetadataFromCineCamera(!CameraInfo.ViewActor ? nullptr : CameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>(), MetadataPrefix, SampleState.AdditionalFileMetadata);
+
+				// Additional metadata from render pass
+				GetMetadataFromRenderPass(SampleState.AdditionalFileMetadata);
 
 				// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
 				bool bRenderPass = (!InTimeData.bDiscardOutput && !ShouldDiscardOutput(ViewFamily, CameraInfo)) || SampleState.bWriteSampleToDisk;

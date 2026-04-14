@@ -123,6 +123,10 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 		}
 	}
 
+	// Tracks sources that have already had OnBeginFrame() called this frame.
+	// A source may be shared across multiple nodes, so this prevents duplicate calls.
+	TArray<TSharedPtr<FMovieGraphRenderCameraSource>> ProcessedCameraSources;
+
 	//UE_LOGF(LogMovieRenderPipeline, Warning, "Found: %d Render Passes:", OutputPasses.Num());
 	int32 TotalLayerCount = 0;
 	int32 CameraCount = 1;
@@ -141,19 +145,34 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 			// Generate setup data for every render node / camera combination
 			for (const TWeakObjectPtr<UMovieGraphRenderPassNode>& RenderNode : BranchRenderer.Value)
 			{
-				for (int32 CameraIndex = 0; CameraIndex < CameraIndexes.Num(); CameraIndex++)
+				// Get or create the custom camera source for this node; null if the node uses default sequence cameras.
+				const TSharedPtr<FMovieGraphRenderCameraSource> RenderCameraSource = RenderNode->GetOrCreateRenderCameraSource(GetOwningGraph());
+				if (RenderCameraSource.IsValid() && !ProcessedCameraSources.Contains(RenderCameraSource))
+				{
+					// Prepare the source for the new frame; must be called before querying camera data.
+					RenderCameraSource->OnBeginFrame(GetOwningGraph(), &TimeStepData);
+					ProcessedCameraSources.Add(RenderCameraSource);
+				}
+
+				// Custom source drives camera count; otherwise fall back to the sequence camera index list.
+				const int32 NumCameras = RenderCameraSource ? RenderCameraSource->GetNumCameras() : CameraIndexes.Num();
+
+				// One layer entry per camera — each becomes an independent render pass.
+				for (int32 CameraIndex = 0; CameraIndex < NumCameras; CameraIndex++)
 				{
 					FMovieGraphRenderPassLayerData& LayerData = SetupData.Layers.AddDefaulted_GetRef();
 					LayerData.BranchName = BranchRenderer.Key.RootBranchName;
 					LayerData.LayerName = BranchRenderer.Key.LayerName;
 					LayerData.LayerIndex = *IdentifierToLayerIndex.Find(BranchRenderer.Key);
 					LayerData.RenderPassNode = RenderNode;
-					// Result could be -1 or 0...n
-					LayerData.CameraIndex = CameraIndexes[CameraIndex]; 
-					LayerData.NumCameras = CameraIndexes.Num();
+
+					// With a custom camera source the loop index is used directly (provider space, 0..N-1).
+					// Without one, CameraIndexes translates the loop index to -1 (primary) or 0..N-1 (sidecar).
+					LayerData.CameraIndex = RenderCameraSource ? CameraIndex : CameraIndexes[CameraIndex];
+					LayerData.NumCameras = NumCameras;
 				
 					// We provide the name here so that the setup functions of the renderers can create RenderLayerIdentifiers.
-					UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetCameraInfo(LayerData.CameraIndex);
+					UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetCameraInfo(LayerData.CameraIndex, RenderCameraSource.Get());
 					LayerData.CameraName = CameraInfo.CameraName;
 				}
 			}
@@ -381,6 +400,19 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 		}
 	}
 
+	// Collect all camera sources
+	TArray<TSharedRef<FMovieGraphRenderCameraSource>> AllCameraSources;
+	for (const TObjectPtr<UMovieGraphRenderPassNode>& RenderPass : RenderPassesInUse)
+	{
+		RenderPass->GatherRenderCameraSources(AllCameraSources);
+	}
+
+	// Notify once per frame 
+	for (const TSharedRef<FMovieGraphRenderCameraSource>& CameraSourceIt : AllCameraSources)
+	{
+		CameraSourceIt->OnBeginFrame(GetOwningGraph(), &InTimeStepData);
+	}
+
 	for (const TObjectPtr<UMovieGraphRenderPassNode>& RenderPass : RenderPassesInUse)
 	{
 		// Pass in a copy of the traversal context so the renderer can decide what to do with it.
@@ -482,6 +514,31 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 
 void UMovieGraphDefaultRenderer::GetCameraLocationsForFrame(TArray<FVector>& OutLocations, UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar) const
 {
+	// Collect custom camera sources from all active render pass nodes.
+	TArray<TSharedRef<FMovieGraphRenderCameraSource>> AllCameraSources;
+	for (const TObjectPtr<UMovieGraphRenderPassNode>& NodeIt : RenderPassesInUse)
+	{
+		if (NodeIt)
+		{
+			NodeIt->GatherRenderCameraSources(AllCameraSources);
+		}
+	}
+
+	// Add a location for each camera provided by custom sources.
+	for (const TSharedRef<FMovieGraphRenderCameraSource>& CameraSourceIt : AllCameraSources)
+	{
+		const int32 NumCameras = CameraSourceIt->GetNumCameras();
+		for (int32 CameraIndex = 0; CameraIndex < NumCameras; CameraIndex++)
+		{
+			FMinimalViewInfo MinimalViewInfo;
+			if (CameraSourceIt->GetCameraViewInfo(CameraIndex, MinimalViewInfo))
+			{
+				OutLocations.AddUnique(MinimalViewInfo.Location);
+			}
+		}
+	}
+
+	// Always include default sequence cameras (active game camera and optionally sidecar cameras).
 	TArray<UE::MovieGraph::FMinimalCameraInfo> MinimalCameraInfos = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(InShot, bIncludeSidecar);
 	for (const UE::MovieGraph::FMinimalCameraInfo& MinimalCameraInfo : MinimalCameraInfos)
 	{
@@ -497,7 +554,7 @@ void UMovieGraphDefaultRenderer::AddOutstandingRenderTask_AnyThread(UE::Tasks::F
 	OutstandingTasks.Add(MoveTemp(InTask));
 }
 
-UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCameraInfo(const int32 InCameraIndex) const
+UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCameraInfoImpl(const int32 InCameraIndex) const
 {
 	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo;
 	
@@ -533,7 +590,49 @@ UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCame
 	return CameraInfo;
 }
 
-float UMovieGraphDefaultRenderer::GetCameraOverscan(int32 InCameraIndex)
+UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCameraInfo(	
+	int32 InCameraIndex,
+	const FMovieGraphRenderCameraSource* InRenderCameraSource) const
+{
+	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo;
+
+	// When a custom camera source is active, query it directly instead of the default sequence cameras.
+	if (InRenderCameraSource && InCameraIndex >= 0)
+	{
+		FMinimalViewInfo ViewInfo;
+		if (InRenderCameraSource->GetCameraViewInfo(InCameraIndex, ViewInfo))
+		{
+			CameraInfo.ViewInfo = ViewInfo;
+
+			// GetCameraViewActor() and GetCameraName() are optional — the source may defer
+			// either to the default sequence camera by returning false.
+			const bool bHasCameraViewActor = InRenderCameraSource->GetCameraViewActor(InCameraIndex, CameraInfo.ViewActor);
+			const bool bHasCameraName = InRenderCameraSource->GetCameraName(InCameraIndex, CameraInfo.CameraName);
+			if (!bHasCameraViewActor || !bHasCameraName)
+			{
+				const UE::MovieGraph::DefaultRenderer::FCameraInfo DefaultCameraInfo = GetCameraInfoImpl(INDEX_NONE);
+				if (!bHasCameraViewActor)
+				{
+					CameraInfo.ViewActor = DefaultCameraInfo.ViewActor;
+				}
+				if (!bHasCameraName)
+				{
+					CameraInfo.CameraName = DefaultCameraInfo.CameraName;
+				}
+			}
+
+			return CameraInfo;
+		}
+
+		// Source exists but couldn't resolve this index — fall back to the primary sequence camera.
+		// INDEX_NONE is the sentinel for "primary camera" in the default camera path below.
+		return GetCameraInfoImpl(INDEX_NONE);
+	}
+
+	return GetCameraInfoImpl(InCameraIndex);
+}
+
+float UMovieGraphDefaultRenderer::GetCameraOverscanImpl(int32 InCameraIndex)
 {
 	if (CameraOverscanCache.Contains(InCameraIndex))
 	{
@@ -543,6 +642,30 @@ float UMovieGraphDefaultRenderer::GetCameraOverscan(int32 InCameraIndex)
 	const float CameraOverscan = GetCameraInfo(InCameraIndex).ViewInfo.GetOverscan();
 	CameraOverscanCache.Add(InCameraIndex, CameraOverscan);
 	return CameraOverscan;
+}
+
+float UMovieGraphDefaultRenderer::GetCameraOverscan(
+	int32 InCameraIndex,
+	const FMovieGraphRenderCameraSource* InRenderCameraSource)
+{
+	// When CameraSource overrides default cameras, caches can't be used. The cache is keyed only by
+	// InCameraIndex, but a CameraSource supplies a completely different set of cameras than the default
+	// sequence cameras. The same index can therefore resolve to a different view with a different
+	// overscan, making any cached value incorrect.
+	// Note: INDEX_NONE reserved for default camera.
+	if (InRenderCameraSource)
+	{
+		float RenderCameraSourceOverscan = 0.f;
+		if (InRenderCameraSource->GetCameraOverscan(InCameraIndex, RenderCameraSourceOverscan))
+		{
+			return RenderCameraSourceOverscan;
+		}
+
+		// fallback to default camera
+		return GetCameraOverscanImpl(INDEX_NONE);
+	}
+
+	return GetCameraOverscanImpl(InCameraIndex);
 }
 
 void UMovieGraphDefaultRenderer::WarnAboutAnimatedOverscan(float InInitialOverscan)

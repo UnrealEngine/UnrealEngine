@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieGraphAccumulationDOFPass.h"
 
@@ -163,7 +163,7 @@ void FMovieGraphAccumulationDOFPass::Render(const FMovieGraphTraversalContext& I
 		FRenderTarget* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
 		check(RenderTargetResource);
 
-		UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GraphRenderer->GetCameraInfo(LayerData.CameraIndex);
+		UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 		CameraInfo.bAllowCameraAspectRatio = true;
 		CameraInfo.TilingParams.TileCount = FIntPoint(1, 1);
 		CameraInfo.TilingParams.TileIndexes = FIntPoint(0, 0);
@@ -504,7 +504,7 @@ void FMovieGraphAccumulationDOFPass::RenderSingleApertureSample(
 	check(RenderTargetResource);
 
 	// Build camera info
-	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GraphRenderer->GetCameraInfo(LayerData.CameraIndex);
+	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 	CameraInfo.bAllowCameraAspectRatio = true;
 	CameraInfo.TilingParams.TileSize = InResolutionInfo.TileSize;
 	CameraInfo.TilingParams.TileCount = FIntPoint(1, 1);
@@ -665,7 +665,7 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	check(RenderTargetResource);
 
 	// Build camera info for injection
-	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GraphRenderer->GetCameraInfo(LayerData.CameraIndex);
+	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 	CameraInfo.bAllowCameraAspectRatio = true;
 	CameraInfo.TilingParams.TileSize = InResolutionInfo.TileSize;
 	CameraInfo.TilingParams.TileCount = FIntPoint(1, 1);
@@ -851,7 +851,7 @@ void FMovieGraphAccumulationDOFPass::InitializeSampler(UMovieGraphEvaluatedConfi
 
 UCineCameraComponent* FMovieGraphAccumulationDOFPass::FindCineCameraComponent() const
 {
-	const UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderer()->GetCameraInfo(LayerData.CameraIndex);
+	const UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 
 	const ACineCameraActor* CineCameraActor = Cast<ACineCameraActor>(CameraInfo.ViewActor);
 	if (!CineCameraActor)
@@ -869,7 +869,7 @@ UAccumulationDOFComponent* FMovieGraphAccumulationDOFPass::FindAccumulationDOFCo
 		return CachedDOFComponent.Get();
 	}
 
-	const UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderer()->GetCameraInfo(LayerData.CameraIndex);
+	const UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = GetRenderCameraInfo();
 
 	const ACineCameraActor* CineCameraActor = Cast<ACineCameraActor>(CameraInfo.ViewActor);
 	if (!CineCameraActor)
