@@ -77,7 +77,7 @@ struct FAnimationAttributeIdentifierBinding : ICustomBinding
 		Dst.*_ScriptStruct = Cast<UScriptStruct>((Dst.*_ScriptStructPath).ResolveObject());
 	}
 
-	inline static bool Diff(FAnimationAttributeIdentifier A, FAnimationAttributeIdentifier B, const FBindContext&)
+	inline static bool Diff(const FAnimationAttributeIdentifier& A, const FAnimationAttributeIdentifier& B, const FBindContext&)
 	{
 		return A != B;
 	}
@@ -170,7 +170,7 @@ struct FAttributeCurveBinding : ICustomBinding
 		Dst.*_bShouldInterpolate = ::UE::Anim::AttributeTypes::CanInterpolateType(ScriptStruct);
 	}
 
-	inline static bool Diff(FAttributeCurve A, FAttributeCurve B, const FBindContext&)
+	inline static bool Diff(const FAttributeCurve& A, const FAttributeCurve& B, const FBindContext&)
 	{
 		using namespace FAttributeCurve_Private;
 
@@ -187,8 +187,8 @@ struct FAttributeCurveBinding : ICustomBinding
 		{
 			return true;
 		}
-		TArray<FAttributeKey>& KeysA = A.*_Keys;
-		TArray<FAttributeKey>& KeysB = B.*_Keys;
+		const TArray<FAttributeKey>& KeysA = A.*_Keys;
+		const TArray<FAttributeKey>& KeysB = B.*_Keys;
 		if (KeysA.Num() != KeysB.Num())
 		{
 			return true;
