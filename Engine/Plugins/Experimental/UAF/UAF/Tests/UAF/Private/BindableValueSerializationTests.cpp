@@ -98,46 +98,23 @@ BindableType EditorStyleSetBinding(const BindableType& Source, const FUAFPropert
 	return Dest;
 }
 
-/** Mimics the editor flow: export current state (with binding), clear binding, import back. */
+/** Mimics the editor flow: copy struct, clear binding on copy, export, import back.
+ *  This matches the real editor path: EnumerateRawData + ClearBinding + NotifyPostChange.
+ *  The exported text will contain __Binding=() (the always-emit empty marker), and ImportTextItem
+ *  treats that as no-binding. */
 template<typename BindableType>
 BindableType EditorStyleClearBinding(const BindableType& Source)
 {
-	// Export with binding, then re-import without it — simulates clearing via text round-trip
+	// Step 1: Copy source and clear binding (like EnumerateRawData + ClearBinding on a copy)
+	BindableType WithCleared = Source;
+	WithCleared.ClearBinding();
+
+	// Step 2: Export to text (like GetValueAsFormattedString -> ExportTextItem)
 	FString TextValue;
 	BindableType Default;
-	Source.ExportTextItem(TextValue, Default, nullptr, 0, nullptr);
+	WithCleared.ExportTextItem(TextValue, Default, nullptr, 0, nullptr);
 
-	// Strip the __Binding pseudo-property from the text
-	const int32 BindingIdx = TextValue.Find(TEXT("__Binding"));
-	if (BindingIdx != INDEX_NONE)
-	{
-		// Find the comma before __Binding (or opening paren if it's the only member)
-		int32 StartIdx = BindingIdx;
-		if (StartIdx > 0 && TextValue[StartIdx - 1] == TCHAR(','))
-		{
-			StartIdx--;
-		}
-		// Find the end of the binding value — match nested parens
-		int32 EndIdx = BindingIdx;
-		int32 Depth = 0;
-		bool bFoundEquals = false;
-		while (EndIdx < TextValue.Len())
-		{
-			const TCHAR Ch = TextValue[EndIdx];
-			if (!bFoundEquals)
-			{
-				if (Ch == TCHAR('=')) { bFoundEquals = true; }
-			}
-			else
-			{
-				if (Ch == TCHAR('(')) { Depth++; }
-				else if (Ch == TCHAR(')')) { if (--Depth <= 0) { EndIdx++; break; } }
-			}
-			EndIdx++;
-		}
-		TextValue.RemoveAt(StartIdx, EndIdx - StartIdx);
-	}
-
+	// Step 3: Import back (like SetValueFromFormattedString -> ImportText_Direct)
 	BindableType Dest;
 	const TCHAR* Buffer = *TextValue;
 	const bool bImported = Dest.ImportTextItem(Buffer, 0, nullptr, nullptr);
@@ -306,7 +283,9 @@ TEST_CASE("FBindableBool.TextSerialize.NoBinding", "[UAF][unit][MustPass]")
 	FString Text;
 	FBindableBool Default;
 	Src.ExportTextItem(Text, Default, nullptr, 0, nullptr);
-	CHECK_FALSE(Text.Contains(TEXT("__Binding")));
+	// __Binding=() must ALWAYS be emitted (even without a binding) so that the RigVM
+	// controller's text comparison detects binding state changes. See ExportBindingText.
+	CHECK(Text.Contains(TEXT("__Binding=()")));
 
 	FBindableBool Dst = TextRoundTrip(Src);
 	CHECK(Dst.GetConstantValue() == true);
@@ -760,7 +739,7 @@ TEST_CASE("FBindableVector.ImportTextItem.DoesNotPickUpSiblingBinding", "[UAF][u
 
 TEST_CASE("FBindableTransform.ImportTextItem.DoesNotPickUpSiblingBinding", "[UAF][unit][MustPass]")
 {
-	// FTransform has deeply nested parens — verify struct boundary detection handles it
+	// FTransform has deeply nested parens -- verify struct boundary detection handles it
 	const FString Buffer = TEXT("(ConstantValue=(Rotation=(X=0.000000,Y=0.000000,Z=0.000000,W=1.000000),Translation=(X=1.000000,Y=2.000000,Z=3.000000),Scale3D=(X=1.000000,Y=1.000000,Z=1.000000))),Sibling=(ConstantValue=0,__Binding=(SourceType=Variable,SourceVariable=(Name=\"FloatVal\")))");
 	const TCHAR* Ptr = *Buffer;
 
@@ -769,4 +748,55 @@ TEST_CASE("FBindableTransform.ImportTextItem.DoesNotPickUpSiblingBinding", "[UAF
 	REQUIRE(bImported);
 	CHECK(Dst.GetConstantValue().GetTranslation() == FVector(1.0, 2.0, 3.0));
 	CHECK_FALSE(Dst.HasBinding());
+}
+
+// ===========================================================================
+// Binding-clear change detection tests -- verifies that the RigVM controller's
+// SetPinDefaultValue text comparison (RigVMController.cpp) can detect when a
+// binding is set or cleared. This is the bug that the always-emit __Binding=()
+// behavior in ExportBindingText was introduced to fix.
+// ===========================================================================
+
+TEST_CASE("FBindableFloat.TextSerialize.BindingClearProducesDifferentText", "[UAF][unit][MustPass]")
+{
+	FBindableFloat Default;
+
+	// 1. Export with no binding
+	FBindableFloat Unbound(42.5f);
+	FString UnboundText;
+	Unbound.ExportTextItem(UnboundText, Default, nullptr, 0, nullptr);
+
+	// 2. Set a binding and export
+	FBindableFloat Bound(42.5f);
+	Bound.SetBinding(MakeTestBinding());
+	FString BoundText;
+	Bound.ExportTextItem(BoundText, Default, nullptr, 0, nullptr);
+
+	// 3. Clear the binding and export
+	FBindableFloat Cleared(42.5f);
+	Cleared.SetBinding(MakeTestBinding());
+	Cleared.ClearBinding();
+	FString ClearedText;
+	Cleared.ExportTextItem(ClearedText, Default, nullptr, 0, nullptr);
+
+	// Bound text differs from unbound (binding is visible in exported text)
+	CHECK(BoundText != UnboundText);
+	// Cleared text differs from bound (clearing is detectable by text comparison)
+	CHECK(ClearedText != BoundText);
+	// Cleared text contains the empty binding marker
+	CHECK(ClearedText.Contains(TEXT("__Binding=()")));
+	// Unbound also has the empty marker (always-emit behavior)
+	CHECK(UnboundText.Contains(TEXT("__Binding=()")));
+}
+
+TEST_CASE("FBindableFloat.TextSerialize.HashStability", "[UAF][unit][MustPass]")
+{
+	FBindableFloat Src(42.5f);
+	FBindableFloat Default;
+
+	FString Text1, Text2;
+	Src.ExportTextItem(Text1, Default, nullptr, 0, nullptr);
+	Src.ExportTextItem(Text2, Default, nullptr, 0, nullptr);
+
+	CHECK(GetTypeHash(Text1) == GetTypeHash(Text2));
 }
