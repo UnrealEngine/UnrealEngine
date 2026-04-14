@@ -597,6 +597,113 @@ bool FInputTriggerChordsPressedTriggersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerTouchBooleanReleasedTest, "Input.Triggers.Touch.BooleanReleased", BasicTriggerTestFlags)
+
+bool FInputTriggerTouchBooleanReleasedTest::RunTest(const FString& Parameters)
+{
+	// Test that Boolean actions on touch keys correctly fire Released triggers, even when RawValue
+	// contains screen coordinates (which have magnitude >> actuation threshold).
+	// This verifies the fix in EnhancedPlayerInput::PrepareInputDelegatesForEvaluation that
+	// substitutes bDown for screen coordinates on Boolean touch actions.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, EKeys::TouchKeys[0]));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerReleased>(), TestAction));
+
+	TRIGGER_SUBTEST("1 - Press touch, should start Released trigger (Ongoing)")
+	{
+		WHEN(AKeyIsActuated(Data, EKeys::TouchKeys[0]));
+		// Simulate touch screen coordinates (critical for reproducing the bug)
+		FKeyState* TouchKeyState = Data.PlayerInput->GetKeyState(EKeys::TouchKeys[0]);
+		if (TouchKeyState)
+		{
+			TouchKeyState->RawValueAccumulator = FVector(500.0f, 300.0f, 0.0f);
+		}
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersStarted(Data, TestAction));
+		ANDALSO(!PressingKeyTriggersAction(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("2 - Hold touch, should remain Ongoing")
+	{
+		WHEN(AKeyIsActuated(Data, EKeys::TouchKeys[0]));
+		// Simulate finger movement (different screen coordinates)
+		FKeyState* TouchKeyState = Data.PlayerInput->GetKeyState(EKeys::TouchKeys[0]);
+		if (TouchKeyState)
+		{
+			TouchKeyState->RawValueAccumulator = FVector(502.0f, 301.0f, 0.0f);
+		}
+		AND(InputIsTicked(Data));
+		THEN(HoldingKeyTriggersOngoing(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("3 - Release touch, Released trigger should fire (MAIN TEST)")
+	{
+		WHEN(AKeyIsReleased(Data, EKeys::TouchKeys[0]));
+		// Simulate touch screen coordinates persisting on release (like InputTouch does)
+		// This is the critical reproduction of the real-world bug scenario
+		FKeyState* TouchKeyState = Data.PlayerInput->GetKeyState(EKeys::TouchKeys[0]);
+		if (TouchKeyState)
+		{
+			TouchKeyState->RawValueAccumulator = FVector(502.0f, 301.0f, 0.0f);
+		}
+		AND(InputIsTicked(Data));
+		// Without the fix, IsActuated(502, 301, 0) = true (magnitude 502 >> 0.5 threshold)
+		// so Released trigger never fires. With the fix, bDown=0, IsActuated(0)=false, fires correctly.
+		THEN(ReleasingKeyTriggersAction(Data, TestAction));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerKeyboardBooleanReleasedTest, "Input.Triggers.Keyboard.BooleanReleased", BasicTriggerTestFlags)
+
+bool FInputTriggerKeyboardBooleanReleasedTest::RunTest(const FString& Parameters)
+{
+	// Regression test: verify that keyboard keys with Boolean + Released trigger still work
+	// correctly. The touch coordinate fix (IsTouch() guard) must not interfere with normal keys.
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, EKeys::SpaceBar));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerReleased>(), TestAction));
+
+	TRIGGER_SUBTEST("1 - Press space, should start Released trigger (Ongoing)")
+	{
+		WHEN(AKeyIsActuated(Data, EKeys::SpaceBar));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersStarted(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("2 - Hold space, should remain Ongoing")
+	{
+		WHEN(InputIsTicked(Data));
+		THEN(HoldingKeyTriggersOngoing(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("3 - Release space, Released trigger should fire")
+	{
+		WHEN(AKeyIsReleased(Data, EKeys::SpaceBar));
+		AND(InputIsTicked(Data));
+		THEN(ReleasingKeyTriggersAction(Data, TestAction));
+	}
+
+	return true;
+}
+
 // TODO: Action level triggers (simple repeat of device level tests)
 // TODO: Variable frame delta tests
 // TODO: ActionEventData tests (timing, summed values, etc)
