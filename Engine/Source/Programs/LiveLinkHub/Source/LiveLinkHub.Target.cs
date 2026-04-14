@@ -60,6 +60,7 @@ public class LiveLinkHubTarget : TargetRules
 			"LiveLinkUnrealDevice",
 			"LiveLinkKiProDevice",
 			"LiveLinkSoundDevice",
+			"LiveLinkOBSDevice",
 
 			"LiveLinkOpenVR",
 			"LiveLinkOpenTrackIO",
