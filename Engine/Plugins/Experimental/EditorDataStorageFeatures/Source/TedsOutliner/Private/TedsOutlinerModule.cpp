@@ -303,6 +303,11 @@ void FTedsSceneOutlinerWorldFilter::BuildWorldFilter()
 
 			if (const TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
 			{
+				if (ICoreProvider* Storage = TedsOutlinerImplPin->GetStorage())
+				{
+					Storage->AddColumn(TedsOutlinerImplPin->GetOutlinerRowHandle(), FTypedElementWorldColumn{ .World = RepresentingWorld });
+				}
+				
 				// Perform a FullRefresh here since the Outliner does this when Filters change but we have to do it manually 
 				// since this filter isn't managed by the FilterBar.
 				TedsOutlinerImplPin->FullRefresh();
@@ -341,6 +346,11 @@ void FTedsSceneOutlinerWorldFilter::SetUserChosenWorld(const TWeakObjectPtr<UWor
 TWeakObjectPtr<UWorld> FTedsSceneOutlinerWorldFilter::GetUserChosenWorld() const
 {
 	return UserChosenWorld;
+}
+
+	TWeakObjectPtr<UWorld> FTedsSceneOutlinerWorldFilter::GetRepresentingWorld() const
+{
+	return RepresentingWorld;
 }
 	
 } // namespace UE::Editor::Outliner

@@ -274,23 +274,6 @@ FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, IScene
 	Storage = GetMutableDataStorageFeature<DataStorage::ICoreProvider>(StorageFeatureName);
 	StorageUi = GetMutableDataStorageFeature<DataStorage::IUiProvider>(UiFeatureName);
 	StorageCompatibility = GetMutableDataStorageFeature<DataStorage::ICompatibilityProvider>(CompatibilityFeatureName);
-
-	// Only do this on init to match parity since the legacy outliner only checks for this when opened
-	if (GEditor) // No need to check if ->GetEditorWorldContext is valid as it should always return a valid UWorld reference
-	{
-		if(const UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			if (World->PersistentLevel && World->PersistentLevel->IsUsingExternalActors())
-			{
-				// TODO: When the Package Short Name data is available, have it reassign to that column instead of removing it
-				Helpers::RemoveTedsColumnMappingToOutlinerColumn(Storage, FLevelColumn::StaticStruct());
-			}
-			else
-			{
-				Helpers::AddTedsColumnMappingToOutlinerColumn(Storage, FLevelColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Level());
-			}
-		}
-	}
 	
 	bUsingQueryConditionsSyntax = InitialQueryDescription.Conditions && !InitialQueryDescription.Conditions->IsEmpty();
 }
@@ -721,8 +704,11 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 									.OnSortHandler = FTedsTableViewerColumn::FOnSort::CreateSP(this, &FTedsOutlinerImpl::OnSort),
 									.IsSortingHandler = FTedsTableViewerColumn::FIsSorting::CreateSP(this, &FTedsOutlinerImpl::IsSorting)
 								};
-	
-								FTedsOutlinerUiColumnInitParams Params(ColumnDescription.GetGenericMetaData(), *Storage, *StorageUi, *StorageCompatibility);
+
+								FMetaData TedsOutlinerUiColumnMetaData = ColumnDescription.GetGenericMetaData();
+								TedsOutlinerUiColumnMetaData.AddImmutableData(TEXT("OutlinerIdentifier"), SceneOutliner->GetOutlinerIdentifier().ToString());
+									
+								FTedsOutlinerUiColumnInitParams Params(TedsOutlinerUiColumnMetaData, *Storage, *StorageUi, *StorageCompatibility);
 								Params.NameId = LabelColumnName;
 								Params.ColumnTypes = TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnTypes.GetData(), ColumnTypes.Num());
 								Params.HeaderWidgetConstructor = MoveTemp(HeaderConstructor);
@@ -795,7 +781,7 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 			SceneOutliner->RemoveColumn(FallbackColumnName);
 
 			FName NameId = TableViewerUtils::FindLongestMatchingName(ColumnTypes, IndexOffset);
-			const FText DisplayName = CellConstructor.Get()->CreateWidgetDisplayNameText(Storage);
+			const FText DisplayName = CellConstructor.Get()->CreateWidgetDisplayNameText(Storage, GetOutlinerRowHandle());
 			AddedColumns.Add(NameId);
 			SceneOutliner->AddColumn(NameId,
 				FSceneOutlinerColumnInfo(
@@ -813,7 +799,10 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 								.IsSortingHandler = DataStorage::FTedsTableViewerColumn::FIsSorting::CreateSP(this, &FTedsOutlinerImpl::IsSorting)
 							};
 
-							FTedsOutlinerUiColumnInitParams Params(ColumnDescription.GetGenericMetaData(), *Storage, *StorageUi, *StorageCompatibility);
+							FMetaData TedsOutlinerUiColumnMetaData = ColumnDescription.GetGenericMetaData();
+							TedsOutlinerUiColumnMetaData.AddImmutableData(TEXT("OutlinerIdentifier"), SceneOutliner->GetOutlinerIdentifier().ToString());
+								
+							FTedsOutlinerUiColumnInitParams Params(TedsOutlinerUiColumnMetaData, *Storage, *StorageUi, *StorageCompatibility);
 							Params.NameId = NameId;
 							Params.ColumnTypes = TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnTypes.GetData(), ColumnTypes.Num());
 							Params.HeaderWidgetConstructor = MoveTemp(HeaderConstructor);
