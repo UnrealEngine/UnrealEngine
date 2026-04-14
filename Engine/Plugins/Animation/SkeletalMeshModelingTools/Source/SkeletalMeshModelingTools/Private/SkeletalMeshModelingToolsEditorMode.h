@@ -300,6 +300,12 @@ private:
 	bool IsGeometrySelectionActive() const;
 	bool HasActiveGeometrySelection() const;
 	void ToggleGeometrySelectionViewportInteractions(bool bEnable);
+	
+	// Geometry isolation (return false if no-op)
+	bool IsolateSelection();
+	bool HideSelection();
+	bool ShowFullMesh();
+
 
 	struct FSkeletonStateFactors
 	{
