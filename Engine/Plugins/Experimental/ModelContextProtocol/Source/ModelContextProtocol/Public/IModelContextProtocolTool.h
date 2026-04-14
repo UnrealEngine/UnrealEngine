@@ -38,12 +38,19 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 	virtual FString GetDescription() const = 0;
 
 	/**
-	 * Returns an optional JSON Schema definition which the input parameters to this tool must adhere to.
-	 * @return A valid JSON Schema definition or invalid shared pointer for undefined inputs.  
+	 * Returns the JSON Schema definition which the input parameters to this tool must adhere to.
+	 * Per the MCP specification, inputSchema is required and must be a JSON Schema object
+	 * with "type": "object". The default returns {"type": "object"} (accepts any parameters).
+	 * @return A valid JSON Schema definition.
 	 * @see https://json-schema.org
 	 * @see FJsonSchemaGenerator::UStructToJsonSchemaObject
 	 */
-	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const { return {}; }
+	virtual TSharedPtr<FJsonObject> GetInputJsonSchema() const
+	{
+		FJsonDomBuilder::FObject Schema;
+		Schema.Set(TEXT("type"), TEXT("object"));
+		return Schema.AsJsonObject().ToSharedPtr();
+	}
 
 	/**
 	 * Returns an optional JSON Schema definition which the results of this tool must adhere to.
