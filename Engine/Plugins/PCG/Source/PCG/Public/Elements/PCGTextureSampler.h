@@ -123,6 +123,10 @@ public:
 	bool bForceEditorOnlyCPUSampling = false;
 #endif
 
+	/** If enabled, output points with a density value of zero will NOT be automatically filtered out. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	bool bKeepZeroDensityPoints = false;
+
 	/** By default, texture loading is asynchronous, can force it synchronous if needed. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
