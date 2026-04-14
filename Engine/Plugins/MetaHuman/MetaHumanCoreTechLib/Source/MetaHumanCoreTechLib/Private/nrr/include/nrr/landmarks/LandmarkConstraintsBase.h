@@ -88,6 +88,9 @@ public:
     //! Set head mesh landmarks to be used in constraint evaluation
     void SetMeshLandmarks(const MeshLandmarks<T>& meshLandmarks) { m_meshLandmarks = meshLandmarks; m_zeroWeightAuxillaryMatrix.reset(); }
 
+    //! Get head mesh landmarks
+    const MeshLandmarks<T>& GetMeshLandmarks() const { return m_meshLandmarks; }
+
     //! Set eye meshes landmarks to be used in constraint evaluation
     void SetEyeMeshLandmarks(const MeshLandmarks<T>& eyeLeftMeshLandmarks, const MeshLandmarks<T>& eyeRightMeshLandmarks)
     {

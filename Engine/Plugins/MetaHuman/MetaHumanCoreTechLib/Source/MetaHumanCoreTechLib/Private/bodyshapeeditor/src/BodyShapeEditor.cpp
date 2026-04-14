@@ -35,6 +35,7 @@
 #include <nrr/CollisionConstraints.h>
 #include <nls/geometry/EulerAngles.h>
 #include <nls/geometry/Procrustes.h>
+#include <nrr/landmarks/LandmarkTriangulation.h>
 #include <nls/geometry/Quaternion.h>
 #include <nls/BoundedVectorVariable.h>
 #include <nls/solver/GaussNewtonSolver.h>
@@ -831,7 +832,10 @@ void AddLandmark2DConstraints(
     {
         return;
     }
-    cost.Add(landmarkConstraints->Evaluate(vertices, normals), weight, true);
+    Cost<float> lmCost = landmarkConstraints->Evaluate(vertices, normals);
+    const int numResiduals = lmCost.Value().size();
+    const float normalizedWeight = (numResiduals > 0) ? weight / std::sqrt(static_cast<float>(numResiduals)) : weight;
+    cost.Add(std::move(lmCost), normalizedWeight, true);
 }
 	
 void UpdateLandmarkConstraintsConfig(LandmarkConstraints2D<float>* landmarkConstraints, const BodySolveConfiguration& options)
@@ -2511,6 +2515,167 @@ bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Mat
     return true;
 }
 
+void BodyShapeEditor::AlignToTargetMesh(State& state, const SolveTarget& target)
+{
+    LOG_INFO("AlignToTargetMesh: BEGIN");
+    const Eigen::Matrix<float, 3, -1>& meshVerts = state.GetMesh(0).Vertices();
+
+    // Collect template 3D positions from mesh landmarks (points + curves)
+    std::map<std::string, Eigen::Vector3f> currentMeshLandmarks;
+    std::map<std::string, std::vector<Eigen::Vector3f>> currentMeshCurves;
+    if (target.landmarkConstraints2D)
+    {
+        const auto& meshLm = target.landmarkConstraints2D->GetMeshLandmarks();
+        for (const auto& [name, bc] : meshLm.LandmarksBarycentricCoordinates())
+            currentMeshLandmarks[name] = bc.template Evaluate<3>(meshVerts);
+        for (const auto& [name, bcVec] : meshLm.MeshCurvesBarycentricCoordinates())
+        {
+            auto& pts = currentMeshCurves[name];
+            pts.reserve(bcVec.size());
+            for (const auto& bc : bcVec)
+                pts.push_back(bc.template Evaluate<3>(meshVerts));
+        }
+    }
+    LOG_INFO("AlignToTargetMesh: {} template landmarks, {} template curves", currentMeshLandmarks.size(), currentMeshCurves.size());
+
+    // Triangulate 2D landmarks + curves onto scan mesh
+    // (same approach as FittingInitializer::InitializeFace in ActorCreationAPI)
+    std::vector<Eigen::Vector3f> srcPts, tgtPts;
+
+    if (target.landmarkConstraints2D && target.HasTargetMesh())
+    {
+        const auto& targetLandmarks = target.landmarkConstraints2D->GetTargetLandmarks();
+        LOG_INFO("AlignToTargetMesh: {} camera/landmark pairs", targetLandmarks.size());
+
+        for (const auto& [lmInstance, camera] : targetLandmarks)
+        {
+            // Point landmarks
+            const auto triangulatedLandmarks = TriangulateLandmarksViaAABB(camera, lmInstance, *target.targetMesh);
+            int lmCount = 0;
+            for (const auto& [name, srcPt] : currentMeshLandmarks)
+            {
+                auto targetIt = triangulatedLandmarks.find(name);
+                if (targetIt != triangulatedLandmarks.end() && targetIt->second.second)
+                {
+                    srcPts.push_back(srcPt);
+                    tgtPts.push_back(targetIt->second.first);
+                    ++lmCount;
+                }
+            }
+
+            // Curves
+            const auto triangulatedCurves = TriangulateCurvesViaAABB(camera, lmInstance, *target.targetMesh);
+            int curveCount = 0;
+            for (const auto& [name, srcCurvePts] : currentMeshCurves)
+            {
+                auto targetIt = triangulatedCurves.find(name);
+                if (targetIt == triangulatedCurves.end()) continue;
+
+                const auto& [tgtCurvePts, validFlags] = targetIt->second;
+                const int n = std::min((int)srcCurvePts.size(), (int)tgtCurvePts.cols());
+                for (int i = 0; i < n; ++i)
+                {
+                    if (i < (int)validFlags.size() && validFlags[i])
+                    {
+                        srcPts.push_back(srcCurvePts[i]);
+                        tgtPts.push_back(tgtCurvePts.col(i));
+                        ++curveCount;
+                    }
+                }
+            }
+            LOG_INFO("AlignToTargetMesh: {} landmark + {} curve = {} correspondences", lmCount, curveCount, srcPts.size());
+        }
+    }
+
+    // Also add keypoint correspondences if any
+    for (const auto& [vIdx, tgt] : target.keypointCorrespondences)
+    {
+        if (vIdx >= 0 && vIdx < (int)meshVerts.cols())
+        {
+            srcPts.push_back(meshVerts.col(vIdx));
+            tgtPts.push_back(tgt);
+        }
+    }
+
+    LOG_INFO("AlignToTargetMesh: total correspondences = {}", srcPts.size());
+
+    if (srcPts.size() < 3)
+    {
+        if (!target.HasTargetMesh())
+        {
+            LOG_WARNING("AlignToTargetMesh: insufficient correspondences and no target mesh, skipping");
+            return;
+        }
+        LOG_INFO("AlignToTargetMesh: insufficient correspondences, falling back to bounding-box alignment");
+        BodySolveConfiguration fallbackOptions;
+        if (!SetTargetScaleAndRigidSolve(state, target.targetMesh->Vertices(), fallbackOptions))
+            LOG_WARNING("AlignToTargetMesh: bounding-box fallback solve failed");
+        return;
+    }
+
+    // Build matrices for Procrustes
+    Eigen::Matrix<float, 3, -1> srcMat(3, (int)srcPts.size());
+    Eigen::Matrix<float, 3, -1> tgtMat(3, (int)tgtPts.size());
+    for (int i = 0; i < (int)srcPts.size(); ++i)
+    {
+        srcMat.col(i) = srcPts[i];
+        tgtMat.col(i) = tgtPts[i];
+    }
+
+    // Procrustes alignment: scale + translation (no rotation for now)
+    auto [scale, affine] = Procrustes<float, 3>::AlignRigidAndScale(srcMat, tgtMat, false);
+
+    // Verify: aligned = affine.Transform(scale * src)
+    Eigen::Matrix<float, 3, -1> aligned = affine.Transform(scale * srcMat);
+    const float meanError = (aligned - tgtMat).colwise().norm().mean();
+    const float maxError = (aligned - tgtMat).colwise().norm().maxCoeff();
+    const Eigen::Vector3f t = affine.Translation();
+    LOG_INFO("AlignToTargetMesh: scale={} error: mean={} max={}", scale, meanError, maxError);
+    LOG_INFO("AlignToTargetMesh: t=({}, {}, {})", t.x(), t.y(), t.z());
+
+    // Apply scale
+    if (scale < 1e-6f)
+    {
+        LOG_WARNING("AlignToTargetMesh: degenerate scale {}, skipping", scale);
+        return;
+    }
+    state.m->ScaleFactor = scale;
+
+    // Apply translation via rig controls
+    // Rig world output = scale * (base + control_value * 100)
+    // We need: scale * control_value * 100 = t, so control_value = t / (scale * 100)
+    const Eigen::Vector3f controlT = t / (scale * 100.0f);
+    LOG_INFO("AlignToTargetMesh: controlT=({}, {}, {})", controlT.x(), controlT.y(), controlT.z());
+
+    const auto& controlNames = GetGuiControlNames();
+    Eigen::VectorXf guiControls = state.GetGuiControls();
+
+    auto setControl = [&](const std::string& name, float value)
+    {
+        auto it = std::find(controlNames.begin(), controlNames.end(), name);
+        if (it != controlNames.end())
+        {
+            const int idx = int(it - controlNames.begin());
+            LOG_INFO("AlignToTargetMesh: {} = {} (was {})", name, value, guiControls[idx]);
+            guiControls[idx] = value;
+        }
+        else
+        {
+            LOG_WARNING("AlignToTargetMesh: control not found: {}", name);
+        }
+    };
+
+    setControl("pose_rigid_root.tx", controlT.x());
+    setControl("pose_rigid_root.ty", controlT.y());
+    setControl("pose_rigid_root.tz", controlT.z());
+
+    state.SetGuiControls(guiControls);
+    state.m->GuiControlsPrior = state.m->GuiControls;
+    EvaluateState(state);
+
+    LOG_INFO("AlignToTargetMesh: DONE");
+}
+
 Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     State& state,
     const SolveTarget& target,
@@ -2560,6 +2725,13 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         if (options.vertexMask.size() > 0)
         {
             icpConstraints->SetCorrespondenceSearchVertexWeights(VertexWeights<float>(options.vertexMask));
+        }
+        if (options.targetVertexMask.size() > 0)
+        {
+            if (options.targetVertexMask.size() == targetMesh.NumVertices())
+                icpConstraints->SetTargetWeights(options.targetVertexMask);
+            else
+                LOG_WARNING("targetVertexMask size {} does not match target mesh vertices {}, ignoring", options.targetVertexMask.size(), targetMesh.NumVertices());
         }
     }
 
@@ -2705,21 +2877,6 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     float previousCost = std::numeric_limits<float>::max();
     Mesh<float> poseGeometryMesh = poseGeometry->GetMesh(0);
 
-    // Capture initial vertex positions for anchor constraint
-    const float anchorWeight = options.body["anchorUnmasked"].Value<float>();
-    Eigen::Matrix<float, 3, -1> anchorTargets;
-    Vector<float> anchorWeights;
-    if (anchorWeight > 0.0f && options.vertexMask.size() > 0)
-    {
-        anchorTargets = ScaleVertices(poseGeometryMesh.Vertices(), uniformScale);
-        const int nv = static_cast<int>(options.vertexMask.size());
-        anchorWeights.resize(poseGeometryMesh.NumVertices());
-        anchorWeights.setZero();
-        for (int i = 0; i < std::min(nv, static_cast<int>(poseGeometryMesh.NumVertices())); ++i)
-            anchorWeights[i] = 1.0f - options.vertexMask[i];
-        LOG_INFO("Anchor constraint: weight={}, anchored vertices={}",
-                 anchorWeight, (anchorWeights.array() > 0.0f).count());
-    }
     // Log joint2D constraint summary once before loop
     {
         int totalJoint2DConstraints = 0;
@@ -2839,13 +2996,6 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                 const float icpWeight = icpSchedule.Evaluate(icpIter, totalIters);
                 Cost<float> icpCost = icpConstraints->EvaluateICP(scaledVertices);
                 cost.Add(std::move(icpCost), icpWeight, /*average=*/true);
-            }
-
-            if (anchorWeight > 0.0f && anchorTargets.cols() == scaledVertices.Cols())
-            {
-                cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
-                    scaledVertices, anchorTargets, anchorWeights, anchorWeight),
-                    1.0f, "anchor_unmasked");
             }
 
             const float keypointWeight = keypointSchedule.Evaluate(icpIter, totalIters);
@@ -3270,7 +3420,7 @@ void BodyShapeEditor::RunPipeline(
     const std::map<std::string, VertexWeights<float>>& maskPresets,
     const std::map<std::string, std::vector<int>>& controlGroups,
     IterationFunc iterationFunc,
-    std::function<void(int, int, bool, const std::string&)> progressFunc)
+    std::function<void(int, int, const std::string&)> progressFunc)
 {
     const int totalSteps = static_cast<int>(steps.size());
     const int numControls = m->poseLogic->NumGUIControls();
@@ -3325,7 +3475,7 @@ void BodyShapeEditor::RunPipeline(
         {
             if (target.HasTargetMesh())
             {
-                progressFunc(stepIdx + 1, totalSteps, false, "Scale Solve");
+                progressFunc(stepIdx + 1, totalSteps,"Scale Solve");
                 SetTargetScaleAndRigidSolve(state, target.targetMesh->Vertices(), stepConfig);
             }
             else
@@ -3335,17 +3485,17 @@ void BodyShapeEditor::RunPipeline(
         }
         if (step.runBody)
         {
-            progressFunc(stepIdx + 1, totalSteps, false, "Body Solve");
+            progressFunc(stepIdx + 1, totalSteps, "Body Solve");
             SolveForArbitraryMeshWithICP(state, target, stepConfig, {}, lockedControls, iterationFunc);
         }
         if (step.runFace)
         {
-            progressFunc(stepIdx + 1, totalSteps, true, "Face Solve");
-            SolveFace(state, target, stepConfig);
+            progressFunc(stepIdx + 1, totalSteps, "Face Solve");
+            SolveFace(state, target, stepConfig, iterationFunc);
         }
         if (step.runRefine)
         {
-            progressFunc(stepIdx + 1, totalSteps, false, "Refine");
+            progressFunc(stepIdx + 1, totalSteps, "Refine Vertices");
             RefineVertices(state, target, stepConfig);
         }
 
@@ -3404,11 +3554,24 @@ void BodyShapeEditor::RefineVertices(
     {
         MeshCorrespondenceSearch<float> surfaceSearch;
         surfaceSearch.Init(targetMesh);
+        const float icpTol = refinementSettings["icpTol"].Value<float>();
+        int rejected = 0;
         for (int i = 0; i < numVertices; ++i)
         {
             const BarycentricCoordinates<float, 3> bc = surfaceSearch.Search(scaledVertices.col(i));
             initialTargetPositions.col(i) = bc.Evaluate<3>(targetMesh.Vertices());
+            if (icpTol > 0.0f)
+            {
+                const float dist = (initialTargetPositions.col(i) - scaledVertices.col(i)).norm();
+                if (dist > icpTol)
+                {
+                    initialTargetPositions.col(i) = scaledVertices.col(i);
+                    ++rejected;
+                }
+            }
         }
+        if (icpTol > 0.0f)
+            LOG_INFO("RefineVertices: icpTol={} rejected {} / {} correspondences", icpTol, rejected, numVertices);
     }
 
     DeformationModelVertex<float> vertexDefModel;

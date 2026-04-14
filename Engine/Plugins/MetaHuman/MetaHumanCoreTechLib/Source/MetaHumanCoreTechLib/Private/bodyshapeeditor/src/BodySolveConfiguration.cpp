@@ -59,7 +59,6 @@ Configuration CreateBodySolveConfig()
         {"regPoseCurve",     ConfigurationParameter(2, 0, 3)},
         {"curveResampling",  ConfigurationParameter(5, 1, 10)},
         {"symmetry",         ConfigurationParameter(false)},
-        {"anchorUnmasked",   ConfigurationParameter(0.0f, 0.0f, 10.0f)},
         {"logCostBreakdown", ConfigurationParameter(false)},
     });
 }
@@ -95,11 +94,8 @@ Configuration CreateFaceSolveConfig()
         {"patchSmoothness",        ConfigurationParameter(1.0f, 0.001f, 10.0f)},
         {"patchSmoothnessEnd",     ConfigurationParameter(1.0f, 0.001f, 10.0f)},
         {"patchSmoothnessCurve",   ConfigurationParameter(0, 0, 3)},
-        {"seamLaplacian",    ConfigurationParameter(0.0f, 0.0f, 10.0f)},
-        {"neckSeam",         ConfigurationParameter(10.0f, 0.0f, 100.0f)},
         {"lmDamping",        ConfigurationParameter(0.01f, 0.001f, 10.0f)},
         {"curveResampling",  ConfigurationParameter(5, 1, 10)},
-        {"anchorUnmasked",   ConfigurationParameter(0.0f, 0.0f, 10.0f)},
         {"logCostBreakdown", ConfigurationParameter(false)},
     });
 }
@@ -119,6 +115,7 @@ Configuration CreateRefinementConfig()
         {"vertexOffsetReg",  ConfigurationParameter(0.0f, 0.0f, 1.0f)},
         {"vertexReg",        ConfigurationParameter(1e-4f, 1e-6f, 1e-1f)},
         {"anchorUnmasked",   ConfigurationParameter(0.0f, 0.0f, 10.0f)},
+        {"icpTol",           ConfigurationParameter(0.0f, 0.0f, 100.0f)},
     });
 }
 

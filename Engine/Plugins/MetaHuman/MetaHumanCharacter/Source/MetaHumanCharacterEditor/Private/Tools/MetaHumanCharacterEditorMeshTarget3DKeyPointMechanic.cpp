@@ -620,6 +620,77 @@ void UMeshTarget3DKeyPointMechanic::RemoveAllKeyPoints()
 	RecreateManipulators();
 }
 
+void UMeshTarget3DKeyPointMechanic::DeleteSelectedKeyPoint()
+{
+	if (SelectedManipulator == INDEX_NONE)
+	{
+		return;
+	}
+
+	// Capture state before deletion for undo
+	FMetaHumanCharacterTargetKeyPoints OldTargetKeyPoints = KeyPointData.TargetKeyPoints;
+	TMap<FName, EKeyPointType> OldKeyPointTypes = KeyPointData.KeyPointTypes;
+
+	const FName KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[SelectedManipulator];
+	bool bKeypointRemoved = false;
+
+	if (KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::TargetBody)
+	{
+		KeyPointData.TargetKeyPoints.TargetBodyPositions.Remove(KeyPointName);
+		bKeypointRemoved = true;
+	}
+	else if (KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::TargetHead)
+	{
+		KeyPointData.TargetKeyPoints.TargetHeadPositions.Remove(KeyPointName);
+		bKeypointRemoved = true;
+	}
+	else if (KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::CharacterBody)
+	{
+		KeyPointData.TargetKeyPoints.CharacterBodyVertexIndexes.Remove(KeyPointName);
+		bKeypointRemoved = true;
+	}
+	else if (KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::CharacterHead)
+	{
+		KeyPointData.TargetKeyPoints.CharacterHeadVertexIndexes.Remove(KeyPointName);
+		bKeypointRemoved = true;
+	}
+
+	if (bKeypointRemoved)
+	{
+		KeyPointData.ManipulatorIDToKeyPointName.RemoveAt(SelectedManipulator);
+		KeyPointData.ManipulatorIDHitType.RemoveAt(SelectedManipulator);
+		KeyPointData.ManipulatorPositions.RemoveAt(SelectedManipulator);
+
+		bool bStillExists = KeyPointData.TargetKeyPoints.TargetBodyPositions.Contains(KeyPointName) ||
+		                    KeyPointData.TargetKeyPoints.TargetHeadPositions.Contains(KeyPointName) ||
+		                    KeyPointData.TargetKeyPoints.CharacterBodyVertexIndexes.Contains(KeyPointName) ||
+		                    KeyPointData.TargetKeyPoints.CharacterHeadVertexIndexes.Contains(KeyPointName);
+
+		if (!bStillExists)
+		{
+			KeyPointData.KeyPointTypes.Remove(KeyPointName);
+		}
+
+		RecreateManipulators();
+
+		// Commit the change
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshKeypoints(MetaHumanCharacter, TargetMeshKey, KeyPointData.TargetKeyPoints, KeyPointData.KeyPointTypes);
+
+		UInteractiveToolManager* ToolManager = GetParentTool()->GetToolManager();
+		TUniquePtr<FMetaHumanCharacterEditorChangeTargetKeyPointCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorChangeTargetKeyPointCommandChange>(
+			TargetMeshKey,
+			KeyPointName,
+			OldTargetKeyPoints,
+			KeyPointData.TargetKeyPoints,
+			OldKeyPointTypes,
+			KeyPointData.KeyPointTypes,
+			ToolManager);
+		ToolManager->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), LOCTEXT("DeleteTargetKeyPointCommandChange", "Delete Key Point"));
+
+		UpdateKeyPointManipulatorsVisibility();
+	}
+}
+
 void UMeshTarget3DKeyPointMechanic::DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
 {
 	if (!InCanvas || !InRenderAPI)

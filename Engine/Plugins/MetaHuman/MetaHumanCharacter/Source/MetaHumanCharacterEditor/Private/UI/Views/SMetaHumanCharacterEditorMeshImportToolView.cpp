@@ -400,6 +400,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 			[
 				OverlayWidget
 			]
+
 		];
 
 	return MetaHumanMeshSectionWidget;
@@ -480,7 +481,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				(
 					LOCTEXT("DeleteKeyPoints_Text", "Delete Key Points"),
 					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnDeleteKeyPointsButtonClicked),
-					/* bIsEnabled */ true,
+					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsDeleteKeyPointsButtonEnabled),
 					FAppStyle::GetBrush("Icons.Delete")
 				)
 			]
@@ -745,7 +746,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 						(
 							LOCTEXT("ResetHead_Text", "Reset Head"),
 							FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetHeadButtonClicked),
-							/* bIsEnabled*/ true,
+							TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsResetHeadButtonEnabled),
 							FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault")
 						)
 					]
@@ -758,10 +759,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 						(
 							LOCTEXT("ResetBody_Text", "Reset Body"),
 							FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetBodyButtonClicked),
-							/* bIsEnabled*/ true,
+							TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsResetBodyButtonEnabled),
 							FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault")
 						)
 					]
+
 				]
 
 				// Refine Vertices button section
@@ -786,7 +788,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 					(
 						LOCTEXT("SavePoseButton_Text", "Save Pose"),
 						FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnSavePoseButtonClicked),
-						/* bIsEnabled*/ true,
+						TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsSavePoseButtonEnabled),
 						FAppStyle::GetBrush("Icons.Export")
 					)
 				]
@@ -905,6 +907,7 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnResetHeadButtonClicked()
 	return FReply::Handled();
 }
 
+
 FReply SMetaHumanCharacterEditorMeshImportToolView::OnSavePoseButtonClicked()
 {
 	return FReply::Handled();
@@ -918,6 +921,46 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnDeleteKeyPointsButtonClick
 	}
 
 	return FReply::Handled();
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsResetBodyButtonEnabled() const
+{
+	if (const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		return MeshImportProperties->CanReset();
+	}
+
+	return false;
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsResetHeadButtonEnabled() const
+{
+	if (const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		return MeshImportProperties->CanReset();
+	}
+
+	return false;
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsSavePoseButtonEnabled() const
+{
+	if (const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		return MeshImportProperties->CanProcess();
+	}
+
+	return false;
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsDeleteKeyPointsButtonEnabled() const
+{
+	if (const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		return MeshImportProperties->CanProcess();
+	}
+
+	return false;
 }
 
 bool SMetaHumanCharacterEditorMeshImportToolView::IsTraceFacialFeaturesButtonEnabled() const
@@ -954,7 +997,7 @@ bool SMetaHumanCharacterEditorMeshImportToolView::IsBodySolveStepButtonEnabled()
 {
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
-		return MeshImportProperties->CanStartMeshConform();
+		return MeshImportProperties->CanProcess();
 	}
 
 	return false;
@@ -974,7 +1017,7 @@ bool SMetaHumanCharacterEditorMeshImportToolView::IsFaceSolveStepButtonEnabled()
 {
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
-		return MeshImportProperties->CanStartMeshConform();
+		return MeshImportProperties->CanProcess();
 	}
 
 	return false;
@@ -994,7 +1037,7 @@ bool SMetaHumanCharacterEditorMeshImportToolView::IsRefineVerticesButtonEnabled(
 {
 	if (const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
-		return MeshImportProperties->CanStartMeshConform();
+		return MeshImportProperties->CanProcess();
 	}
 
 	return false;
@@ -1014,7 +1057,7 @@ bool SMetaHumanCharacterEditorMeshImportToolView::IsImportButtonEnabled() const
 {
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
-		return MeshImportProperties->CanStartMeshConform();
+		return MeshImportProperties->CanProcess();
 	}
 
 	return false;

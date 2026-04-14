@@ -443,6 +443,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Pipeline")
 	FMetaHumanCharacterAssemblySettings AssemblySettings;
+
+	UPROPERTY(VisibleAnywhere, Category = "Target Mesh")
+	FMetaHumanCharacterTargetMeshKey LastTargetMeshKey;
 	
 	UPROPERTY(VisibleAnywhere, Category = "Target Mesh")
 	FMetaHumanCharacterTargetKeyPointCollection TargetMeshKeyPointsCollection;
