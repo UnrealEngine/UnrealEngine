@@ -41,9 +41,6 @@ protected:
 	bool IsAutoExpandPassedFilterNodes() const;
 	void ToggleAutoExpandPassedFilterNodes();
 
-	bool IsLinkFiltersWithCurveEditor() const;
-	void ToggleLinkFiltersWithCurveEditor();
-
 	TSharedPtr<SSequencer> GetSequencerWidget() const;
 
 	TWeakPtr<FSequencer> WeakSequencer;

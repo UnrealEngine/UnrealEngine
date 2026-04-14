@@ -77,7 +77,7 @@ void FFilterAreaCommandBinder::BindCommands()
 	RootCommandList->MapAction(
 		FSequencerTrackFilterCommands::Get().ToggleLinkedFiltering ,
 		FExecuteAction::CreateLambda([WeakViewModel = LinkedFilterModel.ToWeakPtr()] { ToggleLinkedFiltering(WeakViewModel); }),
-		FCanExecuteAction::CreateLambda([]{ return IsLinkedFilteringFeatureEnabled(); }),
+		FCanExecuteAction::CreateLambda([]{ return true; }),
 		FIsActionChecked::CreateLambda([WeakViewModel = LinkedFilterModel.ToWeakPtr()] { return IsLinkedFilteringActionChecked(WeakViewModel); })
 		);
 	
