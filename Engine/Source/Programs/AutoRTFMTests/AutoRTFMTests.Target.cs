@@ -95,7 +95,7 @@ public class AutoRTFMTestsTarget : TargetRules
 		GlobalDefinitions.Add("USE_HITCH_DETECTION=1");
 
 		// Support unittests for LowLevelMemTracker
-		GlobalDefinitions.Add("LLM_ALLOWED_IN_APPLICATION_TYPE=1");
+		// GlobalDefinitions.Add("LLM_ALLOWED_IN_APPLICATION_TYPE=1");
 
 		// For testing insights, this sets `UE_TRACE_ENABLED`.
 		bEnableTrace = true;
