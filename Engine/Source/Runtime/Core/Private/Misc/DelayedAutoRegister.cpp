@@ -103,10 +103,11 @@ void FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelaye
 			FirstPhase = EDelayedRegisterRunPhase::StartOfEnginePreInit;
 		}
 
-		for (EDelayedRegisterRunPhase IniPhase = FirstPhase; IniPhase <= LastPhase; IniPhase = (EDelayedRegisterRunPhase)((int)IniPhase + 1))
+		// Lambda to load modules from a specific config property
+		auto LoadModulesFromConfigProperty = [RunPhase](EDelayedRegisterRunPhase IniPhase, const TCHAR* ConfigPropertyName)
 		{
 			TArray<FString> ModuleNames;
-			GConfig->GetArray(TEXT("AutoLoadModulesByPhase"), LexToString(IniPhase), ModuleNames, GEngineIni);
+			GConfig->GetArray(ConfigPropertyName, LexToString(IniPhase), ModuleNames, GEngineIni);
 			for (const FString& ModuleName : ModuleNames)
 			{
 				UE_LOGF(LogInit, Verbose, "Auto-loading module %ls during startup phase %ls", *ModuleName, LexToString(RunPhase));
@@ -114,6 +115,18 @@ void FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelaye
 				{
 					UE_LOGF(LogInit, Log, "Failed to auto-load module %ls during startup phase %ls", *ModuleName, LexToString(RunPhase));
 				}
+			}
+		};
+
+		for (EDelayedRegisterRunPhase IniPhase = FirstPhase; IniPhase <= LastPhase; IniPhase = (EDelayedRegisterRunPhase)((int)IniPhase + 1))
+		{
+			// Load modules from the standard config property
+			LoadModulesFromConfigProperty(IniPhase, TEXT("AutoLoadModulesByPhase"));
+
+			// Load editor-specific modules when running in editor
+			if (GIsEditor)
+			{
+				LoadModulesFromConfigProperty(IniPhase, TEXT("AutoLoadModulesByPhase_Editor"));
 			}
 		}
 	}
