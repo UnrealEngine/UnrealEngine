@@ -168,23 +168,23 @@ static TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> BuildSpaceConversio
 				{
 					if (auto* RootMotionSection = TargetDecoration->GetRootMotionSection())
 					{
-						// Use the current evaluation time so loop boundary cache entries
-						// within a section are picked up correctly.
-						FFrameTime AccumLookupTime(OwnerSection->HasStartFrame()
+						FFrameTime SectionStart(OwnerSection->HasStartFrame()
 							? OwnerSection->GetInclusiveStartFrame() : FFrameNumber(0));
+
+						FFrameTime CurrentTime = SectionStart;
 						if (Context.Linker && MixerEntry.InstanceHandle.IsValid())
 						{
-							const FMovieSceneContext& MovieContext = Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle);
-							AccumLookupTime = MovieContext.GetTime();
+							CurrentTime = Context.Linker->GetInstanceRegistry()->GetContext(MixerEntry.InstanceHandle).GetTime();
 						}
+
 						bUseAccumulatedOffset = !RootMotionSection->AccumulatedOffsetCache.IsEmpty()
-							&& RootMotionSection->AccumulatedOffsetCache[0].StartFrame <= AccumLookupTime;
+							&& RootMotionSection->AccumulatedOffsetCache[0].StartFrame <= SectionStart;
 
 						if (bUseAccumulatedOffset)
 						{
 							Conversion |= ESpaceConversions::AccumulatedOffset;
 							ResolvedAccumulatedTransform =
-								RootMotionSection->GetAccumulatedOffsetAt(AccumLookupTime);
+								RootMotionSection->GetAccumulatedOffsetForSection(CurrentTime, OwnerSection);
 						}
 					}
 				}

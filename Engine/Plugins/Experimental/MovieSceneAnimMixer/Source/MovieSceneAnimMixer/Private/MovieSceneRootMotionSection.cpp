@@ -120,15 +120,36 @@ FTransform UMovieSceneRootMotionSection::GetAccumulatedOffsetAt(FFrameTime Time)
 	return Result;
 }
 
+FTransform UMovieSceneRootMotionSection::GetAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section) const
+{
+	return FindAccumulatedOffsetForSection(Time, Section, false);
+}
+
 FTransform UMovieSceneRootMotionSection::GetAnimSpaceAccumulatedOffsetAt(FFrameTime Time) const
 {
+	return FindAccumulatedOffsetForSection(Time, nullptr, true);
+}
+
+FTransform UMovieSceneRootMotionSection::GetAnimSpaceAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section) const
+{
+	return FindAccumulatedOffsetForSection(Time, Section, true);
+}
+
+FTransform UMovieSceneRootMotionSection::FindAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAnimSpace) const
+{
 	FTransform Result = FTransform::Identity;
+
+	const FFrameTime SectionStart = Section && Section->HasStartFrame()
+		? FFrameTime(Section->GetInclusiveStartFrame()) : FFrameTime();
 
 	for (const FRootMotionAccumulatedOffset& Offset : AccumulatedOffsetCache)
 	{
 		if (Offset.StartFrame <= Time)
 		{
-			Result = Offset.AnimSpaceAccumulatedOffset;
+			if (!Section || Offset.StartFrame <= SectionStart || Offset.OwnerSection == Section || !Offset.OwnerSection)
+			{
+				Result = bAnimSpace ? Offset.AnimSpaceAccumulatedOffset : Offset.AccumulatedOffset;
+			}
 		}
 		else
 		{
@@ -308,6 +329,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			InitialEntry.AccumulatedOffset = Settings->InitialRootTransform;
 			InitialEntry.AnimSpaceAccumulatedOffset = Settings->InitialRootTransform;
 			InitialEntry.Weight = 1.0f;
+			InitialEntry.OwnerSection = Section;
 			AccumulatedOffsetCache.Add(InitialEntry);
 		}
 	}
@@ -362,14 +384,15 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			FRootMotionAccumulatedOffset CacheEntry;
 			CacheEntry.StartFrame = Pending.EntryStartFrame;
 			CacheEntry.Weight = 1.0f;
+			CacheEntry.OwnerSection = Pending.Section;
 
 			if (Pending.Section->HasStartFrame())
 			{
-				// Use the entry's own start frame for the accumulated offset lookup.
-				// For loop boundary entries within the same section, this chains each
-				// loop iteration on top of the previous one's accumulated offset.
-				CacheEntry.AccumulatedOffset = Delta * GetAccumulatedOffsetAt(Pending.EntryStartFrame);
-				CacheEntry.AnimSpaceAccumulatedOffset = Delta * GetAnimSpaceAccumulatedOffsetAt(Pending.EntryStartFrame);
+				// Use the section-filtered lookup so loop entries chain from
+				// this section's own prior entries, not from entries of other
+				// sections that happen to fall within this section's range.
+				CacheEntry.AccumulatedOffset = Delta * GetAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section);
+				CacheEntry.AnimSpaceAccumulatedOffset = Delta * GetAnimSpaceAccumulatedOffsetForSection(Pending.EntryStartFrame, Pending.Section);
 			}
 			else
 			{
@@ -393,6 +416,7 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			CacheEntry.AccumulatedOffset = Result.RootMotionTransform;
 			CacheEntry.AnimSpaceAccumulatedOffset = Result.AnimationSpaceRootMotion;
 			CacheEntry.Weight = 1.0f;
+			CacheEntry.OwnerSection = Pending.Section;
 			AccumulatedOffsetCache.Add(CacheEntry);
 		}
 	}
