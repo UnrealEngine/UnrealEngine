@@ -111,6 +111,7 @@ bool UTextureGraphInstance::CheckOutputSettingsMatch(const TObjectPtr<UTextureGr
 }
 void UTextureGraphInstance::UpdateOutputSettingsFromGraph()
 {
+	OutputSettingsMap.Reset();
 	Graph()->CollectOutputSettings(OutputSettingsMap);
 	//TODO: Keep values if names match
 }
