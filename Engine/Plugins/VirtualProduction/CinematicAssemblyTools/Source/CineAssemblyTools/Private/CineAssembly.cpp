@@ -399,6 +399,65 @@ void UCineAssembly::RemoveAssociatedAsset(const FGuid& InAssetID)
 	}
 }
 
+void UCineAssembly::ValidateMetadataLinks()
+{
+	if (MetadataLinks.IsEmpty())
+	{
+		return;
+	}
+
+	const UCineAssemblySchema* Schema = BaseSchema.Get() ? BaseSchema.Get() : GetTypedOuter<UCineAssemblySchema>();
+	if (!Schema)
+	{
+		return;
+	}
+
+	// Gather all valid GUIDs from associated assets
+	TSet<FGuid> ValidGUIDs;
+	for (const FAssemblyAssociatedAssetDesc& AssetDesc : AssociatedAssets)
+	{
+		ValidGUIDs.Add(AssetDesc.AssetID);
+	}
+
+	// Gather valid GUIDs from SubAssembly sections in the MovieScene
+	if (UMovieScene* InMovieScene = GetMovieScene())
+	{
+		for (UMovieSceneSection* Section : InMovieScene->GetAllSections())
+		{
+			if (UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section))
+			{
+				ValidGUIDs.Add(SubAssemblySection->GetSectionID());
+			}
+		}
+	}
+
+	// Gather valid GUIDs from managed SubAssemblies
+	for (UMovieSceneSubSection* SubSection : SubAssemblies)
+	{
+		if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection ? SubSection->GetSequence() : nullptr))
+		{
+			ValidGUIDs.Add(SubAssembly->GetAssemblyGuid());
+		}
+	}
+
+	// Gather valid metadata keys from the schema
+	TSet<FString> ValidKeys;
+	for (const FAssemblyMetadataDesc& MetadataDesc : Schema->AssemblyMetadata)
+	{
+		ValidKeys.Add(MetadataDesc.Key);
+	}
+
+	// Remove entries with stale keys or stale GUIDs
+	for (auto It = MetadataLinks.CreateIterator(); It; ++It)
+	{
+		if (!ValidKeys.Contains(It->Key) || !ValidGUIDs.Contains(It->Value))
+		{
+			Modify();
+			It.RemoveCurrent();
+		}
+	}
+}
+
 void UCineAssembly::DuplicateManagedSubAssemblies()
 {
 	if (!MovieScene)
@@ -492,6 +551,15 @@ void UCineAssembly::ConvertSubAssemblyTracks()
 
 					NewSubSection->SetSequence(NewSubAssembly);
 					SubAssemblies.Add(NewSubSection);
+
+					// Remap any MetadataLinks entries that reference this section's SectionID to the new SubAssembly's AssemblyGuid
+					for (TPair<FString, FGuid>& MetadataLink : MetadataLinks)
+					{
+						if (MetadataLink.Value == SubAssemblySection->GetSectionID())
+						{
+							MetadataLink.Value = NewSubAssembly->GetAssemblyGuid();
+						}
+					}
 				}
 			}
 		}

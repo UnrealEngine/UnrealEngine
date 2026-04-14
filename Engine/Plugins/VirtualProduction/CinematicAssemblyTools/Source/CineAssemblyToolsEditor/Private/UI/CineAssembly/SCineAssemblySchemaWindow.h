@@ -113,6 +113,9 @@ private:
 	/** Callback whenever MovieScene data in the template sequence is changed */
 	void OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType);
 
+	/** Validates all CineAssembly metadata links */
+	void ValidateSubAssemblyLinks();
+
 	/** Extends the sequencer widget's toolbar */
 	void AddSequencerToolbarExtension(FToolBarBuilder& Builder);
 

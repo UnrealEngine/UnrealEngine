@@ -39,7 +39,7 @@ namespace UE::CineAssemblyTools::Private
 		return nullptr;
 	}
 
-	/** Updates metadata fields on the assembly that are linked to associated assets */
+	/** Set the value of metadata fields that are linked to the input Assembly's AssociatedAssets and SubAssemblies */
 	void PopulateLinkedMetadata(UCineAssembly* Assembly)
 	{
 		for (const TPair<FString, FGuid>& MetadataLink : Assembly->MetadataLinks)
@@ -49,12 +49,26 @@ namespace UE::CineAssemblyTools::Private
 				continue;
 			}
 
-			// Find the associated asset that matches the linked GUID
+			// Check the AssociatedAssets for an asset matching the linked ID
 			if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, MetadataLink.Value, &FAssemblyAssociatedAssetDesc::AssetID))
 			{
-				if (!AssetDesc->CreatedAsset.IsNull())
+				if (UObject* CreatedAsset = AssetDesc->CreatedAsset.Get())
 				{
-					Assembly->SetMetadataAsString(MetadataLink.Key, AssetDesc->CreatedAsset.ToSoftObjectPath().ToString());
+					Assembly->SetMetadataAsString(MetadataLink.Key, CreatedAsset->GetPathName());
+				}
+				continue;
+			}
+
+			// Check the SubAssemblies for an assembly matching the linked ID
+			for (UMovieSceneSubSection* SubSection : Assembly->SubAssemblies)
+			{
+				if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection ? SubSection->GetSequence() : nullptr))
+				{
+					if (SubAssembly->GetAssemblyGuid() == MetadataLink.Value)
+					{
+						Assembly->SetMetadataAsString(MetadataLink.Key, SubAssembly->GetPathName());
+						break;
+					}
 				}
 			}
 		}

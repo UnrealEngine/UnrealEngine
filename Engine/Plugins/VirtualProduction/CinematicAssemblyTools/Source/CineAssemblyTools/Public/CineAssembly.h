@@ -223,6 +223,9 @@ public:
 	/** Removes an associated asset by its AssetID, and cleans up any MetadataLinks that referenced it */
 	CINEASSEMBLYTOOLS_API void RemoveAssociatedAsset(const FGuid& InAssetID);
 
+	/** Removes stale entries from MetadataLinks whose keys or values no longer match any metadata field, associated asset, or SubAssembly section */
+	CINEASSEMBLYTOOLS_API void ValidateMetadataLinks();
+
 	/** Recursively duplicates all managed SubAssemblies, replacing each with a new transient copy */
 	CINEASSEMBLYTOOLS_API void DuplicateManagedSubAssemblies();
 
@@ -302,7 +305,7 @@ public:
 	UPROPERTY()
 	TArray<FAssemblyAssociatedAssetDesc> AssociatedAssets;
 
-	/** Links metadata keys to the associated assets to auto-populate the value of the linked metadata field when the asset is created */
+	/** Links metadata keys to AssociatedAssets and SubAssemblies to auto-populate the value of the linked metadata field when the asset is created */
 	UPROPERTY()
 	TMap<FString, FGuid> MetadataLinks;
 

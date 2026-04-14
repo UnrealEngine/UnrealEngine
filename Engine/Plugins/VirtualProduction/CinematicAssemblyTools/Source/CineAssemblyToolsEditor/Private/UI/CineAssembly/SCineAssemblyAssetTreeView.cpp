@@ -813,19 +813,30 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 
 TSharedRef<SWidget> SCineAssemblyAssetTreeView::MakeMetadataLinkButton(TSharedPtr<ICineAssemblyTreeItem> TreeItem)
 {
-	TSharedPtr<FAssociatedAssetItem> AssetItem = TreeItem->AsAssociatedAsset();
-	if (!AssetItem || bIsReadOnly)
+	if (bIsReadOnly)
 	{
 		return SNullWidget::NullWidget;
 	}
 
-	const FAssemblyAssociatedAssetDesc* AssetDesc = AssetItem->FindAssetDesc();
-	if (!AssetDesc)
+	if (TSharedPtr<FAssociatedAssetItem> AssetItem = TreeItem->AsAssociatedAsset())
 	{
-		return SNullWidget::NullWidget;
+		const FAssemblyAssociatedAssetDesc* AssetDesc = AssetItem->FindAssetDesc();
+		if (!AssetDesc)
+		{
+			return SNullWidget::NullWidget;
+		}
+		return SNew(SAssemblyMetadataLink, AssetItem->GetAssembly(), AssetDesc->AssetID);
 	}
 
-	return SNew(SAssemblyMetadataLink, AssetItem->GetAssembly(), AssetDesc->AssetID);
+	if (TSharedPtr<FSubAssemblySectionItem> SectionItem = TreeItem->AsSubAssemblySection())
+	{
+		if (SectionItem->SubAssemblySection.IsValid() && SectionItem->SubAssemblySection->IsTemplateSection())
+		{
+			return SNew(SAssemblyMetadataLink, WeakAssembly.Get(), SectionItem->SubAssemblySection->GetSectionID());
+		}
+	}
+
+	return SNullWidget::NullWidget;
 }
 
 void SCineAssemblyAssetTreeView::OnGetChildren(TSharedPtr<ICineAssemblyTreeItem> TreeItem, TArray<TSharedPtr<ICineAssemblyTreeItem>>& OutNodes)

@@ -6,6 +6,8 @@
 
 #include "MovieSceneSubAssemblySection.generated.h"
 
+class UCineAssemblySchema;
+
 #define UE_API CINEASSEMBLYTOOLS_API
 
 /** Indicates how a SubAssemblySection will be used */
@@ -28,11 +30,20 @@ class UMovieSceneSubAssemblySection : public UMovieSceneCinematicShotSection
 public:
 	UMovieSceneSubAssemblySection(const FObjectInitializer& ObjectInitializer);
 
-#if WITH_EDITOR
 	//~ Begin UObject interface
+	virtual void PostInitProperties() override;
+	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	//~ End UObject interface
 #endif //WITH_EDITOR
+	//~ End UObject interface
+
+	/** Get the unique identifier for this section */
+	UE_API FGuid GetSectionID() const;
+
+	/** Returns the schema associated with this section's template. Returns nullptr if no schema can be determined. */
+	UE_API const UCineAssemblySchema* GetTemplateSchema() const;
 
 	/** Returns true if this section is used as a reference to an existing sequence */
 	UE_API bool IsReferenceSection() const;
@@ -89,6 +100,10 @@ protected:
 	/** The object that will be used as a template to create a new sequence in this section. Can be a Level Sequence, Cine Assembly, or Schema */
 	UPROPERTY(EditAnywhere, Category = "Sequence")
 	TObjectPtr<UObject> AssemblyTemplate;
+
+	/** Unique identifier for this section */
+	UPROPERTY()
+	FGuid SectionID;
 };
 
 #undef UE_API
