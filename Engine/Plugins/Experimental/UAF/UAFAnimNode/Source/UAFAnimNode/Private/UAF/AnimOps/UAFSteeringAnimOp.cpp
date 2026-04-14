@@ -50,7 +50,12 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 	FPoseValueBundleCoWRef* ValueBundle = Evaluator.GetEvaluationStack().PeekMutable();
-	check (ValueBundle != nullptr)
+	check(ValueBundle != nullptr);
+
+	if (ValueBundle->Get().IsEmpty())
+	{
+		return;
+	}
 	
 	FAttributeNamedSetPtr NamedSet = ValueBundle->Get().GetNamedSet();
 	if (NamedSet.IsValid() == false)

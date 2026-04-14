@@ -576,6 +576,16 @@ void FUAFStrafeWarpingPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalu
 		return;
 	}
 
+	{
+		const FPoseValueBundleCoWRef* ValueBundle = Evaluator.GetEvaluationStack().Peek();
+		check(ValueBundle != nullptr);
+
+		if (ValueBundle->Get().IsEmpty())
+		{
+			return;
+		}
+	}
+
 	float TargetOrientationAngleRad = 0.0f;
 	const FVector RotationAxisVector = FUAFStrafeWarpingUtils::GetAxisVector(SharedData->RotationAxis);
 
