@@ -32,7 +32,7 @@ namespace UE::SemanticSearch
 			OnAssetRemovedHandle = AR.OnAssetRemoved().AddRaw(this, &FAssetProcessorManager::InvalidateSupportedAssetCount);
 		}
 	}
-
+	
 	FAssetProcessorManager::~FAssetProcessorManager()
 	{
 		FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
@@ -69,6 +69,16 @@ namespace UE::SemanticSearch
 	void FAssetProcessorManager::InvalidateSupportedAssetCount(const FAssetData&)
 	{
 		CachedSupportedAssetCount = -1;
+	}
+
+	void FAssetProcessorManager::InvalidateSupportedAssetCount()
+	{
+		CachedSupportedAssetCount = -1;
+	}
+
+	void FAssetProcessorManager::ClearBuildCache()
+	{
+		BuildsJobs.Empty();
 	}
 
 	int32 FAssetProcessorManager::ComputeSupportedAssetCount() const

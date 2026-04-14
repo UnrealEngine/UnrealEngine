@@ -12,8 +12,8 @@ enum class ESemanticSearchIndexType : uint8
 	PQ      UMETA(DisplayName = "PQ (Compressed)")
 };
 
-UCLASS(config = EditorPerProjectUserSettings, DefaultConfig, meta = (DisplayName = "Semantic Search"))
-class SEMANTICSEARCH_API USemanticSearchSettings : public UDeveloperSettings
+UCLASS(config = EditorPerProjectUserSettings, DefaultConfig, MinimalAPI, meta = (DisplayName = "Semantic Search"))
+class USemanticSearchSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -26,6 +26,8 @@ public:
 	virtual FName GetContainerName() const override { return TEXT("Editor"); }
 	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
 	virtual FName GetSectionName() const override { return TEXT("Semantic Search"); }
+
+	SEMANTICSEARCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
 		meta = (ToolTip = "Content browser paths to include in the semantic search index.", RelativeToGameContentDir))
@@ -41,7 +43,7 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Config, Category = "Vector Index",
 		meta = (ToolTip = "Index type is managed via Tools > Semantic Search."))
-	ESemanticSearchIndexType IndexType = ESemanticSearchIndexType::Flat;
+	ESemanticSearchIndexType IndexType = ESemanticSearchIndexType::PQ;
 
 	UPROPERTY(EditAnywhere, Config, Category = "Vector Index",
 		meta = (EditCondition = "IndexType == ESemanticSearchIndexType::PQ", EditConditionHides,

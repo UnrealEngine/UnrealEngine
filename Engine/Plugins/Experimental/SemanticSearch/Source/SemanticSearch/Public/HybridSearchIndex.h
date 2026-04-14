@@ -97,6 +97,9 @@ public:
 	/** Access the BM25 index directly (e.g. for diagnostics). */
 	FBM25Index& GetBM25Index();
 
+	/** Reset BM25 and failed sets. Used when re-indexing all assets from scratch. */
+	SEMANTICSEARCH_API void ResetBM25AndFailedState();
+
 	/** Number of assets currently in the vector index. */
 	SEMANTICSEARCH_API int32 GetIndexedCount() const;
 
@@ -105,6 +108,9 @@ public:
 
 	/** Number of assets that failed to index. */
 	SEMANTICSEARCH_API int32 GetFailedCount() const;
+
+	/** Check if a specific asset is in the failed set. */
+	SEMANTICSEARCH_API bool IsFailed(int64 AssetID) const;
 
 	/**
 	 * Save the full index (vector + BM25 + package hashes) to a file.
