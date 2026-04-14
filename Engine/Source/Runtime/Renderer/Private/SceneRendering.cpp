@@ -3690,6 +3690,12 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 			i, ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y,
 			UpperBound.Min.X, UpperBound.Min.Y, UpperBound.Max.X, UpperBound.Max.Y);
 
+		// ViewRect overlap is expected for views using mobile multi-view/texture arrays.
+		if (Views[i].GetMultiViewCount() > 1)
+		{
+			continue;
+		}
+
 		for (int32 j = i + 1; j < Views.Num(); j++)
 		{
 			const FIntRect& OtherUpperBound = Views[j].UpperBoundViewRect;
