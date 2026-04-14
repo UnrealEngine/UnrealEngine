@@ -202,10 +202,6 @@ void FMaterialGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 		{
 			Params.WireColor = UMaterialGraphSchema::GetColorForConnectionType(ValueTypeObj->ValueType);
 		}
-		else
-		{
-			Params.WireColor = MaterialGraphSchema->GetPinTypeColor(InputPin->PinType);
-		}
 	}
 
 	const bool bDeemphasizeUnhoveredPins = HoveredPins.Num() > 0;
