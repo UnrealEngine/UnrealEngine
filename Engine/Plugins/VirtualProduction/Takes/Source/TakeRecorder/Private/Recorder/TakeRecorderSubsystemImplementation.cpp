@@ -3,7 +3,6 @@
 #include "TakeRecorderSubsystemImplementation.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Dialog/SMessageDialog.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "ITakeRecorderModule.h"
 #include "ITakeRecorderNamingTokensModule.h"
@@ -24,6 +23,7 @@
 #include "ITakeRecorderSourcesManager.h"
 
 #if WITH_EDITOR
+#include "Dialog/SMessageDialog.h"
 #include "ILevelSequenceEditorToolkit.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "NamingTokens.h"

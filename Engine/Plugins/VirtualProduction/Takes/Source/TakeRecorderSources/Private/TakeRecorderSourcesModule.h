@@ -6,6 +6,7 @@
 #include "ITakeRecorderSourcesModule.h"
 #include "Misc/CoreMisc.h"
 #include "Templates/SharedPointer.h"
+#include "Framework/Commands/UICommandList.h"
 
 #if WITH_EDITOR
 #include "LevelEditor.h"
