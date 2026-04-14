@@ -142,7 +142,7 @@ EActiveTimerReturnType FSimpleViewTabAutosizeHelper::HandleAutosizeTimer(const d
 	}
 	else
 	{
-		ExistingTab->SetShouldAutosize(true);
+		ExistingTab->SetAutosizePolicy(EDockTabAutosizePolicy::VerticalOnly);
 
 		ExistingTab->Invalidate(EInvalidateWidgetReason::Layout);
 		ExistingTab->SlatePrepass(FSlateApplicationBase::Get().GetApplicationScale());
@@ -198,7 +198,7 @@ void FSimpleViewTabAutosizeHelper::AutoSize(const TSharedRef<SDockTab>& InDockTa
 		UnregisterAutoSizeTimer(InDockTab);
 		UnregisterResetAutosizeTimer(InDockTab);
 
-		InDockTab->SetShouldAutosize(false);
+		InDockTab->SetAutosizePolicy(EDockTabAutosizePolicy::None);
 		InDockTab->Invalidate(EInvalidateWidgetReason::Layout);
 	}
 }
@@ -213,7 +213,9 @@ void FSimpleViewTabAutosizeHelper::RegisterResetAutosizeTimer(const TSharedRef<S
 			{
 				if (const TSharedPtr<SDockTab> Tab = WeakTab.Pin())
 				{
-					Tab->SetShouldAutosize(bInAutosize);
+					const EDockTabAutosizePolicy AutosizePolicy = bInAutosize
+						? EDockTabAutosizePolicy::VerticalOnly : EDockTabAutosizePolicy::None;
+					Tab->SetAutosizePolicy(AutosizePolicy);
 					Tab->Invalidate(EInvalidateWidgetReason::Layout);
 
 					UnregisterResetAutosizeTimer(Tab.ToSharedRef());
