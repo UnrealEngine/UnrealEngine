@@ -214,16 +214,20 @@ void UAutomationTestToolsetSubsystem::HandleTestsAvailable(EAutomationController
 void UAutomationTestToolsetSubsystem::HandleTestsRefreshed()
 {
 	bControllerReady = true;
-	bDiscoveryRequested = false;
 
-	TSharedPtr<AutomationFilterCollection> Filters = MakeShared<AutomationFilterCollection>();
-	AutomationController->SetFilter(Filters);
-	AutomationController->SetVisibleTestsEnabled(true);
-
-	if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
+	if (bDiscoveryRequested)
 	{
-		PendingDiscoveryResult->SetValue(TEXT("{\"status\": \"ready\"}"));
-		PendingDiscoveryResult.Reset();
+		bDiscoveryRequested = false;
+
+		TSharedPtr<AutomationFilterCollection> Filters = MakeShared<AutomationFilterCollection>();
+		AutomationController->SetFilter(Filters);
+		AutomationController->SetVisibleTestsEnabled(true);
+
+		if (PendingDiscoveryResult.IsValid() && !PendingDiscoveryResult->bIsComplete)
+		{
+			PendingDiscoveryResult->SetValue(TEXT("{\"status\": \"ready\"}"));
+			PendingDiscoveryResult.Reset();
+		}
 	}
 }
 
