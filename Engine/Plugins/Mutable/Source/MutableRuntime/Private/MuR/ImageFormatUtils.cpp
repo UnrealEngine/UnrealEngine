@@ -496,6 +496,39 @@ namespace
 		}
 	}
 	
+	void SubImageVec1ToVec4_U8(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To)
+	{
+		for (uint16 Y = 0; Y < SubSize.Y; ++Y)
+		{
+			for (uint16 X = 0; X < SubSize.X; ++X)
+			{
+				uint8* ToPtr         = To   + (Y*ToSize.X   + X)*4;
+				const uint8* FromPtr = From + (Y*FromSize.X + X)*1;
+
+				// TODO: Optimize.
+				ToPtr[0] = FromPtr[0];	
+				ToPtr[1] = FromPtr[0];	
+				ToPtr[2] = FromPtr[0];
+				ToPtr[3] = 255;
+			}
+		}
+	}
+
+	void SubImageVec4ToVec1_U8(FImageSize FromSize, FImageSize ToSize, FImageSize SubSize, const uint8* RESTRICT From, uint8* RESTRICT To)
+	{
+		for (uint16 Y = 0; Y < SubSize.Y; ++Y)
+		{
+			for (uint16 X = 0; X < SubSize.X; ++X)
+			{
+				uint8* ToPtr         = To   + (Y*ToSize.X   + X)*1;
+				const uint8* FromPtr = From + (Y*FromSize.X + X)*4;
+
+				// TODO: Optimize.
+				ToPtr[0] = FromPtr[0];	
+			}
+		}
+	}
+
 
 	UncompressedFormatFuncType* SelectUncompressedFormatFunction(EImageFormat DstFormat, EImageFormat SrcFormat)
 	{
@@ -512,6 +545,10 @@ namespace
 				{
 					return SubImageVec4ToVec3_U8;
 				}
+				case EImageFormat::L_UByte:
+				{
+					return SubImageVec4ToVec1_U8;
+				}
 			}
 			break;
 		}
@@ -525,6 +562,16 @@ namespace
 				}
 			}
 			break;
+		}
+		case EImageFormat::L_UByte:
+		{
+			switch (DstFormat)
+			{
+				case EImageFormat::RGBA_UByte:
+				{
+					return SubImageVec1ToVec4_U8;
+				}
+			}
 		}
 		}
 		return UncompressedFormatFuncNoOp;
