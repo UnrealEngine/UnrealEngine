@@ -29,6 +29,7 @@ void UPCGTexture2DBaseData::CopyTexture2DBaseData(UPCGTexture2DBaseData* NewText
 	CopyBaseSurfaceData(NewTextureData);
 
 	NewTextureData->Format = Format;
+	NewTextureData->NumMips = NumMips;
 	NewTextureData->Filter = Filter;
 	NewTextureData->TextureHandle = TextureHandle;
 	NewTextureData->Bounds = Bounds;

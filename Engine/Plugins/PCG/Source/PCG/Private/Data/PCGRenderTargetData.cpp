@@ -25,6 +25,9 @@ void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, co
 		Height = RenderTarget->SizeY;
 		Format = RenderTarget->GetFormat();
 
+		const FTextureRHIRef InitRHI = GetTextureRHI();
+		NumMips = InitRHI ? InitRHI->GetDesc().NumMips : 0;
+
 		if (!bSkipReadbackToCPU)
 		{
 			if (FTextureRenderTargetResource* RTResource = RenderTarget->GameThread_GetRenderTargetResource())

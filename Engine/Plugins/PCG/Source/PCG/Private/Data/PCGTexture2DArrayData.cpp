@@ -69,6 +69,7 @@ bool UPCGTexture2DArrayData::InitializeInternal(const FPCGTexture2DArrayDataInit
 		const FRHITextureDesc& Desc = GetRHI()->GetDesc();
 		Resolution = Desc.Extent;
 		ArraySize = Desc.ArraySize;
+		NumMips = Desc.NumMips;
 		Format = Desc.Format;
 	}
 
@@ -100,6 +101,7 @@ void UPCGTexture2DArrayData::CopyTexture2DArrayData(UPCGTexture2DArrayData* NewT
 	NewTextureData->ResourceType = ResourceType;
 	NewTextureData->Resolution = Resolution;
 	NewTextureData->ArraySize = ArraySize;
+	NewTextureData->NumMips = NumMips;
 	NewTextureData->Format = Format;
 	NewTextureData->Filter = Filter;
 	NewTextureData->Bounds = Bounds;
