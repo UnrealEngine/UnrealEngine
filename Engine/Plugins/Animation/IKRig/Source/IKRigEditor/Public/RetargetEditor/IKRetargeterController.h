@@ -485,6 +485,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API bool RenameRetargetOverrideSet(FName InOverrideSetName, FName InNewName);
 
+	/** Duplicate an existing override set, creating a new set with all the same property overrides.
+	* @param InOverrideSetName    The name of the override set to duplicate.
+	* @return The name of the new duplicated override set (guaranteed unique). */
+	UFUNCTION(BlueprintCallable, Category="IK Retarget")
+	UE_API FName DuplicateRetargetOverrideSet(FName InOverrideSetName);
+
+	/** Reorder an override set relative to another set.
+	* The dragged set becomes a sibling of the target (same parent) and is placed before or after it.
+	* @param InSetToMove      The override set to move.
+	* @param InTargetSet      The override set to position relative to.
+	* @param bInsertAfter     If true, insert after target. If false, insert before. */
+	UE_API void ReorderOverrideSet(FName InSetToMove, FName InTargetSet, bool bInsertAfter);
+
 	/** Assign a parent to the given override set.
 	* NOTE: Override sets can be applied hierarchically to make for easy composition of property overrides.
 	* @param InOverrideSetName    The name of the override set to re-parent.

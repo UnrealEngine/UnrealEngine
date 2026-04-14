@@ -13,6 +13,7 @@
 #include "Net/ReplayPlaylistTracker.h"
 #include "RetargetEditor/IKRetargetEditorStyle.h"
 #include "RigEditor/IKRigStructViewer.h"
+#include "Framework/Commands/GenericCommands.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
@@ -283,8 +284,10 @@ void SIKRetargetOverrideManager::Construct(
 	
 	TextFilter = MakeShareable(new FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString));
 
+	BindCommands();
+
 	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bAllowSearch = true;
 	DetailsViewArgs.bLockable = false;
 	DetailsViewArgs.bUpdatesFromSelection = false;
 	DetailsViewArgs.bAllowMultipleTopLevelObjects = false;
@@ -505,6 +508,30 @@ void SIKRetargetOverrideManager::RefreshTreeView(bool IsInitialSetup)
 		}
 	}
 
+	// sort root elements and children by DisplayOrder
+	auto SortByDisplayOrder = [&AllOverrideSets](const TSharedPtr<FIKRetargetOverrideSetElement>& A, const TSharedPtr<FIKRetargetOverrideSetElement>& B)
+	{
+		if (!A || !B)
+		{
+			return false;
+		}
+		const FRetargetOverrideSet* SetA = AllOverrideSets.Find(A->Name);
+		const FRetargetOverrideSet* SetB = AllOverrideSets.Find(B->Name);
+		if (SetA && SetB)
+		{
+			return SetA->DisplayOrder < SetB->DisplayOrder;
+		}
+		return false;
+	};
+	RootElements.Sort(SortByDisplayOrder);
+	for (const TSharedPtr<FIKRetargetOverrideSetElement>& Element : AllElements)
+	{
+		Element->Children.Sort([&SortByDisplayOrder](const TWeakPtr<FIKRetargetOverrideSetElement>& A, const TWeakPtr<FIKRetargetOverrideSetElement>& B)
+		{
+			return SortByDisplayOrder(A.Pin(), B.Pin());
+		});
+	}
+
 	if (IsInitialSetup)
 	{
 		for (const TSharedPtr<FIKRetargetOverrideSetElement>& Root : RootElements)
@@ -648,11 +675,36 @@ TSharedPtr<SWidget> SIKRetargetOverrideManager::OnGenerateContextMenu()
 			TSharedPtr<ITableRow> RowWidget = TreeView->WidgetFromItem(Selection[0]);
 			if (RowWidget.IsValid())
 			{
-				TSharedPtr<SIKRetargetOverrideSetRow> SetRow = StaticCastSharedRef<SIKRetargetOverrideSetRow>(RowWidget->AsWidget());
-				if (SetRow.IsValid())
+				TSharedRef<SWidget> Widget = RowWidget->AsWidget();
+				SIKRetargetOverrideSetRow* SetRow = static_cast<SIKRetargetOverrideSetRow*>(&Widget.Get());
+				if (SetRow)
 				{
 					SetRow->OnRequestRename();
 				}
+			}
+		}),
+		FCanExecuteAction::CreateLambda([this]()
+		{
+			return TreeView.IsValid() && TreeView->GetNumItemsSelected() == 1;
+		})));
+
+		MenuBuilder.AddMenuEntry(
+		LOCTEXT("AddChildItem", "Add Child"),
+		LOCTEXT("AddChildLabel", "Create a new override set parented under the selected set."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+		FUIAction(FExecuteAction::CreateLambda([this]()
+		{
+			TArray<TSharedPtr<FIKRetargetOverrideSetElement>> Selection = TreeView->GetSelectedItems();
+			if (Selection.IsEmpty())
+			{
+				return;
+			}
+
+			const FName ParentName = Selection[0]->Name;
+			const FName ChildName = EditorController.Pin()->AssetController->AddNewRetargetOverrideSet(FName("NewChildOverrideSet"));
+			if (ChildName != NAME_None)
+			{
+				EditorController.Pin()->AssetController->SetParentOverrideSet(ChildName, ParentName);
 			}
 		}),
 		FCanExecuteAction::CreateLambda([this]()
@@ -737,6 +789,67 @@ TSharedPtr<SWidget> SIKRetargetOverrideManager::OnGenerateContextMenu()
 	return MenuBuilder.MakeWidget();
 }
 
+void SIKRetargetOverrideManager::BindCommands()
+{
+	CommandList = MakeShared<FUICommandList>();
+
+	CommandList->MapAction(
+		FGenericCommands::Get().Delete,
+		FExecuteAction::CreateSP(this, &SIKRetargetOverrideManager::DeleteSelectedOverrideSet),
+		FCanExecuteAction::CreateSP(this, &SIKRetargetOverrideManager::HasSelectedOverrideSet));
+
+	CommandList->MapAction(
+		FGenericCommands::Get().Rename,
+		FExecuteAction::CreateSP(this, &SIKRetargetOverrideManager::RenameSelectedOverrideSet),
+		FCanExecuteAction::CreateSP(this, &SIKRetargetOverrideManager::HasSelectedOverrideSet));
+}
+
+FReply SIKRetargetOverrideManager::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList.IsValid() && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return SCompoundWidget::OnKeyDown(InGeometry, InKeyEvent);
+}
+
+void SIKRetargetOverrideManager::DeleteSelectedOverrideSet()
+{
+	TArray<TSharedPtr<FIKRetargetOverrideSetElement>> Selection = TreeView->GetSelectedItems();
+	if (Selection.IsEmpty())
+	{
+		return;
+	}
+
+	const FName SetToDelete = Selection[0]->Name;
+	EditorController.Pin()->AssetController->RemoveRetargetOverrideSet(SetToDelete);
+}
+
+void SIKRetargetOverrideManager::RenameSelectedOverrideSet()
+{
+	TArray<TSharedPtr<FIKRetargetOverrideSetElement>> Selection = TreeView->GetSelectedItems();
+	if (Selection.IsEmpty())
+	{
+		return;
+	}
+
+	TSharedPtr<ITableRow> RowWidget = TreeView->WidgetFromItem(Selection[0]);
+	if (RowWidget.IsValid())
+	{
+		TSharedRef<SWidget> Widget = RowWidget->AsWidget();
+		SIKRetargetOverrideSetRow* SetRow = static_cast<SIKRetargetOverrideSetRow*>(&Widget.Get());
+		if (SetRow)
+		{
+			SetRow->OnRequestRename();
+		}
+	}
+}
+
+bool SIKRetargetOverrideManager::HasSelectedOverrideSet() const
+{
+	return TreeView.IsValid() && TreeView->GetNumItemsSelected() > 0;
+}
+
 FReply SIKRetargetOverrideManager::OnDragDetected(
 	const FGeometry& MyGeometry,
 	const FPointerEvent& MouseEvent)
@@ -801,7 +914,17 @@ FReply SIKRetargetOverrideManager::OnAcceptDrop(
 		return FReply::Unhandled();
 	}
 
-	EditorController.Pin()->AssetController->SetParentOverrideSet(DraggedElement.Get()->Name, TargetElement.Get()->Name);
+	if (DropZone == EItemDropZone::OntoItem)
+	{
+		// drop onto item = parent the dragged set to the target
+		EditorController.Pin()->AssetController->SetParentOverrideSet(DraggedElement.Get()->Name, TargetElement.Get()->Name);
+	}
+	else
+	{
+		// drop above/below item = reorder as sibling (same parent as target)
+		const bool bInsertAfter = (DropZone == EItemDropZone::BelowItem);
+		EditorController.Pin()->AssetController->ReorderOverrideSet(DraggedElement.Get()->Name, TargetElement.Get()->Name, bInsertAfter);
+	}
 
 	return FReply::Handled();
 }
