@@ -13,6 +13,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Templates/Function.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVersePathRegistry, Log, All);
 
@@ -234,6 +235,12 @@ public:
 
 	/** Removes all registered paths */
 	ASSETREGISTRY_API void Empty();
+
+	/**
+	 * Invokes Visitor(FPathHandle, const FPathData&) for every path currently registered in the registry.
+	 * The visitor is called under a read lock, so it must not perform any write operations on the registry.
+	 */
+	ASSETREGISTRY_API void ForEachPath(TFunctionRef<void(FPathHandle, const FPathData&)> Visitor) const;
 
 private:
 	friend class ::FSolarisIde;
