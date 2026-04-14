@@ -111,6 +111,7 @@ protected:
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	
 	UE_API virtual void MarkInstancesAsGarbage();
 
@@ -194,6 +195,11 @@ public:
 #if WITH_EDITORONLY_DATA
 	virtual UObject* GetEditorOnlyData() override { return EditorAsset.Get();}
 	virtual const UObject* GetEditorOnlyData() const override { return EditorAsset.Get();}
+
+	// Transient storage for pre-rename asset paths, used by EditorAsset::PostRename
+	// These are set before EditorAsset->Rename() and cleared after
+	FString PreRenameOldAssetPath;
+	FString PreRenameNewAssetPath;
 #endif
 	
 #if WITH_EDITOR

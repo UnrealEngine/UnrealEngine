@@ -3,6 +3,7 @@
 #include "RigVMRuntimeAsset.h"
 
 #include "RigVMHost.h"
+#include "RigVMCore/RigVMMemoryStorage.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ObjectSaveContext.h"
@@ -137,6 +138,42 @@ void URigVMRuntimeAsset::PostDuplicate(bool bDuplicateForPIE)
 #if WITH_EDITORONLY_DATA
 	const FString NewEditorAssetName = FString::Printf(TEXT("%s_EditorOnly"), *GetName());
 	EditorAsset->Rename(*NewEditorAssetName, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+#endif
+}
+
+void URigVMRuntimeAsset::PostRename(UObject* OldOuter, const FName OldName)
+{
+	Super::PostRename(OldOuter, OldName);
+#if WITH_EDITORONLY_DATA
+	// Whenever the asset is renamed/moved, generated classes parented to the old package
+	// are not moved to the new package automatically (see FAssetRenameManager), so we
+	// have to manually perform the move/rename, to avoid invalid reference to the old package
+	
+	// Note: while asset duplication doesn't duplicate the classes either, it is not a problem there
+	// because we always recompile in post duplicate.
+	TArray<UObject*> Objects;
+	GetObjectsWithOuter(OldOuter->GetPackage(), Objects, EGetObjectsFlags::None);
+	for (UObject* Object : Objects)
+	{
+		if (URigVMMemoryStorageGeneratorClass* MemoryClass = Cast<URigVMMemoryStorageGeneratorClass>(Object))
+		{
+			MemoryClass->Rename(nullptr, GetPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+		}
+	}
+
+	// Store the RuntimeAsset's old/new paths for EditorAsset to use in its PostRename.
+	// This is needed because by the time EditorAsset::PostRename is called, we've lost
+	// access to the old package path (OldOuter for EditorAsset will be this RuntimeAsset,
+	// which has already been moved to the new location).
+	PreRenameOldAssetPath = FString::Printf(TEXT("%s.%s"), *OldOuter->GetPathName(), *OldName.ToString());
+	PreRenameNewAssetPath = GetPathName();
+
+	const FString NewEditorAssetName = FString::Printf(TEXT("%s_EditorOnly"), *GetName());
+	EditorAsset->Rename(*NewEditorAssetName, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+
+	// Clear after EditorAsset has used them
+	PreRenameOldAssetPath.Empty();
+	PreRenameNewAssetPath.Empty();
 #endif
 }
 
