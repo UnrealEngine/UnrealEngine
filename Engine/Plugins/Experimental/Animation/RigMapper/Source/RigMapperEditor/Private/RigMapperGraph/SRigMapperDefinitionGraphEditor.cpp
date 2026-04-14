@@ -45,6 +45,14 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 	SGraphEditor::FGraphEditorEvents GraphEvents;
 	// GraphEvents.OnCreateActionMenu = SGraphEditor::FOnCreateActionMenu::CreateSP(this, &SPhysicsAssetGraph::OnCreateGraphActionMenu);
 	GraphEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &SRigMapperDefinitionGraphEditor::HandleSelectionChanged);
+	GraphEvents.OnTextCommitted = FOnNodeTextCommitted::CreateLambda(
+		[](const FText& InText, ETextCommit::Type CommitInfo, UEdGraphNode* InNode)
+		{
+			if (InNode && CommitInfo != ETextCommit::OnCleared)
+			{
+				InNode->OnRenameNode(InText.ToString());
+			}
+		});
 	// GraphEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &SPhysicsAssetGraph::HandleNodeDoubleClicked);	
 
 	URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(InDefinition->EditorGraph);
@@ -268,11 +276,11 @@ void SRigMapperDefinitionGraphEditor::HandleSelectionChanged(const TSet<UObject*
 			OnSelectionChanged.Execute(Nodes);
 		}
 
-		TArray<URigMapperDefinitionEditorGraphNode*> SelectedNodes;
+		TArray<UEdGraphNode*> SelectedNodes;
 
 		for (UObject* Obj : Nodes)
 		{
-			if (URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(Obj))
+			if (UEdGraphNode* Node = Cast<UEdGraphNode>(Obj))
 			{
 				SelectedNodes.Add(Node);
 			}
@@ -317,12 +325,12 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 	const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
 	TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(FGenericCommands::Get().Delete->GetDescription());
 
-	TArray<URigMapperDefinitionEditorGraphNode*> NodesToDelete;
+	TArray<UEdGraphNode*> NodesToDelete;
 	NodesToDelete.Reserve(Selection.Num());
 
 	for (UObject* Obj : Selection)
 	{
-		if (URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(Obj))
+		if (UEdGraphNode* Node = Cast<UEdGraphNode>(Obj))
 		{
 			NodesToDelete.Add(Node);
 		}
@@ -339,10 +347,6 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 		Node->DestroyNode();
 	}
 	GraphEditor->ClearSelectionSet();
-	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(CurrentGraph))
-	{
-		RigMapperGraph->GetDefinition()->BroadcastDefinitionModified();
-	}
 }
 
 bool SRigMapperDefinitionGraphEditor::CanDeleteNodes()

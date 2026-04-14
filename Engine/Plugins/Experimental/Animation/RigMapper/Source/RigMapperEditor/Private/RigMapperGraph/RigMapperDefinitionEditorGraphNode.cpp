@@ -8,6 +8,7 @@
 #include "RigMapperUtils.h"
 #include "PropertyEditorModule.h"
 #include "EdGraph/EdGraphPin.h"
+#include "SGraphNodeComment.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraphNode)
 
@@ -26,6 +27,10 @@ TSharedPtr<SGraphNode> URigMapperDefinitionEditorGraphNode::NodeFactory::CreateN
 		GraphNode->SlatePrepass();
 		ThisNode->SetDimensions(GraphNode->GetDesiredSize());		
 		return GraphNode;
+	}
+	if (URigMapperCommentNode* CommentNode = Cast<URigMapperCommentNode>(Node))
+	{
+		return SNew(SGraphNodeComment, CommentNode);
 	}
 	return nullptr;
 }
@@ -468,5 +473,14 @@ void URigMapperDefinitionEditorGraphNode_Output::ApplyToDefinition(URigMapperDef
 void URigMapperDefinitionEditorGraphNode_NullOutput::ApplyToDefinition(URigMapperDefinition* OutDefinition) const
 {
 	OutDefinition->NullOutputs.Add(NodeName);
+}
+
+void URigMapperCommentNode::OnRenameNode(const FString& NewName)
+{
+	Super::OnRenameNode(NewName);
+	if (UEdGraph* Graph = GetGraph())
+	{
+		Graph->NotifyGraphChanged();
+	}
 }
 #undef LOCTEXT_NAMESPACE
