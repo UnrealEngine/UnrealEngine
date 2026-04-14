@@ -402,6 +402,7 @@ void FDataflowGuidesToJointsNode::UpdateSkeletalMesh(UE::Dataflow::FContext& Con
 
 		InOutSkeletalMesh->SetSkeleton(InOutSkeleton);
 		InOutSkeletalMesh->SetRefSkeleton(InOutSkeleton->GetReferenceSkeleton());
+		InOutSkeleton->RebuildLinkup(InOutSkeletalMesh);
 		InOutSkeletalMesh->CalculateInvRefMatrices();
 
 		if (!bIsCopied)
