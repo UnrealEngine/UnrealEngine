@@ -6,6 +6,7 @@
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Images/SImage.h"
@@ -14,7 +15,7 @@
 #include "Styling/AppStyle.h"
 #include "Styling/ProjectLauncherStyle.h"
 #include "Misc/PackageName.h"
-#include "HAL/FileManager.h"
+#include "Interfaces/IPluginManager.h"
 
 
 #define LOCTEXT_NAMESPACE "SCustomLaunchMapListView"
@@ -27,6 +28,8 @@ void SCustomLaunchMapListView::Construct(const FArguments& InArgs, TSharedRef<Pr
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	SelectedMaps = InArgs._SelectedMaps;
 	ProjectPath = InArgs._ProjectPath;
+	OnMapFilterChanged = InArgs._OnMapFilterChanged;
+	MapSourceFlags = InArgs._MapSourceFlags;
 
 	ChildSlot
 	[
@@ -73,6 +76,32 @@ TSharedRef<SWidget> SCustomLaunchMapListView::MakeControlsWidget()
 		]
 
 		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(8, 0, 0, 0)
+		[
+			SNew(SComboButton)
+			.HasDownArrow(true)
+			.ToolTipText(LOCTEXT("FilterMenuTooltip", "Toggle visibility of additional map sources"))
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.OnGetMenuContent_Lambda([this]()
+			{
+				return MakeFilterMenuContent();
+			})
+			.ButtonContent()
+			[
+				SNew(SImage)
+				.DesiredSizeOverride(FVector2D(16,16))
+				.Image(FAppStyle::GetBrush("Icons.Filter"))
+				.ColorAndOpacity_Lambda([this]()
+				{
+					return HasAnyFilterEnabled()
+						? FAppStyle::Get().GetSlateColor("Colors.AccentBlue")
+						: FSlateColor::UseForeground();
+				})
+			]
+		]
+
+		+SHorizontalBox::Slot()
 		.FillWidth(1)
 		.Padding(4,0)
 		[
@@ -84,6 +113,62 @@ TSharedRef<SWidget> SCustomLaunchMapListView::MakeControlsWidget()
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
+bool SCustomLaunchMapListView::HasAnyFilterEnabled() const
+{
+	return MapSourceFlags != EMapSourceFlags::None;
+}
+
+TSharedRef<SWidget> SCustomLaunchMapListView::MakeFilterMenuContent()
+{
+	TFunction<TSharedRef<SWidget>(const FText&, EMapSourceFlags)> MakeFilterCheckBox = [this](const FText& Label, EMapSourceFlags Flag) -> TSharedRef<SWidget>
+	{
+		return SNew(SCheckBox)
+			.IsChecked_Lambda([this, Flag]() { return EnumHasAnyFlags(MapSourceFlags, Flag) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([this, Flag](ECheckBoxState NewState)
+			{
+				if (NewState == ECheckBoxState::Checked)
+				{
+					MapSourceFlags |= Flag;
+				}
+				else
+				{
+					MapSourceFlags &= ~Flag;
+				}
+				RefreshMapList();
+				OnMapFilterChanged.ExecuteIfBound(MapSourceFlags);
+			})
+			[
+				SNew(STextBlock)
+				.Text(Label)
+			];
+	};
+
+	return SNew(SBox)
+		.Padding(FMargin(0, 4))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(8, 4)
+			[
+				MakeFilterCheckBox(LOCTEXT("FilterMyDevContent", "My Developer Content"), EMapSourceFlags::MyDeveloperContent)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(8, 4)
+			[
+				MakeFilterCheckBox(LOCTEXT("FilterOtherDevContent", "Other Developers Content"), EMapSourceFlags::OtherDeveloperContent)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(8, 4)
+			[
+				MakeFilterCheckBox(LOCTEXT("FilterProjectPlugins", "Project Plugins"), EMapSourceFlags::ProjectPlugins)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(8, 4)
+			[
+				MakeFilterCheckBox(LOCTEXT("FilterEngineContent", "Engine Content"), EMapSourceFlags::EngineContent)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(8, 4)
+			[
+				MakeFilterCheckBox(LOCTEXT("FilterEnginePlugins", "Engine Plugins"), EMapSourceFlags::EnginePlugins)
+			]
+		];
+}
 
 void SCustomLaunchMapListView::GetMapTreeNodeChildren(FMapTreeNodePtr Node, TArray<FMapTreeNodePtr>& OutChildren)
 {
@@ -256,7 +341,6 @@ void SCustomLaunchMapListView::RefreshMapListInternal()
 
 	// decide what to show
 	bool bShowProjectMaps = !ProjectPath.Get().IsEmpty();
-	bool bShowEngineMaps = false;
 
 	TArray<FString> AvailableMaps;
 	const FString WildCard = FString::Printf(TEXT("*%s"), *FPackageName::GetMapPackageExtension());
@@ -273,9 +357,34 @@ void SCustomLaunchMapListView::RefreshMapListInternal()
 			ProjectContentDir = FPaths::Combine(FPaths::RootDir(), ProjectContentDir);
 		}
 
+		// determine the developers content directory and current user's folder for filtering
+		const FString DevelopersSubDir = FString(TEXT("/")) + FString(FPaths::DevelopersFolderName()) + TEXT("/");
+		const FString MyDeveloperSubDir = FString(TEXT("/")) + FString(FPaths::DevelopersFolderName()) + TEXT("/") + FPaths::GameUserDeveloperFolderName() + TEXT("/");
+
 		TArray<FString> ProjectMaps = Model->GetAvailableProjectMapPaths(ProjectBasePath);
 		for (FString& ProjectMap : ProjectMaps)
 		{
+			// check if this map is in a developers folder
+			FString RelativePath = ProjectMap;
+			RelativePath.RemoveFromStart(*ProjectContentDir);
+			RelativePath.ReplaceCharInline('\\', '/');
+
+			const bool bIsInDevelopersDir = RelativePath.StartsWith(*DevelopersSubDir);
+			if (bIsInDevelopersDir)
+			{
+				const bool bIsMyDeveloperContent = RelativePath.StartsWith(*MyDeveloperSubDir);
+
+				if (bIsMyDeveloperContent && !EnumHasAnyFlags(MapSourceFlags, EMapSourceFlags::MyDeveloperContent))
+				{
+					continue;
+				}
+
+				if (!bIsMyDeveloperContent && !EnumHasAnyFlags(MapSourceFlags, EMapSourceFlags::OtherDeveloperContent))
+				{
+					continue;
+				}
+			}
+
 			AvailableMaps.AddUnique(FPaths::GetBaseFilename(ProjectMap));
 
 			ProjectMap.RemoveFromStart(*ProjectContentDir);
@@ -283,24 +392,57 @@ void SCustomLaunchMapListView::RefreshMapListInternal()
 			AddMapPath(ProjectName / ProjectMap);
 		}
 	}
-	else
+
+
+	// show maps from the engine
+	if (EnumHasAnyFlags(MapSourceFlags, EMapSourceFlags::EngineContent) || !bShowProjectMaps)
 	{
-		bShowEngineMaps = true;
-	}
-	
-	
-	// show maps from the engine (fallback)
-	if (bShowEngineMaps)
-	{
-		FString EngineMapDir = FPaths::Combine(FPaths::EngineContentDir(), TEXT("Maps"));
+		FString EngineContentDir = FPaths::ConvertRelativePathToFull(FPaths::EngineContentDir());
 		TArray<FString> EngineMaps = Model->GetAvailableEngineMapPaths();
 		for (FString& EngineMap : EngineMaps)
 		{
 			AvailableMaps.AddUnique(FPaths::GetBaseFilename(EngineMap));
 
-			EngineMap.RemoveFromStart(*EngineMapDir);
+			EngineMap = FPaths::ConvertRelativePathToFull(EngineMap);
+			EngineMap.RemoveFromStart(*EngineContentDir);
 			EngineMap.ReplaceCharInline('\\', '/');
 			AddMapPath(TEXT("Engine") / EngineMap);
+		}
+	}
+
+	// show maps from plugins
+	if (EnumHasAnyFlags(MapSourceFlags, EMapSourceFlags::ProjectPlugins | EMapSourceFlags::EnginePlugins))
+	{
+		TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetEnabledPluginsWithContent();
+		for (const TSharedRef<IPlugin>& Plugin : Plugins)
+		{
+			FString ContentDir = FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
+			if (ContentDir.IsEmpty())
+			{
+				continue;
+			}
+
+			EPluginType PluginType = Plugin->GetType();
+			const bool bIsProjectPlugin = (PluginType == EPluginType::Project || PluginType == EPluginType::Mod || PluginType == EPluginType::External);
+			const bool bIsEnginePlugin = (PluginType == EPluginType::Engine || PluginType == EPluginType::Enterprise);
+
+			if (!(bIsProjectPlugin && EnumHasAnyFlags(MapSourceFlags, EMapSourceFlags::ProjectPlugins)) &&
+				!(bIsEnginePlugin && EnumHasAnyFlags(MapSourceFlags, EMapSourceFlags::EnginePlugins)))
+			{
+				continue;
+			}
+
+			FString PluginName = Plugin->GetFriendlyName();
+			TArray<FString> PluginMaps = Model->GetAvailablePluginMapPaths(ContentDir);
+			for (const FString& MapPath : PluginMaps)
+			{
+				AvailableMaps.AddUnique(FPaths::GetBaseFilename(MapPath));
+
+				FString RelativeMap = FPaths::ConvertRelativePathToFull(MapPath);
+				RelativeMap.RemoveFromStart(*ContentDir);
+				RelativeMap.ReplaceCharInline('\\', '/');
+				AddMapPath(PluginName / RelativeMap);
+			}
 		}
 	}
 

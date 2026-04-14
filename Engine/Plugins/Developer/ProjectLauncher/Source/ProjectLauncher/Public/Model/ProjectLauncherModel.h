@@ -314,11 +314,13 @@ namespace ProjectLauncher
 		/* Returns true if we can use a simplified layout for this profile */
 		UE_API bool CanUseSimplifiedLayout(const ILauncherProfileRef& Profile);
 
-		/* Get available maps for a project or engine */
+		/* Get available maps for a project, engine, or plugin */
 		UE_API TArray<FString> GetAvailableProjectMapNames(const FString& InProjectPath, bool bIncludeNonContentDirMaps = false);
 		UE_API TArray<FString> GetAvailableProjectMapPaths(const FString& InProjectPath, bool bIncludeNonContentDirMaps = false);
 		UE_API TArray<FString> GetAvailableEngineMapNames();
 		UE_API TArray<FString> GetAvailableEngineMapPaths();
+		UE_API TArray<FString> GetAvailablePluginMapNames(const FString& PluginContentDir);
+		UE_API TArray<FString> GetAvailablePluginMapPaths(const FString& PluginContentDir);
 
 		/* Get the current UAT command information for the given profile */
 		struct FUATCommandsDetail
@@ -355,8 +357,8 @@ namespace ProjectLauncher
 		UE_API void OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, EBuildTargetType InBuildTargetType, FString& InOutCommandLine );
 		UE_API void OnModifyUATCommandLine( FUATCommandPostProcessParameters& PostProcessParameters );
 
-		/* Get map paths for a project, caching results */
-		UE_API TArray<FString> GetAndCacheMapPaths(const FString& InOptionalProjectPath, bool bIncludeNonContentDirMaps = false);
+		/* Get map paths under a content directory, caching results */
+		UE_API TArray<FString> GetAndCacheMapPaths(const FString& InContentDir, bool bIncludeNonContentDirMaps = false);
 
 	private:
 		FString ConfigFileName;

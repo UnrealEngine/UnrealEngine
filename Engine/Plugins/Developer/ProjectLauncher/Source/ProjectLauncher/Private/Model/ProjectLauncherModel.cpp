@@ -1242,32 +1242,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return (Profile->GetBuildCookRunCommands().Num() == 1 && Profile->GetAutomatedTests().Num() == 0 && Profile->GetUATCommands().Num() == 1);
 	}
 
-	TArray<FString> FModel::GetAndCacheMapPaths(const FString& InOptionalProjectPath, bool bIncludeNonContentDirMaps) // @todo: map list parsing should ideally be asyncronous, showing a spinner in the map selector controls until its finished etc.
+	TArray<FString> FModel::GetAndCacheMapPaths(const FString& InContentDir, bool bIncludeNonContentDirMaps) // @todo: map list parsing should ideally be asyncronous, showing a spinner in the map selector controls until its finished etc.
 	{
-		// prepare values
-		FString ProjectPath;
-		FString ProjectName;
-		FString ContentDir;
-		bool bWantEngineMaps = InOptionalProjectPath.IsEmpty();
-		if (bWantEngineMaps)
-		{
-			ContentDir = FPaths::Combine(FPaths::EngineContentDir(), TEXT("Maps"));
-		}
-		else
-		{
-			ProjectPath = FPaths::IsRelative(InOptionalProjectPath) ? FPaths::Combine(FPaths::RootDir(), InOptionalProjectPath) : InOptionalProjectPath;
-			ProjectName = FPaths::GetBaseFilename(ProjectPath);
-			ContentDir = FPaths::Combine(ProjectPath, TEXT("Content")); // @todo: do we want to show plugin maps as well?
-		}
-				
-		// the editor has access to the asset registry which is must faster and will be up to date if new maps are added at runtime - if this is the project that's selected in the editor
+		// the editor has access to the asset registry which is much faster and will be up to date if new maps are added at runtime
 #if WITH_EDITOR
 		if (FPaths::IsProjectFilePathSet())
 		{
-			FString GlobalProjectFilePath = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
-			FString GlobalProjectPath = FPaths::GetPath(GlobalProjectFilePath);
+			FString GlobalProjectPath = FPaths::ConvertRelativePathToFull(FPaths::GetPath(FPaths::GetProjectFilePath()));
+			FString EngineDir = FPaths::ConvertRelativePathToFull(FPaths::EngineDir());
+			FString ContentDirFull = FPaths::ConvertRelativePathToFull(InContentDir);
 
-			if (!GlobalProjectPath.IsEmpty() && (GlobalProjectPath == ProjectPath || bWantEngineMaps) )
+			// only use the asset registry when the content directory is under the current project or engine tree
+			// (the asset registry only indexes content from the currently open project, engine, and their plugins)
+			if (!GlobalProjectPath.IsEmpty() && (FPaths::IsUnderDirectory(ContentDirFull, GlobalProjectPath) || FPaths::IsUnderDirectory(ContentDirFull, EngineDir) || bIncludeNonContentDirMaps))
 			{
 				// gather all world asset metadata
 				FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -1281,7 +1268,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					FString MapFileName = FPackageName::LongPackageNameToFilename(MapAsset.PackageName.ToString(), FPackageName::GetMapPackageExtension());
 					MapFileName = FPaths::ConvertRelativePathToFull(MapFileName);
 
-					if (FPaths::IsUnderDirectory(MapFileName, ContentDir) || bIncludeNonContentDirMaps)
+					if (FPaths::IsUnderDirectory(MapFileName, ContentDirFull) || bIncludeNonContentDirMaps)
 					{
 						MapFileList.Add( MapFileName );
 					}
@@ -1293,33 +1280,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 #endif
 
-		// check to see if we've cached this project's maps already
-		const TArray<FString>* CachedProjectMapListPtr = CachedMapPaths.Find(ProjectName);
-		if (CachedProjectMapListPtr != nullptr)
+		// check to see if we've cached these maps already
+		const TArray<FString>* CachedMapListPtr = CachedMapPaths.Find(InContentDir);
+		if (CachedMapListPtr != nullptr)
 		{
-			return *CachedProjectMapListPtr;
+			return *CachedMapListPtr;
 		}
-		else
-		{
-			// this is slow & currently blocking so show a wait dialog. 
-			// annoyingly this doesn't show up in UnrealFrontend because that uses FFeedbackContext rather than FFeedbackContextEditor
-			FScopedSlowTask SlowTask(0, LOCTEXT("CacheProjectMapsDesc","Caching project maps"));
-			SlowTask.MakeDialog();
 
-			// search for map files
-			TArray<FString> MapFileList;
-			const FString WildCard = FString::Printf(TEXT("*%s"), *FPackageName::GetMapPackageExtension());
-			IFileManager::Get().FindFilesRecursive(MapFileList, *ContentDir, *WildCard, true, false);
+		// this is slow & currently blocking so show a wait dialog. 
+		// annoyingly this doesn't show up in UnrealFrontend because that uses FFeedbackContext rather than FFeedbackContextEditor
+		FScopedSlowTask SlowTask(0, LOCTEXT("CacheProjectMapsDesc","Caching project maps"));
+		SlowTask.MakeDialog();
 
-			MapFileList.Sort();
-			CachedMapPaths.Add(ProjectName, MapFileList);
-			return MapFileList;
-		}
+		// search for map files
+		TArray<FString> MapFileList;
+		const FString WildCard = FString::Printf(TEXT("*%s"), *FPackageName::GetMapPackageExtension());
+		IFileManager::Get().FindFilesRecursive(MapFileList, *InContentDir, *WildCard, true, false);
+
+		MapFileList.Sort();
+		CachedMapPaths.Add(InContentDir, MapFileList);
+		return MapFileList;
 	}
 
 	TArray<FString> FModel::GetAvailableProjectMapNames( const FString& InProjectPath, bool bIncludeNonContentDirMaps)
 	{
-		TArray<FString> Maps = GetAndCacheMapPaths(InProjectPath, bIncludeNonContentDirMaps);
+		TArray<FString> Maps = GetAvailableProjectMapPaths(InProjectPath, bIncludeNonContentDirMaps);
 		for (FString& Map : Maps)
 		{
 			Map = FPaths::GetBaseFilename(Map);
@@ -1329,12 +1314,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TArray<FString> FModel::GetAvailableProjectMapPaths( const FString& InProjectPath, bool bIncludeNonContentDirMaps)
 	{
-		return GetAndCacheMapPaths(InProjectPath, bIncludeNonContentDirMaps);
+		const FString ProjectPath = FPaths::IsRelative(InProjectPath) ? FPaths::Combine(FPaths::RootDir(), InProjectPath) : InProjectPath;
+		const FString ContentDir = FPaths::Combine(ProjectPath, TEXT("Content"));
+		return GetAndCacheMapPaths(ContentDir, bIncludeNonContentDirMaps);
 	}
 
 	TArray<FString> FModel::GetAvailableEngineMapNames()
 	{
-		TArray<FString> Maps = GetAndCacheMapPaths(FString());
+		TArray<FString> Maps = GetAvailableEngineMapPaths();
 		for (FString& Map : Maps)
 		{
 			Map = FPaths::GetBaseFilename(Map);
@@ -1345,7 +1332,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TArray<FString> FModel::GetAvailableEngineMapPaths()
 	{
-		return GetAndCacheMapPaths(FString());
+		return GetAndCacheMapPaths(FPaths::Combine(FPaths::EngineContentDir(), TEXT("Maps")));
+	}
+
+	TArray<FString> FModel::GetAvailablePluginMapNames(const FString& PluginContentDir)
+	{
+		TArray<FString> Maps = GetAvailablePluginMapPaths(PluginContentDir);
+		for (FString& Map : Maps)
+		{
+			Map = FPaths::GetBaseFilename(Map);
+		}
+		return MoveTemp(Maps);
+	}
+
+	TArray<FString> FModel::GetAvailablePluginMapPaths(const FString& PluginContentDir)
+	{
+		return GetAndCacheMapPaths(PluginContentDir);
 	}
 
 	void FModel::GetUATCommandsDetail( const ILauncherProfileRef& Profile, FUATCommandsDetail& OutUATCommandsDetail)
