@@ -15,6 +15,12 @@
 #include <ws2tcpip.h>
 
 #include "Windows/HideWindowsPlatformTypes.h"
+#elif PLATFORM_LINUX
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 
@@ -131,6 +137,7 @@ namespace UE::RivermaxCore::Private
 
 	void FRivermaxDeviceFinder::FindDevices()
 	{
+#if PLATFORM_WINDOWS
 		constexpr ULONG Flags = GAA_FLAG_INCLUDE_PREFIX | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_FRIENDLY_NAME;
 		constexpr ULONG Family = AF_INET;
 
@@ -196,6 +203,79 @@ namespace UE::RivermaxCore::Private
 		}
 
 		FMemory::Free(AdapterAddresses);
+
+#elif PLATFORM_LINUX
+
+		// On Linux, enumerate interfaces via getifaddrs and detect Mellanox ConnectX NICs by reading the PCI vendor ID from sysfs (/sys/class/net/<iface>/device/vendor).
+		// Mellanox Technologies vendor ID is 0x15b3.
+		struct ifaddrs* InterfaceList = nullptr;
+		if (getifaddrs(&InterfaceList) != 0)
+		{
+			UE_LOG(LogRivermax, Warning, TEXT("getifaddrs() failed: no Rivermax devices found."));
+			return;
+		}
+
+		for (struct ifaddrs* Interface = InterfaceList; Interface != nullptr; Interface = Interface->ifa_next)
+		{
+			// Skip interfaces that have no address or are not IPv4
+			if (Interface->ifa_addr == nullptr || Interface->ifa_addr->sa_family != AF_INET)
+			{
+				continue;
+			}
+
+			// Skip interfaces that are not up or have no active link (e.g. unplugged cable)
+			if (!(Interface->ifa_flags & IFF_UP) || !(Interface->ifa_flags & IFF_RUNNING))
+			{
+				continue;
+			}
+
+			const FString InterfaceName = UTF8_TO_TCHAR(Interface->ifa_name);
+
+			// Read the PCI vendor ID from sysfs to identify Mellanox ConnectX adapters. Use POSIX open/read directly — FFileHelper::LoadFileToString can fail on sysfs
+			// files because UE's file abstraction layer may not handle them correctly.
+			const FString VendorPath = FString::Printf(TEXT("/sys/class/net/%s/device/vendor"), *InterfaceName);
+			const int VendorFd = open(TCHAR_TO_UTF8(*VendorPath), O_RDONLY);
+			if (VendorFd < 0)
+			{
+				// No sysfs device/vendor entry: not a PCI device (e.g. loopback, tunnel, virtual bridge).
+				// Rivermax-capable ConnectX NICs are always PCI and will have this entry.
+				continue;
+			}
+			char VendorBuf[32] = {};
+			const ssize_t BytesRead = read(VendorFd, VendorBuf, sizeof(VendorBuf) - 1);
+			close(VendorFd);
+			if (BytesRead <= 0)
+			{
+				continue;
+			}
+			// Trim trailing newline
+			VendorBuf[strcspn(VendorBuf, "\n\r")] = '\0';
+
+			// Mellanox Technologies PCI vendor ID
+			constexpr int32 MellanoxVendorID = 0x15b3;
+			const int32 VendorID = static_cast<int32>(strtol(VendorBuf, nullptr, 0));
+			if (VendorID != MellanoxVendorID)
+			{
+				continue;
+			}
+
+			// Convert binary address to dotted-decimal string
+			const sockaddr_in* SockAddr = reinterpret_cast<const sockaddr_in*>(Interface->ifa_addr);
+			char IPString[INET_ADDRSTRLEN];
+			if (inet_ntop(AF_INET, &SockAddr->sin_addr, IPString, INET_ADDRSTRLEN) != nullptr)
+			{
+				FRivermaxDeviceInfo NewDevice;
+				NewDevice.Description = FString::Printf(TEXT("ConnectX (%s)"), *InterfaceName);
+				NewDevice.InterfaceAddress = UTF8_TO_TCHAR(IPString);
+
+				UE_LOG(LogRivermax, Log, TEXT("Found adapter: Name: '%s', IP: '%s'"), *NewDevice.Description, *NewDevice.InterfaceAddress);
+				Devices.Add(MoveTemp(NewDevice));
+			}
+		}
+
+		freeifaddrs(InterfaceList);
+
+#endif // PLATFORM_WINDOWS || PLATFORM_LINUX
 	}
 
 

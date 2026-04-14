@@ -3,7 +3,9 @@
 #include "RivermaxOutVideoStream.h"
 
 #include "Async/Async.h"
+#if PLATFORM_WINDOWS
 #include "CudaModule.h"
+#endif // PLATFORM_WINDOWS
 #include "IRivermaxCoreModule.h"
 #include "IRivermaxBoundaryMonitor.h"
 #include "IRivermaxManager.h"
@@ -915,11 +917,13 @@ namespace UE::RivermaxCore::Private
 			FOnFrameDataCopiedDelegate OnDataCopiedDelegate = FOnFrameDataCopiedDelegate::CreateRaw(this, &FRivermaxOutputStreamVideo::OnMemoryChunksCopied);
 
 			const int32 DesiredSize = FrameManagerArgs.FrameDesiredSize * StreamMemory.FramesFieldPerMemoryBlock;
+#if PLATFORM_WINDOWS
 			if (bUseGPUDirect)
 			{
 				Allocator = MakeUnique<FGPUAllocator>(DesiredSize, OnDataCopiedDelegate);
 			}
 			else
+#endif // PLATFORM_WINDOWS
 			{
 				Allocator = MakeUnique<FSystemAllocator>(DesiredSize, OnDataCopiedDelegate);
 			}

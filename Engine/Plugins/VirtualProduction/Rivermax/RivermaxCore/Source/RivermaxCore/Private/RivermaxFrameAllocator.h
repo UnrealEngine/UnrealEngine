@@ -78,6 +78,7 @@ namespace UE::RivermaxCore::Private
 		FOnFrameDataCopiedDelegate OnDataCopiedDelegate;
 	};
 
+#if PLATFORM_WINDOWS
 	class FGPUAllocator : public FBaseFrameAllocator
 	{
 		using Super = FBaseFrameAllocator;
@@ -121,6 +122,7 @@ namespace UE::RivermaxCore::Private
 		/** Sidecar for data copied callback that are waiting for a cuda memcopy. Will be dequeued when our cuda task has completed */
 		TSpscQueue<TSharedPtr<FBaseDataCopySideCar>> PendingCopies;
 	};
+#endif // PLATFORM_WINDOWS
 
 	class FSystemAllocator : public FBaseFrameAllocator
 	{

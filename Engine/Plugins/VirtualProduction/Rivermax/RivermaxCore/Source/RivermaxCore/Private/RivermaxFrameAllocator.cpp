@@ -3,10 +3,13 @@
 #include "RivermaxFrameAllocator.h"
 
 #include "Async/ParallelFor.h"
-#include "CudaModule.h"
 #include "RivermaxLog.h"
-#include "ID3D12DynamicRHI.h"
 #include "IRivermaxOutputStream.h"
+
+#if PLATFORM_WINDOWS
+#include "CudaModule.h"
+#include "ID3D12DynamicRHI.h"
+#endif // PLATFORM_WINDOWS
 
 namespace UE::RivermaxCore::Private
 {
@@ -19,6 +22,8 @@ namespace UE::RivermaxCore::Private
 		TEXT("Rivermax.Output.ParallelCopyThreadCount"), 4,
 		TEXT("Parallel"),
 		ECVF_Default);
+
+#if PLATFORM_WINDOWS
 
 	FGPUAllocator::FGPUAllocator(int32 InDesiredFrameSize, FOnFrameDataCopiedDelegate InOnDataCopiedDelegate)
 		: Super(InDesiredFrameSize, InOnDataCopiedDelegate)
@@ -365,6 +370,8 @@ namespace UE::RivermaxCore::Private
 		// At this point, we have the mapped buffer in cuda space and we can use it to schedule a memcpy on cuda engine.
 		return BufferCudaMemoryMap[InBuffer];
 	}
+
+#endif // PLATFORM_WINDOWS
 
 	bool FSystemAllocator::Allocate(int32 FrameCount, bool bAlignFrameMemory)
 	{
