@@ -81,6 +81,7 @@ public:
 	
 	void Clear();
 	void RemoveAllKeyPoints();
+	void DeselectAll();
 
 	void DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI);
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
@@ -95,6 +96,7 @@ public:
 	bool IsDraggingManipulator() const;
 	EHitMeshType GetDraggingManipulatorHitMeshType() const;
 	void UpdateDraggingManipulatorPosition(const FMetaHumanTargetHitResult& InHitResult);
+	bool GetSelectedManipulatorWorldPosition(FVector& OutPosition) const;
 
 	void UpdateComponentTransform();
 	void UpdateCharacterManipulatorPositions(const TArray<FVector3f>& InBodyVertices,
