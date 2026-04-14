@@ -2,6 +2,7 @@
 
 #include "LiveLinkDeviceModule.h"
 #include "DetailsViewArgs.h"
+#include "LiveLinkDeviceSettingsDetailCustomization.h"
 #include "Engine/Engine.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -28,11 +29,26 @@ IMPLEMENT_MODULE(FLiveLinkDeviceModule, LiveLinkDevice);
 void FLiveLinkDeviceModule::StartupModule()
 {
 	FLiveLinkDeviceStyle::Initialize();
+
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	{
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.RegisterCustomClassLayout(
+			ULiveLinkDeviceSettings::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FLiveLinkDeviceSettingsDetailCustomization::MakeInstance)
+		);
+	}
 }
 
 
 void FLiveLinkDeviceModule::ShutdownModule()
 {
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	{
+		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomClassLayout(ULiveLinkDeviceSettings::StaticClass()->GetFName());
+	}
+
 	FLiveLinkDeviceStyle::Shutdown();
 }
 

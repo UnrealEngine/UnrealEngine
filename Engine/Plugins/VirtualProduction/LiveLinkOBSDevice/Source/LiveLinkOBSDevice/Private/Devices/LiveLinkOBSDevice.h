@@ -23,9 +23,11 @@ class ULiveLinkOBSDeviceSettings : public ULiveLinkDeviceSettings
     GENERATED_BODY()
 
 public:
-    /** User-visible name shown in the device table. */
-    UPROPERTY(EditAnywhere, Category="OBS Device")
-    FString DisplayName = TEXT("OBS Studio");
+
+	ULiveLinkOBSDeviceSettings()
+	{
+		DisplayName = TEXT("OBS Studio");
+	}
 
     /** Host running OBS WebSocket server (e.g. 127.0.0.1 or a remote IP). */
     UPROPERTY(EditAnywhere, Category="OBS Device")
@@ -74,7 +76,6 @@ public:
 
     //~ Begin ULiveLinkDevice interface
     virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override { return ULiveLinkOBSDeviceSettings::StaticClass(); }
-    virtual FText         GetDisplayName()  const override;
     virtual EDeviceHealth GetDeviceHealth() const override;
     virtual FText         GetHealthText()   const override;
     virtual void OnDeviceAdded()   override;

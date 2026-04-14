@@ -33,6 +33,13 @@ UCLASS()
 class ULiveLinkDeviceSettings_BasicTest : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
+
+public:
+
+	ULiveLinkDeviceSettings_BasicTest()
+	{
+		DisplayName = TEXT("Test Device");
+	}
 };
 
 UCLASS(NotPlaceable)
@@ -44,7 +51,6 @@ class ULiveLinkDevice_BasicTest : public ULiveLinkDevice
 public:
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override { return ULiveLinkDeviceSettings_BasicTest::StaticClass(); }
-	virtual FText GetDisplayName() const override { return FText::FromString("Test Device"); }
 	virtual EDeviceHealth GetDeviceHealth() const override { return EDeviceHealth::Nominal; }
 	virtual FText GetHealthText() const override { return FText::FromString("Test Health"); }
 	//~ End ULiveLinkDevice interface

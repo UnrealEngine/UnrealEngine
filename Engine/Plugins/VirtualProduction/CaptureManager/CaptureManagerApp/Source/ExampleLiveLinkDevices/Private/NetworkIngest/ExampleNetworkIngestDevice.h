@@ -20,8 +20,11 @@ class UExampleNetworkIngestDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Example Network Ingest Device")
-	FString DisplayName = TEXT("Example Network Ingest Device");
+
+	UExampleNetworkIngestDeviceSettings()
+	{
+		DisplayName = TEXT("Example Network Ingest Device");
+	}
 	
 	UPROPERTY(EditAnywhere, Category = "Example Network Ingest Device")
 	FString IpAddress;

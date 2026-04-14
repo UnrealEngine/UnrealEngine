@@ -27,7 +27,6 @@ class LIVELINKSOUNDDEVICE_API ULiveLinkSoundDeviceBase : public ULiveLinkDevice
 public:
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
-	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 	virtual void OnDeviceAdded() override;

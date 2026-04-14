@@ -22,8 +22,11 @@ class UTakeArchiveIngestDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Take Archive Ingest")
-	FString DisplayName = TEXT("Take Archive Ingest");
+
+	UTakeArchiveIngestDeviceSettings()
+	{
+		DisplayName = TEXT("Take Archive Ingest");
+	}
 
 	/* Path to a directory containing the take(s) data */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Take Archive Ingest")
@@ -43,7 +46,6 @@ public:
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
-	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 

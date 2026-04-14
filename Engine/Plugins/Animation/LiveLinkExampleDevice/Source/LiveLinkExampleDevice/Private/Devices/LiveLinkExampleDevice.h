@@ -14,8 +14,11 @@ class ULiveLinkExampleDeviceSettings : public ULiveLinkDeviceSettings
     GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category="Example Device")
-	FString DisplayName = TEXT("Example Device");
+	
+	ULiveLinkExampleDeviceSettings()
+	{
+		DisplayName = TEXT("Example Device");
+	}
 
 	UPROPERTY(EditAnywhere, Category="Example Device")
 	FString IpAddress = TEXT("127.0.0.1");
@@ -39,7 +42,6 @@ public:
 		return ULiveLinkExampleDeviceSettings::StaticClass();
 	}
 
-	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 

@@ -105,6 +105,12 @@ public:
 	UFUNCTION(BlueprintPure, Category="Live Link|Devices")
 	UE_API void GetDevicesByCapability(TSubclassOf<ULiveLinkDeviceCapability> Capability, TArray<ULiveLinkDevice*>& OutDevices) const;
 
+	/** Check whether a display name is already in use by any device. */
+	UE_API bool IsDisplayNameInUse(const FString& InDisplayName) const;
+	
+	/** Generate a unique display name by appending a numeric suffix if needed. */
+	UE_API FString GenerateUniqueDisplayName(const FString& InBaseName) const;
+
 private:
 	FCreateResult InternalCreateDeviceOfClass(
 		TSubclassOf<ULiveLinkDevice> InDeviceClass,
