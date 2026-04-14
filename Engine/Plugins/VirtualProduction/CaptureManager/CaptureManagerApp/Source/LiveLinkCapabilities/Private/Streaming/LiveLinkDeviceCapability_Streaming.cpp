@@ -18,6 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "LiveLinkDeviceCapability_Streaming"
 
+
 void ULiveLinkDeviceCapability_Streaming::OnDeviceSubsystemInitialized()
 {
 	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
@@ -79,6 +80,7 @@ public:
 
 	UMediaSource* GetMediaSource() const;
 	void SetMediaSource(UMediaSource* InSource);
+	void SetMediaSourceName(const FString& InName);
 	void RegisterMediaSource(UMediaSource* InMediaSource);
 	void UnregisterMediaSource();
 	bool IsStarted() const { return bIsStarted; }
@@ -87,6 +89,7 @@ private:
 
 	void OnMediaProfileChanged(UMediaProfile* InPrevious, UMediaProfile* InNew);
 
+	void UpdateLabelForMediaSource_GameThread(const FString& InName, UMediaProfile* InMediaProfile);
 	void RegisterMediaSource_GameThread(UMediaSource* InMediaSource, UMediaProfile* InMediaProfile);
 	void UnregisterMediaSource_GameThread(UMediaProfile* InMediaProfile);
 
@@ -94,6 +97,9 @@ private:
 
 	mutable FCriticalSection Mutex;
 	TStrongObjectPtr<UMediaSource> CurrentMediaSource = nullptr;
+
+	// Updated only from GameThread
+	FString MediaSourceName;
 	std::atomic_bool bIsStarted = false;
 
 	FDelegateHandle DelegateHandle;
@@ -123,6 +129,40 @@ void ILiveLinkDeviceCapability_Streaming::FImpl::SetMediaSource(UMediaSource* In
 	CurrentMediaSource.Reset(InSource);
 }
 
+void ILiveLinkDeviceCapability_Streaming::FImpl::SetMediaSourceName(const FString& InName)
+{
+	if (IsInGameThread())
+	{
+		MediaSourceName = InName;
+
+		if (IsStarted())
+		{
+			IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+			UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+
+			UpdateLabelForMediaSource_GameThread(MediaSourceName, MediaProfile);
+		}
+	}
+	else
+	{
+		ExecuteOnGameThread(TEXT("Updating Media Profile"), [This = AsWeak(), Name = InName]() mutable
+		{
+			if (TSharedPtr<FImpl> SharedThis = This.Pin())
+			{
+				SharedThis->MediaSourceName = MoveTemp(Name);
+
+				if (SharedThis->IsStarted())
+				{
+					IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+					UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+
+					SharedThis->UpdateLabelForMediaSource_GameThread(SharedThis->MediaSourceName, MediaProfile);
+				}
+			}
+		});
+	}
+}
+
 void ILiveLinkDeviceCapability_Streaming::FImpl::RegisterMediaSource(UMediaSource* InMediaSource)
 {
 	TStrongObjectPtr<UMediaSource> MediaSource(InMediaSource);
@@ -133,6 +173,7 @@ void ILiveLinkDeviceCapability_Streaming::FImpl::RegisterMediaSource(UMediaSourc
 		UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
 
 		RegisterMediaSource_GameThread(MediaSource.Get(), MediaProfile);
+		UpdateLabelForMediaSource_GameThread(MediaSourceName, MediaProfile);
 		bIsStarted = true;
 	}
 	else
@@ -145,6 +186,7 @@ void ILiveLinkDeviceCapability_Streaming::FImpl::RegisterMediaSource(UMediaSourc
 				UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
 
 				SharedThis->RegisterMediaSource_GameThread(MediaSource.Get(), MediaProfile);
+				SharedThis->UpdateLabelForMediaSource_GameThread(SharedThis->MediaSourceName, MediaProfile);
 				SharedThis->bIsStarted = true;
 			}
 		});
@@ -199,7 +241,37 @@ void ILiveLinkDeviceCapability_Streaming::FImpl::OnMediaProfileChanged(UMediaPro
 	if (InNew)
 	{
 		RegisterMediaSource_GameThread(CurrentMediaSource.Get(), InNew);
+		UpdateLabelForMediaSource_GameThread(MediaSourceName, InNew);
 	}
+}
+
+void ILiveLinkDeviceCapability_Streaming::FImpl::UpdateLabelForMediaSource_GameThread(const FString& InName, UMediaProfile* InMediaProfile)
+{
+	if (!InMediaProfile)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	int32 Index = InMediaProfile->FindMediaSourceIndex(GetMediaSource());
+	if (Index == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (InMediaProfile->GetLabelForMediaSource(Index) == InName)
+	{
+		return;
+	}
+
+	FScopedTransaction UpdateMediaProfileTransaction(LOCTEXT("UpdateMediaProfileTransaction", "Update Media Profile"));
+	InMediaProfile->Modify();
+
+	// Will publish the property changed event
+	InMediaProfile->SetLabelForMediaSource(Index, InName);
+
+	InMediaProfile->MarkPackageDirty();
+#endif
 }
 
 void ILiveLinkDeviceCapability_Streaming::FImpl::RegisterMediaSource_GameThread(UMediaSource* InMediaSource, UMediaProfile* InMediaProfile)
@@ -306,6 +378,11 @@ bool ILiveLinkDeviceCapability_Streaming::IsStreaming_Implementation() const
 UMediaSource* ILiveLinkDeviceCapability_Streaming::GetMediaSource_Implementation() const
 {
 	return Impl->GetMediaSource();
+}
+
+void ILiveLinkDeviceCapability_Streaming::SetMediaSourceName(const FString& InName)
+{
+	Impl->SetMediaSourceName(InName);
 }
 
 void ILiveLinkDeviceCapability_Streaming::SetMediaSource(UMediaSource* InMediaSource)

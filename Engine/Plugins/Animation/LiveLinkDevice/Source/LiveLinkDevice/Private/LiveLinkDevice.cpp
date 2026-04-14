@@ -13,6 +13,17 @@
 #include "Widgets/SNullWidget.h"
 
 
+
+FText ULiveLinkDevice::GetDisplayName() const
+{
+	if (Settings)
+	{
+		return FText::FromString(Settings->DisplayName);
+	}
+	
+	return FText::GetEmpty();
+}
+
 TSharedRef<SWidget> ULiveLinkDevice::GenerateWidgetForColumn(const FName InColumnId, const FLiveLinkDeviceWidgetArguments& InArgs)
 {
 	// Handle generating a health widget for the status column.

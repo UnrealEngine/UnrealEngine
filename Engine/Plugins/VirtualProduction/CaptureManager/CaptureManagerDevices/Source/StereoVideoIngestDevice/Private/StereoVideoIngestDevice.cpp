@@ -62,11 +62,6 @@ TSubclassOf<ULiveLinkDeviceSettings> UStereoVideoIngestDevice::GetSettingsClass(
 	return UStereoVideoIngestDeviceSettings::StaticClass();
 }
 
-FText UStereoVideoIngestDevice::GetDisplayName() const
-{
-	return FText::FromString(GetSettings()->DisplayName);
-}
-
 EDeviceHealth UStereoVideoIngestDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;

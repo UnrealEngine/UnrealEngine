@@ -31,12 +31,6 @@ TSubclassOf<ULiveLinkDeviceSettings> ULiveLinkKiProDeviceBase::GetSettingsClass(
 	return SettingsClass ? SettingsClass : TSubclassOf<ULiveLinkDeviceSettings>(ULiveLinkKiProDeviceSettings::StaticClass());
 }
 
-FText ULiveLinkKiProDeviceBase::GetDisplayName() const
-{
-	const ULiveLinkKiProDeviceSettings* DeviceSettings = GetDeviceSettings<ULiveLinkKiProDeviceSettings>();
-	return FText::FromString(FString::Printf(TEXT("Ki Pro (%s)"), *DeviceSettings->IpAddress));
-}
-
 EDeviceHealth ULiveLinkKiProDeviceBase::GetDeviceHealth() const
 {
 	switch (ConnectionStatus)
@@ -83,6 +77,9 @@ void ULiveLinkKiProDeviceBase::OnDeviceAdded()
 			FTickerDelegate::CreateUObject(this, &ULiveLinkKiProDeviceBase::DeviceTick),
 			PollingIntervalSeconds
 		);
+
+	ULiveLinkKiProDeviceSettings* DeviceSettings = GetDeviceSettings<ULiveLinkKiProDeviceSettings>();
+	DeviceSettings->DisplayName = FString::Printf(TEXT("Ki Pro (%s)"), *DeviceSettings->IpAddress);
 }
 
 void ULiveLinkKiProDeviceBase::OnDeviceRemoved()
@@ -108,6 +105,11 @@ void ULiveLinkKiProDeviceBase::OnDeviceRemoved()
 
 void ULiveLinkKiProDeviceBase::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkDeviceSettings, DisplayName))
+	{
+		return;
+	}
+
 	// When settings change, attempt immediate reconnection if disconnected
 	// This provides instant feedback when user updates IP address or port
 	if (ConnectionStatus == ELiveLinkDeviceConnectionStatus::Disconnected)

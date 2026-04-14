@@ -44,11 +44,6 @@ TSubclassOf<ULiveLinkDeviceSettings> UMonoVideoIngestDevice::GetSettingsClass() 
 	return UMonoVideoIngestDeviceSettings::StaticClass();
 }
 
-FText UMonoVideoIngestDevice::GetDisplayName() const
-{
-	return FText::FromString(GetSettings()->DisplayName);
-}
-
 EDeviceHealth UMonoVideoIngestDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;

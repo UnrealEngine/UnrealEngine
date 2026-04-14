@@ -43,12 +43,6 @@ namespace OBSWebSocketOpCode
 // -----------------------------------------------------------------------
 // ULiveLinkDevice interface
 // -----------------------------------------------------------------------
-
-FText ULiveLinkOBSDevice::GetDisplayName() const
-{
-    return FText::FromString(GetSettings()->DisplayName);
-}
-
 EDeviceHealth ULiveLinkOBSDevice::GetDeviceHealth() const
 {
     if (bAuthFailed)

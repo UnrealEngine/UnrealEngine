@@ -24,11 +24,6 @@ TSubclassOf<ULiveLinkDeviceSettings> UTakeArchiveIngestDevice::GetSettingsClass(
 	return UTakeArchiveIngestDeviceSettings::StaticClass();
 }
 
-FText UTakeArchiveIngestDevice::GetDisplayName() const
-{
-	return FText::FromString(GetSettings()->DisplayName);
-}
-
 EDeviceHealth UTakeArchiveIngestDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;

@@ -215,6 +215,8 @@ ULiveLinkDeviceSubsystem::FCreateResult ULiveLinkDeviceSubsystem::InternalCreate
 		return MakeError();
 	}
 
+	NewSettings->DisplayName = GenerateUniqueDisplayName(NewSettings->DisplayName);
+
 	InternalAddDevice(DeviceGuid, NewDevice, NewSettings);
 
 	return MakeValue(DeviceGuid, NewDevice);
@@ -311,6 +313,37 @@ void ULiveLinkDeviceSubsystem::GetDevicesByCapability(TSubclassOf<ULiveLinkDevic
 	}
 }
 
+bool ULiveLinkDeviceSubsystem::IsDisplayNameInUse(const FString& InDisplayName) const
+{
+	for (const TPair<FGuid, TObjectPtr<ULiveLinkDevice>>& DevicePair : Devices)
+	{
+		if (DevicePair.Value->GetDisplayName().ToString() == InDisplayName)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+FString ULiveLinkDeviceSubsystem::GenerateUniqueDisplayName(const FString& InBaseName) const
+{
+	if (!IsDisplayNameInUse(InBaseName))
+	{
+		return InBaseName;
+	}
+
+	int32 Suffix = 1;
+	FString Candidate = FString::Printf(TEXT("%s %d"), *InBaseName, Suffix);
+
+	while (IsDisplayNameInUse(Candidate))
+	{
+		++Suffix;
+		Candidate = FString::Printf(TEXT("%s %d"), *InBaseName, Suffix);
+	}
+
+	return Candidate;
+}
 
 void ULiveLinkDeviceSubsystem::RegisterCapabilityClass(TSubclassOf<ULiveLinkDeviceCapability> InCapability)
 {

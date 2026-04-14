@@ -30,11 +30,6 @@ TSubclassOf<ULiveLinkDeviceSettings> ULiveLinkFaceDevice::GetSettingsClass() con
 	return ULiveLinkFaceDeviceSettings::StaticClass();
 }
 
-FText ULiveLinkFaceDevice::GetDisplayName() const
-{
-	return FText::FromString(GetSettings()->DisplayName);
-}
-
 EDeviceHealth ULiveLinkFaceDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;
@@ -42,7 +37,7 @@ EDeviceHealth ULiveLinkFaceDevice::GetDeviceHealth() const
 
 FText ULiveLinkFaceDevice::GetHealthText() const
 {
-	return FText::FromString("Example Health");
+	return FText::FromString(TEXT("Example Health"));
 }
 
 void ULiveLinkFaceDevice::OnDeviceAdded()
@@ -62,6 +57,16 @@ void ULiveLinkFaceDevice::OnDeviceRemoved()
 	ILiveLinkDeviceCapability_Connection::Execute_Disconnect(this);
 
 	Super::OnDeviceRemoved();
+}
+
+void ULiveLinkFaceDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkDeviceSettings, DisplayName))
+	{
+		SetMediaSourceName(GetDisplayName().ToString());
+	}
+
+	Super::OnSettingChanged(InPropertyChangedEvent);
 }
 
 TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> ULiveLinkFaceDevice::OnSaveDeviceCapabilityData() const
@@ -85,6 +90,7 @@ void ULiveLinkFaceDevice::OnLoadDeviceCapabilityData(TMap<TSubclassOf<ULiveLinkD
 			if (TObjectPtr<URtspMediaSource> MediaSource = Cast<URtspMediaSource>(CapabilityData.Value))
 			{
 				SetMediaSource(MediaSource);
+				SetMediaSourceName(GetDisplayName().ToString());
 				StartStreaming_Implementation();
 			}
 		}
@@ -361,6 +367,7 @@ void ULiveLinkFaceDevice::HandleConnectionChanged(TSharedPtr<const UE::CaptureMa
 			RtspMediaSource->bProvideCpuBuffer = true;
 
 			SetMediaSource(RtspMediaSource);
+			SetMediaSourceName(GetDisplayName().ToString());
 		}
 
 		// Start streaming as soon as device is connected
@@ -565,11 +572,11 @@ void ULiveLinkFaceDevice::FetchPreIngestFiles(TMap<FString, UE::CaptureManager::
 
 						FCPSDataStream::FData Data = Result.GetValue();
 
-						if (FileName == "thumbnail.jpg")
+						if (FileName == TEXT("thumbnail.jpg"))
 						{
 							TakeMetadata.Thumbnail = FTakeThumbnailData(MoveTemp(Data));
 						}
-						else if (FileName == "video_metadata.json")
+						else if (FileName == TEXT("video_metadata.json"))
 						{
 
 							FString DataString = FString(StringCast<UTF8CHAR>(reinterpret_cast<const char*>(Data.GetData()), Data.Num()));
@@ -590,7 +597,7 @@ void ULiveLinkFaceDevice::FetchPreIngestFiles(TMap<FString, UE::CaptureManager::
 
 	TUniquePtr<FCPSDataStream> DataStream = MakeUnique<FCPSDataStream>(MoveTemp(OnFileExportFinishedCallback));
 
-	Device->FetchFiles(MoveTemp(DataStream), { FString("thumbnail.jpg"), FString("video_metadata.json") });
+	Device->FetchFiles(MoveTemp(DataStream), { TEXT("thumbnail.jpg"), TEXT("video_metadata.json") });
 }
 
 void ULiveLinkFaceDevice::RemoveDownloadedTakeData(const UE::CaptureManager::FTakeId InTakeId)

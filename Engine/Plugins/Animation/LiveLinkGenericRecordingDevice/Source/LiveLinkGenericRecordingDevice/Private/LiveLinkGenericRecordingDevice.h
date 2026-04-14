@@ -11,6 +11,13 @@ UCLASS(Blueprintable)
 class ULiveLinkGenericRecordingDeviceSettings : public ULiveLinkDeviceSettings
 {
     GENERATED_BODY()
+
+public:
+
+	ULiveLinkGenericRecordingDeviceSettings()
+	{
+		DisplayName = TEXT("Python Recording Device");
+	}
 };
 
 UCLASS(Abstract, Blueprintable)
